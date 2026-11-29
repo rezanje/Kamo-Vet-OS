@@ -2,6 +2,7 @@ import { hariIniWIB } from "./tanggal";
 import { readCompleteList } from "./checked-list";
 import { allocateQuantityPool, parseQuantityPoolRule, type QuantityPoolRule } from "./promo-quantity-pool";
 import { isSyaratHasilRule } from "./promo-syarat-hasil-checkout";
+import { perluasPaketGratis } from "./promo-paket-gratis";
 // Perhitungan potongan promo — pure, dipakai KLIEN (tampilan kasir) dan SERVER
 // (angka yang benar-benar disimpan). Dipisah dari lib/promo.ts karena file itu
 // hanya soal "promo ini aktif hari ini di cabang mana", bukan soal uang.
@@ -61,7 +62,13 @@ export function validatePackageDiscount(mode: PromoDiscountMode, discountType: s
   if (itemIds.length !== 1) throw new Error("Total per paket memerlukan tepat satu barang target");
 }
 
-export type BarisKeranjang = { item_id: string; qty: number; harga: number; satuan?: string | null; faktor?: number; officialPrice?: number; manualOverride?: boolean; item_discount_type?: string | null; item_discount_value?: number | null };
+export type BarisKeranjang = {
+  item_id: string; qty: number; harga: number; satuan?: string | null; faktor?: number; officialPrice?: number; manualOverride?: boolean; item_discount_type?: string | null; item_discount_value?: number | null;
+  /** Klinik: paket (Grup) asal baris isi ini. Dipakai hanya oleh aturan promo gratis pada paket (lib/promo-paket-gratis). */
+  package_item_id?: string | null;
+  /** Klinik: "Jasa" / "Persediaan"; paket yang berisi jasa tidak ikut aturan promo gratis pada paket. */
+  item_type?: string;
+};
 
 export type PotonganBaris = {
   item_id: string;
@@ -128,6 +135,14 @@ function kenaPromo(p: PromoHitung, itemId: string, unit?: string | null): boolea
 // tanpa ada yang sadar; kalau nanti memang mau ditumpuk, itu keputusan bisnis
 // yang harus diambil sadar, bukan efek samping.
 export function hitungPromoKeranjang(promos: PromoHitung[], cart: BarisKeranjang[]): PotonganBaris[] {
+  return hitungPromoKeranjangRinci(promos, cart).hasil;
+}
+
+/**
+ * Sama dengan hitungPromoKeranjang, ditambah daftar id paket (Grup) yang seluruh isinya digratiskan oleh promo gratis
+ * (lib/promo-paket-gratis). Tanpa baris berpaket hasilnya persis hasil mesin lama dan `paketGratis` kosong.
+ */
+export function hitungPromoKeranjangRinci(promos: PromoHitung[], cart: BarisKeranjang[]): { hasil: PotonganBaris[]; paketGratis: string[] } {
   const subtotal = cart.reduce((a, l) => a + (Number(l.qty) || 0) * (Number(l.harga) || 0), 0);
 
   const aktif = promos.filter((p) =>
@@ -215,7 +230,8 @@ export function hitungPromoKeranjang(promos: PromoHitung[], cart: BarisKeranjang
       };
     });
   }
-  return terbaik.filter((hasil): hasil is PotonganBaris => !!hasil && hasil.potongan > 0);
+  const { hasil: akhir, paketGratis } = perluasPaketGratis(aktif, cart, terbaik);
+  return { hasil: akhir.filter((hasil): hasil is PotonganBaris => !!hasil && hasil.potongan > 0), paketGratis };
 }
 
 // Ringkasan untuk ditampilkan di layar kasir.

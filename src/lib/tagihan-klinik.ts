@@ -11,7 +11,7 @@ import type { ServicePerformersSnapshot } from "./service-performers";
 import { bolehBayar } from "./tindakan";
 import { bacaAturanConsent } from "./consent-server";
 import { tambahPpn, type PajakSettings } from "./pajak";
-import { hitungPromoKeranjang, loadPromoAktif } from "./promo-hitung";
+import { hitungPromoKeranjangRinci, loadPromoAktif } from "./promo-hitung";
 import { diskonGolonganKeranjang, loadAturanDiskon, loadInfoBarang } from "./harga-golongan";
 import { pesanVoucherDitolak, potonganVoucher, normalizeKode, voucherBerlaku, type VoucherRow } from "./voucher";
 import { hariIniWIB } from "./tanggal";
@@ -154,7 +154,7 @@ export function rincianPromoPerBarang(hasil: readonly { item_id: string; promoId
   return [...per.values()];
 }
 
-export type BarisPotongan = { item_id: string | null; qty: number; harga: number; jenis?: string; satuan?: string | null };
+export type BarisPotongan = { item_id: string | null; qty: number; harga: number; jenis?: string; satuan?: string | null; package_item_id?: string | null };
 
 export type Potongan = {
   promo: number;
@@ -169,6 +169,8 @@ export type Potongan = {
    * Jumlahnya sama persis dengan `promo`; hanya rinciannya. Tampilan saja.
    */
   rincianPromo?: RincianPromoKlinik[];
+  /** Id paket (Grup) yang seluruh isinya digratiskan promo gratis (lib/promo-paket-gratis); kosong/absen = tidak ada. */
+  paketGratis?: string[];
   /** Kode voucher yang disimpan di invoice (tujuan kode kampanye bila ada). */
   voucherCode?: string | null;
   /** Kode kampanye yang diketik (C05); null bila bukan kode kampanye. */
@@ -226,9 +228,10 @@ export async function hitungPotonganKlinik(
   const pricingSource = rows.map(line => ({
     item_id:line.item_id ?? "", qty:Number(line.qty), harga:Number(line.harga), satuan:line.satuan,
     item_type:line.jenis === "jasa" && line.item_id ? "Jasa" : "Persediaan",
+    ...(line.package_item_id ? { package_item_id: line.package_item_id } : {}),
   }));
   const pricingRows = opts.groupServices === false ? pricingSource : aggregateServiceLines(pricingSource);
-  const potonganPromo = hitungPromoKeranjang(promoAktif, pricingRows);
+  const { hasil: potonganPromo, paketGratis } = hitungPromoKeranjangRinci(promoAktif, pricingRows);
   const promo = potonganPromo.reduce((a, p) => a + Number(p.potongan), 0);
   const promoKampanyeTersedia = !!terbaca.promoId && promoAktif.some((p) => p.id === terbaca.promoId);
   const promoKampanyeTerpakai = !!terbaca.promoId && potonganPromo.some((p) => p.promoId === terbaca.promoId);
@@ -286,7 +289,7 @@ export async function hitungPotonganKlinik(
   // Total potongan tidak boleh melebihi tagihan — kalau lewat, DPP jadi minus dan
   // jurnal pendapatannya ikut salah.
   const total = Math.min(subtotal, promo + golongan + voucher);
-  return { promo, voucher, golongan, total, tolakVoucher, rincianPromo: rincianPromoPerBarang(potonganPromo), ...kodeHasil,
+  return { promo, voucher, golongan, total, tolakVoucher, rincianPromo: rincianPromoPerBarang(potonganPromo), ...(paketGratis.length ? { paketGratis } : {}), ...kodeHasil,
     ...(opts.promoKampanyeId ? { promoKampanyeTerpakai, promoKampanyeTersedia } : {}) };
 }
 
