@@ -6,6 +6,7 @@ import { ItemReferenceField } from "@/components/ItemReferenceField";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { BackLink, useBackHref } from "@/components/BackLink";
 import { SubmitButton } from "@/components/SubmitButton";
 import { TINDAKAN_KATEGORI, kategoriWajibConsent } from "@/lib/tindakan";
 import { ITEM_TYPES, ITEM_TYPE_HINT, type ItemType } from "@/lib/barang";
@@ -62,6 +63,8 @@ export function BarangForm({
   editing: BarangRow | null;
 }) {
   const [tab, setTab] = useState<Tab>("Umum");
+  // Sesudah Simpan, kembali ke daftar dengan pencarian/filter/halaman terakhir (bukan daftar polos).
+  const kembali = useBackHref("/pos/sku");
   const [itemType, setItemType] = useState<ItemType>(editing?.item_type ?? "Persediaan");
   const [tindakan, setTindakan] = useState(editing?.tindakan_kategori ?? "Konsultasi");
 
@@ -127,6 +130,7 @@ export function BarangForm({
   return (
     <form action={simpanBarang} className="crm-sec" onInvalid={keTabYangBermasalah}>
       <input type="hidden" name="id" value={editing?.id ?? ""} />
+      <input type="hidden" name="kembali" value={kembali} />
       <input type="hidden" name="item_type" value={itemType} />
       <input type="hidden" name="units" value={JSON.stringify(isJasa || isGroup ? [] : units)} />
       <input type="hidden" name="tiers" value={JSON.stringify(isJasa || isGroup ? [] : rapikanTingkat(tiers))} />
@@ -540,7 +544,7 @@ export function BarangForm({
         <SubmitButton className="btn-acc" icon="ti-device-floppy" pendingText="Menyimpan…" style={{ background: "var(--posb)" }}>
           Simpan barang
         </SubmitButton>
-        <Link href="/pos/sku" className="btn-def" style={{ textDecoration: "none" }}>Batal</Link>
+        <BackLink href="/pos/sku" className="btn-def" style={{ textDecoration: "none" }}>Batal</BackLink>
       </div>
     </form>
   );
