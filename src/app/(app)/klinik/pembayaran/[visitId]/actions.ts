@@ -352,7 +352,7 @@ export async function bayarVisit(formData: FormData) {
   const salespersonP = existing || isCreationReplay ? null
     : mulai(resolveClinicSalesperson(supabase, branchId, v?.doctor_id ?? null, v?.service_provider_id ?? null));
   const kasDemoP = demoPolicyId && !split && !existing
-    ? mulai(kodeAkunBayar(supabase, String(formData.get("metode_bayar") ?? "Tunai"), branchId)) : null;
+    ? mulai(kodeAkunBayar(supabase, String(formData.get("metode_bayar") ?? ""), branchId)) : null;
 
   const potongan = potonganP ? await potonganP : { total: 0, tolakVoucher: null };
   if (potongan.tolakVoucher) redirect(`${back}?error=${encodeURIComponent(potongan.tolakVoucher)}`);
@@ -390,7 +390,7 @@ export async function bayarVisit(formData: FormData) {
       })));
     } catch (error) { redirect(`${back}?error=${encodeURIComponent(error instanceof Error ? error.message : "Pembayaran campuran tidak valid.")}`); }
   }
-  const metode = split?.[0].method ?? String(formData.get("metode_bayar") ?? "Tunai");
+  const metode = split?.[0].method ?? String(formData.get("metode_bayar") ?? "");
   // Database hanya menerima kosakata metode di kas-akun; nama lain (mis. "Kartu" dari draf lama) akan ditolak
   // writer dengan pesan "nilai invoice tidak konsisten". Tolak di sini dengan alasan yang benar, sebelum RPC.
   if (!split && !metodeBayarSah(metode)) redirect(`${back}?error=${encodeURIComponent(pesanMetodeBayarTidakSah(metode))}`);
@@ -584,7 +584,8 @@ export async function bayarRombongan(formData: FormData) {
   const back = `/klinik/pembayaran/${visitId}`;
   const requestKey = String(formData.get("requestKey") ?? "").trim();
   if (!requestKey) redirect(`${back}?error=${encodeURIComponent("Kunci transaksi tidak valid. Muat ulang halaman lalu coba lagi.")}`);
-  const metode = String(formData.get("metode_bayar") ?? "Tunai");
+  // Tanpa bawaan Tunai (29 Nov 2026): metode kosong ditolak sebelum uang apa pun.
+  const metode = String(formData.get("metode_bayar") ?? "");
   if (!metodeBayarSah(metode)) redirect(`${back}?error=${encodeURIComponent(pesanMetodeBayarTidakSah(metode))}`);
   const kodeDiketik = normalizeKode(formData.get("voucherCode")) || null;
   const poinDiminta = Number(formData.get("poinDigunakan")) || 0;

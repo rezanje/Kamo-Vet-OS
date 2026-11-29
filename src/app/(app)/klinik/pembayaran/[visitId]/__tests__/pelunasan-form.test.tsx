@@ -36,6 +36,12 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 
 it("mengisi sisa penuh sebagai default dan mengirim invoice yang sama", async () => {
   expect(amount(1).value).toBe("20000");
+  // 29 Nov 2026 (Mas Aldi): metode tidak lagi otomatis Tunai; tombol terkunci sampai dipilih.
+  expect(method(1).value).toBe("");
+  expect(button("Terima Pelunasan")!.disabled).toBe(true);
+  expect(host.textContent).toContain("Pilih metode pembayaran dulu.");
+  await setValue(method(1), "Tunai");
+  expect(button("Terima Pelunasan")!.disabled).toBe(false);
   expect(hidden("invoice_id")).toBe("inv-1");
   expect(hidden("expected_remaining")).toBe("20000");
   expect(JSON.parse(hidden("parts"))).toEqual([{ method: "Tunai", amount: 20000 }]);
@@ -43,9 +49,12 @@ it("mengisi sisa penuh sebagai default dan mengirim invoice yang sama", async ()
 });
 
 it("menyusun pembayaran campuran Tunai + Transfer", async () => {
+  await setValue(method(1), "Tunai");
   await setValue(amount(1), "5000");
   await act(async () => button("Tambah metode")!.click());
-  expect(method(2).value).toBe("Transfer");
+  expect(method(2).value).toBe("");
+  expect(button("Terima Pelunasan")!.disabled).toBe(true);
+  await setValue(method(2), "Transfer");
   expect(amount(2).value).toBe("15000");
   expect(JSON.parse(hidden("parts"))).toEqual([{ method: "Tunai", amount: 5000 }, { method: "Transfer", amount: 15000 }]);
   expect(button("Terima Pelunasan")!.disabled).toBe(false);
@@ -56,6 +65,7 @@ it("menyusun pembayaran campuran Tunai + Transfer", async () => {
 });
 
 it("mengunci tombol bila total melebihi sisa atau nominal kosong", async () => {
+  await setValue(method(1), "Tunai");
   await setValue(amount(1), "25000");
   expect(host.textContent).toContain("melebihi sisa");
   expect(button("Terima Pelunasan")!.disabled).toBe(true);

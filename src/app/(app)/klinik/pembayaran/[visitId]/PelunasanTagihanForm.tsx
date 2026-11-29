@@ -7,7 +7,7 @@ import { METODE_PELUNASAN, totalBagian, type MetodePelunasan } from "@/lib/pelun
 import { lunasiTagihanKlinik } from "./pelunasan-actions";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
-type Baris = { key: number; method: MetodePelunasan; amount: number };
+type Baris = { key: number; method: MetodePelunasan | ""; amount: number };
 
 /**
  * Pintu pelunasan tagihan rawat jalan DP/Belum Lunas untuk kasir klinik. DP dan
@@ -17,9 +17,11 @@ type Baris = { key: number; method: MetodePelunasan; amount: number };
 export function PelunasanTagihanForm({ visitId, invoiceId, invoiceNo, total, diterima, sisa, requestKey }: {
   visitId: string; invoiceId: string; invoiceNo: string; total: number; diterima: number; sisa: number; requestKey: string;
 }) {
-  const [rows, setRows] = useState<Baris[]>([{ key: 0, method: "Tunai", amount: sisa }]);
+  // Tanpa bawaan Tunai: kasir wajib memilih metode (Mas Aldi, 29 Nov 2026).
+  const [rows, setRows] = useState<Baris[]>([{ key: 0, method: "", amount: sisa }]);
   const jumlah = totalBagian(rows);
-  const masalah = rows.some(row => !Number.isSafeInteger(row.amount) || row.amount <= 0)
+  const masalah = rows.some(row => !row.method) ? (rows.length > 1 ? "Pilih metode pembayaran di setiap baris dulu." : "Pilih metode pembayaran dulu.")
+    : rows.some(row => !Number.isSafeInteger(row.amount) || row.amount <= 0)
     ? "Isi nominal tiap metode dengan rupiah bulat lebih dari nol."
     : jumlah > sisa ? `Total ${rp(jumlah)} melebihi sisa ${rp(sisa)}.` : "";
   const ubah = (i: number, patch: Partial<Baris>) => setRows(rows.map((row, j) => j === i ? { ...row, ...patch } : row));
@@ -49,6 +51,7 @@ export function PelunasanTagihanForm({ visitId, invoiceId, invoiceNo, total, dit
             <label className="flab">Metode
               <select className="fi" aria-label={`Metode pembayaran ${i + 1}`} value={row.method}
                 onChange={e => ubah(i, { method: e.target.value as MetodePelunasan })} style={{ width: 120 }}>
+                {!row.method && <option value="">— Pilih metode —</option>}
                 {METODE_PELUNASAN.map(method => <option key={method} value={method}>{method}</option>)}
               </select>
             </label>
@@ -64,7 +67,7 @@ export function PelunasanTagihanForm({ visitId, invoiceId, invoiceNo, total, dit
         ))}
         {rows.length < 6 && (
           <button type="button" className="btn-def" style={{ padding: "4px 9px", fontSize: 10.5, marginBottom: 8 }}
-            onClick={() => setRows([...rows, { key: Math.max(...rows.map(row => row.key)) + 1, method: "Transfer", amount: Math.max(0, sisa - jumlah) }])}>
+            onClick={() => setRows([...rows, { key: Math.max(...rows.map(row => row.key)) + 1, method: "", amount: Math.max(0, sisa - jumlah) }])}>
             <i className="ti ti-plus" /> Tambah metode (bayar campuran)
           </button>
         )}

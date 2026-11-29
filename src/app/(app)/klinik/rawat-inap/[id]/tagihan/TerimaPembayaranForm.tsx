@@ -19,7 +19,9 @@ type Bagian = { method: string; amount: string };
 export function TerimaPembayaranForm({
   recordId, visitId, requestKey, tahap, dpOpsional,
 }: { recordId: string; visitId: string; requestKey: string; tahap: RingkasTahap[]; dpOpsional?: number }) {
-  const [bagian, setBagian] = useState<Bagian[]>([{ method: "Tunai", amount: "" }]);
+  // Tanpa bawaan Tunai: kasir wajib memilih metode (Mas Aldi, 29 Nov 2026; sama dengan kasir petshop).
+  const [bagian, setBagian] = useState<Bagian[]>([{ method: "", amount: "" }]);
+  const metodeKosong = bagian.some((b) => !b.method);
   const [invoiceId, setInvoiceId] = useState("");
   const belumLunas = tahap.filter((t) => t.sisa > 0);
 
@@ -63,6 +65,7 @@ export function TerimaPembayaranForm({
             <label className="flab" htmlFor={`metode-${i}`}>Metode {i + 1}</label>
             <select className="fi" id={`metode-${i}`} value={b.method}
               onChange={(e) => ubah(i, { method: e.target.value })}>
+              {!b.method && <option value="">— Pilih metode —</option>}
               {METODE_BAYAR.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </div>
@@ -81,7 +84,7 @@ export function TerimaPembayaranForm({
       ))}
       {bagian.length < 6 && (
         <button type="button" className="btn-def" style={{ padding: "4px 10px", fontSize: 10.5 }}
-          onClick={() => setBagian((prev) => [...prev, { method: "Transfer", amount: "" }])}>
+          onClick={() => setBagian((prev) => [...prev, { method: "", amount: "" }])}>
           <i className="ti ti-plus" /> Tambah metode (pembayaran campuran)
         </button>
       )}
@@ -114,8 +117,9 @@ export function TerimaPembayaranForm({
         )}
       </div>
 
+      {metodeKosong && <div role="alert" style={{ fontSize: 11, color: "#b91c1c", marginTop: 8 }}>{bagian.length > 1 ? "Pilih metode pembayaran di setiap baris dulu." : "Pilih metode pembayaran dulu."}</div>}
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 11 }}>
-        <SubmitButton className="btn-acc" icon="ti-cash" pendingText="Menyimpan…" disabled={total <= 0}>
+        <SubmitButton className="btn-acc" icon="ti-cash" pendingText="Menyimpan…" disabled={total <= 0 || metodeKosong}>
           Terima pembayaran
         </SubmitButton>
       </div>

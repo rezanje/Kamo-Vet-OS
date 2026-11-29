@@ -50,7 +50,7 @@ vi.mock("@/lib/wa-engine",()=>({kirimStrukWa:vi.fn()}));
 import { bayarRombongan, bayarVisit } from "../../app/(app)/klinik/pembayaran/[visitId]/actions";
 import { bacaRombongan } from "@/lib/rombongan-server";
 import { barisTagihanVisit, bagiPotongan } from "@/lib/tagihan-klinik";
-function form(selected?:string){const f=new FormData();f.set("visitId","visit");f.set("requestKey","request");f.set("items",JSON.stringify([{deskripsi:"Medicine",qty:1,harga:100,satuan:"box",item_id:"item"}]));f.set("edit_reason","Correction");if(selected!==undefined)f.set("salesperson_id",selected);return f;}
+function form(selected?:string){const f=new FormData();f.set("visitId","visit");f.set("requestKey","request");f.set("items",JSON.stringify([{deskripsi:"Medicine",qty:1,harga:100,satuan:"box",item_id:"item"}]));f.set("edit_reason","Correction");f.set("metode_bayar","Tunai");if(selected!==undefined)f.set("salesperson_id",selected);return f;}
 beforeEach(()=>{state.version=null;state.savedSalesperson="groomer";state.stockError=false;state.transportError=false;state.activeReadError=false;state.postReadError=false;state.checkoutError=false;state.lostResponse=false;state.paidExisting=false;state.inpatientOpen=false;state.correctionPending=false;state.shift="open";state.pajakThrow=false;state.periodeError=false;state.failTable="";state.errorTable="";state.tierAfterPoints=-1;state.visitWrites=[];state.existing=false;state.retry=false;state.customer=false;state.balance=100;state.pointWrites=[];state.calls=[];state.wrapper=true;state.wrapperError=null;state.attempted=[];state.wrapped=[];});
 it('binds separate invoice correction to its explicit actual invoice rather than latest stage',async()=>{state.existing=true;const f=form();f.set('target_invoice_id','old-invoice');await bayarVisit(f);expect(state.calls.find(call=>call.name==='clinic_edit_invoice')?.params.p_invoice_id).toBe('old-invoice');});
 describe("DP-first explicit inpatient orchestration (unit only)",()=>{
@@ -202,7 +202,7 @@ describe("U07 parallel reads before posting",()=>{
 });
 
 describe("U07 group payment reads",()=>{
- function groupForm(){const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");return f;}
+ function groupForm(){const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Tunai");return f;}
  beforeEach(()=>{
   state.customer=true;
   vi.mocked(bacaRombongan).mockResolvedValue({customerId:"customer",customerName:"Owner",baris:[{visitId:"pet-a",hewan:"Alpha",invoiceNo:null},{visitId:"pet-b",hewan:"Beta",invoiceNo:null}]} as never);
@@ -241,7 +241,7 @@ describe("Fail closed on returned read errors (consent gate and visit)",()=>{
   vi.mocked(bacaRombongan).mockResolvedValue({customerId:"customer",customerName:"Owner",baris:[{visitId:"pet-a",hewan:"Alpha",invoiceNo:null},{visitId:"pet-b",hewan:"Beta",invoiceNo:null}]} as never);
   vi.mocked(bagiPotongan).mockImplementation(((dasar:number[])=>dasar.map(()=>0)) as never);
   vi.mocked(barisTagihanVisit).mockImplementation((async()=>[{deskripsi:"A",qty:1,harga:100,jenis:"obat",item_id:"item",satuan:"pcs"}]) as never);
-  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");
+  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Tunai");
   await expect(bayarRombongan(f)).rejects.toThrow("Alpha%3A");
   expect(posts()).toEqual([]);expect(state.pointWrites).toEqual([]);
  });
@@ -347,7 +347,7 @@ describe("versi keranjang rawat jalan (dokter menambah item sesudah keranjang di
   vi.mocked(bacaRombongan).mockResolvedValue({customerId:"customer",customerName:"Owner",baris:[{visitId:"pet-a",hewan:"Alpha",invoiceNo:null},{visitId:"pet-b",hewan:"Beta",invoiceNo:null}]} as never);
   vi.mocked(bagiPotongan).mockImplementation(((dasar:number[])=>dasar.map(()=>0)) as never);
   vi.mocked(barisTagihanVisit).mockImplementation((async(_s:unknown,visitId:string)=>{keranjang.order.push(`baris:${visitId}`);return [{deskripsi:`Service ${visitId}`,qty:1,harga:100,jenis:"obat",item_id:"item",satuan:"pcs"}];}) as never);
-  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");
+  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Tunai");
   await expect(bayarRombongan(f)).rejects.toThrow("success=rombongan&lunas=2");
   for(const pet of ["pet-a","pet-b"])expect(keranjang.order.indexOf(`versi:${pet}`)).toBeLessThan(keranjang.order.indexOf(`baris:${pet}`));
   expect(state.wrapped.map(c=>c.params.p_cart_version)).toEqual([`v1:${"5".padStart(32,"c")}`,`v1:${"5".padStart(32,"c")}`]);
@@ -356,7 +356,7 @@ describe("versi keranjang rawat jalan (dokter menambah item sesudah keranjang di
   keranjang.order=[];keranjang.error={code:"57014",message:"timeout"};state.customer=true;
   vi.mocked(bacaRombongan).mockResolvedValue({customerId:"customer",customerName:"Owner",baris:[{visitId:"pet-a",hewan:"Alpha",invoiceNo:null},{visitId:"pet-b",hewan:"Beta",invoiceNo:null}]} as never);
   vi.mocked(barisTagihanVisit).mockImplementation((async()=>[{deskripsi:"A",qty:1,harga:100,jenis:"obat",item_id:"item",satuan:"pcs"}]) as never);
-  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");
+  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Tunai");
   await expect(bayarRombongan(f)).rejects.toThrow("?error=");
   expect(state.calls.filter(c=>c.name.startsWith("clinic_post"))).toEqual([]);expect(state.pointWrites).toEqual([]);
   keranjang.error=null;
@@ -373,7 +373,19 @@ describe("versi keranjang rawat jalan (dokter menambah item sesudah keranjang di
 // metode "Kartu", tetapi RPC posting hanya menerima Tunai/Transfer/Debit/Kredit/QRIS/E-Wallet, jadi
 // database menolak dengan "INVOICE_INVALID: nilai invoice tidak konsisten" padahal angkanya benar.
 describe("metode bayar yang tidak dikenal database ditolak SEBELUM RPC, dengan pesan yang menunjuk metodenya",()=>{
- it.each(["Kartu","kartu","Cash",""])("bayarVisit menolak %j tanpa memanggil RPC apa pun",async(metode)=>{
+ // 29 Nov 2026: tanpa bawaan Tunai — metode kosong / tidak dikirim ditolak dengan "Pilih metode pembayaran dulu".
+ it.each([["",""],["tidak dikirim",null]] as const)("bayarVisit menolak metode %s tanpa memanggil RPC apa pun",async(_,metode)=>{
+  const data=form("groomer");data.set("finalize","1");if(metode===null)data.delete("metode_bayar");else data.set("metode_bayar",metode);
+  const galat=await bayarVisit(data).then(()=>"",e=>decodeURIComponent((e as Error).message));
+  expect(galat).toContain("?error=");expect(galat).toContain("Pilih metode pembayaran dulu");
+  expect(state.attempted).toEqual([]);expect(state.calls).toEqual([]);expect(state.visitWrites).toEqual([]);
+ });
+ it("bayarRombongan tanpa metode ditolak tanpa memanggil RPC",async()=>{
+  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");
+  const galat=await bayarRombongan(f).then(()=>"",e=>decodeURIComponent((e as Error).message));
+  expect(galat).toContain("Pilih metode pembayaran dulu");expect(state.calls).toEqual([]);
+ });
+ it.each(["Kartu","kartu","Cash"])("bayarVisit menolak %j tanpa memanggil RPC apa pun",async(metode)=>{
   const data=form("groomer");data.set("finalize","1");data.set("metode_bayar",metode);
   const galat=await bayarVisit(data).then(()=>"",e=>decodeURIComponent((e as Error).message));
   expect(galat).toContain("?error=");expect(galat).toContain("Metode pembayaran");expect(galat).toContain("Debit");
@@ -388,7 +400,7 @@ describe("metode bayar yang tidak dikenal database ditolak SEBELUM RPC, dengan p
   state.customer=true;
   vi.mocked(bacaRombongan).mockResolvedValue({customerId:"customer",customerName:"Owner",baris:[{visitId:"pet-a",hewan:"Alpha",invoiceNo:null}]} as never);
   vi.mocked(barisTagihanVisit).mockImplementation((async()=>[{deskripsi:"A",qty:1,harga:100,jenis:"obat",item_id:"item",satuan:"pcs"}]) as never);
-  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Kartu");
+  const f=new FormData();f.set("visitId","visit");f.set("requestKey","group");f.set("metode_bayar","Tunai");f.set("metode_bayar","Kartu");
   const galat=await bayarRombongan(f).then(()=>"",e=>decodeURIComponent((e as Error).message));
   expect(galat).toContain("Metode pembayaran");
   expect(state.calls.filter(c=>c.name.startsWith("clinic_post"))).toEqual([]);expect(state.attempted).toEqual([]);

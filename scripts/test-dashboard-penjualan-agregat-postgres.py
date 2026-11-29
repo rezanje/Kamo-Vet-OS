@@ -118,13 +118,13 @@ def data(pg):
         vis.append(f"({q(v)},{q(cab)},{q(uid('c1', n))},{q(uid('d2', n))},'Selesai')")
         inv.append(f"({q(i)},{q(v)},{total},{total},{dp},{q(ca + '+00')}::timestamptz,{q(void and void + '+00')}::timestamptz)")
         for k, amt in enumerate(bayar, 1):
-            pay.append(f"({q(uid('9d', n * 10 + k))},{q(i)},{amt})")
+            pay.append(f"({q(uid('9d', n * 10 + k))},{q(i)},{amt},'Tunai')")
     pg.sql("begin; set local session_replication_role = replica;\n"
            "insert into public.sales(id,branch_id,no_struk,subtotal,total,created_at,voided_at,payment_plan,payments_finalized_at,marketplace_status) values "
            + ",".join(rows) + ";\n"
            "insert into public.visits(id,branch_id,customer_id,pet_id,status) values " + ",".join(vis) + ";\n"
            "insert into public.invoices(id,visit_id,subtotal,total,dp_amount,created_at,voided_at) values " + ",".join(inv) + ";\n"
-           "insert into public.invoice_payments(id,invoice_id,amount) values " + ",".join(pay) + ";\ncommit;")
+           "insert into public.invoice_payments(id,invoice_id,amount,metode) values " + ",".join(pay) + ";\ncommit;")
 
 
 def sesi(uid_, header=None):

@@ -22,7 +22,8 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
 
 }) {
   const router = useRouter();
-  const [parts, setParts] = useState([{ method: accounts.find(a => a.method === "Tunai")?.method ?? accounts[0]?.method ?? "", amount: "" }]);
+  // Tanpa bawaan Tunai: kasir wajib memilih metode sebelum uang diterima (Mas Aldi, 29 Nov 2026; sama dengan kasir petshop).
+  const [parts, setParts] = useState([{ method: "", amount: "" }]);
   const [singleManual, setSingleManual] = useState(false);
   const [creditMode, setCreditMode] = useState(false);
   const [compoundAck,setCompoundAck] = useState(false);
@@ -37,7 +38,11 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
   const typed = parts.some(p => p.amount.trim() !== "" && Number(p.amount) !== 0);
   const blocked = busy || (compoundPending && !compoundAck) || (!creditMode && remaining === 0 && pendingCount === 0 && applyCredit <= 0)
     || (total === 0 && pendingCount === 0 && applyCredit <= 0)
-    || parts.some(p => Number(p.amount) > 0 && !accounts.some(a => a.method === p.method));
+    || parts.some(p => Number(p.amount) > 0 && !accounts.some(a => a.method === p.method))
+    || (parts.length > 1 && parts.some(p => !p.method));
+  // Simpan tanpa uang (bayar nanti) tetap boleh tanpa metode; begitu ada nominal, metode wajib dipilih.
+  const pesanMetode = (parts.length > 1 ? parts.some(p => !p.method) : !parts[0].method && (Number(parts[0].amount) > 0 || remaining > 0))
+    ? <div role="alert" style={{ color: "#b91c1c", fontSize: 12, fontWeight: 600, margin: "6px 0" }}>{parts.length > 1 ? "Pilih metode pembayaran di setiap bagian dulu." : "Pilih metode pembayaran dulu."}</div> : null;
   function change(index: number, patch: Partial<typeof parts[number]>) {
     setConfirmation(null);
     setParts(prev => prev.map((p, i) => i === index ? { ...p, ...patch } : p));
@@ -68,6 +73,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
   const compoundWarning = compoundPending && <label style={{display:"block",background:"#fffbeb",padding:10,marginBottom:10}}><input type="checkbox" aria-label="Konfirmasi racikan belum siap" checked={compoundAck} onChange={e=>setCompoundAck(e.target.checked)}/> Racikan masih menunggu diracik. Saya sudah memastikan penyerahan obat; pembayaran boleh dilanjutkan.</label>;
   const excessWarning = excess > 0 && <div role="alert" style={{ background: "#fff7ed", border: "2px solid #ea580c", borderRadius: 8, padding: 14, fontSize: 19, fontWeight: 800, color: "#9a3412", marginBottom: 12 }}>Lebih {rp(excess)} disimpan sebagai saldo pemilik</div>;
   const accountLabel = (method: string) => {
+    if (!method) return null;
     const account = accounts.find(a => a.method === method);
     return account ? <div style={{fontSize:11, marginTop:6}}><b>{account.name}</b>{account.bank ? ` · ${account.bank}` : ""}{account.number ? ` · ${account.number}` : ""} <small>({account.code})</small></div> : <div role="alert">Rekening belum terbaca</div>;
   };
@@ -88,7 +94,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
         <fieldset disabled={busy || !!confirmation} style={{border:0,padding:0,margin:0,display:"contents"}}>
           <PaymentMethodControls mixed={parts.length > 1} onMixed={mixed => {
             setConfirmation(null); setSingleManual(true);
-            setParts(mixed ? [...displayedParts, {method:availableMethods.find(method => method !== displayedParts[0].method) ?? availableMethods[0] ?? "", amount:""}] : [displayedParts[0]]);
+            setParts(mixed ? [...displayedParts, {method:"", amount:""}] : [displayedParts[0]]);
           }} splitPayments={displayedParts.map(part => ({method:part.method,amount:Number(part.amount)||0}))}
             onSplit={next => {setConfirmation(null);setSingleManual(true);setParts(next.map(part => ({method:part.method,amount:part.amount ? String(part.amount) : ""})));}}
             metode={parts[0].method} onMethod={method => {setSingleManual(false);change(0,{method,amount:method === "Tunai" ? parts[0].amount : ""});}}
@@ -98,6 +104,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
           {bolehTerobos && <details><summary>Pengecualian DP awal</summary><label>Alasan penerobosan DP<input className="fi" name="dp_override_reason" maxLength={500} /></label></details>}
           {remaining === 0 && pendingCount === 0 && <label><input type="checkbox" checked={creditMode} onChange={e => {setConfirmation(null);setCreditMode(e.target.checked);}} /> Tambah saldo pemilik</label>}
         </fieldset>
+        {pesanMetode}
         {excessWarning}
         {error && <div role="alert" style={{color:"#b91c1c",whiteSpace:"pre-line"}}>{error}</div>}
         <PaymentActions print={<PaymentPrintUnavailable />} save={<SubmitButton className="btn-acc" disabled={blocked || !!confirmation} busy={busy} icon="ti-device-floppy" pendingText="Menyimpan…" style={{justifyContent:"center",padding:"9px 0",background:"var(--posb)"}}>Simpan</SubmitButton>}
@@ -120,7 +127,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
                 border: `2px solid ${colors[i]}`, background: part.method === method ? colors[i] : "white", color: part.method === method ? "white" : colors[i] }}>{method}</button>)}
           </div>
           <div style={{ fontSize: 14, marginBottom: 6 }}>
-            {account ? <><b>{account.name}</b>{account.bank ? ` · ${account.bank}` : ""}{account.number ? ` · ${account.number}` : ""} <small>({account.code})</small></> : "Rekening belum terbaca"}
+            {!part.method ? "Pilih metode pembayaran" : account ? <><b>{account.name}</b>{account.bank ? ` · ${account.bank}` : ""}{account.number ? ` · ${account.number}` : ""} <small>({account.code})</small></> : "Rekening belum terbaca"}
           </div>
           <label style={{ fontSize: 13, fontWeight: 700 }}>Jumlah {parts.length > 1 ? index + 1 : ""} (Rp)
             <NumberInput className="fi" type="number" min={0} step={1} aria-label={`Nominal pembayaran ${index + 1}`}
@@ -131,7 +138,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
         </div>;
       })}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-        <button type="button" className="btn-def" disabled={parts.length >= 6 || !accounts.length} onClick={() => setParts(prev => [...prev, { method: accounts.find(a => a.method === "Transfer")?.method ?? accounts[0].method, amount: "" }])}>Tambah metode</button>
+        <button type="button" className="btn-def" disabled={parts.length >= 6 || !accounts.length} onClick={() => setParts(prev => [...prev, { method: "", amount: "" }])}>Tambah metode</button>
         {dpOpsional !== undefined && <button type="button" className="btn-def" disabled={typed || dpOpsional <= 0}
           onClick={() => change(0, { amount: String(dpOpsional) })}>Isi DP 50% sisa total</button>}
       </div>
@@ -142,6 +149,7 @@ export function SimpanBayarForm({ recordId, visitId, requestKey, remaining, pend
         <input type="checkbox" checked={creditMode} onChange={e => setCreditMode(e.target.checked)} /> Tambah saldo pemilik
       </label>}
     </fieldset>
+    {pesanMetode}
     {excessWarning}
     {error && <div role="alert" style={{ color: "#b91c1c", padding: 10, whiteSpace: "pre-line" }}>{error}</div>}
     <button className="btn-acc" type="submit" disabled={blocked || !!confirmation} style={{ fontSize: 19, fontWeight: 800, padding: "14px 22px" }}>

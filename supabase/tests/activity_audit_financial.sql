@@ -67,7 +67,7 @@ insert into payment_orders(id,no_pp,supplier_id,total,catatan) values(md5('af-pa
 insert into payment_order_items(id,order_id,invoice_id,jumlah) values(md5('af-payment_order_items')::uuid,md5('af-payment_orders')::uuid,md5('af-pi-a')::uuid,100);
 insert into purchase_returns(id,no_retur,po_id,total,keterangan) values(md5('af-purchase_returns')::uuid,'AF-PR',md5('af-po-a')::uuid,100,'PRIVATE NOTE');
 insert into purchase_return_items(id,return_id,nama,qty,harga) values(md5('af-purchase_return_items')::uuid,md5('af-purchase_returns')::uuid,'PRIVATE LINE',1,100);
-insert into invoice_payments(id,invoice_id,amount,catatan,request_key,request_hash) values(md5('af-invoice_payments')::uuid,md5('af-invoice-a')::uuid,10,'PRIVATE MEDICAL NOTE','PRIVATE REQUEST','PRIVATE HASH');
+insert into invoice_payments(id,invoice_id,amount,metode,catatan,request_key,request_hash) values(md5('af-invoice_payments')::uuid,md5('af-invoice-a')::uuid,10,'Tunai','PRIVATE MEDICAL NOTE','PRIVATE REQUEST','PRIVATE HASH');
 insert into journal_lines(id,entry_id,account_id,debit,credit) select md5('af-journal_lines')::uuid,md5('af-journal-a')::uuid,id,100,0 from coa_accounts where code='1198';
 -- The target protects automatic periods through its existing reset month.
 -- Choose a permissible synthetic source period; do not loosen that guard.

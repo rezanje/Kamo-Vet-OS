@@ -42,7 +42,7 @@ it("restores group payment method, points and RPC key only for that exact visit 
  const render=async(contextKey="owner:visit-a,visit-b")=>{await act(async()=>root.render(<DraftUserProvider userId="user-a"><LunasiRombonganForm contextKey={contextKey} visitId="visit-a" requestKey="new-server-key" jumlahPasien={2} total={1000} tertahan={[]} bekal={{vouchers:[],hariIni:"2026-10-07",customerId:"owner",categoryId:null,poinSaldo:1000,promos:[],aturanDiskon:[],infoBarang:{},golonganPersen:0,rupiahPerPoin:1}}/></DraftUserProvider>));};
  await render();await act(async()=>Array.from(container.querySelectorAll("button")).find(b=>b.textContent?.includes("Transfer"))!.click());
  await remount();await render();expect(container.querySelector<HTMLInputElement>('input[name="metode_bayar"]')!.value).toBe("Transfer");expect(container.querySelector<HTMLInputElement>('input[name="requestKey"]')!.value).toBe("new-server-key");
- await remount();await render("owner:visit-a,visit-c");expect(container.querySelector<HTMLInputElement>('input[name="metode_bayar"]')!.value).toBe("Tunai");
+ await remount();await render("owner:visit-a,visit-c");expect(container.querySelector<HTMLInputElement>('input[name="metode_bayar"]')!.value).toBe("");/* 29 Nov 2026: tanpa bawaan Tunai */
 });
 
 it("restores registration pets, active tab and human owner fields without photo bytes",async()=>{

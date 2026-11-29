@@ -45,7 +45,8 @@ export function TambahPengeluaran({ userId, today, shiftId }: { userId: string; 
                   </div>
                   <div>
                     <label className="flab">Metode</label>
-                    <select className="fi" name="metode_bayar" defaultValue="Tunai">
+                    <select className="fi" name="metode_bayar" defaultValue="" required>
+                      <option value="" disabled>— Pilih metode —</option>
                       <option>Tunai</option><option>Transfer</option><option>Debit</option><option>QRIS</option>
                     </select>
                   </div>
