@@ -80,6 +80,7 @@ beforeEach(() => {
     visit("a003", "Selesai", "2026-11-28T04:00:00Z", "Bubu Kecil", "Rina", "0899"),
     // Kemarin, belum dibayar (ikut "belum selesai dari hari sebelumnya").
     visit("b007", "Pembayaran", "2026-11-27T05:00:00Z", "Bubu Lama", "Joko", "0813"),
+    visit("b008", "Menunggu", "2026-11-27T06:00:00Z", "Kiko", "Budi", "0877"),
     // Bulan lalu, sudah selesai: hanya ketemu lewat "semua tanggal".
     visit("c009", "Selesai", "2026-10-03T05:00:00Z", "Bubu Oktober", "Andi Saputra", "0812-3456-7890"),
     // Cabang lain: tidak pernah tampil.
@@ -103,11 +104,15 @@ it("searches within the chosen date, branch and status tab, including unfinished
   const html = await render({ q: "bubu" }); // tab default Aktif = belum Selesai
   expect(html).toContain('href="/klinik/antrian/a001"');
   expect(html).toContain('href="/klinik/antrian/b007"'); // kemarin, belum dibayar
+  expect(html).not.toContain('href="/klinik/antrian/b008"'); // kemarin, belum selesai, tapi tidak cocok
   expect(html).not.toContain('href="/klinik/antrian/a003"'); // Selesai, bukan tab Aktif
   expect(html).not.toContain('href="/klinik/antrian/a002"'); // tidak cocok
   expect(html).not.toContain('href="/klinik/antrian/c009"'); // tanggal lain
   expect(html).not.toContain('href="/klinik/antrian/x001"'); // cabang lain
   expect(html).toContain("2 kunjungan cocok dengan");
+  // Tab Aktif menyembunyikan kunjungan Selesai: layar menawarkan tab Semua Antrian dengan kata kunci yang sama.
+  expect(html).toContain("Tab ini tidak memuat kunjungan yang sudah Selesai");
+  expect(html).toContain('href="/klinik/antrian?filter=semua&amp;tanggal=2026-11-28&amp;cabang=&amp;q=bubu"');
   // Baris hari ini dan baris sisa sama-sama dibaca dengan saringan pencarian dan cabang aktif.
   expect(searchCalls()).toHaveLength(2);
   for (const c of searchCalls()) expect(c.ops).toContainEqual(["in", ["branch_id", ["branch-a"]]]);
@@ -136,6 +141,7 @@ it("searches all dates newest first, capped at 100, still inside the branch and 
   expect(html).not.toContain('href="/klinik/antrian/x001"');
   expect(html.indexOf("/klinik/antrian/a003")).toBeLessThan(html.indexOf("/klinik/antrian/c009"));
   expect(html).toContain("di semua tanggal (terbaru dulu)");
+  expect(html).not.toContain("Tab ini tidak memuat kunjungan yang sudah Selesai");
   expect(html).toContain("3 Okt"); // baris tanggal lain membawa tanggalnya
   expect(html).not.toContain("BELUM SELESAI DARI HARI SEBELUMNYA");
   expect(html).toMatch(/name="semua_tanggal" checked=""/);

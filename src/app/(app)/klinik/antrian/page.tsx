@@ -677,6 +677,10 @@ export default async function AntrianPage({
               {` · cabang ${branchLabel}.`}
               {cariTerpotong && ` Menampilkan ${BATAS_CARI_SEMUA_TANGGAL} kunjungan terbaru; perjelas kata kunci bila pasien belum terlihat.`}
               {!tabArsip && !cariSemuaTanggal && " Centang \u201CCari di semua tanggal\u201D untuk mencari di tanggal lain."}
+              {!tabArsip && filter !== "semua" && filter !== "selesai" && <>
+                {" "}Tab ini tidak memuat kunjungan yang sudah Selesai;{" "}
+                <Link href={tautan({ filter: "semua" })} style={{ color: "var(--posb)", fontWeight: 700 }}>cari di Semua Antrian</Link>.
+              </>}
             </div>
           )}
 
