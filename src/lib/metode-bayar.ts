@@ -45,6 +45,7 @@ export function pulihkanMetodeDraf(metode: unknown, bayar: unknown): {
 
 /** Pesan kasir bila metode bayar tidak dikenal; dipakai server action SEBELUM RPC uang apa pun. */
 export function pesanMetodeBayarTidakSah(nilai: unknown): string {
+  if (typeof nilai !== "string" || !nilai.trim()) return "Pilih metode pembayaran dulu. Belum ada yang tersimpan.";
   const dikirim = typeof nilai === "string" && nilai.trim() ? `"${nilai.trim().slice(0, 30)}" ` : "";
   return `Metode pembayaran ${dikirim}tidak dikenal. Pilih ulang salah satu: ${METODE_BAYAR.map(option => option.m).join(", ")}. Belum ada yang tersimpan.`;
 }

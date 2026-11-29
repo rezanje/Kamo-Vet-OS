@@ -34,7 +34,8 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
   promoTotal?: number;
 }) {
   const [submissionKey,setSubmissionKey] = useState(requestKey);
-  const [metode, setMetode] = useState("Tunai");
+  // Tanpa bawaan Tunai: kasir wajib memilih (Mas Aldi, 29 Nov 2026; sama dengan kasir petshop).
+  const [metode, setMetode] = useState("");
   const [bayar, setBayar] = useState(0);
   const [voucher, setVoucher] = useState("");
   const [poinPakai, setPoinPakai] = useState(0);
@@ -72,7 +73,7 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
 
   return (
     <PreservedForm action={bayarRombongan} style={{ marginTop: 10, paddingTop: 10, borderTop: ".5px solid #bfdbfe" }}>
-      <LocalTransactionDraft scope={`clinic-group-payment:${visitId}:${contextKey}`} state={{snapshot:{metode,bayar,voucher,poinPakai,submissionKey},restore:s=>{if(!METODE_BAYAR.some(m=>m.m===s.metode)||typeof s.bayar!=="number"||!Number.isFinite(s.bayar)||typeof s.voucher!=="string"||typeof s.poinPakai!=="number"||!Number.isFinite(s.poinPakai)||typeof s.submissionKey!=="string"||!s.submissionKey)return false;setMetode(String(s.metode));setBayar(s.bayar);setVoucher(s.voucher);setPoinPakai(s.poinPakai);setSubmissionKey(s.submissionKey);return true;},reset:()=>{setMetode("Tunai");setBayar(0);setVoucher("");setPoinPakai(0);setSubmissionKey(crypto.randomUUID());}}}/>
+      <LocalTransactionDraft scope={`clinic-group-payment:${visitId}:${contextKey}`} state={{snapshot:{metode,bayar,voucher,poinPakai,submissionKey},restore:s=>{if((s.metode!==""&&!METODE_BAYAR.some(m=>m.m===s.metode))||typeof s.bayar!=="number"||!Number.isFinite(s.bayar)||typeof s.voucher!=="string"||typeof s.poinPakai!=="number"||!Number.isFinite(s.poinPakai)||typeof s.submissionKey!=="string"||!s.submissionKey)return false;setMetode(String(s.metode));setBayar(s.bayar);setVoucher(s.voucher);setPoinPakai(s.poinPakai);setSubmissionKey(s.submissionKey);return true;},reset:()=>{setMetode("");setBayar(0);setVoucher("");setPoinPakai(0);setSubmissionKey(crypto.randomUUID());}}}/>
       <input type="hidden" name="visitId" value={visitId} />
       <input type="hidden" name="requestKey" value={submissionKey} />
       <input type="hidden" name="metode_bayar" value={metode} />
@@ -165,7 +166,8 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
       )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-        <SubmitButton className="kpos-bayar" icon="ti-circle-check" pendingText="Memproses…"
+        {!metode && <span role="alert" style={{ fontSize: 11, color: "#b91c1c", fontWeight: 600 }}>Pilih metode pembayaran dulu.</span>}
+        <SubmitButton className="kpos-bayar" icon="ti-circle-check" pendingText="Memproses…" disabled={!metode}
           style={{ background: "#16a34a", padding: "9px 18px" }}>
           Bayar &amp; Selesai {rp(tagihan)}
         </SubmitButton>

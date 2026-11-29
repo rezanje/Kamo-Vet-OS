@@ -101,12 +101,29 @@ describe("Terima pembayaran", () => {
   const isi = async (index: number, value: string) => act(async () => {
     setNilai(host.querySelectorAll<HTMLInputElement>('input[type="number"]')[index], value);
   });
+  const pilih = async (index: number, method: string) => act(async () => {
+    setNilai(host.querySelector<HTMLSelectElement>(`#metode-${index}`)!, method);
+  });
+  const tombolTerima = () => [...host.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].find(b => b.textContent?.includes("Terima pembayaran"))!;
 
   it("mulai dari satu metode dan hanya mengirim bagian bernominal", async () => {
     await render();
     expect(JSON.parse(nilai("parts"))).toEqual([]);
     await isi(0, "120000");
+    await pilih(0, "Tunai");
     expect(JSON.parse(nilai("parts"))).toEqual([{ method: "Tunai", amount: 120_000 }]);
+  });
+
+  // 29 Nov 2026 (Mas Aldi): tanpa bawaan Tunai — metode kosong sampai dipilih, tombol terima mati sampai itu.
+  it("metode mulai kosong; terima pembayaran baru aktif setelah metode dipilih", async () => {
+    await render();
+    expect(host.querySelector<HTMLSelectElement>("#metode-0")!.value).toBe("");
+    await isi(0, "120000");
+    expect(tombolTerima().disabled).toBe(true);
+    expect(host.textContent).toContain("Pilih metode pembayaran dulu.");
+    await pilih(0, "QRIS");
+    expect(tombolTerima().disabled).toBe(false);
+    expect(host.textContent).not.toContain("Pilih metode pembayaran dulu.");
   });
 
   it("saran 50% sisa gabungan hanya mengisi draft dan tetap bisa diedit, bukan menerima uang", async () => {
@@ -116,6 +133,7 @@ describe("Terima pembayaran", () => {
     expect(button).not.toBeNull();
     expect(button.type).toBe("button");
     await act(async () => button.click());
+    await pilih(0, "Tunai");
     expect(JSON.parse(nilai("parts"))).toEqual([{ method: "Tunai", amount: 500_000 }]);
     expect(terimaPembayaran).not.toHaveBeenCalled();
     await isi(0, "450000");
@@ -145,6 +163,7 @@ describe("Terima pembayaran", () => {
         .forEach((b) => { if (b.textContent?.includes("Tambah metode")) b.click(); });
     });
     await isi(1, "130000");
+    await pilih(0, "Tunai"); await pilih(1, "Transfer");
     expect(JSON.parse(nilai("parts"))).toEqual([
       { method: "Tunai", amount: 120_000 }, { method: "Transfer", amount: 130_000 },
     ]);
@@ -152,6 +171,7 @@ describe("Terima pembayaran", () => {
 
   it("pratinjau alokasi memakai aturan tahap tertua lebih dulu dan menyebut sisanya jadi uang muka", async () => {
     await render();
+    await pilih(0, "Tunai");
     await isi(0, "250000");
     expect(host.textContent).toContain("INV-1 ← Tunai Rp 100.000");
     expect(host.textContent).toContain("INV-2 ← Tunai Rp 100.000");
@@ -160,6 +180,7 @@ describe("Terima pembayaran", () => {
 
   it("kasir bisa mendahulukan tagihan tertentu", async () => {
     await render();
+    await pilih(0, "Tunai");
     await isi(0, "100000");
     await act(async () => setNilai(host.querySelector<HTMLSelectElement>("#tagihan-dipilih")!, "inv-2"));
     expect(nilai("invoice_id")).toBe("inv-2");

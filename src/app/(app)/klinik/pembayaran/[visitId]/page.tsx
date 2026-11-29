@@ -721,7 +721,7 @@ export default async function PembayaranPage({
           initialDpAmount={Number(invoice.dp_amount)}
           initialCreditAmount={creditAmount}
           initialDpDate={invoice.dp_date}
-          initialMetode={invoice.metode_bayar ?? "Tunai"}
+          initialMetode={invoice.metode_bayar ?? ""}
           sealedSalespersonName={sealedSalespersonName}
           cashierName={cashier.name}
           serviceStaff={serviceStaff}

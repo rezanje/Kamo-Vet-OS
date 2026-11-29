@@ -29,8 +29,13 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
-const render = async (racikanPending: boolean) =>
-  act(async () => root.render(React.createElement(PembayaranForm, { ...props, racikanPending })));
+// 29 Nov 2026 (Mas Aldi): metode bayar tidak lagi otomatis Tunai — kasir memilihnya dulu.
+const pilihMetode = async (metode = "Tunai") =>
+  act(async () => container.querySelector<HTMLButtonElement>(`button[data-payment-method="${metode}"]`)!.click());
+const render = async (racikanPending: boolean, metode: string | null = "Tunai") => {
+  await act(async () => root.render(React.createElement(PembayaranForm, { ...props, racikanPending })));
+  if (metode) await pilihMetode(metode);
+};
 const simpan = async () => {
   const button = [...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]')]
     .find(candidate => candidate.textContent?.includes("Simpan"))!;
@@ -71,4 +76,18 @@ it("cancelling the warning keeps the bill unposted and the form intact", async (
   expect(m.save).not.toHaveBeenCalled();
   expect(dialog()).toBeNull();
   expect(container.querySelector<HTMLInputElement>('[name="items"]')!.value).toContain("Jasa fiktif");
+});
+
+it("starts without a payment method: Simpan and Bayar stay locked with a message until one is picked", async () => {
+  await render(false, null);
+  const submits = () => [...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].filter(b => /Simpan|Bayar/.test(b.textContent ?? ""));
+  expect(container.querySelectorAll('button[data-payment-method][aria-pressed="true"]')).toHaveLength(0);
+  expect(container.querySelector<HTMLInputElement>('input[name="metode_bayar"]')!.value).toBe("");
+  expect(submits().length).toBeGreaterThan(0);
+  expect(submits().every(b => b.disabled)).toBe(true);
+  expect(container.textContent).toContain("Pilih metode pembayaran dulu.");
+  await pilihMetode("QRIS");
+  expect(container.querySelector<HTMLInputElement>('input[name="metode_bayar"]')!.value).toBe("QRIS");
+  expect(submits().some(b => !b.disabled)).toBe(true);
+  expect(container.textContent).not.toContain("Pilih metode pembayaran dulu.");
 });

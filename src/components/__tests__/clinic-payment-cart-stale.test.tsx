@@ -45,6 +45,8 @@ it('sesudah dokter menambah item: draf lama diblokir, Muat tagihan terbaru memba
  expect(container.textContent).not.toContain('tagihan sumber berubah');
  expect(names()).toEqual(expect.arrayContaining(['Jasa periksa','Obat susulan dokter']));
  expect(hidden('source_version')).toBe(V2);
+ // 29 Nov 2026: metode bayar tidak otomatis Tunai; tombol aktif setelah kasir memilih metode.
+ await act(async()=>container.querySelector<HTMLButtonElement>('button[data-payment-method="Tunai"]')!.click());
  expect(submits().some(b=>!b.disabled)).toBe(true);
 });
 it('mode koreksi tagihan terbit tidak mengirim versi keranjang',async()=>{

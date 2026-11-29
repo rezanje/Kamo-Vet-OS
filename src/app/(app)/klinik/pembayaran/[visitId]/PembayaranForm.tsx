@@ -419,7 +419,10 @@ function ServicePerformersBulk({rows,setRows,staff,locked}:{rows:Line[];setRows:
 
 const TANPA_IZIN_DISKON = "Diskon manual hanya bisa diberikan Owner/Admin";
 
-export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverError = null, patient, initialObat, initialJasa, masterObat = [], masterJasa = [], bekal, catatanResep, ppnRate = 0, initialDiscount = 0, initialDpAmount = 0, initialCreditAmount = 0, initialDpDate = null, initialMetode = "Tunai", editMode = false, initialSalespersonId = "", serviceStaff = [], visitDoctorId = null, groomingDoctorRequired = false, groomingApplies = true, cashierName = "Akun kasir", sealedSalespersonName = "Tanpa penjual", manualUnitsEnabled = false, demoPolicy = null, demoStaff = [], draftUserId = "", sourceVersion = "", draftScope = `payment:${visitId}:new`, packages = NO_PACKAGES, racikanPending = false, minDpPercent = 0, bolehTerobosDp = false, allowDpAdmission = false, initialDpAdmission = false, performersInCorrection = false, bolehDiskon = true }: {
+/** Pembayaran campuran dimulai tanpa metode: kasir memilih sendiri tiap bagian. */
+const SPLIT_KOSONG: SplitPaymentDraft[] = [{ method: "", amount: 0 }, { method: "", amount: 0 }];
+
+export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverError = null, patient, initialObat, initialJasa, masterObat = [], masterJasa = [], bekal, catatanResep, ppnRate = 0, initialDiscount = 0, initialDpAmount = 0, initialCreditAmount = 0, initialDpDate = null, initialMetode = "", editMode = false, initialSalespersonId = "", serviceStaff = [], visitDoctorId = null, groomingDoctorRequired = false, groomingApplies = true, cashierName = "Akun kasir", sealedSalespersonName = "Tanpa penjual", manualUnitsEnabled = false, demoPolicy = null, demoStaff = [], draftUserId = "", sourceVersion = "", draftScope = `payment:${visitId}:new`, packages = NO_PACKAGES, racikanPending = false, minDpPercent = 0, bolehTerobosDp = false, allowDpAdmission = false, initialDpAdmission = false, performersInCorrection = false, bolehDiskon = true }: {
   visitId: string; requestKey: string; patient: Patient; initialObat: Line[]; initialJasa: Line[]; catatanResep: string | null;
   targetInvoiceId?: string;
   /** Pesan galat server (?error=) dari penyimpanan sebelumnya; baris yang disebut aturan di bawah HPP diberi tanda. */
@@ -558,7 +561,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   const [demoEmployees, setDemoEmployees] = useState(demoStaff.map(person => person.id));
   const [dpOverrideReason, setDpOverrideReason] = useState("");
   const [mixed, setMixed] = useState(false);
-  const [splitPayments, setSplitPayments] = useState<SplitPaymentDraft[]>([{ method: "Tunai", amount: 0 }, { method: "Transfer", amount: 0 }]);
+  const [splitPayments, setSplitPayments] = useState<SplitPaymentDraft[]>(SPLIT_KOSONG);
 
   const barisSemua = [...obat, ...jasa].filter((r) => r.deskripsi.trim() && r.qty > 0);
   // Diskon per baris dipotong lebih dulu; promo/voucher/golongan menghitung dari
@@ -636,7 +639,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   // berlaku di sana: kalau ikut terbawa, form mengirim status "Lunas" untuk tagihan
   // yang tersimpan belum lunas dan aksinya menolak koreksi tersebut.
   const [bayarManual, setBayarManual] = useState(false);
-  const bayar = !editMode && metode !== "Tunai" && !bayarManual ? sisa : bayarKetik;
+  const bayar = !editMode && !!metode && metode !== "Tunai" && !bayarManual ? sisa : bayarKetik;
   const [kurangBayar, setKurangBayar] = useState<string | null>(null);
   // Racikan belum siap tidak menolak pembayaran; kasir hanya diminta mengkonfirmasi sekali.
   const [konfirmasiRacikan, setKonfirmasiRacikan] = useState<FormData | null>(null);
@@ -645,6 +648,8 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   const totalDiterima = dpPaid + initialCreditAmount + (mixed ? splitAmount + customerFee : bayar);
   const kembalian = mixed ? 0 : Math.max(0, bayar - sisa);
   let splitError: string | null = null;
+  // Metode bayar wajib dipilih kasir, tidak ada bawaan Tunai (Mas Aldi, 29 Nov 2026; sama dengan kasir petshop).
+  const metodeBelumDipilih = !editMode && (mixed ? splitPayments.some(part => !part.method) : !metode);
   if (mixed) {
     try { validateSplitPaymentTotal(splitPayments, baseTotal); }
     catch (error) { splitError = error instanceof Error ? error.message : "Periksa rincian pembayaran."; }
@@ -687,7 +692,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
       setDemoPolicyId(typeof value.demoPolicyId === "string" ? value.demoPolicyId : demoPolicy?.id ?? "");
       setDemoEmployees(Array.isArray(value.demoEmployees) ? value.demoEmployees.filter(id => demoStaff.some(person => person.id === id)) : demoStaff.map(person => person.id));
       setMixed(!editMode && value.mixed === true);
-      setSplitPayments(Array.isArray(value.splitPayments) ? value.splitPayments : [{ method: "Tunai", amount: 0 }, { method: "Transfer", amount: 0 }]);
+      setSplitPayments(Array.isArray(value.splitPayments) ? value.splitPayments : SPLIT_KOSONG);
     },
   });
 
@@ -836,6 +841,9 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
             onMethod={method => { setMetode(method); setPesanMetodeDraf(null); setBayarManual(false); if (method !== "Tunai") setBayar(0); }}
             bayar={bayar} onAmount={amount => { setBayarManual(true); setBayar(amount); }} bayarManual={bayarManual} editMode={editMode} splitError={splitError} kembalian={kembalian} />
 
+          {metodeBelumDipilih && <div className="p2ban" role="alert" style={{ marginBottom: 8 }}>
+            <i className="ti ti-alert-circle" /> {mixed ? "Pilih metode pembayaran di setiap bagian dulu." : "Pilih metode pembayaran dulu."}
+          </div>}
           {kurangDp > 0 && (
             <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e", marginBottom: 8 }}>
               <i className="ti ti-alert-triangle" /> {pesanDpMinimal(total, totalDiterima, minDpPercent)}
@@ -868,8 +876,8 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
             ) : (
               <PaymentPrintUnavailable />
             )} save={
-            <SubmitButton className="btn-acc" name="finalize" value="0" disabled={sourceChanged || !!splitError || !!demoError || (demoEnabled && !mixed && bayar < total)} busy={leaving} icon="ti-device-floppy" pendingText="Menyimpan…" style={{ justifyContent: "center", padding: "9px 0", background: "var(--posb)" }}>{demoEnabled ? "Simpan lunas DEMO" : "Simpan"}</SubmitButton>
-            } finish={!editMode && <SubmitButton className="kpos-bayar" name="finalize" value="1" disabled={admitAfterDp || sourceChanged || !!splitError || !!demoError || (demoEnabled && !mixed && bayar < total)} busy={leaving} icon="ti-circle-check" pendingText="Memproses…" style={{ background: "#16a34a" }}>Bayar &amp; Selesai</SubmitButton>}
+            <SubmitButton className="btn-acc" name="finalize" value="0" disabled={metodeBelumDipilih || sourceChanged || !!splitError || !!demoError || (demoEnabled && !mixed && bayar < total)} busy={leaving} icon="ti-device-floppy" pendingText="Menyimpan…" style={{ justifyContent: "center", padding: "9px 0", background: "var(--posb)" }}>{demoEnabled ? "Simpan lunas DEMO" : "Simpan"}</SubmitButton>
+            } finish={!editMode && <SubmitButton className="kpos-bayar" name="finalize" value="1" disabled={metodeBelumDipilih || admitAfterDp || sourceChanged || !!splitError || !!demoError || (demoEnabled && !mixed && bayar < total)} busy={leaving} icon="ti-circle-check" pendingText="Memproses…" style={{ background: "#16a34a" }}>Bayar &amp; Selesai</SubmitButton>}
           />
         </>} />
     </form>

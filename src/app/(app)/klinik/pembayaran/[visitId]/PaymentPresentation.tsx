@@ -132,6 +132,7 @@ export function PaymentMethodControls({ mixed, onMixed, splitPayments, onSplit, 
               {splitPayments.map((part, index) => <div key={index} style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <select className="fi" aria-label={`Metode pembayaran ${index + 1}`} value={part.method}
                   onChange={event => onSplit(splitPayments.map((row, i) => i === index ? { ...row, method: event.target.value } : row))}>
+                  {!part.method && <option value="">— Pilih metode —</option>}
                   {splitMethods.map(method => <option key={method}>{method}</option>)}
                 </select>
                 <NumberInput className="fi" type="number" min={1} step={1} aria-label={`Nominal pembayaran ${index + 1}`} value={part.amount || ""}
@@ -141,7 +142,7 @@ export function PaymentMethodControls({ mixed, onMixed, splitPayments, onSplit, 
                 {accountLabel?.(part.method)}
               </div>)}
               <button className="btn-def" type="button" disabled={splitPayments.length >= 6}
-                onClick={() => onSplit([...splitPayments, { method: splitMethods[0] ?? "", amount: 0 }])}>Tambah metode pembayaran</button>
+                onClick={() => onSplit([...splitPayments, { method: "", amount: 0 }])}>Tambah metode pembayaran</button>
               <div style={{ fontSize: 11 }}>{splitCaption} · total bagian {rp(splitAmount)}</div>
               {splitError && <div role="alert" style={{ color: "#b91c1c", fontSize: 11 }}>{splitError}</div>}
             </div> :
@@ -171,7 +172,7 @@ export function PaymentMethodControls({ mixed, onMixed, splitPayments, onSplit, 
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
               <span style={{ fontSize: 11.5, color: "var(--tm)" }}>Jumlah Bayar</span>
               <NumberInput className="fi" type="number" min={0} step={1} disabled={editMode} value={bayar || ""} aria-label={amountLabel} onChange={(e) => onAmount(Number(e.target.value))} style={{ width: 130, textAlign: "right" }} />
-              {metode !== "Tunai" && !bayarManual && !editMode && <span style={{ fontSize: 10, color: "var(--tm)" }}>otomatis = sisa tagihan</span>}
+              {!!metode && metode !== "Tunai" && !bayarManual && !editMode && <span style={{ fontSize: 10, color: "var(--tm)" }}>otomatis = sisa tagihan</span>}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
               <span style={{ fontWeight: 600, color: "#15803d" }}>{excessLabel}</span>

@@ -38,7 +38,7 @@ vi.mock("@/lib/poin-klinik",async()=>await import("../poin-klinik"));
 vi.mock("@/lib/customer-tier",()=>({recomputeCustomerTier:vi.fn()}));
 vi.mock("@/lib/wa-engine",()=>({kirimStrukWa:vi.fn()}));
 import { bayarVisit } from "../../app/(app)/klinik/pembayaran/[visitId]/actions";
-function form(selected?:string){const f=new FormData();f.set("visitId","visit");f.set("requestKey","request");f.set("items",JSON.stringify([{deskripsi:"Medicine",qty:1,harga:100,satuan:"box",item_id:"item"}]));f.set("edit_reason","Correction");if(selected!==undefined)f.set("salesperson_id",selected);return f;}
+function form(selected?:string){const f=new FormData();f.set("visitId","visit");f.set("requestKey","request");f.set("items",JSON.stringify([{deskripsi:"Medicine",qty:1,harga:100,satuan:"box",item_id:"item"}]));f.set("edit_reason","Correction");f.set("metode_bayar","Tunai");if(selected!==undefined)f.set("salesperson_id",selected);return f;}
 beforeEach(()=>{state.version=null;state.savedSalesperson="groomer";state.defaultEligible=true;state.promos=[];state.categoryPercent=0;state.stockError=false;state.transportError=false;state.activeReadError=false;state.postReadError=false;state.checkoutError=false;state.lostResponse=false;state.paidExisting=false;state.inpatientOpen=false;state.correctionPending=false;state.visitWrites=[];state.existing=false;state.retry=false;state.customer=false;state.balance=100;state.pointWrites=[];state.calls=[];});
 
 it('carries independent performer IDs and existing case attribution through one posting call, ignoring submitted names and header employee',async()=>{

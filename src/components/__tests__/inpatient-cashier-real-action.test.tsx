@@ -23,6 +23,7 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
 const render=async(value=data)=>act(async()=>root.render(<InpatientCashier data={value} patient={patient} visitId="visit" recordId="stay" requestKey="stable-request" masterObat={[]} masterJasa={[{id:"sku",code:"F",name:"Jasa Fiktif",unit:"pcs",harga:150000}]} ppnRate={10} minDpPercent={50} bolehTerobos={false}/>));
 async function input(label:string,value:string){await act(async()=>{const el=host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(el,value);el.dispatchEvent(new Event("input",{bubbles:true}));});}
 async function click(label:string){await act(async()=>{const el=[...host.querySelectorAll<HTMLButtonElement>("button")].find(button=>button.getAttribute("aria-label")===label||button.textContent?.trim()===label)!;el.click();});}
+// 29 Nov 2026 (Mas Aldi): metode bayar tidak lagi otomatis Tunai; tes memilih metode secara eksplisit.
 async function submit(){await act(async()=>{host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));});}
 const saved={data:{status:"SAVED",visit_id:"visit",record_id:"stay",invoice_id:"exact-new-invoice",receipt_id:"exact-receipt"},error:null};
 it("edited pending cart reaches the REAL existing atomic server action with exact snapshot, reason, split methods and sealed original performer",async()=>{
@@ -30,8 +31,9 @@ it("edited pending cart reaches the REAL existing atomic server action with exac
   expect(host.textContent).toContain("Biaya tahap baru (belum terbit)Rp 330.000");
   expect(host.textContent).toContain("Sisa yang Harus DibayarRp 500.000");
   expect(host.textContent).toContain("DP lanjutan opsional: Rp 250.000");
-  await input("Alasan revisi keranjang","Koreksi jumlah fiktif");await input("Jumlah Bayar","100000");
+  await input("Alasan revisi keranjang","Koreksi jumlah fiktif");await click("Tunai");await input("Jumlah Bayar","100000");
   await act(async()=>host.querySelector<HTMLInputElement>('[type="checkbox"]')!.click());
+  await act(async()=>{const el=host.querySelector<HTMLSelectElement>('[aria-label="Metode pembayaran 2"]')!;expect(el.value).toBe("");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")!.set!.call(el,"Transfer");el.dispatchEvent(new Event("change",{bubbles:true}));});
   await input("Nominal pembayaran 2","400000");
   boundary.rpc.mockResolvedValue(saved);await submit();
   expect(boundary.rpc).toHaveBeenCalledTimes(1);
@@ -40,16 +42,16 @@ it("edited pending cart reaches the REAL existing atomic server action with exac
   expect(boundary.refresh).toHaveBeenCalledTimes(1);
 });
 it("uses outpatient noncash autofill, actual destination and current edited balance, without subtracting old DP or credit twice",async()=>{
-  await render();await input("Jumlah Bayar","30000");await click("Transfer");
+  await render();await click("Tunai");await input("Jumlah Bayar","30000");await click("Transfer");
   expect(host.querySelector<HTMLInputElement>('[aria-label="Jumlah Bayar"]')!.value).toBe("335000");
   expect(host.textContent).toContain("Bank A Fiktif");expect(host.textContent).toContain("000111");
   await input("Jumlah Jasa Fiktif","2");expect(host.querySelector<HTMLInputElement>('[aria-label="Jumlah Bayar"]')!.value).toBe("500000");
-  await input("Jumlah Bayar","80000");await click("Debit");expect(host.querySelector<HTMLInputElement>('[aria-label="Jumlah Bayar"]')!.value).toBe("500000");
+  await click("Tunai");await input("Jumlah Bayar","80000");await click("Debit");expect(host.querySelector<HTMLInputElement>('[aria-label="Jumlah Bayar"]')!.value).toBe("500000");
   expect(host.textContent).toContain("Bank B Fiktif");expect(host.textContent).toContain("000222");expect(host.querySelector('[data-payment-method="Kartu"]')).toBeNull();
   boundary.rpc.mockResolvedValue(saved);await submit();expect(boundary.rpc.mock.calls[0][1].p_parts).toEqual([{method:"Debit",amount:500000}]);
 });
 it("retries the exact receipt snapshot only after a fresh explicit owner-credit token, never as change/refund",async()=>{
-  await render();await input("Jumlah Bayar","400000");
+  await render();await click("Tunai");await input("Jumlah Bayar","400000");
   const quote={...data.quote,token:"fresh-token",amount:400000,excess:65000};
   boundary.rpc.mockResolvedValueOnce({data:{status:"OVERPAYMENT_CONFIRM_REQUIRED",quote},error:null}).mockResolvedValueOnce(saved);
   await submit();expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Lebih Rp 65.000 disimpan sebagai saldo pemilik");
@@ -59,7 +61,7 @@ it("retries the exact receipt snapshot only after a fresh explicit owner-credit 
   expect(boundary.push).toHaveBeenCalledTimes(1);expect(host.textContent).not.toContain("Kembalian");
 });
 it("cancelling and changing a method cannot reuse the prior owner-credit acknowledgment",async()=>{
-  await render();await input("Jumlah Bayar","400000");boundary.rpc.mockResolvedValue({data:{status:"OVERPAYMENT_CONFIRM_REQUIRED",quote:{...data.quote,token:"stale-token",amount:400000,excess:65000}},error:null});
+  await render();await click("Tunai");await input("Jumlah Bayar","400000");boundary.rpc.mockResolvedValue({data:{status:"OVERPAYMENT_CONFIRM_REQUIRED",quote:{...data.quote,token:"stale-token",amount:400000,excess:65000}},error:null});
   await submit();await click("Batal");await click("Transfer");await submit();
   expect(boundary.rpc.mock.calls[1][1].p_overpayment_ack).toBeNull();expect(boundary.rpc.mock.calls[1][1].p_parts).toEqual([{method:"Transfer",amount:335000}]);
 });
