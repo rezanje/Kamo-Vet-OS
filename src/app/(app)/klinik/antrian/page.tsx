@@ -19,6 +19,7 @@ import { UlasanBadge } from "@/components/UlasanBadge";
 import { serviceDurations } from "@/lib/operasional-klinik";
 import { branchDisplayName } from "@/lib/branch-display";
 import { mulai } from "@/lib/u07-waktu";
+import { BATAS_CARI_SEMUA_TANGGAL, KOLOM_CARI_ANTRIAN, MIN_CARI_ANTRIAN, filterCariAntrian, terapkanCariAntrian } from "@/lib/antrian-cari";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -64,9 +65,9 @@ function PetPhoto({ url, size = 38 }: { url?: string | null; size?: number }) {
 export default async function AntrianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; success?: string; tanggal?: string; cabang?: string; error?: string }>;
+  searchParams: Promise<{ filter?: string; success?: string; tanggal?: string; cabang?: string; error?: string; q?: string; semua_tanggal?: string }>;
 }) {
-  const { filter: filterMinta = "aktif", success, tanggal = "", cabang = "", error: galatAksi } = await searchParams;
+  const { filter: filterMinta = "aktif", success, tanggal = "", cabang = "", error: galatAksi, q: qMinta = "", semua_tanggal: semuaTanggalMinta = "" } = await searchParams;
   const supabase = await createClient();
   // Klinik-A: label cabang & pengingat voucher tidak bergantung pada akun/cabang, jadi
   // dibaca bersamaan dengan pemeriksaan sesi & cabang (dulu antre di belakangnya).
@@ -109,23 +110,47 @@ export default async function AntrianPage({
   const filter = filterMinta === "diarsipkan" && !adminArsip ? "aktif" : filterMinta;
   const tabArsip = filter === "diarsipkan";
 
+  // Pencarian pasien (nama hewan/pemilik, HP, no. antrian, no. rekam medis lama, No. ID pasien). Disaring di database
+  // pada bacaan yang sama, di dalam saringan tanggal/cabang/status layar. "Semua tanggal" melepas saringan tanggal saja
+  // (cabang & status tetap), terbaru dulu, maksimal BATAS_CARI_SEMUA_TANGGAL kunjungan.
+  const kataCari = String(qMinta ?? "").slice(0, 80);
+  const cari = filterCariAntrian(kataCari);
+  const cariTerlaluPendek = !cari && kataCari.trim().length > 0;
+  const mintaSemuaTanggal = semuaTanggalMinta === "1";
+  const cariSemuaTanggal = !!cari && mintaSemuaTanggal && !tabArsip;
+  const kolom = (cari ? `${KOLOM_ANTRIAN}, ${KOLOM_CARI_ANTRIAN}` : KOLOM_ANTRIAN) as typeof KOLOM_ANTRIAN;
+  const tautan = (ubah: Record<string, string>) => `/klinik/antrian?${new URLSearchParams({
+    filter, tanggal: hariDipilih, cabang: selected?.id ?? "",
+    ...(kataCari.trim() ? { q: kataCari } : {}), ...(mintaSemuaTanggal && kataCari.trim() ? { semua_tanggal: "1" } : {}),
+    ...ubah,
+  })}`;
+
   // Semua pembacaan daftar kerja menyingkirkan kunjungan yang diarsipkan di sisi server (termasuk "sisa" yang dibatasi
   // 200 baris: arsip tidak boleh memakan jendela itu).
   let query = tabArsip
     ? supabase
       .from("visits")
-      .select(KOLOM_ANTRIAN)
+      .select(kolom)
       .in("branch_id", scopeIds)
       .not("archived_at", "is", null)
       .order("archived_at", { ascending: false })
       .limit(BATAS_DIARSIPKAN)
-    : supabase
-      .from("visits")
-      .select(KOLOM_ANTRIAN)
-      .in("branch_id", scopeIds)
-      .is("archived_at", null)
-      .gte("created_at", mulaiHari).lt("created_at", akhirHari)
-      .order("created_at", { ascending: true });
+    : cariSemuaTanggal
+      ? supabase
+        .from("visits")
+        .select(kolom)
+        .in("branch_id", scopeIds)
+        .is("archived_at", null)
+        .order("created_at", { ascending: false })
+        .limit(BATAS_CARI_SEMUA_TANGGAL)
+      : supabase
+        .from("visits")
+        .select(kolom)
+        .in("branch_id", scopeIds)
+        .is("archived_at", null)
+        .gte("created_at", mulaiHari).lt("created_at", akhirHari)
+        .order("created_at", { ascending: true });
+  if (cari) query = terapkanCariAntrian(query, cari);
 
   if (filter === "aktif") query = query.neq("status", "Selesai");
   if (filter === "menunggu") query = query.eq("status", "Menunggu");
@@ -146,10 +171,10 @@ export default async function AntrianPage({
   // tampil di antrian hari ini. Tanpa ini, lewat 00:00 WIB pasien shift malam yang
   // belum lunas "hilang" dari layar walau datanya utuh (laporan klinik 2 Nov 2026).
   // Hanya untuk tampilan hari ini; melihat tanggal lampau tetap persis hari itu.
-  const qSisa = lihatHariIni
+  const qSisaDasar = lihatHariIni && !cariSemuaTanggal
     ? supabase
       .from("visits")
-      .select(KOLOM_ANTRIAN)
+      .select(kolom)
       .in("branch_id", scopeIds)
       .is("archived_at", null)
       .neq("status", "Selesai")
@@ -157,6 +182,7 @@ export default async function AntrianPage({
       .order("created_at", { ascending: false })
       .limit(BATAS_SISA)
     : null;
+  const qSisa = qSisaDasar && cari ? terapkanCariAntrian(qSisaDasar, cari) : qSisaDasar;
 
   const [visitsResult, todayResult, sisaResult, { data: voucherAktif }] =
     await Promise.all([
@@ -171,7 +197,7 @@ export default async function AntrianPage({
     return <>
       <LiveRefresh branchId={branch.id} />
       <div role="alert" className="p2ban">Antrian gagal dimuat. Periksa koneksi dan coba lagi. Data pasien belum dapat ditampilkan.</div>
-      <Link href={`/klinik/antrian?${new URLSearchParams({ filter, tanggal: hariDipilih, cabang: selected?.id ?? "" })}`} className="btn-def">Coba lagi</Link>
+      <Link href={tautan({})} className="btn-def">Coba lagi</Link>
     </>;
   }
   const operational = (row: { inpatient_records?: { discharged_at: string | null }[] | { discharged_at: string | null } | null }) => !hasActiveInpatient(row.inpatient_records);
@@ -208,7 +234,9 @@ export default async function AntrianPage({
     (v) => v.valid_from === hariIni || v.valid_until === hariIni,
   );
 
-  const tampilSisa = lihatHariIni && !tabArsip;
+  const tampilSisa = lihatHariIni && !tabArsip && !cariSemuaTanggal;
+  const cariTerpotong = cariSemuaTanggal && (visitsResult.data?.length ?? 0) >= BATAS_CARI_SEMUA_TANGGAL;
+  const jumlahCocok = (visits ?? []).length + (tampilSisa ? sisa.length : 0);
   const nextUp = (allWaiting ?? [])[0];
   const poliCounts = new Map<string, number>();
   for (const v of allWaiting ?? []) poliCounts.set(v.poli, (poliCounts.get(v.poli) ?? 0) + 1);
@@ -528,7 +556,7 @@ export default async function AntrianPage({
         </div>
       )}
 
-      {tampilSisa && sisaSemua.length > 0 && (
+      {tampilSisa && !cari && sisaSemua.length > 0 && (
         <div role="status" className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fde68a", color: "#92400e" }}>
           <i className="ti ti-history" /> Ada {sisaSemua.length} pasien dari hari sebelumnya yang belum selesai
           {rincianSisa ? ` (${rincianSisa})` : ""}.{" "}
@@ -580,7 +608,7 @@ export default async function AntrianPage({
                 ...(adminArsip ? [{ key: "diarsipkan", label: "Diarsipkan" }] : []),
               ].map((t) => (
                 <Link key={t.key}
-                  href={`/klinik/antrian?filter=${t.key}&tanggal=${hariDipilih}&cabang=${selected?.id ?? ""}`}
+                  href={tautan({ filter: t.key })}
                   className="back-btn"
                   style={{
                     padding: "5px 12px", borderRadius: 7, border: ".5px solid var(--bd)",
@@ -596,9 +624,17 @@ export default async function AntrianPage({
             </Link>
           </div>
 
-          {/* Saringan tanggal & cabang — boleh mundur ke hari-hari sebelumnya. */}
-          {!tabArsip && <form method="get" style={{ display: "flex", gap: 6, alignItems: "flex-end", marginBottom: 12, flexWrap: "wrap" }}>
+          {/* Saringan tanggal & cabang — boleh mundur ke hari-hari sebelumnya — plus pencarian pasien. */}
+          <form method="get" role="search" style={{ display: "flex", gap: 6, alignItems: "flex-end", marginBottom: 12, flexWrap: "wrap" }}>
             <input type="hidden" name="filter" value={filter} />
+            <div style={{ flex: "1 1 240px", maxWidth: 320 }}>
+              <label className="flab" htmlFor="cari-antrian">Cari pasien</label>
+              <input id="cari-antrian" className="fi" type="search" name="q" defaultValue={kataCari} maxLength={80}
+                aria-label="Cari pasien antrian" autoComplete="off"
+                placeholder="Nama hewan / pemilik, no. HP, no. antrian, no. RM" />
+            </div>
+            {tabArsip && <input type="hidden" name="cabang" value={selected?.id ?? ""} />}
+            {!tabArsip && <>
             <div style={{ width: 150 }}>
               <label className="flab">Tanggal</label>
               <input className="fi" type="date" name="tanggal" defaultValue={hariDipilih} max={hariIni} />
@@ -610,13 +646,43 @@ export default async function AntrianPage({
                 {branches.map(b => <option key={b.id} value={b.id}>{branchDisplayName(b, labelCatalog ?? [])}</option>)}
               </select> : <input className="fi" value={branchLabel} readOnly aria-label="Cabang aktif" />}
             </div>
-            <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
-            {!lihatHariIni && (
+            <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 11, color: "var(--tm)", paddingBottom: 8 }}>
+              <input type="checkbox" name="semua_tanggal" value="1" defaultChecked={mintaSemuaTanggal} aria-label="Cari di semua tanggal" />
+              Cari di semua tanggal (maks. {BATAS_CARI_SEMUA_TANGGAL})
+            </label>
+            </>}
+            <button type="submit" className="btn-def"><i className="ti ti-search" /> {tabArsip ? "Cari" : "Tampilkan"}</button>
+            {kataCari.trim() && (
+              <Link href={`/klinik/antrian?${new URLSearchParams({ filter, ...(tabArsip ? {} : { tanggal: hariDipilih }), cabang: selected?.id ?? "" })}`}
+                className="btn-def" style={{ textDecoration: "none" }} aria-label="Hapus pencarian">
+                <i className="ti ti-x" /> Reset
+              </Link>
+            )}
+            {!tabArsip && !lihatHariIni && !cariSemuaTanggal && (
               <span style={{ fontSize: 10.5, color: "#b45309" }}>
                 <i className="ti ti-history" /> Sedang melihat antrian {hariDipilih}, bukan hari ini.
               </span>
             )}
-          </form>}
+          </form>
+
+          {cariTerlaluPendek && (
+            <div role="status" style={{ fontSize: 11, color: "#b45309", marginBottom: 8 }}>
+              Ketik minimal {MIN_CARI_ANTRIAN} huruf/angka untuk mencari. Daftar di bawah belum disaring.
+            </div>
+          )}
+          {cari && (
+            <div role="status" style={{ fontSize: 11, color: "var(--tm)", marginBottom: 8 }}>
+              <i className="ti ti-search" /> {jumlahCocok} kunjungan cocok dengan <b style={{ color: "var(--tx)" }}>&ldquo;{cari.kueri}&rdquo;</b>
+              {tabArsip ? " di arsip" : cariSemuaTanggal ? " di semua tanggal (terbaru dulu)" : ` pada tanggal ${hariDipilih}${tampilSisa ? " dan yang belum selesai dari hari sebelumnya" : ""}`}
+              {` · cabang ${branchLabel}.`}
+              {cariTerpotong && ` Menampilkan ${BATAS_CARI_SEMUA_TANGGAL} kunjungan terbaru; perjelas kata kunci bila pasien belum terlihat.`}
+              {!tabArsip && !cariSemuaTanggal && " Centang \u201CCari di semua tanggal\u201D untuk mencari di tanggal lain."}
+              {!tabArsip && filter !== "semua" && filter !== "selesai" && <>
+                {" "}Tab ini tidak memuat kunjungan yang sudah Selesai;{" "}
+                <Link href={tautan({ filter: "semua" })} style={{ color: "var(--posb)", fontWeight: 700 }}>cari di Semua Antrian</Link>.
+              </>}
+            </div>
+          )}
 
           {tampilSisa && sisa.length > 0 && (
             <div style={{ marginBottom: 16 }}>
@@ -656,10 +722,12 @@ export default async function AntrianPage({
             <table className="tbl" style={{ minWidth: 780 }}>
               {tabArsip ? kepalaArsip : kepalaTabel}
               <tbody>
-                {(visits ?? []).map((v) => tabArsip ? barisArsip(v) : barisAntrian(v))}
+                {(visits ?? []).map((v) => tabArsip ? barisArsip(v) : barisAntrian(v, cariSemuaTanggal))}
                 {(visits ?? []).length === 0 && (
                   <tr><td colSpan={tabArsip ? 7 : 9} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
-                    {tabArsip ? `Tidak ada kunjungan yang diarsipkan di ${branchLabel}.` : `Tidak ada pasien untuk filter ini di ${branchLabel}, tanggal ${hariDipilih}.`}
+                    {cari
+                      ? `Tidak ada pasien yang cocok dengan \u201C${cari.kueri}\u201D ${tabArsip ? "di arsip" : cariSemuaTanggal ? "di semua tanggal" : `pada tanggal ${hariDipilih}`} untuk filter ini di ${branchLabel}.`
+                      : tabArsip ? `Tidak ada kunjungan yang diarsipkan di ${branchLabel}.` : `Tidak ada pasien untuk filter ini di ${branchLabel}, tanggal ${hariDipilih}.`}
                     {filter === "selesai" ? " Pasien baru ada di tab Menunggu atau Aktif." : ""}
                   </td></tr>
                 )}
