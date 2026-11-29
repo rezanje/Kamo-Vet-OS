@@ -577,6 +577,8 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
     ...jasa.map(row => ({...row, item_type:row.item_id ? "Jasa" : "Persediaan"})),
   ].filter(row => row.deskripsi.trim() && row.qty > 0).map(row => ({
     item_id:row.item_id ?? "", qty:row.qty, harga:hargaNetto(row), satuan:row.satuan, item_type:row.item_type,
+    // Promo gratis pada paket (Andri 29 Nov): penanda paket sama persis dengan yang dikirim ke server (butuh item_id dan jumlah paket > 0).
+    ...(row.package_item_id && row.item_id && Number(row.package_qty) > 0 ? { package_item_id: row.package_item_id } : {}),
   })));
   // Kode kampanye (C05): terikat voucher → syarat voucher itu; terikat promo → promo itu ikut dipotong.
   const kodeTerbaca = bacaKode(voucher, bekal.kodeKampanye ?? []);
@@ -866,7 +868,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
 
           {/* P03: alasan penolakan muncul setelah simpan; aturannya diberitahukan lebih dulu. */}
           <div role="status" style={{ fontSize: 10.5, color: "var(--tm)", marginBottom: 6 }}>
-            Obat/barang (termasuk paket berisi barang) dengan harga neto nol atau di bawah HPP akan ditolak saat disimpan. Jasa/tindakan tetap boleh gratis.
+            Obat/barang (termasuk paket berisi barang) dengan harga neto nol atau di bawah HPP akan ditolak saat disimpan, kecuali digratiskan penuh oleh promo gratis (100%) yang aktif. Jasa/tindakan tetap boleh gratis.
           </div>
           {/* Aksi */}
           <PaymentActions print={editMode ? (

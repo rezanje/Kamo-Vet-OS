@@ -344,7 +344,7 @@ export async function bayarVisit(formData: FormData) {
   const potonganP = existing ? null : mulai(hitungPotonganKlinik(supabase, {
     branchId, customerId: v?.customer_id ?? null,
     // Promo & voucher menghitung dari harga yang SUDAH kena diskon baris.
-    rows: rows.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: hargaNetto(l), jenis:l.jenis, satuan:l.satuan })),
+    rows: rows.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: hargaNetto(l), jenis:l.jenis, satuan:l.satuan, ...(l.package_item_id ? { package_item_id: l.package_item_id } : {}) })),
     voucherCode: kodeDiketik, groupServices:groupedServicePricing,
   }));
   const poinP = mulai(bacaPoinPelanggan(supabase, v?.customer_id ?? null));
@@ -488,7 +488,7 @@ export async function bayarVisit(formData: FormData) {
       ...(groupedServicePricing ? {service_pricing_version:1 as const} : {}),
     },
     // Promo per baris (hanya jalur CREATE; koreksi mewarisi dari baris asal di database).
-    p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, "rincianPromo" in potongan ? potongan.rincianPromo : undefined, discount)),
+    p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, "rincianPromo" in potongan ? potongan.rincianPromo : undefined, discount, "paketGratis" in potongan ? potongan.paketGratis : undefined)),
   }, payments, demo, admission, cartVersionDari(formData));
   if (posted.error || !posted.invoiceNo) {
     redirect(`${back}?error=${encodeURIComponent(posted.invoiceId ? "Invoice sudah tersimpan, tetapi rinciannya belum dapat dibaca. Jangan menerima pembayaran ulang; muat ulang dan periksa invoice yang sama." : parseClinicPostingError(posted.error, uncertainPayment))}`);
