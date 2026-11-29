@@ -74,3 +74,9 @@ it('does not push a service price onto another vaccination service',async()=>{
  await expect(simpanBarang(form({code:'JV-OBT-1',item_type:'Jasa',tindakan_kategori:'Konsultasi',unit:'pcs',units:'[]'}))).rejects.toThrow('success=1');
  expect(s.vaccination).toEqual([]);
 });
+
+it('after a successful save returns to the list with its last search/filter/page (BackLink kembali), never elsewhere',async()=>{s.blocked=false;
+ await expect(simpanBarang(form({kembali:'/pos/sku?view=all&cari=pentacat&hal=2'}))).rejects.toThrow(/^\/pos\/sku\?view=all&cari=pentacat&hal=2&success=1$/);
+ await expect(simpanBarang(form({kembali:'https://evil.example/pos/sku?x=1'}))).rejects.toThrow(/^\/pos\/sku\?success=1$/);
+ await expect(simpanBarang(form({kembali:'/pos/sku/other?x=1'}))).rejects.toThrow(/^\/pos\/sku\?success=1$/);
+});
