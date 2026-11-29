@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { jalankanWaEngine } from "@/lib/wa-engine";
+import { jalankanBlastTagihan } from "@/lib/wa-tagihan-server";
 
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -9,9 +10,14 @@ export async function GET(req: Request) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY belum diset" }, { status: 501 });
   const supabase = createServiceClient(url, serviceKey, { auth: { persistSession: false } });
+  // Pengingat retensi dan blast tagihan berdiri sendiri: kegagalan satu tidak menghentikan yang lain. Keduanya MATI sampai diaktifkan.
+  let hasil, tagihan;
+  let gagal = false;
+  try { hasil = await jalankanWaEngine(supabase); } catch { gagal = true; hasil = { error: "Pemeriksaan WA gagal. Periksa sumber data dan riwayat pengiriman sebelum mencoba lagi." }; }
   try {
-    return NextResponse.json({ ok: true, hasil: await jalankanWaEngine(supabase) });
-  } catch {
-    return NextResponse.json({ ok: false, error: "Pemeriksaan WA gagal. Periksa sumber data dan riwayat pengiriman sebelum mencoba lagi." }, { status: 503 });
-  }
+    const t = await jalankanBlastTagihan(supabase);
+    tagihan = { enabled: t.enabled, kurang: t.kurang, bukanHariKirim: t.bukanHariKirim, sent: t.sent, failed: t.failed, dilewati: t.lewati.length, duplikat: t.duplikat };
+  } catch { gagal = true; tagihan = { error: "Blast tagihan gagal. Periksa riwayat pengingat tagihan sebelum mencoba lagi." }; }
+  if (gagal) return NextResponse.json({ ok: false, error: "Sebagian pengiriman WA gagal. Periksa riwayat pengiriman sebelum mencoba lagi.", hasil, tagihan }, { status: 503 });
+  return NextResponse.json({ ok: true, hasil, tagihan });
 }
