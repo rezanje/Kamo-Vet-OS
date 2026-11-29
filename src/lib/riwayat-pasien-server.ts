@@ -181,7 +181,7 @@ export async function bacaRekamLintasCabang(visitId: string): Promise<RekamLinta
     });
     const pet = satu(v.pets);
     const cust = satu(v.customers);
-    const cabang = satu(v.branches);
+    const cabang = satu(v.branches as Rel<{ code: string | null; name?: string | null }> | undefined);
     return {
       status: "ada",
       kunjungan,
