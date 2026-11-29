@@ -30,7 +30,7 @@ const bukaTombol = (teks: string) => [...container.querySelectorAll("button")].f
 const terbuka = () => kartu().map((c) => c.querySelector("button[aria-expanded]")!.getAttribute("aria-expanded") === "true");
 
 describe("RiwayatPasienView", () => {
-  it("kunjungan cabang lain dari cabang aktif: isi tampil, tombol Buka (rekam medis/rawat inap) tidak ada; cabang aktif dan impor tetap ada tombol", async () => {
+  it("kunjungan cabang lain dari cabang aktif: isi tampil, tombol Buka rekam medis ADA (detail baca-saja), tombol rawat inap cabang lain tidak ada", async () => {
     const data = [
       kunjungan("vb", "2026-11-12T03:00:00Z", { cabangId: "B", cabang: "VET_BDG", rawatInap: { id: "ri-b", aktif: false } }),
       kunjungan("va", "2026-11-11T03:00:00Z", { cabangId: "A" }),
@@ -39,18 +39,18 @@ describe("RiwayatPasienView", () => {
     await render(data, "A");
     await act(async () => bukaTombol("Buka semua").click());
     const href = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(href).not.toContain("/klinik/rekam-medis/vb");
+    expect(href).toContain("/klinik/rekam-medis/vb");
     expect(href).not.toContain("/klinik/rawat-inap/ri-b");
     expect(href).toContain("/klinik/rekam-medis/va");
     expect(href).toContain("/klinik/rekam-medis/vi");
     expect(container.textContent).toContain("Anamnesa vb");
-    expect(container.textContent).toContain("hanya bisa dibuka dari cabang itu");
+    expect(container.textContent).toContain("rekam medisnya bisa dibuka untuk dibaca");
   });
 
   it("tanpa cabang aktif (Semua cabang): semua tombol Buka ada", async () => {
     await render([kunjungan("vb", "2026-11-12T03:00:00Z", { cabangId: "B" })], null);
     expect([...container.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/klinik/rekam-medis/vb");
-    expect(container.textContent).not.toContain("hanya bisa dibuka dari cabang itu");
+    expect(container.textContent).not.toContain("rekam medisnya bisa dibuka untuk dibaca");
   });
 
   it("urutan terbaru dulu sesuai data; hanya kunjungan terbaru yang terbuka di awal", async () => {

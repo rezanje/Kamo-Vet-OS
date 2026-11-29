@@ -1,9 +1,9 @@
-import { createClientLintasCabang } from "@/lib/supabase/server";
+import { createClientRekamMedis } from "@/lib/supabase/server";
 import { ListLoadError, readCompleteList } from "@/lib/checked-list";
 import { bacaHasilHalamanRekamMedis } from "@/lib/daftar-rekam-medis";
 import { isPlaceholderOwnerName } from "@/lib/impor-rekam-medis";
 import {
-  KUNJUNGAN_PER_MUATAN, susunKunjungan, susunProfil,
+  adalahUuid, KUNJUNGAN_PER_MUATAN, susunKunjungan, susunProfil,
   type KunjunganRiwayat, type ProfilPasien, type SumberBarisRpc, type SumberHewan, type SumberItem, type SumberKunjungan,
   type SumberRawatInap, type SumberRekam,
 } from "@/lib/riwayat-pasien";
@@ -19,15 +19,15 @@ export type RiwayatPasien =
 /**
  * Riwayat SATU hewan: semua kunjungan yang punya rekam medis, terbaru dulu.
  *
- * Akses = RLS pemanggil: klien tanpa header cabang, RPC `daftar_rekam_medis_halaman` TANPA p_cabang, jadi semua cabang
- * yang boleh dibaca pengguna ini (user_can_access_branch + izin riwayat impor) ikut tampil, bukan hanya cabang aktif;
- * pengguna yang hanya punya akses cabang A tidak pernah melihat cabang B (RLS, bukan filter aplikasi). Sama dengan
+ * Akses = RLS pemanggil lewat klien Rekam Medis (tanpa header cabang, header baca rekam medis), RPC
+ * `daftar_rekam_medis_halaman` TANPA p_cabang: peran klinik (OWNER, ADMIN, ADMIN_UMUM, DOKTER, STAFF klinik) membaca
+ * kunjungan SEMUA cabang + riwayat impor (migrasi 20261220000000, baca saja); peran lain tetap per RLS lama. Sama dengan
  * jumlah di kartu Per pasien (rekam-medis-semua-cabang-server.ts). Bacaan lanjutan hanya untuk ID kunjungan yang
  * dikembalikan RPC itu, digabung per kelompok (bukan satu bacaan per kunjungan). Tidak membaca invoice/harga.
  * Galat apa pun = ListLoadError (tidak pernah dianggap kosong).
  */
 export async function bacaRiwayatPasien(petId: string, muatan: number): Promise<RiwayatPasien> {
-  const { client, cabangAktif } = await createClientLintasCabang();
+  const { client, cabangAktif } = await createClientRekamMedis();
 
   const halaman = async (nomor: number) => {
     const diminta = { batas: KUNJUNGAN_PER_MUATAN, offset: nomor * KUNJUNGAN_PER_MUATAN };
@@ -115,4 +115,82 @@ export async function bacaRiwayatPasien(petId: string, muatan: number): Promise<
     muatan,
     cabangAktif,
   };
+}
+
+type Rel<T> = T | T[] | null | undefined;
+const satu = <T,>(v: Rel<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
+
+export type RekamLintasCabang =
+  | {
+      status: "ada";
+      kunjungan: KunjunganRiwayat;
+      petId: string | null;
+      hewan: { nama: string; jenis: string | null; ras: string | null };
+      pemilik: { nama: string | null; telepon: string | null };
+      cabangNama: string | null;
+    }
+  | { status: "tidak-ada" }
+  | { status: "gagal" };
+
+/**
+ * Satu kunjungan yang TIDAK terbaca lewat klien cabang aktif (kunjungan cabang lain): dibaca lewat klien Rekam Medis
+ * (baca saja, peran klinik, migrasi 20261220000000) untuk tampilan baca di halaman detail. Hanya data klinis: tanpa
+ * harga, tagihan, atau pembayaran. Tidak terlihat (peran non-klinik / tidak ada) = "tidak-ada"; galat = "gagal".
+ */
+export async function bacaRekamLintasCabang(visitId: string): Promise<RekamLintasCabang> {
+  if (!adalahUuid(visitId)) return { status: "tidak-ada" };
+  try {
+    const { client } = await createClientRekamMedis();
+    const kunjunganRes = await client.from("visits")
+      .select("id, pet_id, branch_id, created_at, dokter, keluhan, legacy_source_key, poli, status, archived_at, branches(code, name), pets(name, species, breed), customers(name, phone)")
+      .eq("id", visitId).maybeSingle();
+    if (kunjunganRes.error) return { status: "gagal" };
+    const v = kunjunganRes.data as (SumberBarisRpc & SumberKunjungan & {
+      pets?: Rel<{ name: string | null; species: string | null; breed: string | null }>;
+      customers?: Rel<{ name: string | null; phone: string | null }>;
+      branches?: Rel<{ code: string | null; name: string | null }>;
+    }) | null;
+    if (!v) return { status: "tidak-ada" };
+    const [rekamRes, ranapRes] = await Promise.all([
+      client.from("medical_records")
+        .select("id, visit_id, created_at, diagnosis, anamnesis, therapy, gejala_klinis, hasil_penunjang, follow_up, catatan_resep, suhu, berat")
+        .eq("visit_id", visitId).order("created_at", { ascending: false }).order("id").limit(50),
+      client.from("inpatient_records")
+        .select("id, visit_id, condition_status, admitted_at, discharged_at, created_at")
+        .eq("visit_id", visitId).order("created_at", { ascending: false }).order("id").limit(20),
+    ]);
+    if (rekamRes.error || ranapRes.error || !Array.isArray(rekamRes.data) || !Array.isArray(ranapRes.data)) return { status: "gagal" };
+    const rekam = rekamRes.data as SumberRekam[];
+    const rawatInap = ranapRes.data as SumberRawatInap[];
+    if (rekam.some((r) => r.visit_id !== visitId) || rawatInap.some((r) => r.visit_id !== visitId)) return { status: "gagal" };
+    let item: SumberItem[] = [];
+    if (rekam.length) {
+      const itemRes = await client.from("prescription_items")
+        .select("id, medical_record_id, nama_obat, qty, satuan, aturan_pakai, jenis")
+        .in("medical_record_id", rekam.map((r) => r.id)).is("record_withdrawn_at", null).order("created_at").order("id").limit(500);
+      if (itemRes.error || !Array.isArray(itemRes.data)) return { status: "gagal" };
+      item = itemRes.data as SumberItem[];
+      const ids = new Set(rekam.map((r) => r.id));
+      if (item.some((i) => !ids.has(i.medical_record_id))) return { status: "gagal" };
+    }
+    const [kunjungan] = susunKunjungan({
+      rpc: [{ id: v.id, created_at: v.created_at, pet_id: v.pet_id, branch_id: v.branch_id, dokter: v.dokter, keluhan: v.keluhan,
+        legacy_source_key: v.legacy_source_key, branches: v.branches }],
+      kunjungan: [{ id: v.id, poli: v.poli, status: v.status, archived_at: v.archived_at, branches: v.branches }],
+      rekam, item, rawatInap,
+    });
+    const pet = satu(v.pets);
+    const cust = satu(v.customers);
+    const cabang = satu(v.branches);
+    return {
+      status: "ada",
+      kunjungan,
+      petId: v.pet_id,
+      hewan: { nama: pet?.name?.trim() || "—", jenis: pet?.species ?? null, ras: pet?.breed ?? null },
+      pemilik: { nama: cust?.name ?? null, telepon: cust?.phone ?? null },
+      cabangNama: cabang?.name?.trim() || cabang?.code?.trim() || null,
+    };
+  } catch {
+    return { status: "gagal" };
+  }
 }

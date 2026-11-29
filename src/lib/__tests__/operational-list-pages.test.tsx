@@ -61,7 +61,7 @@ vi.mock("@/lib/supabase/server", () => {
     return query;
   },
   });
-  return { createClient: async () => client(), createClientLintasCabang: async () => ({ client: client(), cabangAktif: fixture.cabangAktif }) };
+  return { createClient: async () => client(), createClientLintasCabang: async () => ({ client: client(), cabangAktif: fixture.cabangAktif }), createClientRekamMedis: async () => ({ client: client(), cabangAktif: fixture.cabangAktif }) };
 });
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: React.PropsWithChildren<{ href: string }>) => <a href={href} {...props}>{children}</a> }));
 vi.mock("../../app/(app)/pos/stok/ResetSimulasiForm", () => ({ ResetSimulasiForm: () => null }));
@@ -191,7 +191,7 @@ describe("complete operational page sources", () => {
     expect(html).toMatch(/q=Pet(?:&amp;|&)pet=pet-a(?:&amp;|&)tampilan=semua(?:&amp;|&)kelompok=kunjungan(?:&amp;|&)hal=6/);
     expect(fixture.rpcCalls.map((c) => c.args.p_offset)).toEqual([300]);
   });
-  it("active branch: sends the branch to the server and labels branchless imports instead of hiding them", async () => {
+  it("active branch, default (Andri 28 Nov 2026): ALL branches are listed, p_cabang null, each row labelled with its branch", async () => {
     fixture.cabangAktif = "branch-a";
     fixture.tables.visits = [
       { ...fixture.tables.visits[0], id: "visit-cabang", branch_id: "branch-a", created_at: "2026-02-01T00:00:00Z" },
@@ -199,7 +199,24 @@ describe("complete operational page sources", () => {
       { ...fixture.tables.visits[2], id: "visit-lain", branch_id: "branch-b", branches: { code: "B" } },
     ];
     const html = renderToStaticMarkup(await MedicalPage({ searchParams: Promise.resolve({ kelompok: "kunjungan" }) }));
+    expect(fixture.rpcCalls[0].args.p_cabang).toBeNull();
+    for (const id of ["visit-cabang", "visit-impor", "visit-lain"]) expect(html).toContain(`href="/klinik/rekam-medis/${id}"`);
+    expect(html).toContain("Riwayat pemeriksaan semua cabang klinik");
+    expect(html).toContain('aria-current="page" title="Rekam medis dari semua cabang klinik">Semua cabang</a>');
+    expect(html).toMatch(/href="\/klinik\/rekam-medis\?[^"]*cabang=aktif"[^>]*>Cabang aktif saja</);
+  });
+  it("active branch + ?cabang=aktif: sends the branch to the server and labels branchless imports instead of hiding them", async () => {
+    fixture.cabangAktif = "branch-a";
+    fixture.tables.visits = [
+      { ...fixture.tables.visits[0], id: "visit-cabang", branch_id: "branch-a", created_at: "2026-02-01T00:00:00Z" },
+      { ...fixture.tables.visits[1], id: "visit-impor", branch_id: null, branches: null, legacy_source_key: "impor::1", created_at: "2025-02-01T00:00:00Z" },
+      { ...fixture.tables.visits[2], id: "visit-lain", branch_id: "branch-b", branches: { code: "B" } },
+    ];
+    const html = renderToStaticMarkup(await MedicalPage({ searchParams: Promise.resolve({ kelompok: "kunjungan", cabang: "aktif" }) }));
     expect(fixture.rpcCalls[0].args.p_cabang).toBe("branch-a");
+    expect(html).toContain("Riwayat pemeriksaan cabang aktif + riwayat impor (semua cabang)");
+    // Pilihan cabang ikut di pencarian dan paginasi.
+    expect(html).toContain('<input type="hidden" name="cabang" value="aktif"/>');
     expect(html).toContain('href="/klinik/rekam-medis/visit-cabang"');
     expect(html).toContain('href="/klinik/rekam-medis/visit-impor"');
     expect(html).not.toContain('href="/klinik/rekam-medis/visit-lain"');

@@ -12,6 +12,7 @@ const s = vi.hoisted(() => ({
   rpcError: "" as "" | "list" | "detail", profileError: false, petError: false, visitError: false,
   detailOverride: null as null | { data: unknown; error: unknown }, petCustomer: "cust-uji",
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
+  otherBranch: [] as Record<string, unknown>[], otherRecords: [] as Record<string, unknown>[], rekmedError: false,
 }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); } }));
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: React.PropsWithChildren<{ href: string }>) => <a href={href} {...props}>{children}</a> }));
@@ -41,19 +42,28 @@ const branchVisit = {
 
 // RLS yang ditiru: SELECT berheader cabang ("cabang") melihat riwayat impor hanya untuk DOKTER aktif (20261109100100);
 // tanpa header ("semua" atau klien lintas cabang) OWNER/ADMIN dan DOKTER aktif melihatnya; STAFF tidak pernah.
-function visibleVisits(lintas = false) {
+// Klien Rekam Medis (header baca rekam medis, 20261220000000): peran klinik aktif (OWNER, ADMIN, DOKTER, STAFF klinik)
+// melihat SEMUA kunjungan (semua cabang + impor); FINANCE / nonaktif = aturan lintas cabang lama.
+// Kunjungan cabang lain (`otherBranch`, branch-b) terlihat lewat header cabang-a tidak pernah; lintas cabang hanya OWNER/ADMIN.
+type Jenis = "cabang" | "lintas" | "rekmed";
+function visibleVisits(jenis: Jenis = "cabang") {
+  const lintas = jenis !== "cabang";
+  if (jenis === "rekmed" && s.active && ["OWNER", "ADMIN", "DOCTOR", "STAFF"].includes(s.role)) {
+    return [branchVisit, ...s.shared.map(normalOf), ...s.extraNormal, ...s.otherBranch];
+  }
   const lihatImpor = s.active && (s.role === "DOCTOR" || ((lintas || s.mode === "semua") && ["OWNER", "ADMIN"].includes(s.role)));
-  return [branchVisit, ...(lihatImpor ? s.shared.map(normalOf) : []), ...s.extraNormal];
+  const lihatCabangLain = s.active && ["OWNER", "ADMIN"].includes(s.role) && (lintas || s.mode === "semua");
+  return [branchVisit, ...(lihatImpor ? s.shared.map(normalOf) : []), ...s.extraNormal, ...(lihatCabangLain ? s.otherBranch : [])];
 }
 
 vi.mock("@/lib/supabase/server", () => {
-  const client = (lintas: boolean) => ({
+  const client = (jenis: Jenis) => ({
     auth: { getUser: async () => ({ data: { user: { id: "actor" } } }) },
     rpc: async (name: string, args: Record<string, unknown>) => {
       s.rpcCalls.push({ name, args });
       if (name === "daftar_rekam_medis_halaman") {
         if (s.visitError) return { data: null, error: { message: "PRIVATE visits failure" } };
-        const lingkup = visibleVisits(lintas).filter(r => (!args.p_pet || r.pet_id === args.p_pet)
+        const lingkup = visibleVisits(jenis).filter(r => (!args.p_pet || r.pet_id === args.p_pet)
           && (!args.p_cabang || r.branch_id === args.p_cabang || (r.branch_id == null && !!r.legacy_source_key)));
         const offset = args.p_offset as number, batas = args.p_batas as number;
         return { data: { jumlah: lingkup.length, batas, offset, baris: lingkup.slice(offset, offset + batas),
@@ -78,11 +88,13 @@ vi.mock("@/lib/supabase/server", () => {
       const source = (): { data: Record<string, unknown>[] | null; error: unknown } => {
         if (table === "profiles") return s.profileError ? { data: null, error: { message: "x" } } : { data: [{ id: "actor", role: s.role, is_active: s.active }], error: null };
         if (table === "pets") return s.petError ? { data: null, error: { message: "x" } } : { data: [{ id: PET, customer_id: s.petCustomer, name: "UJI KUCING SINTETIS", species: "Kucing", breed: null, customers: embedded.customers }], error: null };
-        if (table === "visits") return s.visitError ? { data: null, error: { message: "PRIVATE visits failure" } } : { data: visibleVisits(lintas).map(v => ({ ...v, customer_id: CUST })), error: null };
+        if (jenis === "rekmed" && s.rekmedError) return { data: null, error: { message: "PRIVATE rekmed failure" } };
+        if (table === "visits") return s.visitError ? { data: null, error: { message: "PRIVATE visits failure" } } : { data: visibleVisits(jenis).map(v => ({ customer_id: CUST, ...v })), error: null };
         if (table === "medical_records") {
-          const ids = new Set(visibleVisits(lintas).map(v => v.id));
-          return { data: s.shared.filter(r => ids.has(r.visit_id as string)).map(r => ({ id: `mr-${r.visit_id}`, visit_id: r.visit_id, diagnosis: r.diagnosis,
-            anamnesis: r.anamnesis, gejala_klinis: r.gejala_klinis, catatan_resep: r.terapi })), error: null };
+          const ids = new Set(visibleVisits(jenis).map(v => v.id));
+          return { data: [...s.shared.filter(r => ids.has(r.visit_id as string)).map(r => ({ id: `mr-${r.visit_id}`, visit_id: r.visit_id, diagnosis: r.diagnosis,
+            anamnesis: r.anamnesis, gejala_klinis: r.gejala_klinis, catatan_resep: r.terapi })),
+            ...s.otherRecords.filter(r => ids.has(r.visit_id as string))], error: null };
         }
         return { data: [], error: null };
       };
@@ -106,13 +118,15 @@ vi.mock("@/lib/supabase/server", () => {
     },
   });
   return {
-    createClient: async () => client(false),
-    createClientLintasCabang: async () => ({ client: client(true), cabangAktif: s.mode === "cabang" ? "branch-a" : null }),
+    createClient: async () => client("cabang"),
+    createClientLintasCabang: async () => ({ client: client("lintas"), cabangAktif: s.mode === "cabang" ? "branch-a" : null }),
+    createClientRekamMedis: async () => ({ client: client("rekmed"), cabangAktif: s.mode === "cabang" ? "branch-a" : null }),
   };
 });
 import ListPage from "@/app/(app)/klinik/rekam-medis/page";
 import DetailPage from "@/app/(app)/klinik/rekam-medis/[visitId]/page";
 import { RekamMedisGagalDimuat, RiwayatBersamaDetail } from "@/app/(app)/klinik/rekam-medis/[visitId]/RiwayatBersamaDetail";
+import { RekamLintasCabangDetail } from "@/app/(app)/klinik/rekam-medis/[visitId]/RekamLintasCabangDetail";
 
 const listHtml = async (search: Record<string, string> = { pet: PET }) => renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve(search) }));
 const detail = async (visitId: string) => DetailPage({ params: Promise.resolve({ visitId }), searchParams: Promise.resolve({}) });
@@ -121,7 +135,7 @@ const listCalls = () => s.rpcCalls.filter(c => c.name === "riwayat_bersama_hewan
 
 beforeEach(() => {
   Object.assign(s, { role: "OWNER", active: true, mode: "cabang", extraNormal: [], rpcError: "", profileError: false, petError: false,
-    visitError: false, detailOverride: null, petCustomer: CUST, rpcCalls: [] });
+    visitError: false, detailOverride: null, petCustomer: CUST, rpcCalls: [], otherBranch: [], otherRecords: [], rekmedError: false });
   s.shared = [sharedRow(S2, "2026-01-15T17:00:00+00:00", 2), sharedRow(S1, "2026-01-14T17:00:00+00:00", 1)];
 });
 
@@ -141,10 +155,11 @@ describe("pet history list (customer → pet → history)", () => {
     // Newest first (server order): branch visit (1 Feb), then 16/1, then 15/1.
     expect(html.indexOf(A1)).toBeLessThan(html.indexOf(S2));
     expect(html.indexOf(S2)).toBeLessThan(html.indexOf(S1));
-    // One server page; the cabang list is read WITHOUT the branch header and filtered by p_cabang (branch + imports).
+    // One server page; read WITHOUT the branch header. Default since 28 Nov 2026 (Andri): ALL branches (p_cabang null),
+    // also with an active branch; "?cabang=aktif" restores the active-branch filter (branch + imports).
     expect(listCalls()).toHaveLength(0);
     expect(s.rpcCalls).toEqual([{ name: "daftar_rekam_medis_halaman",
-      args: { p_cabang: mode === "cabang" ? "branch-a" : null, p_cari: null, p_tampilan: "semua", p_pet: PET, p_batas: 50, p_offset: 0 } }]);
+      args: { p_cabang: null, p_cari: null, p_tampilan: "semua", p_pet: PET, p_batas: 50, p_offset: 0 } }]);
   });
   it("counts the shared imports in the stats (no more 0 riwayat / 0 hasil import)", async () => {
     const html = await listHtml();
@@ -158,15 +173,25 @@ describe("pet history list (customer → pet → history)", () => {
     for (const id of [S1, S2, A1]) expect(occurrences(html, `href="/klinik/rekam-medis/${id}"`)).toBe(1);
     expect(html).toContain("Diagnosis cabang");
   });
-  it.each([["STAFF", true], ["OWNER", false]] as const)("%s (active=%s) without RLS access sees no imports, only the branch visit", async (role, active) => {
+  it("STAFF klinik (aktif) now sees the imports too (20261220000000: all clinic roles read all branches + imports)", async () => {
+    s.role = "STAFF";
+    const html = await listHtml();
+    for (const id of [S1, S2, A1]) expect(occurrences(html, `href="/klinik/rekam-medis/${id}"`)).toBe(1);
+    expect(listCalls()).toHaveLength(0);
+  });
+  it.each([["FINANCE", true], ["OWNER", false]] as const)("%s (active=%s) without RLS access sees no imports, only the branch visit", async (role, active) => {
     s.role = role; s.active = active;
     const html = await listHtml();
     expect(html).not.toContain(`href="/klinik/rekam-medis/${S1}"`);
     expect(html).toContain("Diagnosis cabang");
     expect(listCalls()).toHaveLength(0);
   });
-  it("general list (no pet): one server page for the active branch", async () => {
+  it("general list (no pet): one server page for ALL branches by default; ?cabang=aktif = the active branch", async () => {
     await listHtml({ kelompok: "kunjungan" });
+    expect(s.rpcCalls).toEqual([{ name: "daftar_rekam_medis_halaman",
+      args: { p_cabang: null, p_cari: null, p_tampilan: "rawat-jalan", p_pet: null, p_batas: 50, p_offset: 0 } }]);
+    s.rpcCalls.length = 0;
+    await listHtml({ kelompok: "kunjungan", cabang: "aktif" });
     expect(s.rpcCalls).toEqual([{ name: "daftar_rekam_medis_halaman",
       args: { p_cabang: "branch-a", p_cari: null, p_tampilan: "rawat-jalan", p_pet: null, p_batas: 50, p_offset: 0 } }]);
   });
@@ -243,7 +268,18 @@ describe("history detail", () => {
       expect(html).not.toMatch(/<form|<button|<input|<textarea|<select/i);
       expect(s.rpcCalls.filter(c => c.name === "detail_riwayat_bersama")).toHaveLength(0);
     });
-  it.each([["STAFF", true], ["DOCTOR", false]] as const)("%s (active=%s) still gets 404 for an import (RLS hides it), no reader call", async (role, active) => {
+  it("STAFF klinik opens an import as the read-only cross-branch view (20261220000000), no RS-2 reader, no work page", async () => {
+    s.role = "STAFF";
+    const IMP = "3c1a0000-0000-4000-8000-0000000000c1";  // id asli selalu uuid
+    s.shared = [sharedRow(IMP, "2026-01-14T17:00:00+00:00", 1)];
+    const out = await detail(IMP) as React.ReactElement;
+    expect(out.type).toBe(RekamLintasCabangDetail);
+    const html = renderToStaticMarkup(out);
+    expect(html).toContain("baca saja");
+    expect(html).not.toMatch(/<form|<input|<textarea|<select/i);
+    expect(s.rpcCalls.filter(c => c.name === "detail_riwayat_bersama")).toHaveLength(0);
+  });
+  it.each([["FINANCE", true], ["DOCTOR", false]] as const)("%s (active=%s) still gets 404 for an import (RLS hides it), no reader call", async (role, active) => {
     s.role = role; s.active = active;
     await expect(detail(S1)).rejects.toThrow("NOT_FOUND");
     expect(s.rpcCalls.filter(c => c.name === "detail_riwayat_bersama")).toHaveLength(0);
@@ -263,5 +299,58 @@ describe("history detail", () => {
     const out = await detail(A1) as React.ReactElement;
     expect(out.type).not.toBe(RiwayatBersamaDetail);
     expect(s.rpcCalls.filter(c => c.name === "detail_riwayat_bersama")).toHaveLength(0);
+  });
+});
+
+// Andri 28 Nov 2026: "rekmed tidak muncul, pokoknya harus muncul di semua cabang. untuk semua role klinik."
+describe("rekam medis cabang lain (20261220000000): baca saja untuk peran klinik", () => {
+  const B1 = "3b1a0000-0000-4000-8000-0000000000b1";
+  const pasang = () => {
+    s.otherBranch = [{ id: B1, pet_id: PET, branch_id: "branch-b", created_at: "2026-03-02T02:00:00+00:00", dokter: "drh. Cabang B", keluhan: "Muntah cabang B",
+      legacy_source_key: null, ...embedded, branches: { code: "VET_GRND", name: "Kamo Pets Clinic Granada" }, medical_records: { diagnosis: "Gastritis B", anamnesis: null },
+      inpatient_records: [], poli: "Poli Umum", status: "Selesai", archived_at: null }];
+    s.otherRecords = [{ id: "mr-b1", visit_id: B1, created_at: "2026-03-02T02:30:00+00:00", diagnosis: "Gastritis B", anamnesis: "Anamnesa cabang B",
+      therapy: "Terapi cabang B", gejala_klinis: null, hasil_penunjang: null, follow_up: null, catatan_resep: null, suhu: 38.5, berat: 4 }];
+  };
+  it.each(["DOCTOR", "STAFF", "ADMIN", "OWNER"])("%s at branch A sees the branch-B visit in the default list (all branches)", async (role) => {
+    pasang(); s.role = role;
+    const html = await listHtml({ kelompok: "kunjungan", tampilan: "semua" });
+    expect(html).toContain(`href="/klinik/rekam-medis/${B1}"`);
+    expect(html).toContain("Gastritis B");
+  });
+  it("FINANCE (not a clinic role) does not gain the branch-B visit through the list", async () => {
+    pasang(); s.role = "FINANCE";
+    const html = await listHtml({ kelompok: "kunjungan", tampilan: "semua" });
+    expect(html).not.toContain(`href="/klinik/rekam-medis/${B1}"`);
+  });
+  it.each(["DOCTOR", "STAFF"])("%s at branch A opens the branch-B visit as a read-only view with its clinical content", async (role) => {
+    pasang(); s.role = role;
+    const out = await detail(B1) as React.ReactElement;
+    expect(out.type).toBe(RekamLintasCabangDetail);
+    const html = renderToStaticMarkup(out);
+    for (const t of ["Kamo Pets Clinic Granada", "drh. Cabang B", "Muntah cabang B", "Anamnesa cabang B", "Gastritis B", "Terapi cabang B", "baca saja", "UJI KUCING SINTETIS"]) {
+      expect(html).toContain(t);
+    }
+    expect(html).not.toMatch(/<form|<input|<textarea|<select/i);
+    expect(html).not.toContain("Buka rekam medis lengkap");
+    expect(html).toContain(`href="/klinik/rekam-medis/pasien/${PET}"`);
+  });
+  it.each([["FINANCE", true], ["DOCTOR", false], ["STAFF", false]] as const)("%s (active=%s) still gets 404 for the branch-B visit", async (role, active) => {
+    pasang(); s.role = role; s.active = active;
+    await expect(detail(B1)).rejects.toThrow("NOT_FOUND");
+  });
+  it("a failing cross-branch read is a failure page, never a 404 or an empty record", async () => {
+    pasang(); s.role = "DOCTOR"; s.rekmedError = true;
+    expect((await detail(B1) as React.ReactElement).type).toBe(RekamMedisGagalDimuat);
+  });
+  it("a non-uuid id stays a plain 404 (no cross-branch read)", async () => {
+    s.role = "DOCTOR";
+    await expect(detail("bukan-uuid")).rejects.toThrow("NOT_FOUND");
+  });
+  it("the branch-A visit still opens the normal work page (not the read-only view)", async () => {
+    pasang(); s.role = "DOCTOR";
+    const out = await detail(A1) as React.ReactElement;
+    expect(out.type).not.toBe(RekamLintasCabangDetail);
+    expect(out.type).not.toBe(RekamMedisGagalDimuat);
   });
 });

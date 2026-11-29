@@ -37,7 +37,8 @@ function DaftarItem({ label, items }: { label: string; items: BarisObat[] }) {
   );
 }
 
-function Isi({ k, bisaDibuka }: { k: KunjunganRiwayat; bisaDibuka: boolean }) {
+/** Isi klinis satu kunjungan. `tanpaTombol`: dipakai di halaman detail baca-saja (sudah di halaman itu). */
+export function IsiKunjunganRiwayat({ k, bisaDibuka, tanpaTombol = false }: { k: KunjunganRiwayat; bisaDibuka: boolean; tanpaTombol?: boolean }) {
   const pemeriksaan = [
     k.suhu != null ? `Suhu ${angkaText(k.suhu, 1)} °C` : null,
     k.berat != null ? `Berat ${angkaText(k.berat)} kg` : null,
@@ -62,23 +63,21 @@ function Isi({ k, bisaDibuka }: { k: KunjunganRiwayat; bisaDibuka: boolean }) {
           <Baris label="Tindak lanjut" value={k.tindakLanjut} />
         </dl>
       ) : null}
-      {!bisaDibuka && (
+      {!bisaDibuka && !tanpaTombol && (
         <p style={{ fontSize: 11, color: "var(--tm)", margin: "12px 0 0" }}>
-          Kunjungan di cabang {k.cabang ?? "lain"}: isinya tampil di sini, tetapi halaman lengkapnya hanya bisa dibuka dari cabang itu (ganti cabang aktif).
+          Kunjungan di cabang {k.cabang ?? "lain"}: rekam medisnya bisa dibuka untuk dibaca. Mengubah atau menambah item hanya dari cabang itu.
         </p>
       )}
-      {bisaDibuka && (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-          <Link href={`/klinik/rekam-medis/${k.visitId}`} className="btn-def" style={{ textDecoration: "none", padding: "5px 10px" }}>
-            <i className="ti ti-eye" /> Buka rekam medis lengkap
+      {!tanpaTombol && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+        <Link href={`/klinik/rekam-medis/${k.visitId}`} className="btn-def" style={{ textDecoration: "none", padding: "5px 10px" }}>
+          <i className="ti ti-eye" /> Buka rekam medis lengkap
+        </Link>
+        {bisaDibuka && k.rawatInap && (
+          <Link href={`/klinik/rawat-inap/${k.rawatInap.id}`} className="btn-def" style={{ textDecoration: "none", padding: "5px 10px" }}>
+            <i className="ti ti-bed" /> Buka {LABEL_RAWAT_INAP.toLowerCase()}
           </Link>
-          {k.rawatInap && (
-            <Link href={`/klinik/rawat-inap/${k.rawatInap.id}`} className="btn-def" style={{ textDecoration: "none", padding: "5px 10px" }}>
-              <i className="ti ti-bed" /> Buka {LABEL_RAWAT_INAP.toLowerCase()}
-            </Link>
-          )}
-        </div>
-      )}
+        )}
+      </div>}
     </div>
   );
 }
@@ -112,13 +111,17 @@ function Kartu({ k, terbuka, onToggle, bisaDibuka }: { k: KunjunganRiwayat; terb
           )}
         </span>
       </button>
-      {terbuka && <div id={idBody} role="region" aria-label={`Rekam medis ${tanggalText(k.tanggal)}`}><Isi k={k} bisaDibuka={bisaDibuka} /></div>}
+      {terbuka && <div id={idBody} role="region" aria-label={`Rekam medis ${tanggalText(k.tanggal)}`}><IsiKunjunganRiwayat k={k} bisaDibuka={bisaDibuka} /></div>}
     </div>
   );
 }
 
 /** Daftar kunjungan yang bisa dibuka-tutup satu per satu atau sekaligus. Kunjungan terbaru terbuka lebih dulu. */
-/** Halaman detail kunjungan dibaca per cabang aktif: kunjungan cabang lain tidak punya tombol buka (akan 404), isinya tetap tampil. */
+/**
+ * Kunjungan cabang aktif (atau impor / tanpa cabang aktif) = halaman kerja biasa. Kunjungan cabang lain tetap punya tombol
+ * "Buka rekam medis lengkap" (halaman detail menampilkannya baca-saja, migrasi 20261220000000); tombol rawat inap hanya
+ * untuk cabang aktif karena halaman rawat inap tetap per cabang.
+ */
 const bisaDibukaDariCabang = (k: KunjunganRiwayat, cabangAktif: string | null) => !cabangAktif || k.cabangId == null || k.cabangId === cabangAktif;
 
 export function RiwayatPasienView({ kunjungan, cabangAktif = null }: { kunjungan: KunjunganRiwayat[]; cabangAktif?: string | null }) {

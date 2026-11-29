@@ -16,6 +16,14 @@ export function saringDaftarRekamMedis<T extends BarisDaftarRekamMedis>(rows: T[
     .some((value) => normalisasi(value).includes(cari)));
 }
 
+/**
+ * Pilihan cabang daftar Rekam Medis dari URL (?cabang=). Bawaan = semua cabang (Andri 28 Nov 2026: rekam medis harus
+ * muncul di semua cabang untuk semua peran klinik); hanya "aktif" yang menyaring ke cabang aktif + riwayat impor.
+ */
+export function bacaPilihanCabang(mentah: string | string[] | undefined): "aktif" | "semua" {
+  return mentah === "aktif" ? "aktif" : "semua";
+}
+
 /** Batas baris daftar rekam medis; sama dengan batas daftar lengkap lain (readCompleteList). */
 export const BATAS_DAFTAR_REKAM_MEDIS = 10_000;
 const GAGAL_DAFTAR = "Rekam medis belum dapat dimuat lengkap. Coba muat ulang.";
