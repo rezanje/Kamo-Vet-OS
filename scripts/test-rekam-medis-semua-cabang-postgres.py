@@ -333,6 +333,16 @@ def jalankan_kasus(pg, lap_, acuan, semua, migrasi_terpasang):
                         lap_.cek(ids == [VID["vkx"]], f"C {akun} cari obat lintas cabang (resep cabang lain): {ids}")
                 else:
                     lap_.cek(teks == acuan[("rpc", akun, konteks, i)], f"C {akun} {konteks} rpc#{i} sama dengan dasar")
+    # P. Tabel kebenaran predikat per akun x konteks (FINANCE / ADMIN_ONLINE yang lewat tabel tak teramati tetap diuji).
+    for akun in AKUN:
+        for konteks in KONTEKS:
+            sql = awal_sesi(akun, konteks) + ("do $p$ begin raise notice 'P|%', public.rekam_medis_baca_semua_cabang();"
+                                              " exception when undefined_function then raise notice 'P|tidak-ada';"
+                                              " when insufficient_privilege then raise notice 'P|NOPRIV'; end $p$;\nrollback;")
+            m = re.search(r"P\|(\S+)", pg.sql_with_notices(sql))
+            nilai = m.group(1) if m else "?"
+            harap = "NOPRIV" if akun == "anon" else ("true" if lebar(akun, konteks) else "false")
+            lap_.cek(nilai == harap, f"P predikat {akun} {konteks}: {nilai} vs {harap}")
     # D. Atribut fungsi
     atr = pg.last(f"""select coalesce((select prosecdef::text || '|' || provolatile::text || '|' || array_to_string(proconfig, ',') || '|' ||
         has_function_privilege('anon', oid, 'execute')::text || '|' || has_function_privilege('public', oid, 'execute')::text || '|' ||
@@ -382,6 +392,7 @@ MUTAN = {
     "m09_staff_tanpa_both": ("b.type in ('KLINIK', 'BOTH')", "b.type in ('KLINIK')"),
     "m10_staff_cabang_nonaktif": ("                               and b.is_active)))", "                               )))"),
     "m11_staff_tanpa_penempatan": ("(p.role = 'STAFF'\n                and exists", "(p.role = 'STAFF'\n                or exists"),
+    "m12_tambah_admin_online": ("p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'DOCTOR')", "p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'DOCTOR', 'ADMIN_ONLINE')"),
     "m13_restriktif_tidak_lebar": ("alter policy operational_branch_isolation on public.visits\n  using ((select public.rekam_medis_baca_semua_cabang())",
                                    "alter policy operational_branch_isolation on public.visits\n  using (((select public.rekam_medis_baca_semua_cabang()) and false)"),
     "m14_visits_select_tidak_lebar": ("alter policy visits_select on public.visits\n  using ((select public.rekam_medis_baca_semua_cabang())",
