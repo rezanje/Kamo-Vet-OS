@@ -243,7 +243,7 @@ RPC_ARGS = [
     "p_cabang => null, p_cari => null, p_tampilan => 'rawat-jalan', p_pet => null, p_batas => 200, p_offset => 0",
     f"p_cabang => null, p_cari => null, p_tampilan => 'semua', p_pet => '{PET}', p_batas => 200, p_offset => 0",
     "p_cabang => null, p_cari => 'kuro', p_tampilan => 'semua', p_pet => null, p_batas => 2, p_offset => 1",
-    "p_cabang => null, p_cari => null, p_tampilan => 'semua', p_pet => null, p_batas => 200, p_offset => 0, p_obat => 'obat vb'",
+    "p_cabang => null, p_cari => null, p_tampilan => 'semua', p_pet => null, p_batas => 200, p_offset => 0, p_obat => 'obat vkx'",
 ]
 
 SIDIK = {
@@ -330,7 +330,7 @@ def jalankan_kasus(pg, lap_, acuan, semua, migrasi_terpasang):
                         lap_.cek(ids == harap_lebar, f"C {akun} {konteks} semua cabang: {len(ids)} vs {len(harap_lebar)}")
                     if i == 5:
                         ids = [b["id"] for b in json.loads(teks)["baris"]]
-                        lap_.cek(ids == [VID["vb"]], f"C {akun} cari obat lintas cabang: {ids}")
+                        lap_.cek(ids == [VID["vkx"]], f"C {akun} cari obat lintas cabang (resep cabang lain): {ids}")
                 else:
                     lap_.cek(teks == acuan[("rpc", akun, konteks, i)], f"C {akun} {konteks} rpc#{i} sama dengan dasar")
     # D. Atribut fungsi
@@ -361,6 +361,10 @@ def dasar(pg):
             for i, args in enumerate(RPC_ARGS):
                 acuan[("rpc", akun, konteks, i)] = rpc_teks(pg, akun, konteks, args)
     acuan["sidik"] = sidik(pg)
+    # Sebelum migrasi, pandangan tidak bergantung mode transaksi (dasar probe hosted: acuan RW = acuan RO).
+    for akun in AKUN:
+        assert acuan[(akun, "polos_rw")] == acuan[(akun, "polos_ro")], ("dasar RW != RO", akun)
+        assert acuan[(akun, "rm_rw")] == acuan[(akun, "rm_ro")], ("dasar rm RW != RO", akun)
     return acuan
 
 
