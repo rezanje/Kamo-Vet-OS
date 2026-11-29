@@ -108,12 +108,13 @@ export default async function AppLayout({
               {/* Menu aplikasi ini banyak; tanpa kotak cari orang menghabiskan
                   waktu menelusuri sidebar untuk layar yang sudah dia tahu namanya. */}
               <CariGlobal role={profile?.role ?? "STAFF"} aturan={aksesModul ?? []} />
-              <Clock />
+              {/* Riwayat aktivitas (menu/data ini) ikut di bar atas, bukan baris sendiri di atas isi halaman. */}
+              <div className="topbar-r"><ActivityMenuLink compact /><Clock /></div>
             </div>
           </>
         )}
         {activeBranch}
-        <div className="ct"><ActivityMenuLink />{children}</div>
+        <div className="ct">{legacyStaffShell && <ActivityMenuLink />}{children}</div>
       </div>
     </div></DraftUserProvider></RoleMenuProvider></ActivityNavigationProvider>
   );

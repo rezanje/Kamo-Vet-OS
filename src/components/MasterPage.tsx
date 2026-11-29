@@ -26,11 +26,8 @@ export function MasterPage({
 }) {
   return (
     <>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
         <BackLink href={back} className="back-btn"><i className="ti ti-arrow-left" /> Kembali</BackLink>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <div style={{ width: 44, height: 44, borderRadius: 11, background: iconBg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <i className={`ti ${icon}`} style={{ fontSize: 22, color: iconFg }} />
         </div>

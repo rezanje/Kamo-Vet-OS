@@ -86,11 +86,8 @@ export default async function ImporBarangPage({
   const recovered = boleh && run_id ? await recoverInitialStock(run_id) : null;
   return (
     <>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
         <BackLink href="/pos/sku" className="back-btn"><i className="ti ti-arrow-left" /> Barang &amp; Jasa</BackLink>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <div style={{ width: 44, height: 44, borderRadius: 11, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <i className="ti ti-file-spreadsheet" style={{ fontSize: 22, color: "#2563eb" }} />
         </div>

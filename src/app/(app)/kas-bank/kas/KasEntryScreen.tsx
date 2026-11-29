@@ -177,11 +177,8 @@ export async function KasEntryScreen({
 
   return (
     <>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
         <Link href="/kas-bank" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <div style={{
           width: 44, height: 44, borderRadius: 11, flexShrink: 0,
           background: keluar ? "#fef2f2" : "#e8f5ee",
