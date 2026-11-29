@@ -11,7 +11,7 @@ import { canTransition, ripWaMessage, type Condition, type Role } from "@/lib/in
 import { parseClinicRecordError, toClinicCompoundRecipeInput } from "@/lib/klinik-posting";
 import { loadUnitOptions, pickUnit, type ItemUnit } from "@/lib/satuan";
 import { catatWaktu, mulai } from "@/lib/u07-waktu";
-import { sendWA } from "@/lib/fonnte";
+import { kirimWA } from "@/lib/wa-provider";
 import { hariIniWIB, waktuInputWIB } from "@/lib/tanggal";
 import { inpatientStaffInput } from '@/lib/clinical-staff';
 import { isMissingRpc, parseStayType, readStayTypesChecked } from "@/lib/inpatient-stay";
@@ -408,7 +408,7 @@ export async function sendRipWa(formData: FormData) {
   const branch = one(visit?.branches ?? null);
   if (!cust?.phone) redirect(`${back}?error=${encodeURIComponent("Nomor HP pemilik tidak ada")}`);
 
-  const result = await sendWA(cust!.phone, ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null));
+  const result = await kirimWA(cust!.phone, ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null));
   redirect(result.ok ? `${back}?success=wa` : `${back}?error=${encodeURIComponent("WA gagal terkirim: " + (result.reason ?? ""))}`);
 }
 
