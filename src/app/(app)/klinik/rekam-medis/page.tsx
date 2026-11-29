@@ -2,9 +2,9 @@ import { ListLoadError } from "@/lib/checked-list";
 import { infoHalaman } from "@/lib/pagination";
 import { ListPagination, ListLoadFailure } from "@/components/ListPagination";
 import Link from "next/link";
-import { createClientLintasCabang } from "@/lib/supabase/server";
+import { createClientRekamMedis } from "@/lib/supabase/server";
 import {
-  bacaHasilHalamanRekamMedis, HALAMAN_REKAM_MEDIS, LABEL_RIWAYAT_IMPOR, MAKS_CARI_REKAM_MEDIS, PESAN_CARI_TERLALU_PANJANG,
+  bacaHasilHalamanRekamMedis, bacaPilihanCabang, HALAMAN_REKAM_MEDIS, LABEL_RIWAYAT_IMPOR, MAKS_CARI_REKAM_MEDIS, PESAN_CARI_TERLALU_PANJANG,
   type HalamanRekamMedis,
 } from "@/lib/daftar-rekam-medis";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@/lib/daftar-rekam-medis-obat";
 import { BukaRekamMedisLink } from "./BukaRekamMedisLink";
 import { DaftarPerPasien } from "./DaftarPerPasien";
-import { CaraBacaDaftar, PilihStatusDaftar, PilihTampilanDaftar, StatRingkas } from "./KontrolDaftar";
+import { CaraBacaDaftar, PilihCabangDaftar, PilihStatusDaftar, PilihTampilanDaftar, StatRingkas } from "./KontrolDaftar";
 import s from "./RekamMedisDaftar.module.css";
 import { bacaSemuaCabang } from "@/lib/rekam-medis-semua-cabang-server";
 import type { RingkasanSemuaCabang } from "@/lib/rekam-medis-semua-cabang";
@@ -28,9 +28,12 @@ const GAGAL_JENDELA = "Rekam medis belum dapat dimuat lengkap. Coba muat ulang."
 export default async function DaftarRekamMedisPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; pet?: string; hal?: string; tampilan?: string; kelompok?: string; obat?: string }>;
+  searchParams: Promise<{ q?: string; pet?: string; hal?: string; tampilan?: string; kelompok?: string; obat?: string; cabang?: string }>;
 }) {
-  const { q = "", pet: petId = "", hal, tampilan, kelompok: kelompokMentah, obat: obatMentah = "" } = await searchParams;
+  const { q = "", pet: petId = "", hal, tampilan, kelompok: kelompokMentah, obat: obatMentah = "", cabang: cabangMentah } = await searchParams;
+  // Andri 28 Nov 2026: rekam medis tampil di SEMUA cabang untuk semua peran klinik. Bawaan = semua cabang; pilihan
+  // "Cabang aktif saja" (?cabang=aktif) menyaring ke cabang aktif + riwayat impor tanpa cabang (perilaku lama).
+  const hanyaCabangAktif = bacaPilihanCabang(cabangMentah) === "aktif";
   const fullHistory = tampilan === "semua" || !!petId;
   const displayMode = fullHistory ? "semua" : "rawat-jalan";
   const cari = q.trim();
@@ -42,8 +45,9 @@ export default async function DaftarRekamMedisPage({
   const perPasienAktif = kelompok === "pasien";
 
   // Paginasi + pencarian di server: satu RPC SECURITY INVOKER (RLS pemanggil) mengembalikan jumlah + SATU halaman
-  // (dulu seluruh daftar ~5 MB sekaligus, ~5 dtk, melewati batas 8 dtk). Klien TANPA header cabang + cabang aktif
-  // sebagai parameter: cabang aktif + riwayat impor tanpa cabang. RLS tetap membatasi siapa melihat impor.
+  // (dulu seluruh daftar ~5 MB sekaligus, ~5 dtk, melewati batas 8 dtk). Klien Rekam Medis (tanpa header cabang,
+  // header baca rekam medis): peran klinik membaca rekam medis semua cabang (migrasi 20261220000000, baca saja);
+  // p_cabang hanya diisi bila pengguna memilih "Cabang aktif saja".
   // `tanpaObat`: database belum punya p_obat (jalan mundur); daftar sengaja kosong, hanya ringkasan.
   type HasilDaftar = HalamanRekamMedis<SourceRow> & { tanpaObat?: boolean };
   let hasil: HasilDaftar;
@@ -57,13 +61,14 @@ export default async function DaftarRekamMedisPage({
   try {
     if (cari.length > MAKS_CARI_REKAM_MEDIS) throw new ListLoadError(PESAN_CARI_TERLALU_PANJANG);
     if (!periksaObat.ok) throw new ListLoadError(periksaObat.pesan);
-    const lintas = await createClientLintasCabang();
+    const lintas = await createClientRekamMedis();
     cabangAktif = lintas.cabangAktif;
+    const saringCabang = hanyaCabangAktif ? cabangAktif : null;
     const peranP = perlakukanBacaSaja(lintas.client);
     const bacaRpc = async (diminta: { batas: number; offset: number }): Promise<HasilDaftar> => {
       // Tanpa filter obat: panggilan PERSIS seperti sebelumnya (6 argumen), jalan di database lama maupun baru.
       const argumen = {
-        p_cabang: cabangAktif, p_cari: cari || null, p_tampilan: displayMode, p_pet: petId || null,
+        p_cabang: saringCabang, p_cari: cari || null, p_tampilan: displayMode, p_pet: petId || null,
         p_batas: diminta.batas, p_offset: diminta.offset,
       };
       const result = await lintas.client.rpc("daftar_rekam_medis_halaman", obatAktif ? { ...argumen, p_obat: obatAktif } : argumen);
@@ -112,7 +117,7 @@ export default async function DaftarRekamMedisPage({
   const selectedPet = petId ? rows[0] : null;
   const subjudul = selectedPet
     ? `Riwayat ${selectedPet.petName} · ${selectedPet.ownerName}`
-    : cabangAktif ? "Riwayat pemeriksaan cabang aktif + riwayat impor (semua cabang)" : "Riwayat pemeriksaan seluruh cabang klinik";
+    : hanyaCabangAktif && cabangAktif ? "Riwayat pemeriksaan cabang aktif + riwayat impor (semua cabang)" : "Riwayat pemeriksaan semua cabang klinik";
 
   return (
     <>
@@ -150,6 +155,7 @@ export default async function DaftarRekamMedisPage({
           <input type="hidden" name="tampilan" value={displayMode} />
           <input type="hidden" name="kelompok" value={kelompok} />
           {petId && <input type="hidden" name="pet" value={petId} />}
+          {hanyaCabangAktif && <input type="hidden" name="cabang" value="aktif" />}
           <label className={s.kolom}>
             <span className={s.kolomJudul}>Pemilik, hewan, atau telepon</span>
             <input className="fi" name="q" defaultValue={q} maxLength={MAKS_CARI_REKAM_MEDIS} placeholder="Cari pemilik, hewan, atau telepon..." />
@@ -160,20 +166,22 @@ export default async function DaftarRekamMedisPage({
           </label>
           <div className={s.cariAksi}>
             <button className="btn-acc" type="submit"><i className="ti ti-search" /> Cari</button>
-            {(q || petId) && <Link href={`/klinik/rekam-medis?${new URLSearchParams({ tampilan: "semua", kelompok })}`} className={s.tautanHalus} title="Hapus pencarian pemilik/hewan dan tampilkan semua riwayat">{q ? "Hapus pencarian" : "Lihat semua riwayat"}</Link>}
-            {obatMentah.trim() && <Link href={`/klinik/rekam-medis?${new URLSearchParams({ q, tampilan: displayMode, kelompok, ...(petId ? { pet: petId } : {}) })}`} className={s.tautanHalus}><i className="ti ti-x" /> Hapus filter obat</Link>}
+            {(q || petId) && <Link href={`/klinik/rekam-medis?${new URLSearchParams({ tampilan: "semua", kelompok, ...(hanyaCabangAktif ? { cabang: "aktif" } : {}) })}`} className={s.tautanHalus} title="Hapus pencarian pemilik/hewan dan tampilkan semua riwayat">{q ? "Hapus pencarian" : "Lihat semua riwayat"}</Link>}
+            {obatMentah.trim() && <Link href={`/klinik/rekam-medis?${new URLSearchParams({ q, tampilan: displayMode, kelompok, ...(petId ? { pet: petId } : {}), ...(hanyaCabangAktif ? { cabang: "aktif" } : {}) })}`} className={s.tautanHalus}><i className="ti ti-x" /> Hapus filter obat</Link>}
           </div>
         </form>
 
         <div className={s.kontrol}>
-          {!petId ? <PilihTampilanDaftar kelompok={kelompok} q={q} tampilan={displayMode} obat={obatAktif} /> : <span />}
-          <PilihStatusDaftar q={q} kelompok={kelompok} tampilan={displayMode} obat={obatAktif} />
+          {!petId ? <PilihTampilanDaftar kelompok={kelompok} q={q} tampilan={displayMode} obat={obatAktif} cabang={hanyaCabangAktif ? "aktif" : ""} /> : <span />}
+          <PilihStatusDaftar q={q} kelompok={kelompok} tampilan={displayMode} obat={obatAktif} cabang={hanyaCabangAktif ? "aktif" : ""} />
+          {cabangAktif && !petId && <PilihCabangDaftar q={q} kelompok={kelompok} tampilan={displayMode} obat={obatAktif} cabang={hanyaCabangAktif ? "aktif" : ""} />}
         </div>
 
         <div className={s.judulDaftar}>
           <div className={s.judulTeks}>Daftar riwayat</div>
           <CaraBacaDaftar>
-            {perPasien && <p>Satu kartu per hewan. Jumlah kunjungan dan kunjungan terakhir dihitung dari semua cabang yang bisa Anda akses (tanpa kunjungan yang diarsipkan), bukan hanya cabang aktif; tombol Riwayat membuka semua kunjungan hewan itu.{obatAktif ? " Saat mencari obat, hanya hewan dengan kunjungan yang cocok yang tampil; \"Diberikan\" menjumlahkan produk yang cocok dari kunjungan-kunjungan itu dan \"Buka kunjungan yang cocok\" membuka yang terbaru." : ""}</p>}
+            <p>Rekam medis dari semua cabang klinik tampil untuk semua peran klinik (lihat saja). Rekam medis cabang lain dibuka dalam tampilan baca; mengubah, menambah item, dan tagihan tetap dari cabang kunjungan itu. Pilih &quot;Cabang aktif saja&quot; untuk menyaring.</p>
+            {perPasien && <p>Satu kartu per hewan. Jumlah kunjungan dan kunjungan terakhir dihitung dari semua cabang (tanpa kunjungan yang diarsipkan); tombol Riwayat membuka semua kunjungan hewan itu.{obatAktif ? " Saat mencari obat, hanya hewan dengan kunjungan yang cocok yang tampil; \"Diberikan\" menjumlahkan produk yang cocok dari kunjungan-kunjungan itu dan \"Buka kunjungan yang cocok\" membuka yang terbaru." : ""}</p>}
             {!fullHistory && <p>Pasien Rawat Inap aktif ada di Status Rawat Inap. Riwayat medisnya tetap tersedia lewat Semua riwayat atau riwayat pasien.</p>}
             {cabangAktif && hasil.ringkasan.impor > 0 && (
               <p>Riwayat hasil impor tidak punya data cabang, jadi ikut tampil di setiap cabang dengan label <b>Impor</b>.</p>
@@ -244,7 +252,7 @@ export default async function DaftarRekamMedisPage({
             </table>
           </div>
         )}
-        <ListPagination path="/klinik/rekam-medis" query={{ q, pet: petId, tampilan: displayMode, kelompok, obat: obatAktif }} total={perPasien ? perPasien.kelompok.length : hasil.jumlah} pageInfo={pageInfo} />
+        <ListPagination path="/klinik/rekam-medis" query={{ q, pet: petId, tampilan: displayMode, kelompok, obat: obatAktif, cabang: hanyaCabangAktif ? "aktif" : "" }} total={perPasien ? perPasien.kelompok.length : hasil.jumlah} pageInfo={pageInfo} />
       </div>
     </>
   );
@@ -255,7 +263,7 @@ export default async function DaftarRekamMedisPage({
  * Perlu dilengkapi & Import (alat OWNER/ADMIN, sudah ditolak di server) disembunyikan. Gagal membaca peran = tampilan
  * lama; ini hanya tampilan, hak ubah tetap dijaga database.
  */
-async function perlakukanBacaSaja(client: Awaited<ReturnType<typeof createClientLintasCabang>>["client"]): Promise<boolean> {
+async function perlakukanBacaSaja(client: Awaited<ReturnType<typeof createClientRekamMedis>>["client"]): Promise<boolean> {
   try {
     const { data: { user } } = await client.auth.getUser();
     if (!user) return false;

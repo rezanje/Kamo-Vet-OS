@@ -43,6 +43,18 @@ vi.mock("@/lib/supabase/server", () => {
           return { error: null, data };
         },
       },
+    }), createClientRekamMedis: async () => ({
+      cabangAktif: s.cabang,
+      client: {
+        from: dari,
+        auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+        rpc: async (_n: string, a: { p_batas: number; p_offset: number }) => {
+          s.rpc.push(a);
+          if (s.jawab) return s.jawab(a);
+          const data = { jumlah: s.visits.length, ringkasan: { riwayat: 8438, hewan: 4996, impor: 7906 }, batas: a.p_batas, offset: a.p_offset, baris: s.visits.slice(a.p_offset, a.p_offset + a.p_batas) };
+          return { error: null, data };
+        },
+      },
     }),
   };
 });
@@ -66,7 +78,7 @@ const bagi = (html: string) => {
 const idx = (html: string, potong: string | RegExp) => (typeof potong === "string" ? html.indexOf(potong) : html.search(potong));
 
 const KALIMAT = {
-  perPasien: "Satu kartu per hewan. Jumlah kunjungan dan kunjungan terakhir dihitung dari semua cabang yang bisa Anda akses (tanpa kunjungan yang diarsipkan)",
+  perPasien: "Satu kartu per hewan. Jumlah kunjungan dan kunjungan terakhir dihitung dari semua cabang (tanpa kunjungan yang diarsipkan)",
   tombolRiwayat: "tombol Riwayat membuka semua kunjungan hewan itu",
   obatPasien: "hanya hewan dengan kunjungan yang cocok yang tampil",
   rawatInap: "Pasien Rawat Inap aktif ada di Status Rawat Inap. Riwayat medisnya tetap tersedia lewat Semua riwayat atau riwayat pasien.",

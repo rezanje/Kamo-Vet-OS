@@ -65,7 +65,7 @@ vi.mock("@/lib/supabase/server", () => {
       return q;
     },
   });
-  return { createClient: async () => client(), createClientLintasCabang: async () => ({ client: client(), cabangAktif: s.cabangAktif }) };
+  return { createClient: async () => client(), createClientLintasCabang: async () => ({ client: client(), cabangAktif: s.cabangAktif }), createClientRekamMedis: async () => ({ client: client(), cabangAktif: s.cabangAktif }) };
 });
 import Page from "../page";
 
@@ -125,14 +125,14 @@ describe("halaman Riwayat pasien: akses sama dengan daftar Rekam Medis", () => {
     expect(s.rpcCalls).toEqual([{ name: "daftar_rekam_medis_halaman", args: { p_cabang: null, p_cari: null, p_tampilan: "semua", p_pet: PET, p_batas: 60, p_offset: 0 } }]);
   });
 
-  it("OWNER dengan cabang aktif A melihat kunjungan semua cabang (sama dengan jumlah di kartu daftar); kunjungan cabang B tanpa tombol Buka (detail dibaca per cabang aktif)", async () => {
+  it("OWNER dengan cabang aktif A melihat kunjungan semua cabang (sama dengan jumlah di kartu daftar); kunjungan cabang B tetap bisa dibuka (detail baca-saja)", async () => {
     s.cabangAktif = BR_A; s.role = "OWNER";
     const html = await render();
     expect([...html.matchAll(/data-visit="([^"]+)"/g)].map((m) => m[1])).toEqual(["v-b", "v2", "v1", "v-impor"]);
     expect(html).toContain("Cabang B");
     expect(html).toContain("4 kunjungan dengan rekam medis");
-    expect(html).toContain("hanya bisa dibuka dari cabang itu"); // kartu teratas = v-b (cabang B), terbuka
-    expect(html).not.toContain('href="/klinik/rekam-medis/v-b"');
+    expect(html).toContain("rekam medisnya bisa dibuka untuk dibaca"); // kartu teratas = v-b (cabang B), terbuka
+    expect(html).toContain('href="/klinik/rekam-medis/v-b"');
   });
 
   it("peran cabang A: kunjungan cabang A + impor; cabang B tidak terlihat", async () => {

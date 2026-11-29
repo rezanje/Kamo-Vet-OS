@@ -14,6 +14,13 @@ vi.mock("@/lib/supabase/server", () => ({
         jumlah: s.visits.length, ringkasan: { riwayat: s.visits.length, hewan: 1, impor: 0 }, batas: a.p_batas, offset: a.p_offset, baris: s.visits.slice(a.p_offset, a.p_offset + a.p_batas),
       } }),
     },
+  }), createClientRekamMedis: async () => ({
+    cabangAktif: null,
+    client: {
+      rpc: async (_n: string, a: { p_batas: number; p_offset: number }) => ({ error: null, data: {
+        jumlah: s.visits.length, ringkasan: { riwayat: s.visits.length, hewan: 1, impor: 0 }, batas: a.p_batas, offset: a.p_offset, baris: s.visits.slice(a.p_offset, a.p_offset + a.p_batas),
+      } }),
+    },
   }),
 }));
 import MedicalPage from "../../app/(app)/klinik/rekam-medis/page";

@@ -47,6 +47,8 @@ import {
 } from "@/lib/riwayat-bersama";
 import { isPlaceholderOwnerName } from "@/lib/impor-rekam-medis";
 import { RekamMedisGagalDimuat, RiwayatBersamaDetail } from "./RiwayatBersamaDetail";
+import { RekamLintasCabangDetail } from "./RekamLintasCabangDetail";
+import { bacaRekamLintasCabang } from "@/lib/riwayat-pasien-server";
 import { mulai } from "@/lib/u07-waktu";
 
 type Rel<T> = T | T[] | null;
@@ -185,6 +187,11 @@ export default async function RekamMedisPage({
       const impor = await bacaRiwayatImporLintasCabang(lintas, visitId);
       if (impor.status !== "tidak-ada") return tampilImpor(impor);
     }
+    // Rekam medis cabang lain (Andri 28 Nov 2026): peran klinik membacanya baca-saja lewat klien Rekam Medis
+    // (migrasi 20261220000000). Peran lain / tidak ada = 404 seperti sebelumnya; galat baca = pesan gagal dimuat.
+    const lain = await bacaRekamLintasCabang(visitId);
+    if (lain.status === "gagal") return <RekamMedisGagalDimuat />;
+    if (lain.status === "ada") return <RekamLintasCabangDetail data={lain} />;
     notFound();
   }
 

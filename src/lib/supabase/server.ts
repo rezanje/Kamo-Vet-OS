@@ -64,3 +64,40 @@ export async function createClientLintasCabang() {
   );
   return { client, cabangAktif: header && UUID.test(header) ? header : null };
 }
+
+/** Header yang menandai bacaan layar Rekam Medis (lihat migrasi 20261220000000_rekam_medis_baca_semua_cabang). */
+export const HEADER_BACA_REKAM_MEDIS = "x-kamo-baca-rekam-medis";
+
+/**
+ * Klien BACA layar Rekam Medis: tanpa header cabang operasional + header `x-kamo-baca-rekam-medis: 1`. Database
+ * (rekam_medis_baca_semua_cabang) lalu meloloskan rekam medis SEMUA cabang bagi peran klinik (OWNER, ADMIN,
+ * ADMIN_UMUM, DOKTER, STAFF klinik), hanya di transaksi baca-saja (GET / RPC STABLE). Penulisan lewat klien ini tetap
+ * dibatasi cabang seperti biasa; jangan dipakai untuk menulis. Tagihan/pembayaran cabang lain tetap tidak terbaca.
+ */
+export async function createClientRekamMedis() {
+  const cookieStore = await cookies();
+  const requestHeaders = await headers();
+  const header = requestHeaders.get(BRANCH_HEADER);
+  const client = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      global: { headers: { [HEADER_BACA_REKAM_MEDIS]: "1" } },
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options),
+            );
+          } catch {
+            // Called from a Server Component — safe to ignore, middleware refreshes the session.
+          }
+        },
+      },
+    },
+  );
+  return { client, cabangAktif: header && UUID.test(header) ? header : null };
+}

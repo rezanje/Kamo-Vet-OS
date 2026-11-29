@@ -43,6 +43,17 @@ vi.mock("@/lib/supabase/server", () => {
           return { error: null, data };
         },
       },
+    }), createClientRekamMedis: async () => ({
+      cabangAktif: s.cabang,
+      client: {
+        from: dari,
+        rpc: async (_n: string, a: Args) => {
+          s.rpc.push(a);
+          if (s.jawab) return s.jawab(a);
+          const data = { jumlah: s.visits.length, ringkasan: { riwayat: 500, hewan: 40, impor: 7 }, batas: a.p_batas, offset: a.p_offset, baris: s.visits.slice(a.p_offset, a.p_offset + a.p_batas) };
+          return { error: null, data };
+        },
+      },
     }),
   };
 });
@@ -81,9 +92,9 @@ describe("panggilan RPC", () => {
   });
 
   it("filter obat: p_obat dikirim (dipangkas) bersama p_cari, p_tampilan, cabang aktif", async () => {
-    s.cabang = "cab-1";
+    s.cabang = "cab-1";  // cabang aktif ada, tetapi bawaan = semua cabang (p_cabang null)
     await render({ ...KUNJUNGAN, obat: "  RC Recovery ", q: "Choco", tampilan: "semua" });
-    expect(s.rpc[0]).toMatchObject({ p_obat: "RC Recovery", p_cari: "Choco", p_tampilan: "semua", p_cabang: "cab-1", p_pet: null, p_batas: 50, p_offset: 0 });
+    expect(s.rpc[0]).toMatchObject({ p_obat: "RC Recovery", p_cari: "Choco", p_tampilan: "semua", p_cabang: null, p_pet: null, p_batas: 50, p_offset: 0 });
   });
 
   it("hanya spasi/koma = tanpa filter (tidak mengirim p_obat)", async () => {

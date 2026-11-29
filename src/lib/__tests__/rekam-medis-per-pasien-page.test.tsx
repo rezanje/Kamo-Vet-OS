@@ -55,6 +55,16 @@ vi.mock("@/lib/supabase/server", () => {
           return { error: null, data: s.ubah ? s.ubah(data) : data };
         },
       },
+    }), createClientRekamMedis: async () => ({
+      cabangAktif: s.cabang,
+      client: {
+        from: dari,
+        rpc: async (_n: string, a: { p_batas: number; p_offset: number }) => {
+          s.rpc.push(a);
+          const data = { jumlah: s.visits.length, ringkasan: { riwayat: s.visits.length, hewan: Math.min(3, s.visits.length), impor: Math.min(1, s.visits.length) }, batas: a.p_batas, offset: a.p_offset, baris: s.visits.slice(a.p_offset, a.p_offset + a.p_batas) };
+          return { error: null, data: s.ubah ? s.ubah(data) : data };
+        },
+      },
     }),
   };
 });
@@ -194,10 +204,13 @@ describe("Per pasien (bawaan)", () => {
     expect(html).not.toContain("Belum ada rekam medis");
   });
 
-  it("cabang aktif dikirim ke RPC; riwayat impor tanpa cabang berlabel", async () => {
+  it("bawaan semua cabang (p_cabang null); ?cabang=aktif mengirim cabang aktif; riwayat impor tanpa cabang berlabel", async () => {
     s.cabang = "branch-a";
     s.visits = [baris("vi", P1, "2026-10-10T03:00:00Z", { legacy_source_key: "impor::1", branch_id: null, branches: null })];
-    const html = await render();
+    await render();
+    expect(s.rpc[0]).toMatchObject({ p_cabang: null });
+    s.rpc = [];
+    const html = await render({ cabang: "aktif" });
     expect(s.rpc[0]).toMatchObject({ p_cabang: "branch-a" });
     expect(html).toContain("Riwayat impor (semua cabang)");
   });
@@ -362,7 +375,7 @@ describe("Per pasien: hitungan semua cabang", () => {
 
   it("Per kunjungan: tidak membaca semua cabang sama sekali (tidak ada bacaan visits langsung) dan tabel tetap", async () => {
     pasarChoco();
-    const html = await render({ kelompok: "kunjungan", tampilan: "semua" });
+    const html = await render({ kelompok: "kunjungan", tampilan: "semua", cabang: "aktif" });
     expect(s.dari).toEqual([]);
     expect(s.rpc).toEqual([expect.objectContaining({ p_cabang: A, p_batas: 50 })]);
     expect(hitung(html, "<tr>") - 1).toBe(7);
