@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LIST_SCROLL_KEY, LIST_URL_KEY, LIST_URL_TTL_MS, MAX_LIST_URLS, MAX_SCROLL_ENTRIES, PENDING_SCROLL_KEY,
   kunciHalaman, markPendingScroll, pulihkanGulir, readScroll, rememberListUrl, rememberScroll, resolveBackHref, takePendingScroll,
+  tujuanSesudahSimpan,
 } from "../back-state";
 
 function fakeStore(initial: Record<string, string> = {}) {
@@ -231,5 +232,25 @@ describe("pulihkanGulir", () => {
     pulihkanGulir(() => null, 900, { maxMs: 50, now: s.now, raf: s.raf, target: s.target, onDone: () => { selesai = true; } });
     s.langkah(10, 20);
     expect(selesai).toBe(true);
+  });
+});
+describe("tujuanSesudahSimpan", () => {
+  it("kasus Andri: simpan barang dari daftar berfilter kembali ke daftar itu + pesan sukses", () => {
+    expect(tujuanSesudahSimpan("/pos/sku", "/pos/sku?view=all&cari=pentacat&jenis=&induk=&hal=2"))
+      .toBe("/pos/sku?view=all&cari=pentacat&jenis=&induk=&hal=2&success=1");
+  });
+  it("tanpa jejak / daftar polos: perilaku lama", () => {
+    expect(tujuanSesudahSimpan("/pos/sku", null)).toBe("/pos/sku?success=1");
+    expect(tujuanSesudahSimpan("/pos/sku", "")).toBe("/pos/sku?success=1");
+    expect(tujuanSesudahSimpan("/pos/sku", "/pos/sku")).toBe("/pos/sku?success=1");
+  });
+  it("pesan lama (success/error) tidak menumpuk", () => {
+    expect(tujuanSesudahSimpan("/pos/sku", "/pos/sku?cari=a&success=1&error=x")).toBe("/pos/sku?cari=a&success=1");
+  });
+  it("menolak tujuan selain daftar itu sendiri", () => {
+    for (const jahat of ["https://jahat.example/pos/sku?x=1", "//jahat.example/pos/sku?x=1", "/pos/sku/123?x=1", "/pos/skux?x=1",
+      "/kas-bank?x=1", "/pos/sku?x=1#y", "/pos/sku?x=\\evil", "/pos/sku/../kas?x=1", 42]) {
+      expect(tujuanSesudahSimpan("/pos/sku", jahat)).toBe("/pos/sku?success=1");
+    }
   });
 });

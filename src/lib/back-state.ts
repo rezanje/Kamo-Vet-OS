@@ -132,6 +132,20 @@ export function takePendingScroll(store: (BackStore & Partial<Pick<Storage, "rem
   return pending.u === url && typeof pending.t === "number" && now - pending.t <= PENDING_TTL_MS && now >= pending.t;
 }
 
+/**
+ * Tujuan redirect sesudah form detail berhasil disimpan: daftar asal beserta filter/halamannya
+ * (dikirim form sebagai `kembali`, hasil BackLink), ditambah `success=1`. Nilai yang bukan alamat
+ * daftar itu sendiri (detail lain, situs luar, `//`, hash, backslash) diabaikan: kembali ke daftar polos.
+ */
+export function tujuanSesudahSimpan(daftar: string, kembali: unknown, tanda = "success=1"): string {
+  const polos = `${daftar}?${tanda}`;
+  if (typeof kembali !== "string" || !pathAman(daftar)) return polos;
+  if (!kembali.startsWith(`${daftar}?`) || /[#\\]/.test(kembali)) return polos;
+  const params = new URLSearchParams(queryUntukDiingat(kembali.slice(daftar.length + 1)));
+  for (const [k, v] of new URLSearchParams(tanda)) params.set(k, v);
+  return `${daftar}?${params.toString()}`;
+}
+
 type Raf = (cb: () => void) => unknown;
 
 /**

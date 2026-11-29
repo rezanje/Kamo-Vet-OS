@@ -19,12 +19,17 @@ function langganan(callback: () => void): () => void {
   return () => window.removeEventListener("storage", callback);
 }
 
-export function BackLink({ href, onClick, ...rest }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
-  const tujuan = useSyncExternalStore(
+/** Alamat daftar asal (dengan filter/halaman terakhir di tab ini) untuk `href`; `href` sendiri di server. */
+export function useBackHref(href: string): string {
+  return useSyncExternalStore(
     langganan,
     () => resolveBackHref(simpanan(), href, window.location.pathname),
     () => href,
   );
+}
+
+export function BackLink({ href, onClick, ...rest }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
+  const tujuan = useBackHref(href);
   const tandai = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     if (tujuan === href) return;

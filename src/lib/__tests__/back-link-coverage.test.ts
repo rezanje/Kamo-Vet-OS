@@ -27,7 +27,7 @@ export function routeOf(file: string): string {
 }
 
 export function filterKeys(source: string): string[] {
-  const m = source.match(/searchParams\s*:\s*Promise<\{([^}]*)\}>/s);
+  const m = source.match(/searchParams\s*:\s*Promise<\{([^}]*)\}>/);
   if (!m) return [];
   return [...m[1].matchAll(/(\w+)\??\s*:/g)].map((x) => x[1]).filter((k) => !SEKALI_PAKAI.has(k));
 }
@@ -52,7 +52,7 @@ export function statefulRoutes(files: string[]): Set<string> {
   return routes;
 }
 
-const LINK = /<Link\b((?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)>(.*?)<\/Link>/gs;
+const LINK = /<Link\b((?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)>([\s\S]*?)<\/Link>/g;
 const TEKS = /^\s*(<i\b[^>]*\/>\s*)?(←\s*)?(Batal|Kembali)\b/;
 
 /** Tautan kembali/batal berhref literal ke daftar berfilter yang masih memakai <Link> polos. */

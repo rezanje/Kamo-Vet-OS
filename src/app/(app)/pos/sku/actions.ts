@@ -3,6 +3,7 @@
 import { changeMasterLifecycle } from "@/app/(app)/master-data/actions";
 import { redirect } from "next/navigation";
 import { assertMasterAdmin } from "@/lib/master-guard";
+import { tujuanSesudahSimpan } from "@/lib/back-state";
 import { bersihkanCacheSebentar } from "@/lib/cache-memori";
 import { samakanHargaVaksinasi } from "@/lib/harga-vaksinasi";
 import { loadUnitOptions, parseUnitDrafts, resolveSubmittedUnit, replaceItemUnitConfiguration, unitOptions } from "@/lib/satuan";
@@ -243,7 +244,7 @@ export async function simpanBarang(formData: FormData) {
   // Katalog kasir/klinik disimpan sementara di memori (±2 menit); instance yang menyimpan
   // langsung membuang simpanannya supaya harga baru tidak menunggu kedaluwarsa di sini.
   bersihkanCacheSebentar();
-  redirect(`${LIST}?success=1`);
+  redirect(tujuanSesudahSimpan(LIST, formData.get("kembali")));
 }
 
 export async function toggleBarang(formData: FormData) {
