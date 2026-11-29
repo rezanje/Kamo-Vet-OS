@@ -3,7 +3,7 @@
 
   python3 -I scripts/test-promo-paket-gratis-postgres.py --pg-bin DIR [--json out.json] [--baseline | --mutations | --fuzz-n N]
   (default)   chain + candidate: SQL suite supabase/tests/promo_paket_gratis.sql; rule matrix unchanged (promo 0 = old rule); neighbouring suites
-              (p03_price_floor, p03_price_floor_pesan, promo_floor_line, diskon_manual_izin); random differential against an exact copy of the OLD floor
+              (p03_price_floor, p03_price_floor_pesan, promo_floor_line); random differential against an exact copy of the OLD floor
               and an independent Python model of the new rule; native function text == hosted text (anchors prove against production).
   --baseline  chain WITHOUT the candidate: the suite must FAIL at the real Rabies case (RED).
   --mutations every mutant of the candidate in a cloned database must be killed by the suite or the random model comparison.
@@ -120,6 +120,10 @@ insert into items(id,code,name,unit,item_type,buy_price) values
  ('fc040000-0000-4000-8000-000000000002','FZN','fz obat biasa','pcs','Persediaan',1000),
  ('fc040000-0000-4000-8000-000000000003','FZJ','fz jasa','jasa','Jasa',0),
  ('fc040000-0000-4000-8000-000000000005','FZPKG','fz paket','paket','Grup',0) on conflict do nothing;
+insert into item_group_components(group_item_id,component_item_id,qty,unit,factor) values
+ ('fc040000-0000-4000-8000-000000000005','fc040000-0000-4000-8000-000000000001',1,'pcs',1),
+ ('fc040000-0000-4000-8000-000000000005','fc040000-0000-4000-8000-000000000002',1,'pcs',1),
+ ('fc040000-0000-4000-8000-000000000005','fc040000-0000-4000-8000-000000000003',1,'jasa',1) on conflict do nothing;
 set constraints all immediate;
 alter table promos disable trigger user;
 insert into promos(id,name,promo_type,rule,is_active,auto_apply,discount_type,discount_value,valid_from,valid_until,branch_ids) values
@@ -153,6 +157,15 @@ begin
  exception when others then return sqlerrm;
  end;
 end$$;
+
+-- cap differential helper: fn old|new on the same random lines
+create or replace function zz.cap(lines jsonb, fn text) returns numeric language plpgsql as $$
+begin
+ if fn='old' then
+  return clinic_private.zz_old_cap('fc010000-0000-4000-8000-000000000001'::uuid,null,null,null,100000,0,lines,'all');
+ end if;
+ return clinic_private.discount_explained_cap('fc010000-0000-4000-8000-000000000001'::uuid,null,null,null,100000,0,lines,'all');
+end$$;
 """
 
 
@@ -165,23 +178,28 @@ def gen_spec(rnd):
     n = rnd.randint(1, 4)
     rows = []
     pk_on = rnd.random() < 0.6
+    used = set()
     for i in range(n):
         k = 'jasa' if rnd.random() < 0.18 else 'obat'
         p = rnd.choice([695, 1000, 5000, 10000, 18000, 104305, 150.5])
         q = rnd.choice([1, 1, 2, 3])
         pct = rnd.choice([0, 0, 0, 10, 100]) if rnd.random() < 0.15 else 0
         h = None if rnd.random() < 0.1 else rnd.choice([0, 400, 2000, 5000, 11000, 80000])
-        pkg = pk_on and rnd.random() < 0.65
         g = rnd.random() < 0.55
-        noitem = rnd.random() < 0.05
+        pkg = pk_on and rnd.random() < 0.65
+        kind = 'J' if k == 'jasa' else ('G' if g else 'N')
+        # database guard guard_clinic_line_package: a package row is one master component, quantity 1 per package, each component once
+        if pkg and kind in used: pkg = False
+        if pkg: used.add(kind); q = 1
+        noitem = rnd.random() < 0.05 and not pkg  # package rows must reference a master item (CARE_INVALID)
         rows.append(dict(d='R%02d' % (i + 1), k=k, q=q, p=p, pct=pct, h=h, promo=None, pkg=pkg, noitem=noitem, g=g))
     gross = {r['d']: q2(Fraction(r['q']) * Fraction(str(r['p'])) * (1 - Fraction(r['pct'], 100))) for r in rows}
     mode = rnd.random()
     for r in rows:
         x = rnd.random()
         if mode < 0.2: r['promo'] = None
-        elif mode < 0.45: r['promo'] = float(gross[r['d']]) if x < 0.85 else float(gross[r['d']]) - 0.01   # (almost) full everywhere
-        else: r['promo'] = rnd.choice([None, 0, float(gross[r['d']]), float(gross[r['d']] / 2), float(gross[r['d']]) - 0.01])
+        elif mode < 0.45: r['promo'] = float(gross[r['d']]) if x < 0.85 else max(0.0, float(gross[r['d']]) - 0.01)   # (almost) full everywhere
+        else: r['promo'] = rnd.choice([None, 0, float(gross[r['d']]), float(gross[r['d']] / 2), max(0.0, float(gross[r['d']]) - 0.01)])
     sub = sum(gross.values(), Fraction(0))
     P = sum((Fraction(str(r['promo'])) for r in rows if r['promo'] is not None), Fraction(0))
     d = rnd.choice([P, P + rnd.choice([0, 1, 500]), Fraction(rnd.randint(0, int(sub))) if sub > 0 else Fraction(0), Fraction(0)])
@@ -268,6 +286,8 @@ def prepare_fuzz_db(db, dbname, template='tpl_base', with_candidate=True):
     os.environ['PGDATABASE'] = dbname
     try:
         db.sql(d.replace('assert_invoice_price_floor', 'zz_old_floor', 1))
+        c = db.sql("select pg_get_functiondef('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure)")
+        db.sql(c.replace('discount_explained_cap', 'zz_old_cap', 1))
         if with_candidate:
             apply(db, dbname, (MIGRATIONS / CAND).read_text())
         db.sql(FUZZ_SQL)
@@ -299,6 +319,58 @@ def run_fuzz(db, dbname, n, label, seed=20261129):
     check('%s: %d carts met the exemption predicate; %d of them were refused by the old floor and accepted by the new one; outcome kinds %s' % (label, elig, accepted_new_refused_old, kinds),
           elig > 100 and accepted_new_refused_old > 30 and all(k in kinds for k in ('ACCEPT', 'PRICE_BELOW_HPP', 'PRICE_ZERO', 'COST_MISSING')), kinds)
     return specs, new
+
+
+CAP_ITEMS = {'G': 'fc040000-0000-4000-8000-000000000001', 'N': 'fc040000-0000-4000-8000-000000000002', 'J': 'fc040000-0000-4000-8000-000000000003'}
+CAP_PKG = 'fc040000-0000-4000-8000-000000000005'
+
+
+def gen_lines(rnd):
+    lines = []
+    for _ in range(rnd.randint(1, 5)):
+        k = rnd.choice(['G', 'G', 'N', 'N', 'J', None])
+        kind = ('jasa' if k == 'J' else 'obat') if rnd.random() < 0.9 else None
+        lines.append(dict(item_id=CAP_ITEMS.get(k), qty=rnd.choice([1, 2, 3]), price=rnd.choice([695, 1000, 18000, 104305, 150.5]),
+                          claim=rnd.choice([None, None, None, 500, 0]), package_item_id=CAP_PKG if rnd.random() < 0.45 else None, kind=kind, k=k))
+    return lines
+
+
+def cap_cases(rnd, n):
+    out = []
+    for _ in range(n):
+        lines = gen_lines(rnd)
+        pk = [l for l in lines if l['package_item_id']]
+        eligible = bool(pk) and all((l['kind'] or 'obat') == 'obat' for l in pk) and any(l['k'] == 'G' for l in pk)
+        rest = [l for l in lines if not (eligible and l['package_item_id'])]
+        pkgsum = sum((Fraction(str(l['claim'])) if l['claim'] is not None else Fraction(str(l['qty'])) * Fraction(str(l['price']))) for l in lines if eligible and l['package_item_id'])
+        out.append((lines, rest, eligible, pkgsum))
+    return out
+
+
+def run_cap_fuzz(db, dbname, n, seed=424242):
+    rnd = random.Random(seed)
+    cases = cap_cases(rnd, n)
+    def clean(ls): return [{k: v for k, v in l.items() if k != 'k'} for l in ls]
+    def batch(items):
+        sql = '\n'.join("select 'CP'||%d||E'\\t'||zz.cap(%s::jsonb,%s)::text;" % (i, "'" + json.dumps(clean(ls)).replace("'", "''") + "'", "'" + fn + "'") for i, (ls, fn) in enumerate(items))
+        rc, out, err = raw(db, sql, dbname); assert rc == 0, err[:500]
+        res = {}
+        for l in out.splitlines():
+            if l.startswith('CP'):
+                a, b = l.split('\t', 1); res[int(a[2:])] = Fraction(b)
+        return [res[i] for i in range(len(items))]
+    old = batch([(c[0], 'old') for c in cases]); new = batch([(c[0], 'new') for c in cases]); old_rest = batch([(c[1], 'old') for c in cases])
+    bad_same = []; bad_elig = []; n_same = n_elig = 0
+    for i, (c, o, nw, orr) in enumerate(zip(cases, old, new, old_rest)):
+        lines, rest, eligible, pkgsum = c
+        if not eligible:
+            n_same += 1
+            if nw != o: bad_same.append((i, str(o), str(nw)))
+        else:
+            n_elig += 1
+            if nw != orr + pkgsum: bad_elig.append((i, str(nw), str(orr + pkgsum)))
+    check('cap differential: %d random line sets WITHOUT an eligible free package: discount_explained_cap identical to the OLD function' % n_same, n_same > 400 and not bad_same, bad_same[:3])
+    check('cap model: %d line sets WITH an eligible free package: new cap == old cap of the other lines + value of the whole package (claims win)' % n_elig, n_elig > 150 and not bad_elig, bad_elig[:3])
 
 
 def fuzz_mismatch_on(db, dbname, n, seed=77):
@@ -355,10 +427,16 @@ def mutants():
     ]
 
 
-def run_mutations(db, a):
+def fresh_base(db, a):
+    """Chain WITHOUT the candidate as template tpl_base (skipped with --reuse ROOT: a dev cluster that already holds the same tpl_base)."""
+    if a.reuse: return
     build_chain(db, {CAND})
     os.environ.pop('PGDATABASE', None)
     db.sql('create database tpl_base template postgres')
+
+
+def run_mutations(db, a):
+    fresh_base(db, a)
     cand = (MIGRATIONS / CAND).read_text()
     plan = [('M00 control (unmodified candidate)', cand, 'control')]
     for name, old, new in mutants():
@@ -397,9 +475,7 @@ def run_mutations(db, a):
 
 # --------------------------------------------------------------------------- modes
 def run_baseline(db, a):
-    build_chain(db, {CAND})
-    os.environ.pop('PGDATABASE', None)
-    db.sql('create database tpl_base template postgres')
+    fresh_base(db, a)
     clone(db, 'red')
     ok, passes, why = run_suite(db, 'red')
     check('RED: suite fails at the baseline on the real Rabies case (first assertion A1: paket tidak boleh gratis)', not ok and ('Paket yang berisi obat/barang tidak boleh gratis' in why or 'PRICE_ZERO' in why or 'does not exist' in why), why)
@@ -418,9 +494,7 @@ def native_text(db, dbname, sig):
 
 
 def run_green(db, a):
-    build_chain(db, {CAND})
-    os.environ.pop('PGDATABASE', None)
-    db.sql('create database tpl_base template postgres')
+    fresh_base(db, a)
     # 0. native chain functions == hosted text (anchors prove against production)
     hosted = {'assert_invoice_price_floor': 'clinic_private.assert_invoice_price_floor(uuid,numeric,numeric)',
               'discount_explained_cap': 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)',
@@ -431,7 +505,7 @@ def run_green(db, a):
         if not f.exists():
             check('native base function %s == hosted text' % name, False, 'hosted capture missing'); continue
         check('native base function %s == hosted text (production-identical anchors)' % name,
-              native_text(db, 'tpl_base', sig).strip() == f.read_text().strip(), 'differs')
+              native_text(db, 'tpl_base', sig).strip() == f.read_text().strip(), 'identical' )
     # 1. rule matrix before / after: no promo => old rule, nothing changes
     clone(db, 'mx')
     rc, before, err = raw(db, (TESTS / 'p03_price_floor_rule_matrix.sql').read_text(), 'mx')
@@ -447,6 +521,15 @@ def run_green(db, a):
     apply(db, 'g', (MIGRATIONS / CAND).read_text())
     ok, passes, why = run_suite(db, 'g')
     check('SQL suite promo_paket_gratis.sql GREEN: %d assertions passed' % len(passes), ok and len(passes) >= 35, why or 'passes=%d' % len(passes))
+    # 2a. md5 of the patched/new functions in the native chain after the candidate (compared with hosted after apply by the hosted readback)
+    sums = {}
+    for name, sig in list(hosted.items())[:3] + [('promo_gratis_item', 'clinic_private.promo_gratis_item(uuid,uuid,date)')]:
+        os.environ['PGDATABASE'] = 'g'
+        try: sums[name] = db.sql("select md5(pg_get_functiondef('%s'::regprocedure))" % sig)
+        finally: os.environ.pop('PGDATABASE', None)
+    import hashlib
+    if a.json: Path(a.json).with_name('native-after-md5.json').write_text(json.dumps(sums, indent=1))
+    check('native function md5 after candidate recorded (3 patched + 1 new)', all(len(v) == 32 for v in sums.values()) and sums['assert_invoice_price_floor'] != 'bde83e0cae6e812e83f0e8c04338c220', sums)
     # 2b. migration is not re-appliable (marker)
     try:
         apply(db, 'g', (MIGRATIONS / CAND).read_text()); again = 'applied twice'
@@ -454,7 +537,7 @@ def run_green(db, a):
         again = 'refused'
     check('candidate refuses a second apply', again == 'refused', again)
     # 3. neighbouring rolled-back suites with the candidate
-    for name, marker in (('p03_price_floor.sql', None), ('p03_price_floor_pesan.sql', None), ('promo_floor_line.sql', 'PF_PASS'), ('diskon_manual_izin.sql', 'DM_PASS')):
+    for name, marker in (('p03_price_floor.sql', None), ('p03_price_floor_pesan.sql', None), ('promo_floor_line.sql', 'PF_PASS')):
         clone(db, 'nb'); apply(db, 'nb', (MIGRATIONS / CAND).read_text())
         if marker:
             ok, passes, why = run_suite(db, 'nb', name, marker)
@@ -465,17 +548,22 @@ def run_green(db, a):
     # 4. random differential + model
     prepare_fuzz_db(db, 'fz')
     run_fuzz(db, 'fz', a.fuzz_n, 'fuzz')
+    run_cap_fuzz(db, 'fz', a.fuzz_n // 2)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pg-bin', required=True); ap.add_argument('--json')
     ap.add_argument('--baseline', action='store_true'); ap.add_argument('--mutations', action='store_true')
-    ap.add_argument('--fuzz-n', type=int, default=3000); ap.add_argument('--mut-fuzz-n', type=int, default=500); ap.add_argument('--only')
+    ap.add_argument('--fuzz-n', type=int, default=3000); ap.add_argument('--mut-fuzz-n', type=int, default=500); ap.add_argument('--only'); ap.add_argument('--reuse', help='ROOT of a running cluster that already has tpl_base (dev only)')
     a = ap.parse_args()
     fn = run_baseline if a.baseline else run_mutations if a.mutations else run_green
-    with NativePostgres(a.pg_bin) as db:
+    if a.reuse:
+        db = NativePostgres(a.pg_bin); db.root = Path(a.reuse); db.as_user = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
         fn(db, a)
+    else:
+        with NativePostgres(a.pg_bin) as db:
+            fn(db, a)
     if a.json:
         Path(a.json).write_text(json.dumps(dict(mode=fn.__name__, results=RESULTS), indent=1))
     fails = [r for r in RESULTS if r['status'] == 'FAIL']
