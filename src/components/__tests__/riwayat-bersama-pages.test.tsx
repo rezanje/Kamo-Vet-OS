@@ -339,6 +339,14 @@ describe("rekam medis cabang lain (20261220000000): baca saja untuk peran klinik
     pasang(); s.role = role; s.active = active;
     await expect(detail(B1)).rejects.toThrow("NOT_FOUND");
   });
+  it("an imported visit with a placeholder owner hides the raw owner name and phone in the read-only view", async () => {
+    pasang(); s.role = "DOCTOR";
+    s.otherBranch = s.otherBranch.map(r => ({ ...r, legacy_source_key: "uji-impor-1", customers: { name: "drive-download-20261101", phone: "0811111111" } }));
+    const html = renderToStaticMarkup(await detail(B1) as React.ReactElement);
+    expect(html).toContain("Pemilik perlu verifikasi");
+    expect(html).not.toContain("drive-download");
+    expect(html).not.toContain("0811111111");
+  });
   it("a failing cross-branch read is a failure page, never a 404 or an empty record", async () => {
     pasang(); s.role = "DOCTOR"; s.rekmedError = true;
     expect((await detail(B1) as React.ReactElement).type).toBe(RekamMedisGagalDimuat);

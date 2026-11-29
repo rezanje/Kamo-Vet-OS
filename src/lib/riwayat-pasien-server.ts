@@ -187,7 +187,9 @@ export async function bacaRekamLintasCabang(visitId: string): Promise<RekamLinta
       kunjungan,
       petId: v.pet_id,
       hewan: { nama: pet?.name?.trim() || "—", jenis: pet?.species ?? null, ras: pet?.breed ?? null },
-      pemilik: { nama: cust?.name ?? null, telepon: cust?.phone ?? null },
+      pemilik: Boolean(v.legacy_source_key) && isPlaceholderOwnerName(cust?.name)
+        ? { nama: "Pemilik perlu verifikasi", telepon: null }
+        : { nama: cust?.name ?? null, telepon: cust?.phone ?? null },
       cabangNama: cabang?.name?.trim() || cabang?.code?.trim() || null,
     };
   } catch {
