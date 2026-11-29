@@ -340,7 +340,7 @@ def jalankan_kasus(pg, lap_, acuan, semua, migrasi_terpasang):
                                               " exception when undefined_function then raise notice 'P|tidak-ada';"
                                               " when insufficient_privilege then raise notice 'P|NOPRIV'; end $p$;\nrollback;")
             m = re.search(r"P\|(\S+)", pg.sql_with_notices(sql))
-            nilai = m.group(1) if m else "?"
+            nilai = {"t": "true", "f": "false"}.get(m.group(1), m.group(1)) if m else "?"
             harap = "NOPRIV" if akun == "anon" else ("true" if lebar(akun, konteks) else "false")
             lap_.cek(nilai == harap, f"P predikat {akun} {konteks}: {nilai} vs {harap}")
     # D. Atribut fungsi
