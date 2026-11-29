@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { LABEL_IMPOR, LABEL_RAWAT_INAP } from "@/lib/riwayat-pasien";
 import type { RekamLintasCabang } from "@/lib/riwayat-pasien-server";
 import { IsiKunjunganRiwayat } from "../pasien/[petId]/RiwayatPasienView";
@@ -18,7 +19,7 @@ export function RekamLintasCabangDetail({ data }: { data: Extract<RekamLintasCab
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
-        <Link href="/klinik/rekam-medis" className="back-btn"><i className="ti ti-arrow-left" /> Rekam medis</Link>
+        <BackLink href="/klinik/rekam-medis" className="back-btn"><i className="ti ti-arrow-left" /> Rekam medis</BackLink>
         {petId && (
           <>
             <span style={{ color: "var(--td)" }}>·</span>
