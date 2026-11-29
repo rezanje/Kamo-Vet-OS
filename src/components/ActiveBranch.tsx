@@ -16,8 +16,8 @@ export async function ActiveBranch({ catalog = [] }: { catalog?: BranchForDispla
     : fromCatalog ? { data: fromCatalog }
     : await (await createClient()).from("branches").select("name, code, type").eq("id", branchId).maybeSingle();
   const name = branch && mode === "klinik" && branchId !== ALL_BRANCHES ? branchDisplayName(branch, catalog) : branch?.name;
-  return <div role="status" className="p2ban no-print" style={{ padding: "8px 16px", margin: 0 }}>
-    <strong>Cabang aktif: {branch?.code} · {name ?? "Gagal dimuat"}</strong>
+  return <div role="status" className="p2ban p2ban-cabang no-print">
+    <strong title={`Cabang aktif: ${branch?.code ?? ""} · ${name ?? "Gagal dimuat"}`}>Cabang aktif: {branch?.code} · {name ?? "Gagal dimuat"}</strong>
     <Link href={branchSelectionUrl(mode)} prefetch={false} className="back-btn">Ganti cabang</Link>
   </div>;
 }

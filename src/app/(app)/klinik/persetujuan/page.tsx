@@ -38,11 +38,8 @@ export default async function PersetujuanPage({
 
   return (
     <>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
         <Link href="/klinik" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <div style={{ width: 44, height: 44, borderRadius: 11, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <i className="ti ti-file-check" style={{ fontSize: 22, color: "var(--posb)" }} />
         </div>

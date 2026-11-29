@@ -4,10 +4,8 @@ import { RekamMedisImportForm } from "./RekamMedisImportForm";
 export default async function ImporRekamMedisPage() {
   return (
     <>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
         <BackLink href="/klinik/antrian" className="back-btn"><i className="ti ti-arrow-left" /> Klinik</BackLink>
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
         <div style={{ width: 44, height: 44, borderRadius: 11, background: "#ecfdf5", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <i className="ti ti-file-import" style={{ fontSize: 22, color: "#15803d" }} />
         </div>

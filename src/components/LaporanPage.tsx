@@ -33,11 +33,8 @@ export function LaporanPage({
   const pilihanKolom = siap && (unduhTampilan || pilihKolom);
   return (
     <div data-report-page>
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
         <Link href="/laporan" className="back-btn"><i className="ti ti-arrow-left" /> Daftar Laporan</Link>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
         <div style={{ width: 34, height: 34, borderRadius: 9, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <i className={`ti ${icon}`} style={{ fontSize: 18, color: "#2563eb" }} />
         </div>

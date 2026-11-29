@@ -487,12 +487,19 @@ export default async function AntrianPage({
   return (
     <>
       <LiveRefresh branchId={branch.id} />
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+      {/* Satu baris kepala: Kembali di kiri judul, catatan pembaruan otomatis (redup) di kanan. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
         <Link href="/klinik" className="back-btn">
           <i className="ti ti-arrow-left" /> Kembali
         </Link>
-        <span style={{ color: "var(--td)" }}>·</span>
-        <span style={{ fontSize: 9.5, color: "var(--td)" }}>
+        <div style={{ width: 38, height: 38, borderRadius: 10, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <i className="ti ti-users" style={{ fontSize: 20, color: "var(--posb)" }} />
+        </div>
+        <div>
+          <div style={{ fontSize: 18, fontWeight: 800, color: "var(--sb)", lineHeight: 1.1 }}>ANTRIAN PASIEN</div>
+          <div style={{ fontSize: 11.5, color: "var(--tm)" }}>Daftar pasien yang sedang menunggu pelayanan</div>
+        </div>
+        <span style={{ marginLeft: "auto", fontSize: 9.5, color: "var(--td)" }}>
           <i className="ti ti-broadcast" /> Pembaruan otomatis · cabang {branchLabel}
         </span>
       </div>
@@ -501,17 +508,6 @@ export default async function AntrianPage({
         {!requestedDay ? "Tanggal tidak valid; menampilkan hari ini. " : ""}
         {!allMode && cabang && cabang !== branch.id ? "Filter cabang pada tautan berbeda; menampilkan cabang aktif. Gunakan Ganti cabang untuk berpindah." : ""}
       </div>}
-
-      {/* Judul besar (gaya referensi) */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
-        <div style={{ width: 44, height: 44, borderRadius: 11, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <i className="ti ti-users" style={{ fontSize: 22, color: "var(--posb)" }} />
-        </div>
-        <div>
-          <div style={{ fontSize: 20, fontWeight: 800, color: "var(--sb)", lineHeight: 1.1 }}>ANTRIAN PASIEN</div>
-          <div style={{ fontSize: 11.5, color: "var(--tm)" }}>Daftar pasien yang sedang menunggu pelayanan</div>
-        </div>
-      </div>
 
       {galatAksi && (
         <div role="alert" className="p2ban">
@@ -570,7 +566,7 @@ export default async function AntrianPage({
       )}
 
       {/* Stat cards berwarna (gaya referensi) */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginBottom: 10 }}>
         {([
           { label: "TOTAL ANTRIAN", val: totalToday, color: "var(--posb)", bg: "#eff6ff", icon: "ti-users" },
           { label: "MENUNGGU", val: counts.Menunggu, color: "#16a34a", bg: "#e8f5ee", icon: "ti-clock" },
@@ -578,14 +574,14 @@ export default async function AntrianPage({
           // Label tanpa "hari ini": angka-angka ini ikut tanggal yang sedang dilihat.
           { label: "SELESAI", val: counts.Selesai, color: "#7c3aed", bg: "#f3f0ff", icon: "ti-clipboard-check" },
         ] as const).map((c) => (
-          <div key={c.label} className="card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ width: 44, height: 44, borderRadius: 11, background: c.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <i className={`ti ${c.icon}`} style={{ color: c.color, fontSize: 22 }} />
+          <div key={c.label} className="card" style={{ padding: "10px 14px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 34, height: 34, borderRadius: 9, background: c.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <i className={`ti ${c.icon}`} style={{ color: c.color, fontSize: 18 }} />
               </div>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 700, color: c.color, letterSpacing: ".03em" }}>{c.label}</div>
-                <div style={{ fontSize: 26, fontWeight: 800, color: "#141413", lineHeight: 1.1 }}>{c.val}</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "#141413", lineHeight: 1.1 }}>{c.val}</div>
                 <div style={{ fontSize: 10, color: "var(--tm)" }}>Pasien</div>
               </div>
             </div>
@@ -594,7 +590,7 @@ export default async function AntrianPage({
       </div>
 
       {/* Layout 2 kolom: tabel kiri, sidebar kanan */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 14, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 300px", gap: 12, alignItems: "start" }}>
         {/* ===== KIRI: tabel antrian ===== */}
         <div className="crm-sec" style={{ marginBottom: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
