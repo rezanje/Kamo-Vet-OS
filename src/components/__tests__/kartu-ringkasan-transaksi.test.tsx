@@ -37,6 +37,17 @@ const bagian = (h: string, nama: string) => {
   return h.slice(mulai, akhir);
 };
 
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+/** Nilai (teks tebal di kanan) dari baris angka pertama berlabel `label` dalam potongan HTML. */
+const nilaiAngka = (h: string, label: string) => new RegExp(`data-angka="${esc(label)}"[^]*?font-weight:800">([^<]*)</span>`).exec(h)?.[1];
+/** Seluruh baris angka berlabel `label` (sampai baris angka berikutnya). */
+const barisAngka = (h: string, label: string) => {
+  const mulai = h.indexOf(`data-angka="${label}"`);
+  expect(mulai).toBeGreaterThan(-1);
+  const akhir = h.indexOf("data-angka=", mulai + 10);
+  return h.slice(mulai, akhir === -1 ? undefined : akhir);
+};
+
 describe("KartuRingkasanTransaksi", () => {
   it("peran tanpa hak (data null): tidak merender apa pun", () => {
     expect(html(null)).toBe("");
@@ -72,21 +83,24 @@ describe("KartuRingkasanTransaksi", () => {
     expect(k).toContain("1 / 2");
     expect(k).toContain("Kedatangan klinik");
     expect(k).toContain("per kedatangan (pemilik + cabang + hari)");
-    // dua panel dalam satu grid dengan tinggi sama
-    expect(h).toMatch(/align-items:stretch[^>]*><section data-bagian="Petshop"/);
+    // tiga kolom (total, Petshop, Klinik) dalam satu grid dengan tinggi sama
+    const grid = h.slice(h.indexOf("data-kolom-bagian"), h.indexOf('data-bagian="Total gabungan"'));
+    expect(grid).toContain("align-items:stretch");
   });
 
   it("total gabungan: pelanggan unik bukan penjumlahan, menyebut yang belanja di keduanya", () => {
     const t = bagian(html(kartu()), "Total gabungan");
     expect(t).toContain("1 di antaranya belanja di keduanya");
-    expect(t).toMatch(/data-angka="Pelanggan unik".*?<span[^>]*>6<\/span>/);   // bukan 4 + 3 = 7
+    expect(nilaiAngka(t, "Pelanggan unik")).toBe("6");   // bukan 4 + 3 = 7
   });
 
   it("akun tampungan: dilaporkan di 'tanpa pemilik / akun tampungan' dan omzet cocok = pelanggan + tampungan", () => {
     const h = html(kartu());
     expect(h).toContain("Transaksi tanpa pemilik / akun tampungan");
     expect(h).toContain("CS KAMO PUSAT dan struk tanpa pemilik, tidak dihitung pelanggan");
-    expect(bagian(h, "Total gabungan")).toMatch(/Transaksi tanpa pemilik \/ akun tampungan<\/div><div[^>]*><span[^>]*>6<\/span><\/div><div data-satuan[^>]*>Rp 500\.000/);
+    const baris = barisAngka(bagian(h, "Total gabungan"), "Transaksi tanpa pemilik / akun tampungan");
+    expect(nilaiAngka(baris, "Transaksi tanpa pemilik / akun tampungan")).toBe("6");
+    expect(baris).toContain("Rp 500.000 · 2 tampungan + 4 tanpa pemilik");
     expect(h).toContain("Omzet Rp 2.300.000 = pelanggan Rp 1.800.000 + tampungan/tanpa pemilik Rp 500.000");
   });
 
@@ -110,8 +124,8 @@ describe("KartuRingkasanTransaksi", () => {
     const h = html(kartu());
     expect(h).toContain("Kasir (POS)");
     expect(h).toContain("Grosir (Faktur Penjualan)");
-    expect(h).toMatch(/data-unit="Klinik"[^>]*><td[^>]*>Klinik <span[^>]*>\(Klinik\)<\/span><\/td><td[^>]*>8<\/td><td[^>]*>Rp 1\.200\.000<\/td><td[^>]*>Rp 150\.000<\/td>/);
-    expect(h).toMatch(/data-unit="POS"[^>]*><td[^>]*>Kasir \(POS\) <span[^>]*>\(Petshop\)<\/span>/);
+    expect(h).toMatch(/data-unit="Klinik"[^>]*><td[^>]*>Klinik<\/td><td[^>]*>8<\/td><td[^>]*>Rp 1\.200\.000<\/td><td[^>]*>Rp 150\.000<\/td>/);
+    expect(h).toMatch(/data-unit="POS"[^>]*><td[^>]*>Kasir \(POS\)<\/td><td[^>]*>8<\/td>/);
     expect(h).toMatch(/data-unit="Grosir"[^>]*>.*?—/);   // kanal kosong: rata-rata "—" (hanya di tabel per unit, sel angka tunggal)
   });
 
@@ -140,8 +154,9 @@ describe("KartuRingkasanTransaksi", () => {
 
   it("selisih nol pembanding per angka: angka itu tanpa selisih, angka lain tetap", () => {
     const h = html(kartu(mentah(), { sebelum: bacaRingkasan({ ...SEBELUM(), pelanggan_unik: 0 }) }));
-    expect(bagian(h, "Total gabungan")).toMatch(/data-angka="Jumlah transaksi".*?data-selisih/);
-    expect(bagian(h, "Total gabungan")).not.toMatch(/data-angka="Pelanggan unik"[^>]*><div[^>]*>Pelanggan unik<\/div><div[^>]*><span[^>]*>6<\/span><span data-selisih/);
+    const t = bagian(h, "Total gabungan");
+    expect(barisAngka(t, "Jumlah transaksi")).toContain("data-selisih");
+    expect(barisAngka(t, "Pelanggan unik")).not.toContain("data-selisih");
   });
 
   it("filter: periode dan cabang (form GET dengan sudut tersimpan), cabang terpilih tampil di subjudul", () => {
@@ -177,8 +192,8 @@ describe("KartuRingkasanTransaksi", () => {
       bagian: { Petshop: cakupanKosong({ trx: 10, omzet: 1_100_000, trx_tanpa_pemilik: 10, omzet_tanpa_pemilik: 1_100_000 }), Klinik: cakupanKosong({ trx: 8, omzet: 1_200_000, trx_tanpa_pemilik: 8, omzet_tanpa_pemilik: 1_200_000 }) },
     })));
     for (const buruk of ["NaN", "Infinity", "undefined"]) expect(h).not.toContain(buruk);
-    expect(h).toMatch(/Rata-rata belanja per pelanggan<\/div><div[^>]*><span[^>]*>—<\/span>/);
-    expect(h).toMatch(/Rata-rata nilai per kedatangan<\/div><div[^>]*><span[^>]*>—<\/span>/);
+    expect(nilaiAngka(h, "Rata-rata belanja per pelanggan")).toBe("—");
+    expect(nilaiAngka(h, "Rata-rata nilai per kedatangan")).toBe("—");
     expect(h).toContain("Rp 127.778");
     expect(h).toContain("Belum ada pelanggan berkartu.");
   });
