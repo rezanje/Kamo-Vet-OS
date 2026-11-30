@@ -248,6 +248,8 @@ export function kunciItem(baris: BarisPenjual): string {
     : `nama:${namaBersih(baris).trim().toLocaleLowerCase("id-ID")}|${satuan}`;
 }
 
+const URUTAN_ABJAD: Intl.CollatorOptions = { sensitivity: "base", numeric: true };
+
 export function rekapPerItem(atribusi: readonly AtribusiPenjual[]): RekapItemPenjual[] {
   type Akum = RekapItemPenjual & { dokumen: Set<string>; namaDariRetur: boolean };
   const peta = new Map<string, Akum>();
@@ -282,8 +284,11 @@ export function rekapPerItem(atribusi: readonly AtribusiPenjual[]): RekapItemPen
       transaksi: akun.dokumen.size, peran: PERAN_SEMUA.filter((p) => akun.peran.includes(p)),
     }))
     .sort((a, b) =>
-      // Ember tanpa tenaga penjual paling bawah; per orang: qty terbesar dulu.
+      // Ember tanpa tenaga penjual paling bawah; per orang: nama item A-Z (tanpa beda huruf besar/kecil,
+      // angka berurutan: "0.3" sebelum "0.4"), lalu satuan; item sama beda satuan tetap berdampingan.
       Number(a.employeeId === null) - Number(b.employeeId === null)
       || (a.employeeId ?? "").localeCompare(b.employeeId ?? "")
-      || b.qty - a.qty || a.item.localeCompare(b.item, "id") || a.kunci.localeCompare(b.kunci));
+      || a.item.localeCompare(b.item, "id", URUTAN_ABJAD)
+      || a.satuan.localeCompare(b.satuan, "id", URUTAN_ABJAD)
+      || a.kunci.localeCompare(b.kunci));
 }
