@@ -3,18 +3,10 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
+import { KOSONG, mentah as hasil } from "@/lib/__tests__/fixtures/ringkasan-mentah";
 
 const CAB = "11111111-1111-4111-8111-111111111111";
 const st = vi.hoisted(() => ({ role: "OWNER", rpc: vi.fn(), rpcAda: true }));
-const nol = { trx: 0, omzet: 0 };
-const hasil = (ubah: Record<string, unknown> = {}) => ({
-  dari: "2026-11-01", sampai: "2026-11-30", cabang: null,
-  kanal: { POS: { trx: 6, omzet: 600000 }, Online: nol, Klinik: { trx: 8, omzet: 1_200_000 }, Grosir: nol },
-  trx: 14, omzet: 1_800_000, trx_berpemilik: 14, omzet_berpemilik: 1_800_000, trx_tanpa_pemilik: 0, omzet_tanpa_pemilik: 0,
-  pelanggan_unik: 6, pelanggan_baru: 2, pelanggan_lama: 4, kunjungan_klinik: 4, kunjungan_hewan: 8, top: [{ customer_id: "c1", nama: "Ibu Ani", trx: 5, omzet: 900000 }],
-  ...ubah,
-});
-
 vi.mock("@/lib/dashboard", () => ({ getDashboard: async () => ({
   labaRugi: { pendapatan: 1, hpp: 0, pengeluaran: 0, laba: 1 }, beban: [], arusKas: [], penjualan: { total: 1, lunas: 1, belumLunas: 0 },
   pembelian: { total: 0, lunas: 0, belumLunas: 0 }, poPerluTinjau: 0, trenPenjualan: [], saldoKas: 0,
@@ -88,10 +80,7 @@ it("filter periode dan cabang dari URL diteruskan ke database", async () => {
 });
 
 it("periode kosong dan nol pelanggan: kartu tampil tanpa NaN", async () => {
-  st.rpc.mockImplementation(async () => ({ data: hasil({
-    kanal: { POS: nol, Online: nol, Klinik: nol, Grosir: nol }, trx: 0, omzet: 0, trx_berpemilik: 0, omzet_berpemilik: 0,
-    pelanggan_unik: 0, pelanggan_baru: 0, pelanggan_lama: 0, kunjungan_klinik: 0, kunjungan_hewan: 0, top: [],
-  }), error: null }));
+  st.rpc.mockImplementation(async () => ({ data: hasil(KOSONG), error: null }));
   const h = await render();
   expect(h).toContain("Belum ada transaksi pada periode dan cabang ini.");
   for (const buruk of ["NaN", "Infinity", "undefined"]) expect(h).not.toContain(buruk);

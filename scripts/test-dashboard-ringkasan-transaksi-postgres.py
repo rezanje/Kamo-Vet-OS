@@ -536,10 +536,12 @@ def main():
             idv1 = [t["customer_id"] for t in lama["top"] if t["customer_id"] != CS]
             if [t["customer_id"] for t in baru_["top"]][:len(idv1)] != idv1:
                 beda_v1.append((u, header, f, "top"))
+            if baru_["kunjungan_klinik"] < lama["kunjungan_klinik"]:   # kunjungan CS tidak lagi digabung: kedatangan v2 >= v1
+                beda_v1.append((u, header, f, "kedatangan"))
             if baru_["pelanggan_unik"] > lama["pelanggan_unik"] or baru_["trx_tanpa_pemilik"] != lama["trx_tanpa_pemilik"]:
                 beda_v1.append((u, header, f, "pelanggan/tanpa pemilik"))
-            if baru_["trx_tampungan"] == 0 and (lama["pelanggan_unik"], lama["pelanggan_baru"], lama["pelanggan_lama"], lama["omzet_berpemilik"], lama["kunjungan_klinik"]) != \
-                    (baru_["pelanggan_unik"], baru_["pelanggan_baru"], baru_["pelanggan_lama"], baru_["omzet_berpemilik"], baru_["kunjungan_klinik"]):
+            if baru_["trx_tampungan"] == 0 and (lama["pelanggan_unik"], lama["pelanggan_baru"], lama["pelanggan_lama"], lama["omzet_berpemilik"]) != \
+                    (baru_["pelanggan_unik"], baru_["pelanggan_baru"], baru_["pelanggan_lama"], baru_["omzet_berpemilik"]):
                 beda_v1.append((u, header, f, "tanpa CS harus sama dengan v1"))
         assert not beda_v1, f"v2 berbeda dari v1 di luar akun tampungan: {beda_v1[:3]}"
         print(f"PASS B: {total} kombinasi (pengguna x header cabang x filter) identik dengan definisi laporan; {len(beda_isi)} hasil berbeda, {kosong} kosong; fixture {fx}", flush=True)
@@ -635,7 +637,7 @@ def main():
             "trx_berpemilik memuat tampungan": [("'trx_berpemilik', count(*) filter (where d.pemilik is not null),", "'trx_berpemilik', count(*) filter (where d.customer_id is not null),")],
             "omzet_berpemilik memuat tampungan": [("'omzet_berpemilik', coalesce(sum(d.omzet) filter (where d.pemilik is not null), 0),\n    'trx_tampungan'", "'omzet_berpemilik', coalesce(sum(d.omzet) filter (where d.customer_id is not null), 0),\n    'trx_tampungan'")],
             "tanpa pemilik memuat tampungan": [("'trx_tanpa_pemilik', count(*) filter (where d.customer_id is null),", "'trx_tanpa_pemilik', count(*) filter (where d.pemilik is null),")],
-            "top bagian memuat tampungan": [("from (select b.customer_id, b.trx, b.omzet from pb b where b.bagian = g.nama order by", "from (select d2.customer_id, count(*) as trx, sum(d2.omzet) as omzet from dok d2 where d2.customer_id is not null and d2.bagian = g.nama group by d2.customer_id) b order by")],
+            "top bagian memuat tampungan": [("from (select b.customer_id, b.trx, b.omzet from pb b where b.bagian = g.nama order by", "from (select * from (select d2.customer_id, count(*) as trx, sum(d2.omzet) as omzet from dok d2 where d2.customer_id is not null and d2.bagian = g.nama group by d2.customer_id) b order by")],
             # ---- v2: pecahan Petshop/Klinik
             "Grosir masuk Klinik": [("case when d.kanal = 'Klinik' then 'Klinik' else 'Petshop' end", "case when d.kanal in ('Klinik', 'Grosir') then 'Klinik' else 'Petshop' end")],
             "Online masuk Klinik": [("case when d.kanal = 'Klinik' then 'Klinik' else 'Petshop' end", "case when d.kanal in ('Klinik', 'Online') then 'Klinik' else 'Petshop' end")],

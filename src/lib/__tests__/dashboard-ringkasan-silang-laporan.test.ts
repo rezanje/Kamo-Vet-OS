@@ -5,6 +5,7 @@
 // Di sini baris mentah yang sama dimasukkan ke klien tiruan dan dihitung oleh KODE LAPORAN ASLI: `tarikTransaksi` + `rekap`/`perKanal`
 // (Transaksi per Cabang, Pelanggan per Hari), `tarikRiwayat` + `profilPelanggan` (Akuisisi), dan `hitungKedatangan` (rombongan).
 // Satu definisi omzet / transaksi / pelanggan baru: bila laporan berubah dan fungsi database tidak, uji ini gagal.
+// v2: satu-satunya selisih yang disengaja dengan laporan = akun tampungan CS KAMO PUSAT tidak dihitung pelanggan (laporan lama masih memuatnya).
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,6 +63,7 @@ function klien(m: Mentah) {
 }
 
 const KANAL: Kanal[] = ["POS", "Online", "Klinik", "Grosir"];
+const CS = "99516b73-4075-4a08-8a10-2c404fe71cac"; // CS KAMO PUSAT: akun tampungan (id sama dengan fungsi database)
 const dekat = (a: unknown, b: number) => expect(Number(a)).toBeCloseTo(b, 2);
 
 describe("kartu Dashboard == laporan yang sudah ada (berkas emas dari PostgreSQL sungguhan)", () => {
@@ -73,6 +75,8 @@ describe("kartu Dashboard == laporan yang sudah ada (berkas emas dari PostgreSQL
     const h = kasus.map(([, k]) => k.hasil);
     expect(h.some((x) => Number(x.trx) === 0)).toBe(true);
     expect(h.some((x) => Number(x.trx_tanpa_pemilik) > 0)).toBe(true);
+    expect(h.some((x) => Number(x.trx_tampungan) > 0)).toBe(true);
+    expect(h.some((x) => Number(x.pelanggan_keduanya) > 0)).toBe(true);
     expect(h.some((x) => Number(x.pelanggan_baru) > 0 && Number(x.pelanggan_lama) > 0)).toBe(true);
     expect(h.some((x) => Number(x.kunjungan_klinik) < Number(x.kunjungan_hewan))).toBe(true);
     for (const kn of KANAL) expect(h.some((x) => Number((x.kanal as Record<string, { trx: number }>)[kn].trx) > 0)).toBe(true);
@@ -96,34 +100,81 @@ describe("kartu Dashboard == laporan yang sudah ada (berkas emas dari PostgreSQL
         expect(Number(dib.trx)).toBe(hitungKanal[kn]);
         dekat(dib.omzet, trx.filter((t) => t.kanal === kn).reduce((a, t) => a + t.omzet, 0));
       }
-      // Pelanggan = pemilik unik (rekap.pelangganTerdaftar); dokumen tanpa pemilik terpisah (rekap.trxTanpaAkun) — bukan pelanggan.
-      expect(Number(hasil.pelanggan_unik)).toBe(r.pelangganTerdaftar);
-      expect(Number(hasil.trx_tanpa_pemilik)).toBe(r.trxTanpaAkun);
-      expect(Number(hasil.trx_berpemilik)).toBe(r.trx - r.trxTanpaAkun);
-      dekat(hasil.omzet_berpemilik, trx.filter((t) => t.customerId).reduce((a, t) => a + t.omzet, 0));
+      // v2: akun tampungan CS KAMO PUSAT dihitung seperti "tanpa pemilik" untuk semua hitungan PELANGGAN (tetapi tetap transaksi/omzet).
+      // Laporan lama masih memuat CS KAMO PUSAT sebagai pelanggan: selisihnya diuji eksplisit di bawah.
+      const jadiNull = <T extends { customerId: string | null }>(l: T[]) => l.map((t) => (t.customerId === CS ? { ...t, customerId: null } : t));
+      const trxTanpaCS = jadiNull(trx);
+      const rTanpaCS = rekap(trxTanpaCS);
+      const csAda = trx.some((t) => t.customerId === CS);
+      expect(Number(hasil.trx_tampungan)).toBe(trx.filter((t) => t.customerId === CS).length);
+      dekat(hasil.omzet_tampungan, trx.filter((t) => t.customerId === CS).reduce((a, t) => a + t.omzet, 0));
+      expect(Number(hasil.pelanggan_unik)).toBe(rTanpaCS.pelangganTerdaftar);
+      expect(Number(hasil.pelanggan_unik)).toBe(r.pelangganTerdaftar - (csAda ? 1 : 0));   // laporan Pelanggan per Hari memuat CS: 1 lebih banyak
+      expect(Number(hasil.trx_tanpa_pemilik)).toBe(r.trxTanpaAkun);                         // tanpa pemilik sama sekali = laporan
+      expect(Number(hasil.trx_berpemilik)).toBe(rTanpaCS.trx - rTanpaCS.trxTanpaAkun);
+      dekat(hasil.omzet_berpemilik, trxTanpaCS.filter((t) => t.customerId).reduce((a, t) => a + t.omzet, 0));
       dekat(hasil.omzet_tanpa_pemilik, trx.filter((t) => !t.customerId).reduce((a, t) => a + t.omzet, 0));
+      // rekonsiliasi: omzet = pelanggan + tampungan + tanpa pemilik
+      dekat(Number(hasil.omzet), Number(hasil.omzet_berpemilik) + Number(hasil.omzet_tampungan) + Number(hasil.omzet_tanpa_pemilik));
+      expect(Number(hasil.trx)).toBe(Number(hasil.trx_berpemilik) + Number(hasil.trx_tampungan) + Number(hasil.trx_tanpa_pemilik));
 
       // Akuisisi: pelanggan baru = transaksi pertama (riwayat seluruh waktu sampai akhir periode) jatuh di dalam rentang.
       const { trx: riwayat } = await tarikRiwayat(sampai);
-      const pertama = new Map(profilPelanggan(riwayat.filter((t) => t.customerId).map((t) => ({ customerId: t.customerId as string, tanggal: t.tanggal, cabang: t.cabang }))).map((p) => [p.customerId, p.pertama]));
-      const pelanggan = [...new Set(trx.filter((t) => t.customerId).map((t) => t.customerId as string))];
+      const BAGIAN_KANAL = (k: Kanal) => (k === "Klinik" ? "Klinik" : "Petshop");
+      const pertamaDari = (baris: { customerId: string | null; tanggal: string; cabang: string }[]) =>
+        new Map(profilPelanggan(baris.filter((t) => t.customerId).map((t) => ({ customerId: t.customerId as string, tanggal: t.tanggal, cabang: t.cabang }))).map((p) => [p.customerId, p.pertama]));
+      // riwayat per bagian: pembaca laporan yang sama (tarikTransaksi) dari awal waktu sampai akhir periode, yang membawa kanal tiap transaksi
+      const { trx: riwayatKanal } = await tarikTransaksi("2000-01-01", sampai);
+      const pertama = pertamaDari(riwayat);
+      const pelanggan = [...new Set(trxTanpaCS.filter((t) => t.customerId).map((t) => t.customerId as string))];
       const baru = pelanggan.filter((c) => (pertama.get(c) ?? dari) >= dari).length;
       expect(Number(hasil.pelanggan_baru)).toBe(baru);
       expect(Number(hasil.pelanggan_lama)).toBe(pelanggan.length - baru);
 
-      // Rombongan: kedatangan = pemilik + cabang + hari WIB; kunjungan per hewan sebagai pembanding.
+      // Pecahan Petshop (POS + Online + Grosir) vs Klinik: transaksi, omzet, pelanggan unik, baru/lama per bagian (belum pernah di bagian itu), top 5.
+      const bagianHasil = hasil.bagian as Record<string, Record<string, unknown>>;
+      const pemilikBagian: Record<string, Set<string>> = { Petshop: new Set(), Klinik: new Set() };
+      for (const b of ["Petshop", "Klinik"] as const) {
+        const rows = trx.filter((t) => BAGIAN_KANAL(t.kanal as Kanal) === b);
+        const rowsTanpaCS = jadiNull(rows);
+        const h = bagianHasil[b];
+        expect(Number(h.trx)).toBe(rows.length);
+        dekat(h.omzet, rows.reduce((a, t) => a + t.omzet, 0));
+        expect(Number(h.trx_tampungan)).toBe(rows.filter((t) => t.customerId === CS).length);
+        expect(Number(h.trx_tanpa_pemilik)).toBe(rows.filter((t) => !t.customerId).length);
+        expect(Number(h.trx_berpemilik)).toBe(rowsTanpaCS.filter((t) => t.customerId).length);
+        dekat(h.omzet_berpemilik, rowsTanpaCS.filter((t) => t.customerId).reduce((a, t) => a + t.omzet, 0));
+        const unik = [...new Set(rowsTanpaCS.filter((t) => t.customerId).map((t) => t.customerId as string))];
+        unik.forEach((c) => pemilikBagian[b].add(c));
+        expect(Number(h.pelanggan_unik)).toBe(unik.length);
+        const pertamaBagian = pertamaDari(riwayatKanal.filter((t) => BAGIAN_KANAL(t.kanal as Kanal) === b));
+        const baruB = unik.filter((c) => (pertamaBagian.get(c) ?? dari) >= dari).length;
+        expect(Number(h.pelanggan_baru)).toBe(baruB);
+        expect(Number(h.pelanggan_lama)).toBe(unik.length - baruB);
+        const perB = new Map<string, { trx: number; omzet: number }>();
+        for (const t of rowsTanpaCS) if (t.customerId) { const a = perB.get(t.customerId) ?? { trx: 0, omzet: 0 }; a.trx++; a.omzet += t.omzet; perB.set(t.customerId, a); }
+        const topB = [...perB].sort((a, b2) => b2[1].omzet - a[1].omzet || (a[0] < b2[0] ? -1 : 1)).slice(0, 5);
+        expect((h.top as { customer_id: string }[]).map((x) => x.customer_id)).toEqual(topB.map(([id]) => id));
+      }
+      // gabungan bukan penjumlahan: unik = gabungan dua himpunan; keduanya = irisan
+      expect(Number(hasil.pelanggan_unik)).toBe(new Set([...pemilikBagian.Petshop, ...pemilikBagian.Klinik]).size);
+      expect(Number(hasil.pelanggan_keduanya)).toBe([...pemilikBagian.Petshop].filter((c) => pemilikBagian.Klinik.has(c)).length);
+      expect(Number(hasil.trx)).toBe(Number(bagianHasil.Petshop.trx) + Number(bagianHasil.Klinik.trx));
+
+      // Rombongan: kedatangan = pemilik + cabang + hari WIB; kunjungan per hewan sebagai pembanding. Kunjungan CS dihitung satu per satu (seperti tanpa pemilik).
       const kunjungan = m.visits
-        .map((v) => ({ customerId: v.customer_id as string | null, cabangId: v.branch_id as string | null, tanggal: tanggalWIB(String(v.created_at)) }))
+        .map((v) => ({ customerId: v.customer_id === CS ? null : (v.customer_id as string | null), cabangId: v.branch_id as string | null, tanggal: tanggalWIB(String(v.created_at)) }))
         .filter((v) => v.tanggal >= dari && v.tanggal <= sampai && (!cab || v.cabangId === cab));
       expect(Number(hasil.kunjungan_klinik)).toBe(hitungKedatangan(kunjungan));
       expect(Number(hasil.kunjungan_hewan)).toBe(kunjungan.length);
 
-      // 5 teratas: omzet per pemilik yang sama, urut omzet menurun lalu id.
+      // 5 teratas: omzet per pemilik sungguhan (tanpa CS), urut omzet menurun lalu id.
       const per = new Map<string, { trx: number; omzet: number }>();
-      for (const t of trx) if (t.customerId) { const a = per.get(t.customerId) ?? { trx: 0, omzet: 0 }; a.trx++; a.omzet += t.omzet; per.set(t.customerId, a); }
+      for (const t of trxTanpaCS) if (t.customerId) { const a = per.get(t.customerId) ?? { trx: 0, omzet: 0 }; a.trx++; a.omzet += t.omzet; per.set(t.customerId, a); }
       const top = [...per].sort((a, b) => b[1].omzet - a[1].omzet || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
       const dibTop = hasil.top as { customer_id: string; nama: string; trx: number; omzet: number }[];
       expect(dibTop.map((t) => t.customer_id)).toEqual(top.map(([id]) => id));
+      expect(dibTop.map((t) => t.customer_id)).not.toContain(CS);
       expect(dibTop.map((t) => Number(t.trx))).toEqual(top.map(([, a]) => a.trx));
       dibTop.forEach((t, i) => { dekat(t.omzet, top[i][1].omzet); expect(t.nama).toBe(m.nama[t.customer_id]); });
 

@@ -4,13 +4,8 @@ import { muatRingkasanTransaksi } from "../ringkasan-transaksi-server";
 const CAB = "11111111-1111-4111-8111-111111111111";
 const CAB_LAIN = "22222222-2222-4222-8222-222222222222";
 
-const hasil = (ubah: Record<string, unknown> = {}) => ({
-  dari: "2026-11-01", sampai: "2026-11-30", cabang: null,
-  kanal: { POS: { trx: 1, omzet: 100 }, Online: { trx: 0, omzet: 0 }, Klinik: { trx: 1, omzet: 200 }, Grosir: { trx: 0, omzet: 0 } },
-  trx: 2, omzet: 300, trx_berpemilik: 2, omzet_berpemilik: 300, trx_tanpa_pemilik: 0, omzet_tanpa_pemilik: 0,
-  pelanggan_unik: 1, pelanggan_baru: 1, pelanggan_lama: 0, kunjungan_klinik: 1, kunjungan_hewan: 1, top: [],
-  ...ubah,
-});
+import { mentah } from "./fixtures/ringkasan-mentah";
+const hasil = mentah;
 
 function klien(rpc: (nama: string, args: Record<string, unknown>) => unknown, cabang = [{ id: CAB, name: "Kamo Ciawi" }]) {
   const panggilan: { nama: string; args: Record<string, unknown> }[] = [];

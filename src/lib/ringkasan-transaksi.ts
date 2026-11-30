@@ -7,6 +7,11 @@
 //   - PELANGGAN  = satu PEMILIK berkartu (customer_id), unik per periode. Dokumen tanpa pemilik TIDAK dihitung pelanggan.
 //   - KEDATANGAN = satu pemilik + cabang + hari (definisi rombongan): tiga hewan satu pemilik hari itu = 1 kedatangan.
 //
+// v2 (30 Nov 2026, Andri): (1) akun tampungan "CS KAMO PUSAT" (id tetap di fungsi database) tidak dihitung pelanggan / baru / lama / rata-rata
+// belanja / 5 teratas, tetapi transaksinya tetap dihitung di transaksi, omzet, dan per unit (uangnya nyata) dan dilaporkan sebagai
+// "tanpa pemilik / akun tampungan"; (2) semua angka dipecah PETSHOP (Kasir POS + Online + Grosir) vs KLINIK (invoice klinik) + total gabungan,
+// pelanggan gabungan = pemilik unik di salah satu bagian (bukan penjumlahan; `pelangganKeduanya` belanja di keduanya).
+//
 // Definisi omzet / transaksi / pelanggan baru sama dengan laporan Transaksi per Cabang, Pelanggan per Hari, dan Akuisisi
 // (lib/laporan-transaksi.ts, lib/retensi.ts); angkanya dijumlah di database (fungsi dashboard_ringkasan_transaksi).
 
@@ -87,18 +92,36 @@ export function susunPeriode(periode: Periode, hariIni: string): { utama: Rentan
 
 export type PelangganTeratas = { customerId: string; nama: string; trx: number; omzet: number };
 export type KanalAngka = { trx: number; omzet: number };
-export type Ringkasan = {
-  dari: string; sampai: string; cabang: string | null;
-  kanal: Record<Kanal, KanalAngka>;
+
+/** Bagian usaha: Petshop = Kasir (POS) + Online + Grosir; Klinik = invoice klinik (termasuk grooming klinik). */
+export const BAGIAN_SEMUA = ["Petshop", "Klinik"] as const;
+export type Bagian = (typeof BAGIAN_SEMUA)[number];
+export const UNIT_BAGIAN: Record<Bagian, Kanal[]> = { Petshop: ["POS", "Online", "Grosir"], Klinik: ["Klinik"] };
+export const LABEL_BAGIAN: Record<Bagian, string> = { Petshop: "Petshop", Klinik: "Klinik" };
+
+/** Angka satu cakupan (total gabungan atau satu bagian). Omzet = berpemilik + tampungan + tanpa pemilik. */
+export type AngkaCakupan = {
   /** TRANSAKSI = dokumen. */
   trx: number; omzet: number;
+  /** Dokumen atas pemilik sungguhan. */
   trxBerpemilik: number; omzetBerpemilik: number;
+  /** Dokumen atas akun tampungan (CS KAMO PUSAT): dihitung transaksi/omzet, bukan pelanggan. */
+  trxTampungan: number; omzetTampungan: number;
+  /** Dokumen tanpa pemilik sama sekali. */
   trxTanpaPemilik: number; omzetTanpaPemilik: number;
-  /** PEMILIK unik. */
+  /** PEMILIK unik (tanpa akun tampungan). */
   pelangganUnik: number; pelangganBaru: number; pelangganLama: number;
+  top: PelangganTeratas[];
+};
+
+export type Ringkasan = AngkaCakupan & {
+  dari: string; sampai: string; cabang: string | null;
+  kanal: Record<Kanal, KanalAngka>;
+  /** Pemilik yang belanja di Petshop DAN Klinik pada periode ini (dihitung 1 di total gabungan). */
+  pelangganKeduanya: number;
   /** KEDATANGAN klinik, dan kunjungan per hewan sebagai pembanding. */
   kunjunganKlinik: number; kunjunganHewan: number;
-  top: PelangganTeratas[];
+  bagian: Record<Bagian, AngkaCakupan>;
 };
 
 export class RingkasanTidakLengkap extends Error {}
@@ -109,24 +132,42 @@ const angka = (v: unknown, nama: string): number => {
   return n;
 };
 
+function bacaCakupan(d: Record<string, unknown>, nama: string): AngkaCakupan {
+  if (!Array.isArray(d.top)) throw new RingkasanTidakLengkap(`Ringkasan transaksi tidak lengkap (${nama} 5 teratas).`);
+  const a = (k: string, label: string) => angka(d[k], `${nama} ${label}`);
+  return {
+    trx: a("trx", "transaksi"), omzet: a("omzet", "omzet"),
+    trxBerpemilik: a("trx_berpemilik", "transaksi berpemilik"), omzetBerpemilik: a("omzet_berpemilik", "omzet berpemilik"),
+    trxTampungan: a("trx_tampungan", "transaksi akun tampungan"), omzetTampungan: a("omzet_tampungan", "omzet akun tampungan"),
+    trxTanpaPemilik: a("trx_tanpa_pemilik", "transaksi tanpa pemilik"), omzetTanpaPemilik: a("omzet_tanpa_pemilik", "omzet tanpa pemilik"),
+    pelangganUnik: a("pelanggan_unik", "pelanggan"), pelangganBaru: a("pelanggan_baru", "pelanggan baru"), pelangganLama: a("pelanggan_lama", "pelanggan lama"),
+    top: (d.top as Record<string, unknown>[]).map((t) => ({
+      customerId: String(t.customer_id ?? ""), nama: typeof t.nama === "string" && t.nama ? t.nama : "(tanpa nama)", trx: angka(t.trx, `${nama} top transaksi`), omzet: angka(t.omzet, `${nama} top omzet`),
+    })),
+  };
+}
+
 /** Baca hasil RPC dengan ketat: angka hilang/NaN = galat, bukan 0 diam-diam. */
 export function bacaRingkasan(data: unknown): Ringkasan {
   const d = data as Record<string, unknown> | null;
   if (!d || typeof d !== "object" || !d.kanal || typeof d.kanal !== "object" || !Array.isArray(d.top)) throw new RingkasanTidakLengkap("Ringkasan transaksi tidak tersedia.");
+  const b = d.bagian as Record<string, Record<string, unknown> | undefined> | null | undefined;
+  if (!b || typeof b !== "object") throw new RingkasanTidakLengkap("Ringkasan transaksi tidak lengkap (pecahan Petshop/Klinik).");
   const k = d.kanal as Record<string, { trx?: unknown; omzet?: unknown } | undefined>;
   const kanal = {} as Record<Kanal, KanalAngka>;
   for (const nama of KANAL_SEMUA) kanal[nama] = { trx: angka(k[nama]?.trx, `${nama} transaksi`), omzet: angka(k[nama]?.omzet, `${nama} omzet`) };
+  const bagian = {} as Record<Bagian, AngkaCakupan>;
+  for (const nama of BAGIAN_SEMUA) {
+    const x = b[nama];
+    if (!x || typeof x !== "object") throw new RingkasanTidakLengkap(`Ringkasan transaksi tidak lengkap (${nama}).`);
+    bagian[nama] = bacaCakupan(x, nama);
+  }
   return {
+    ...bacaCakupan(d, "total"),
     dari: String(d.dari ?? ""), sampai: String(d.sampai ?? ""), cabang: typeof d.cabang === "string" ? d.cabang : null,
-    kanal,
-    trx: angka(d.trx, "transaksi"), omzet: angka(d.omzet, "omzet"),
-    trxBerpemilik: angka(d.trx_berpemilik, "transaksi berpemilik"), omzetBerpemilik: angka(d.omzet_berpemilik, "omzet berpemilik"),
-    trxTanpaPemilik: angka(d.trx_tanpa_pemilik, "transaksi tanpa pemilik"), omzetTanpaPemilik: angka(d.omzet_tanpa_pemilik, "omzet tanpa pemilik"),
-    pelangganUnik: angka(d.pelanggan_unik, "pelanggan"), pelangganBaru: angka(d.pelanggan_baru, "pelanggan baru"), pelangganLama: angka(d.pelanggan_lama, "pelanggan lama"),
+    kanal, bagian,
+    pelangganKeduanya: angka(d.pelanggan_keduanya, "pelanggan di keduanya"),
     kunjunganKlinik: angka(d.kunjungan_klinik, "kunjungan klinik"), kunjunganHewan: angka(d.kunjungan_hewan, "kunjungan hewan"),
-    top: (d.top as Record<string, unknown>[]).map((t) => ({
-      customerId: String(t.customer_id ?? ""), nama: typeof t.nama === "string" && t.nama ? t.nama : "(tanpa nama)", trx: angka(t.trx, "top transaksi"), omzet: angka(t.omzet, "top omzet"),
-    })),
   };
 }
 
@@ -137,16 +178,33 @@ export function bagi(atas: number, bawah: number): number | null {
   return bawah > 0 && Number.isFinite(atas) && Number.isFinite(bawah) ? atas / bawah : null;
 }
 
-export type Turunan = {
-  /** Omzet ÷ transaksi (per DOKUMEN). */
+/** Angka turunan satu cakupan (total gabungan atau satu bagian). Pembagi 0 = null. */
+export type TurunanCakupan = {
+  /** Omzet ÷ transaksi (per DOKUMEN, termasuk dokumen tanpa pemilik / akun tampungan). */
   rataPerTrx: number | null;
-  rataPerTrxKanal: Record<Kanal, number | null>;
   /** Omzet dokumen berpemilik ÷ pemilik unik (per PEMILIK). */
   rataBelanjaPerPelanggan: number | null;
   /** Transaksi berpemilik ÷ pemilik unik. */
   rataTrxPerPelanggan: number | null;
   /** Pemilik baru ÷ pemilik unik (0–1). */
   porsiBaru: number | null;
+  /** Dokumen tanpa pemilik + akun tampungan (transaksi dan omzet), dilaporkan terpisah dari pelanggan. */
+  tampungan: { trx: number; omzet: number };
+};
+
+export function turunanCakupan(a: AngkaCakupan): TurunanCakupan {
+  return {
+    rataPerTrx: bagi(a.omzet, a.trx),
+    rataBelanjaPerPelanggan: bagi(a.omzetBerpemilik, a.pelangganUnik),
+    rataTrxPerPelanggan: bagi(a.trxBerpemilik, a.pelangganUnik),
+    porsiBaru: bagi(a.pelangganBaru, a.pelangganUnik),
+    tampungan: { trx: a.trxTampungan + a.trxTanpaPemilik, omzet: a.omzetTampungan + a.omzetTanpaPemilik },
+  };
+}
+
+export type Turunan = TurunanCakupan & {
+  rataPerTrxKanal: Record<Kanal, number | null>;
+  bagian: Record<Bagian, TurunanCakupan>;
   /** Invoice klinik ÷ kedatangan klinik (per KEDATANGAN). */
   tagihanPerKedatangan: number | null;
   /** Omzet klinik ÷ kedatangan klinik. */
@@ -156,12 +214,12 @@ export type Turunan = {
 export function turunan(r: Ringkasan): Turunan {
   const rataPerTrxKanal = {} as Record<Kanal, number | null>;
   for (const k of KANAL_SEMUA) rataPerTrxKanal[k] = bagi(r.kanal[k].omzet, r.kanal[k].trx);
+  const bagian = {} as Record<Bagian, TurunanCakupan>;
+  for (const b of BAGIAN_SEMUA) bagian[b] = turunanCakupan(r.bagian[b]);
   return {
-    rataPerTrx: bagi(r.omzet, r.trx),
+    ...turunanCakupan(r),
     rataPerTrxKanal,
-    rataBelanjaPerPelanggan: bagi(r.omzetBerpemilik, r.pelangganUnik),
-    rataTrxPerPelanggan: bagi(r.trxBerpemilik, r.pelangganUnik),
-    porsiBaru: bagi(r.pelangganBaru, r.pelangganUnik),
+    bagian,
     tagihanPerKedatangan: bagi(r.kanal.Klinik.trx, r.kunjunganKlinik),
     nilaiPerKedatangan: bagi(r.kanal.Klinik.omzet, r.kunjunganKlinik),
   };

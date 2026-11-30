@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  bacaPeriode, bacaRingkasan, bagi, bolehLihatRingkasan, hitungKedatangan, PERIODE_BAWAAN, RingkasanTidakLengkap, selisihPersen, susunPeriode, turunan,
+  BAGIAN_SEMUA, UNIT_BAGIAN, bacaPeriode, bacaRingkasan, bagi, bolehLihatRingkasan, hitungKedatangan, PERIODE_BAWAAN, RingkasanTidakLengkap, selisihPersen, susunPeriode, turunan,
 } from "../ringkasan-transaksi";
 
-const mentah = (ubah: Record<string, unknown> = {}) => ({
-  dari: "2026-11-01", sampai: "2026-11-30", cabang: null,
-  kanal: { POS: { trx: 6, omzet: 600000 }, Online: { trx: 2, omzet: 200000 }, Klinik: { trx: 8, omzet: 1_200_000 }, Grosir: { trx: 0, omzet: 0 } },
-  trx: 16, omzet: 2_000_000, trx_berpemilik: 12, omzet_berpemilik: 1_800_000, trx_tanpa_pemilik: 4, omzet_tanpa_pemilik: 200000,
-  pelanggan_unik: 6, pelanggan_baru: 2, pelanggan_lama: 4, kunjungan_klinik: 4, kunjungan_hewan: 8,
-  top: [{ customer_id: "c1", nama: "Ibu Ani", trx: 5, omzet: 900000 }],
-  ...ubah,
-});
+import { cakupanKosong, KANAL_NOL, KOSONG, mentah } from "./fixtures/ringkasan-mentah";
 
 describe("peran yang melihat ringkasan", () => {
   it("hanya peran yang sudah melihat omzet di Dashboard", () => {
@@ -55,7 +48,10 @@ describe("periode", () => {
 describe("bacaRingkasan (ketat)", () => {
   it("membaca angka dan menamai satuan", () => {
     const r = bacaRingkasan(mentah());
-    expect(r).toMatchObject({ trx: 16, omzet: 2_000_000, pelangganUnik: 6, pelangganBaru: 2, kunjunganKlinik: 4, kunjunganHewan: 8 });
+    expect(r).toMatchObject({ trx: 18, omzet: 2_300_000, trxTampungan: 2, omzetTampungan: 300000, pelangganUnik: 6, pelangganBaru: 2, pelangganKeduanya: 1, kunjunganKlinik: 4, kunjunganHewan: 8 });
+    expect(r.bagian.Petshop).toMatchObject({ trx: 10, omzet: 1_100_000, pelangganUnik: 4, pelangganBaru: 1, pelangganLama: 3 });
+    expect(r.bagian.Klinik).toMatchObject({ trx: 8, omzet: 1_200_000, pelangganUnik: 3, pelangganBaru: 1, pelangganLama: 2 });
+    expect(r.bagian.Petshop.top[0].nama).toBe("Pak Budi");
     expect(r.kanal.Klinik).toEqual({ trx: 8, omzet: 1_200_000 });
     expect(r.top[0]).toEqual({ customerId: "c1", nama: "Ibu Ani", trx: 5, omzet: 900000 });
   });
@@ -70,6 +66,11 @@ describe("bacaRingkasan (ketat)", () => {
     expect(() => bacaRingkasan(mentah({ kunjungan_klinik: undefined }))).toThrow(/kunjungan klinik/);
     expect(() => bacaRingkasan(mentah({ kanal: { POS: { trx: 1, omzet: 1 } } }))).toThrow(/Online/);
     expect(() => bacaRingkasan(mentah({ top: null }))).toThrow(RingkasanTidakLengkap);
+    expect(() => bacaRingkasan(mentah({ bagian: undefined }))).toThrow(/Petshop\/Klinik/);
+    expect(() => bacaRingkasan(mentah({ bagian: { Petshop: cakupanKosong() } }))).toThrow(/Klinik/);
+    expect(() => bacaRingkasan(mentah({ pelanggan_keduanya: undefined }))).toThrow(/keduanya/);
+    expect(() => bacaRingkasan(mentah({ trx_tampungan: null }))).toThrow(/tampungan/);
+    expect(() => bacaRingkasan(mentah({ bagian: { Petshop: cakupanKosong(), Klinik: cakupanKosong({ pelanggan_unik: "x" }) } }))).toThrow(/Klinik pelanggan/);
   });
   it("nama pelanggan teratas kosong diganti (tanpa nama)", () => {
     expect(bacaRingkasan(mentah({ top: [{ customer_id: "c9", nama: null, trx: 1, omzet: 5 }] })).top[0].nama).toBe("(tanpa nama)");
@@ -79,7 +80,7 @@ describe("bacaRingkasan (ketat)", () => {
 describe("angka turunan: tidak pernah NaN/Infinity", () => {
   it("rata-rata dan per pelanggan/kedatangan dihitung dari satuan yang benar", () => {
     const t = turunan(bacaRingkasan(mentah()));
-    expect(t.rataPerTrx).toBe(125000);                       // 2.000.000 ÷ 16 transaksi
+    expect(t.rataPerTrx).toBeCloseTo(2_300_000 / 18);       // omzet ÷ semua transaksi (tampungan & tanpa pemilik ikut)
     expect(t.rataPerTrxKanal.Klinik).toBe(150000);           // 1.200.000 ÷ 8 invoice
     expect(t.rataPerTrxKanal.Grosir).toBeNull();             // kanal kosong
     expect(t.rataBelanjaPerPelanggan).toBe(300000);          // 1.800.000 (berpemilik) ÷ 6 pemilik, bukan ÷ 16 transaksi
@@ -89,13 +90,11 @@ describe("angka turunan: tidak pernah NaN/Infinity", () => {
     expect(t.nilaiPerKedatangan).toBe(300000);               // 1.200.000 ÷ 4
   });
   it("periode kosong: semua turunan null", () => {
-    const kosong = bacaRingkasan(mentah({
-      kanal: { POS: { trx: 0, omzet: 0 }, Online: { trx: 0, omzet: 0 }, Klinik: { trx: 0, omzet: 0 }, Grosir: { trx: 0, omzet: 0 } },
-      trx: 0, omzet: 0, trx_berpemilik: 0, omzet_berpemilik: 0, trx_tanpa_pemilik: 0, omzet_tanpa_pemilik: 0,
-      pelanggan_unik: 0, pelanggan_baru: 0, pelanggan_lama: 0, kunjungan_klinik: 0, kunjungan_hewan: 0, top: [],
-    }));
+    const kosong = bacaRingkasan(mentah(KOSONG));
     const t = turunan(kosong);
     expect(Object.values(t).filter((v) => typeof v === "number")).toEqual([]);
+    for (const b of BAGIAN_SEMUA) expect(Object.values(t.bagian[b]).filter((v) => typeof v === "number")).toEqual([]);
+    expect(t.tampungan).toEqual({ trx: 0, omzet: 0 });
     expect(t.rataPerTrx).toBeNull();
     expect(t.rataBelanjaPerPelanggan).toBeNull();
     expect(t.tagihanPerKedatangan).toBeNull();
@@ -105,7 +104,7 @@ describe("angka turunan: tidak pernah NaN/Infinity", () => {
     expect(t.rataBelanjaPerPelanggan).toBeNull();
     expect(t.rataTrxPerPelanggan).toBeNull();
     expect(t.porsiBaru).toBeNull();
-    expect(t.rataPerTrx).toBe(125000);
+    expect(t.rataPerTrx).toBeCloseTo(2_300_000 / 18);
   });
   it("ada invoice klinik tetapi nol kedatangan: tidak dibagi nol", () => {
     const t = turunan(bacaRingkasan(mentah({ kunjungan_klinik: 0, kunjungan_hewan: 0 })));
@@ -138,5 +137,47 @@ describe("hitungKedatangan (definisi rombongan)", () => {
     expect(hitungKedatangan([v("a", "x", "2026-03-10"), v("a", "x", "2026-03-11")])).toBe(2);
     expect(hitungKedatangan([v(null, "x", "2026-03-10"), v(null, "x", "2026-03-10")])).toBe(2);
     expect(hitungKedatangan([])).toBe(0);
+  });
+});
+
+describe("akun tampungan dan pecahan Petshop/Klinik (v2)", () => {
+  const r = bacaRingkasan(mentah());
+  const t = turunan(r);
+  it("Petshop = Kasir (POS) + Online + Grosir, Klinik = invoice klinik; unit tiap bagian jelas", () => {
+    expect(UNIT_BAGIAN).toEqual({ Petshop: ["POS", "Online", "Grosir"], Klinik: ["Klinik"] });
+  });
+  it("tampungan = akun tampungan + tanpa pemilik, dan omzet = pelanggan + tampungan (rekonsiliasi di semua cakupan)", () => {
+    for (const a of [r, r.bagian.Petshop, r.bagian.Klinik]) {
+      expect(a.omzet).toBe(a.omzetBerpemilik + a.omzetTampungan + a.omzetTanpaPemilik);
+      expect(a.trx).toBe(a.trxBerpemilik + a.trxTampungan + a.trxTanpaPemilik);
+    }
+    expect(t.tampungan).toEqual({ trx: 6, omzet: 500000 });
+    expect(t.bagian.Petshop.tampungan).toEqual({ trx: 4, omzet: 400000 });
+    expect(r.omzet).toBe(r.bagian.Petshop.omzet + r.bagian.Klinik.omzet);
+    expect(r.trx).toBe(r.bagian.Petshop.trx + r.bagian.Klinik.trx);
+  });
+  it("bagian cocok dengan kanal: Petshop = POS + Online + Grosir, Klinik = Klinik", () => {
+    const jumlah = (ks: (keyof typeof r.kanal)[], f: "trx" | "omzet") => ks.reduce((a, k) => a + r.kanal[k][f], 0);
+    for (const b of BAGIAN_SEMUA) {
+      expect(r.bagian[b].trx).toBe(jumlah(UNIT_BAGIAN[b], "trx"));
+      expect(r.bagian[b].omzet).toBe(jumlah(UNIT_BAGIAN[b], "omzet"));
+    }
+  });
+  it("pelanggan unik gabungan = jumlah bagian - yang belanja di keduanya (bukan penjumlahan)", () => {
+    expect(r.pelangganUnik).toBe(r.bagian.Petshop.pelangganUnik + r.bagian.Klinik.pelangganUnik - r.pelangganKeduanya);
+  });
+  it("rata-rata per bagian memakai pembagi bagian itu sendiri", () => {
+    expect(t.bagian.Petshop.rataPerTrx).toBe(110000);                     // 1.100.000 ÷ 10
+    expect(t.bagian.Klinik.rataPerTrx).toBe(150000);                      // 1.200.000 ÷ 8
+    expect(t.bagian.Petshop.rataBelanjaPerPelanggan).toBe(175000);        // 700.000 ÷ 4 pemilik
+    expect(t.bagian.Klinik.rataBelanjaPerPelanggan).toBeCloseTo(1_100_000 / 3);
+    expect(t.bagian.Petshop.rataTrxPerPelanggan).toBe(1.5);               // 6 ÷ 4
+    expect(t.rataBelanjaPerPelanggan).toBe(300000);                       // 1.800.000 ÷ 6: tampungan tidak ikut
+  });
+  it("bagian kosong: semua turunan bagian itu null, bagian lain tetap", () => {
+    const x = turunan(bacaRingkasan(mentah({ bagian: { Petshop: cakupanKosong(), Klinik: mentah().bagian.Klinik }, kanal: { ...KANAL_NOL, Klinik: { trx: 8, omzet: 1_200_000 } } })));
+    expect(x.bagian.Petshop.rataPerTrx).toBeNull();
+    expect(x.bagian.Petshop.rataBelanjaPerPelanggan).toBeNull();
+    expect(x.bagian.Klinik.rataPerTrx).toBe(150000);
   });
 });
