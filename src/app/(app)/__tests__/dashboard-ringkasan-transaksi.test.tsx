@@ -44,7 +44,9 @@ it("OWNER melihat kartu di sudut Keuangan, bawaan bulan ini + Semua cabang, deng
   expect(h).toContain("Rata-rata nilai transaksi");
   expect(h).toContain("per pemilik (bukan per hewan)");
   expect(h).toContain("per kedatangan");
-  expect(h).toContain("Rp 128.571"); // 1.800.000 ÷ 14
+  expect(h).toContain("Total gabungan");
+  expect(h).toContain("Kasir (POS) + Online + Grosir");
+  expect(h).toContain("Rp 127.778"); // 2.300.000 ÷ 18
   // kartu berada di bawah KPI ringkas dan di atas grafik (layout dashboard tidak berubah)
   expect(h.indexOf("Pendapatan (tahun ini)")).toBeLessThan(h.indexOf("data-ringkasan-transaksi"));
   expect(h.indexOf("data-ringkasan-transaksi")).toBeLessThan(h.indexOf("Laba / Rugi tahun ini"));

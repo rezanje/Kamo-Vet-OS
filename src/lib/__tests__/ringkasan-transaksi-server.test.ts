@@ -31,7 +31,7 @@ describe("muatRingkasanTransaksi", () => {
   it("bulan ini: tiga panggilan (periode, pembanding sama-tanggal, hari ini) dengan tanggal yang benar dan cabang kosong", async () => {
     const k = klien(() => ({ data: hasil(), error: null }));
     const kartu = await muatRingkasanTransaksi(k.supabase, "OWNER", { hariIni: "2026-11-30" });
-    expect(kartu && kartu.galat === undefined && kartu.sekarang.trx).toBe(2);
+    expect(kartu && kartu.galat === undefined && kartu.sekarang.trx).toBe(18);
     expect(k.panggilan.map((p) => [p.nama, p.args.p_dari, p.args.p_sampai, p.args.p_cabang])).toEqual([
       ["dashboard_ringkasan_transaksi", "2026-11-01", "2026-11-30", null],
       ["dashboard_ringkasan_transaksi", "2026-10-01", "2026-10-30", null],
