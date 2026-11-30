@@ -75,3 +75,52 @@ export async function muatRingkasanTransaksi(
     };
   }
 }
+
+// ── Unduh Excel "semua cabang": satu baris per cabang (permintaan Andri, 30 Nov 2026) ──────────────────────────────────
+export type RingkasanCabang = { id: string; nama: string; hasil: Ringkasan };
+export type KartuPerCabang =
+  | null // peran tidak berhak / fungsi belum terpasang
+  | { galat: string }
+  | {
+      galat?: undefined;
+      /** Kartu "Semua cabang" untuk periode terpilih (satu panggilan terpisah: pelanggan unik lintas cabang, 5 teratas, hari ini). */
+      kartu: Extract<NonNullable<KartuRingkasan>, { sekarang: unknown }>;
+      /** Satu ringkasan per cabang AKTIF yang boleh dibaca peran ini (RLS), urut nama; cabang tanpa transaksi tetap ada dengan angka 0. */
+      perCabang: RingkasanCabang[];
+    };
+
+const KONKUREN_CABANG = 6;
+
+/** Jalankan `kerja` untuk tiap item dengan paling banyak `batas` panggilan bersamaan (hasil urut sama dengan masukan). */
+async function paralelTerbatas<T, R>(daftar: readonly T[], batas: number, kerja: (item: T) => Promise<R>): Promise<R[]> {
+  const hasil: R[] = new Array(daftar.length);
+  let berikut = 0;
+  const pekerja = Array.from({ length: Math.min(batas, daftar.length) }, async () => {
+    while (berikut < daftar.length) { const i = berikut++; hasil[i] = await kerja(daftar[i]); }
+  });
+  await Promise.all(pekerja);
+  return hasil;
+}
+
+/**
+ * Periode terpilih untuk SEMUA cabang sekaligus: kartu "Semua cabang" + satu panggilan fungsi database per cabang (sesi pengguna, jadi
+ * daftar cabang dan angkanya persis yang boleh dibaca peran itu). Satu cabang gagal = seluruh unduhan gagal (tidak ada berkas setengah jadi).
+ */
+export async function muatRingkasanPerCabang(
+  supabase: AnyClient,
+  role: string | null | undefined,
+  opsi: { periode?: string | string[] | null; hariIni: string },
+): Promise<KartuPerCabang> {
+  const kartu = await muatRingkasanTransaksi(supabase, role, { periode: opsi.periode, cabang: null, hariIni: opsi.hariIni });
+  if (!kartu) return null;
+  if (kartu.galat !== undefined) return { galat: kartu.galat };
+  try {
+    const hasil = await paralelTerbatas(kartu.cabangPilihan, KONKUREN_CABANG, async (c) => ({ c, h: await panggil(supabase, kartu.utama.dari, kartu.utama.sampai, c.id) }));
+    if (hasil.some((x) => "belumAda" in x.h)) return null;
+    return { kartu, perCabang: hasil.map(({ c, h }) => ({ id: c.id, nama: c.name, hasil: (h as { hasil: Ringkasan }).hasil })) };
+  } catch (error) {
+    console.error("[dashboard] ringkasan per cabang gagal dihitung", error);
+    const kode = (error as { code?: string })?.code;
+    return { galat: kode === "57014" ? "Perhitungan semua cabang terlalu lama. Coba periode yang lebih pendek." : "Ringkasan per cabang belum dapat dihitung. Coba lagi sebentar lagi." };
+  }
+}

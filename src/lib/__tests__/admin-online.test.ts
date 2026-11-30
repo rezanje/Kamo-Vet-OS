@@ -39,7 +39,7 @@ describe("langit-langit jalur Admin Online (adminOnlineBolehBuka)", () => {
   const DITOLAK = ["/", "/me", "/mulai", "/mulai/cabang", "/kasir", "/kasir/quest", "/pos", "/pos/shift", "/klinik", "/klinik/pasien", "/crm", "/hris", "/pengaturan", "/pengaturan/pengguna",
     "/pengaturan/akses-grup", "/perusahaan", "/buku-besar", "/kas-bank", "/pembelian", "/laporan", "/keuangan/jurnal", "/keuangan/laba-rugi", "/keuangan/neraca", "/penjualan", "/penjualan/online",
     "/penjualan/online/baru", "/penjualan/online/impor/lain", "/penjualan/online/imporx", "/penjualan/online/impor/../baru", "/penjualan/online/./impor", "/penjualan/online/impor%2f..%2fbaru",
-    "/penjualan/online/impor%00", "/penjualan\\online\\impor", "/api/cari", "/api/pelanggan", "/api/impor/accurate/progres", "/loginx", "/authx", "/booking", "", "/%E0%A4%A"];
+    "/penjualan/online/impor%00", "/penjualan\\online\\impor", "/api/cari", "/api/pelanggan", "/api/impor/accurate/progres", "/api/dashboard/ringkasan-unduh", "/loginx", "/authx", "/booking", "", "/%E0%A4%A"];
   for (const p of BOLEH) it(`boleh: ${JSON.stringify(p)}`, () => { expect(adminOnlineBolehBuka(p)).toBe(true); });
   for (const p of DITOLAK) it(`ditolak: ${JSON.stringify(p)}`, () => { expect(adminOnlineBolehBuka(p)).toBe(false); });
   it("jalurBaku: rusak/berbahaya = null (gagal tertutup)", () => {
@@ -110,6 +110,7 @@ describe("matriks rute (semua page.tsx / route.ts di src/app)", () => {
       "/api/cari": /bolehBukaPath\(role, path, aturan\)/,                // tiap sumber disaring bolehBukaPath -> Admin Online tidak mendapat apa pun
       "/api/pelanggan": /isAdminOnline\(profil\?\.role\)[\s\S]*403/,      // ditolak eksplisit
       "/api/impor/accurate/progres": /profile\?\.role !== "OWNER" && !isAdminRole\(profile\?\.role\)/, // daftar positif (OWNER + ADMIN/ADMIN_UMUM via isAdminRole; ADMIN_ONLINE tidak termasuk)
+      "/api/dashboard/ringkasan-unduh": /bolehLihatRingkasan\(profil\.role\)\) return galat\([^\n]*403/, // daftar positif OWNER/ADMIN/ADMIN_UMUM/FINANCE; Admin Online ditolak 403 sebelum database dibaca
       "/api/version": /process\.env\.VERCEL_GIT_COMMIT_SHA/,              // publik, hanya versi build
       "/api/cron/akhir-bulan": /CRON_SECRET/,
       "/api/cron/wa-engine": /CRON_SECRET/,
