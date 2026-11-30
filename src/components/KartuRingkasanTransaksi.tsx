@@ -6,6 +6,7 @@
 // 5 teratas gabungan. Selisih ▲▼ hanya ditampilkan bila ada pembanding yang berarti (periode sebelumnya tidak kosong/nol);
 // definisi panjang disimpan di <details> yang tertutup.
 import Link from "next/link";
+import { TombolUnduhRingkasan } from "./TombolUnduhRingkasan";
 import type { KartuRingkasan } from "@/lib/ringkasan-transaksi-server";
 import {
   KANAL_SEMUA, LABEL_BAGIAN, LABEL_KANAL, LABEL_PERIODE, PERIODE, UNIT_BAGIAN, selisihPersen, turunan,
@@ -123,6 +124,7 @@ function Filter({ data, sudut }: { data: NonNullable<KartuRingkasan>; sudut: str
         {data.cabangPilihan.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       <button type="submit" className="btn-def" style={{ padding: "3px 10px", fontSize: 11 }}>Terapkan</button>
+      {data.galat === undefined && <TombolUnduhRingkasan periode={data.periode} cabang={data.cabang} />}
     </form>
   );
 }
