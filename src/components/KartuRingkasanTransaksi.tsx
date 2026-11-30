@@ -48,7 +48,7 @@ function Kelompok({ judul, satuan, children }: { judul: string; satuan: string; 
         <span style={{ fontSize: 11, fontWeight: 700 }}>{judul}</span>
         <span style={{ fontSize: 9.5, color: "var(--tm)", background: "var(--sf1, #f1f5f9)", borderRadius: 4, padding: "1px 5px" }}>{satuan}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "7px 10px" }}>{children}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(105px, 100%), 1fr))", gap: "7px 10px" }}>{children}</div>
     </div>
   );
 }
@@ -58,11 +58,11 @@ function Filter({ data, sudut }: { data: NonNullable<KartuRingkasan>; sudut: str
     <form method="get" action="/" data-ringkasan-filter style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
       <input type="hidden" name="sudut" value={sudut} />
       <label style={{ fontSize: 10.5, color: "var(--tm)" }} htmlFor="rp-periode">Periode</label>
-      <select id="rp-periode" name="rp" className="fi" defaultValue={data.periode} style={{ padding: "3px 6px", fontSize: 11 }}>
+      <select id="rp-periode" name="rp" className="fi" defaultValue={data.periode} style={{ padding: "3px 6px", fontSize: 11, width: "auto" }}>
         {PERIODE.map((p) => <option key={p} value={p}>{LABEL_PERIODE[p]}</option>)}
       </select>
       <label style={{ fontSize: 10.5, color: "var(--tm)" }} htmlFor="rp-cabang">Cabang</label>
-      <select id="rp-cabang" name="rc" className="fi" defaultValue={data.cabang} style={{ padding: "3px 6px", fontSize: 11, maxWidth: 190 }}>
+      <select id="rp-cabang" name="rc" className="fi" defaultValue={data.cabang} style={{ padding: "3px 6px", fontSize: 11, width: "auto", maxWidth: 190 }}>
         <option value="">Semua cabang</option>
         {data.cabangPilihan.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
@@ -125,7 +125,7 @@ export function KartuRingkasanTransaksi({ data, sudut = "keuangan" }: { data: Ka
         </div>
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))", gap: 14 }}>
             <Kelompok judul="Transaksi" satuan="per invoice / struk">
               <Angka label="Jumlah transaksi" nilai={bil(r.trx)} satuan="invoice + struk (batal tidak dihitung)" selisih={sd(r.trx, sebelum?.trx)} />
               <Angka label="Rata-rata nilai transaksi" nilai={rpOpsi(t.rataPerTrx)} satuan="omzet ÷ jumlah transaksi" selisih={sd(t.rataPerTrx, tb?.rataPerTrx)} />
@@ -149,7 +149,7 @@ export function KartuRingkasanTransaksi({ data, sudut = "keuangan" }: { data: Ka
             </Kelompok>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 14, marginTop: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 14, marginTop: 12 }}>
             <div data-per-unit style={{ minWidth: 0 }}>
               <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>Per unit <span style={{ fontWeight: 400, color: "var(--tm)", fontSize: 9.5 }}>· per invoice / struk</span></div>
               <table className="tbl" style={{ width: "100%" }}>
