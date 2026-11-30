@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Uji migrasi 20261221100000 (public.dashboard_ringkasan_transaksi) di PostgreSQL sungguhan, data fiktif.
+"""Uji migrasi 20261221100000 (fungsi awal) + 20261221200000 (v2: akun tampungan CS KAMO PUSAT dikecualikan, pecahan Petshop/Klinik)
+dari public.dashboard_ringkasan_transaksi di PostgreSQL sungguhan, data fiktif.
 
 Babak:
   A. SKEMA PENUH — seluruh migrasi repo diputar dari nol, termasuk migrasi ini (dua kali: idempoten).
@@ -37,7 +38,9 @@ hris = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hris)
 
 MIGRATIONS = ROOT / "supabase/migrations"
-MIGRASI = MIGRATIONS / "20261221100000_dashboard_ringkasan_transaksi.sql"
+MIGRASI = MIGRATIONS / "20261221200000_dashboard_ringkasan_pisah_petshop_klinik.sql"
+MIGRASI_V1 = MIGRATIONS / "20261221100000_dashboard_ringkasan_transaksi.sql"
+CS = "99516b73-4075-4a08-8a10-2c404fe71cac"   # CS KAMO PUSAT (akun tampungan), id sama dengan hosted
 FUNGSI = "public.dashboard_ringkasan_transaksi(date,date,uuid)"
 
 CAB_A = "a0000000-0000-4000-8000-00000000000a"
@@ -99,7 +102,9 @@ def data(pg):
     pg.sql("insert into public.user_branches(user_id, branch_id) values "
            + ",".join(f"('{u[0]}','{b}')" for u in users for b in u[3]) + ";")
     pg.sql(f"""insert into public.customers(id, name, phone) select {uid('d0000000', 'g')}, 'Pelanggan Uji ' || g, '0800000' || g from generate_series(1, 50) g;
-      insert into public.pets(id, customer_id, name) select {uid('d1000000', 'g')}, {uid('d0000000', 'g')}, 'Hewan Uji ' || g from generate_series(1, 50) g;""")
+      insert into public.pets(id, customer_id, name) select {uid('d1000000', 'g')}, {uid('d0000000', 'g')}, 'Hewan Uji ' || g from generate_series(1, 50) g;
+      insert into public.customers(id, name, phone) values ('{CS}', 'CS KAMO PUSAT', '08111034110');
+      insert into public.pets(id, customer_id, name) values ({uid('d1000000', '99')}, '{CS}', 'Hewan CS');""")
 
 
 def isi_dokumen(pg, jumlah, mulai=1):
@@ -111,7 +116,7 @@ def isi_dokumen(pg, jumlah, mulai=1):
       insert into public.sales(id, branch_id, customer_id, total, channel, created_at, payment_plan, payments_finalized_at, voided_at)
       select {uid('b1000000', 'g')},
              (array['{CAB_A}','{CAB_B}','{CAB_X}','{CAB_A}','{CAB_B}']::uuid[])[1 + g % 5],
-             case when g % 7 = 0 then null else {uid('d0000000', '1 + g % 40')} end,
+             case when g % 7 = 0 then null when g % 11 = 3 then '{CS}'::uuid else {uid('d0000000', '1 + g % 40')} end,
              100 + g % 50 + (g % 3) * 0.25,
              case when g % 5 = 0 then 'Tokopedia' else null end,
              case when g % 10 = 0 then timestamptz '2026-02-01 00:00:00+07' + ((g / 10) % 3) * interval '7 day'
@@ -127,7 +132,8 @@ def isi_dokumen(pg, jumlah, mulai=1):
       insert into public.visits(id, branch_id, customer_id, pet_id, poli, status, source, legacy_source_key, legacy_source_hash, created_at, archived_at, archived_by, archive_reason)
       select {uid('a1000000', 'g')},
              (array['{CAB_A}','{CAB_B}','{CAB_X}','{CAB_A}',null]::uuid[])[1 + g % 5],
-             {uid('d0000000', '1 + g % 40')}, {uid('d1000000', '1 + g % 40')}, 'Umum', 'Selesai', 'walk_in',
+             case when g % 13 = 4 then '{CS}'::uuid else {uid('d0000000', '1 + g % 40')} end,
+             case when g % 13 = 4 then {uid('d1000000', '99')} else {uid('d1000000', '1 + g % 40')} end, 'Umum', 'Selesai', 'walk_in',
              case when g % 5 = 4 then 'LEG-' || g else null end, case when g % 5 = 4 then 'h' || g else null end,
              timestamptz '2026-01-01 00:00:00+07' + (g % 120) * interval '1 day' + (g % 20) * interval '1 hour',
              case when g % 29 = 0 then now() else null end,
@@ -147,7 +153,7 @@ def isi_dokumen(pg, jumlah, mulai=1):
       from generate_series({mulai}, {mulai} + {n} - 1) g where g % 19 = 0;
       insert into public.sales_invoices(id, no_faktur, branch_id, customer_id, tanggal, jatuh_tempo, dpp, ppn, total, status, kategori, voided_on, opening_batch_id, replaces_invoice_id)
       select {uid('c2000000', 'g')}, 'UJI-F-' || g, (array['{CAB_A}','{CAB_B}','{CAB_X}']::uuid[])[1 + g % 3],
-             case when g % 8 = 0 then null else {uid('d0000000', '1 + g % 40')} end,
+             case when g % 8 = 0 then null when g % 10 = 3 then '{CS}'::uuid else {uid('d0000000', '1 + g % 40')} end,
              date '2026-01-01' + g % 110, date '2026-06-01', 1000 + g, 0, 1000 + g,
              case when g % 9 = 0 then 'batal' when g % 6 = 0 then 'lunas' else 'berjalan' end,
              case when g % 15 = 0 then 'selisih_stok' else 'umum' end,
@@ -201,6 +207,43 @@ def kasus_tepi(pg):
         struk(7, 46, CAB_A, "2026-01-15 10:00:00+07", batal=True), struk(8, 46, CAB_A, "2026-02-06 12:00:00+07"),  # riwayat batal tidak dihitung: BARU
         struk(9, 47, CAB_B, "2026-01-20 10:00:00+07"), struk(10, 47, CAB_A, "2026-02-08 10:00:00+07"),            # lama dari cabang lain: LAMA di cabang A
     ]
+    sql.append("set session_replication_role = origin;")
+    pg.sql("\n".join(sql))
+
+
+def kasus_segmen(pg):
+    """Pecahan Petshop/Klinik, pelanggan 48..50 (Feb, cabang A): 48 belanja di keduanya (baru di keduanya); 49 riwayat klinik, Feb hanya petshop
+    (baru di Petshop, LAMA gabungan); 50 riwayat petshop, Feb hanya klinik (baru di Klinik, LAMA gabungan)."""
+    def struk(i, cust, waktu, total=100):
+        return (f"insert into public.sales(id, branch_id, customer_id, total, created_at) values "
+                f"({uid('b9200000', i)}, '{CAB_A}', {uid('d0000000', cust)}, {total}, timestamptz '{waktu}');")
+    def invoice(i, cust, waktu, total=200):
+        return (f"insert into public.visits(id, branch_id, customer_id, pet_id, poli, status, source, created_at) values "
+                f"({uid('a9200000', i)}, '{CAB_A}', {uid('d0000000', cust)}, {uid('d1000000', cust)}, 'Umum', 'Selesai', 'walk_in', timestamptz '{waktu}');"
+                f"insert into public.invoices(id, visit_id, invoice_no, subtotal, discount, total, paid_status, created_at) values "
+                f"({uid('e9200000', i)}, {uid('a9200000', i)}, 'UJI-S-{i}', {total}, 0, {total}, 'paid', timestamptz '{waktu}');")
+    pg.sql("\n".join(["set session_replication_role = replica;",
+        struk(1, 48, "2026-02-05 10:00:00+07"), invoice(1, 48, "2026-02-06 10:00:00+07"),
+        invoice(2, 49, "2026-01-10 10:00:00+07"), struk(2, 49, "2026-02-07 10:00:00+07"),
+        struk(3, 50, "2026-01-10 10:00:00+07"), invoice(3, 50, "2026-02-08 10:00:00+07"),
+        "set session_replication_role = origin;"]))
+
+
+def kasus_cs(pg):
+    """Akun tampungan CS KAMO PUSAT (cabang A): 3 struk 10 Feb (100), 1 invoice klinik 11 Feb (200), 1 faktur grosir 12 Feb (1000), riwayat struk 5 Jan,
+    dan 3 kunjungan klinik di hari yang sama (10 Mar) yang TIDAK boleh digabung jadi satu kedatangan."""
+    sql = ["set session_replication_role = replica;"]
+    for i, w in enumerate(["2026-02-10 09:00:00+07", "2026-02-10 10:00:00+07", "2026-02-10 11:00:00+07", "2026-01-05 09:00:00+07"], start=1):
+        sql.append(f"insert into public.sales(id, branch_id, customer_id, total, created_at) values ({uid('b9300000', i)}, '{CAB_A}', '{CS}', 100, timestamptz '{w}');")
+    sql.append(f"insert into public.visits(id, branch_id, customer_id, pet_id, poli, status, source, created_at) values "
+               f"({uid('a9300000', 1)}, '{CAB_A}', '{CS}', {uid('d1000000', 99)}, 'Umum', 'Selesai', 'walk_in', timestamptz '2026-02-11 10:00:00+07');"
+               f"insert into public.invoices(id, visit_id, invoice_no, subtotal, discount, total, paid_status, created_at) values "
+               f"({uid('e9300000', 1)}, {uid('a9300000', 1)}, 'UJI-CS-1', 200, 0, 200, 'paid', timestamptz '2026-02-11 10:00:00+07');")
+    sql.append(f"insert into public.sales_invoices(id, no_faktur, branch_id, customer_id, tanggal, jatuh_tempo, dpp, ppn, total, status) values "
+               f"({uid('c9300000', 1)}, 'UJI-CS-F1', '{CAB_A}', '{CS}', date '2026-02-12', date '2026-06-01', 1000, 0, 1000, 'berjalan');")
+    for i in (2, 3, 4):
+        sql.append(f"insert into public.visits(id, branch_id, customer_id, pet_id, poli, status, source, created_at) values "
+                   f"({uid('a9300000', i)}, '{CAB_A}', '{CS}', {uid('d1000000', 99)}, 'Umum', 'Selesai', 'walk_in', timestamptz '2026-03-10 1{i}:00:00+07');")
     sql.append("set session_replication_role = origin;")
     pg.sql("\n".join(sql))
 
@@ -263,6 +306,15 @@ def grosir_hidup(rows):
             and (r["kategori"] or "umum") != "selisih_stok" and r["id"] not in diganti]
 
 
+TAMPUNGAN = {CS}
+BAGIAN = {"POS": "Petshop", "Online": "Petshop", "Grosir": "Petshop", "Klinik": "Klinik"}
+
+
+def pemilik(c):
+    """Pemilik sungguhan: kosong untuk dokumen tanpa pemilik DAN akun tampungan (CS KAMO PUSAT)."""
+    return None if (c is None or c in TAMPUNGAN) else c
+
+
 def referensi(m, dari, sampai, cabang):
     retur = {}
     for r in m["returns"]:
@@ -277,7 +329,7 @@ def referensi(m, dari, sampai, cabang):
     def diperiode(t):
         return dari <= t <= sampai
 
-    trx = []   # (tanggal, cabang, customer, omzet, kanal)
+    trx = []   # (cabang, customer, omzet, kanal)
     for s in m["sales"]:
         if selesai(s) and diperiode(tgl_wib(s["created_at"])) and (cabang is None or s["branch_id"] == cabang):
             trx.append((s["branch_id"], s["customer_id"], s["total"] - retur.get(s["id"], 0), "Online" if s["channel"] else "POS"))
@@ -292,42 +344,54 @@ def referensi(m, dari, sampai, cabang):
     for _, _, om, k in trx:
         kanal[k]["trx"] += 1
         kanal[k]["omzet"] += om
-    ber = [t for t in trx if t[1]]
-    tanpa = [t for t in trx if not t[1]]
-    per = {}
-    for _, c, om, _ in ber:
-        a = per.setdefault(c, [0, Decimal(0)])
-        a[0] += 1
-        a[1] += om
 
-    # Riwayat seluruh waktu sampai akhir periode (tarikRiwayat): tanggal transaksi pertama per pemilik.
-    pertama = {}
-    def catat(c, t):
-        if c and (c not in pertama or t < pertama[c]):
-            pertama[c] = t
+    # Riwayat seluruh waktu sampai akhir periode (tarikRiwayat): tanggal transaksi pertama per pemilik, per bagian dan gabungan.
+    pertama = {"Petshop": {}, "Klinik": {}}
+    def catat(bag, c, t):
+        if c and (c not in pertama[bag] or t < pertama[bag][c]):
+            pertama[bag][c] = t
     for s in m["sales"]:
         if selesai(s) and tgl_wib(s["created_at"]) <= sampai:
-            catat(s["customer_id"], tgl_wib(s["created_at"]))
+            catat("Petshop", s["customer_id"], tgl_wib(s["created_at"]))
     for i in m["invoices"]:
         if tgl_wib(i["created_at"]) <= sampai:
-            catat(i["customer_id"], tgl_wib(i["created_at"]))
+            catat("Klinik", i["customer_id"], tgl_wib(i["created_at"]))
     for g in grosir_hidup([g for g in m["grosir"] if g["tanggal"] <= sampai]):
-        catat(g["customer_id"], g["tanggal"])
-    baru = sum(1 for c in per if pertama.get(c, dari) >= dari)
+        catat("Petshop", g["customer_id"], g["tanggal"])
 
-    # Kedatangan: pemilik + cabang + hari WIB (kunjungan tidak diarsipkan di periode).
+    def ringkas(rows, bag):
+        ber = [t for t in rows if pemilik(t[1])]
+        tamp = [t for t in rows if t[1] in TAMPUNGAN]
+        tanpa = [t for t in rows if not t[1]]
+        per = {}
+        for _, c, om, _ in ber:
+            a = per.setdefault(c, [0, Decimal(0)])
+            a[0] += 1
+            a[1] += om
+        if bag is None:   # gabungan: baru = belum pernah di bagian mana pun
+            baru = sum(1 for c in per if min(pertama["Petshop"].get(c, "9999"), pertama["Klinik"].get(c, "9999")) >= dari)
+        else:             # per bagian: baru = belum pernah di bagian itu
+            baru = sum(1 for c in per if pertama[bag].get(c, dari) >= dari)
+        top = sorted(per.items(), key=lambda kv_: (-kv_[1][1], kv_[0]))[:5]
+        return per, {
+            "trx": len(rows), "omzet": sum((t[2] for t in rows), Decimal(0)),
+            "trx_berpemilik": len(ber), "omzet_berpemilik": sum((t[2] for t in ber), Decimal(0)),
+            "trx_tampungan": len(tamp), "omzet_tampungan": sum((t[2] for t in tamp), Decimal(0)),
+            "trx_tanpa_pemilik": len(tanpa), "omzet_tanpa_pemilik": sum((t[2] for t in tanpa), Decimal(0)),
+            "pelanggan_unik": len(per), "pelanggan_baru": baru, "pelanggan_lama": len(per) - baru,
+            "top": [{"customer_id": c, "nama": m["nama"].get(c), "trx": a[0], "omzet": a[1]} for c, a in top],
+        }
+    per_semua, semua = ringkas(trx, None)
+    per_p, petshop = ringkas([t for t in trx if BAGIAN[t[3]] == "Petshop"], "Petshop")
+    per_k, klinik = ringkas([t for t in trx if BAGIAN[t[3]] == "Klinik"], "Klinik")
+
+    # Kedatangan: pemilik + cabang + hari WIB (kunjungan tidak diarsipkan di periode); akun tampungan dihitung satu per satu seperti tanpa pemilik.
     kv = [v for v in m["visits"] if diperiode(tgl_wib(v["created_at"])) and (cabang is None or v["branch_id"] == cabang)]
-    kedatangan = len({(v["customer_id"], v["branch_id"], tgl_wib(v["created_at"])) for v in kv if v["customer_id"]}) + sum(1 for v in kv if not v["customer_id"])
-    top = sorted(per.items(), key=lambda kv_: (-kv_[1][1], kv_[0]))[:5]
-    return {
-        "kanal": kanal,
-        "trx": len(trx), "omzet": sum((t[2] for t in trx), Decimal(0)),
-        "trx_berpemilik": len(ber), "omzet_berpemilik": sum((t[2] for t in ber), Decimal(0)),
-        "trx_tanpa_pemilik": len(tanpa), "omzet_tanpa_pemilik": sum((t[2] for t in tanpa), Decimal(0)),
-        "pelanggan_unik": len(per), "pelanggan_baru": baru, "pelanggan_lama": len(per) - baru,
-        "kunjungan_klinik": kedatangan, "kunjungan_hewan": len(kv),
-        "top": [{"customer_id": c, "nama": m["nama"].get(c), "trx": a[0], "omzet": a[1]} for c, a in top],
-    }
+    kedatangan = len({(pemilik(v["customer_id"]), v["branch_id"], tgl_wib(v["created_at"])) for v in kv if pemilik(v["customer_id"])}) + sum(1 for v in kv if not pemilik(v["customer_id"]))
+    out = {"kanal": kanal, **semua, "pelanggan_keduanya": len(set(per_p) & set(per_k)),
+           "kunjungan_klinik": kedatangan, "kunjungan_hewan": len(kv)}
+    out["bagian"] = {"Petshop": petshop, "Klinik": klinik}
+    return out
 
 
 def lewat_rpc(pg, u, header, f):
@@ -381,13 +445,37 @@ def main():
                     continue   # migrasi perbaikan data hosted: gagal-tertutup di basis kosong (sama dengan pelari lain)
                 raise AssertionError(f"Migrasi {berkas.name} gagal di klaster bersih:\n{str(error)[:2000]}") from None
         pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")
-        print(f"PASS A: {len(semua)} migrasi repo berjalan dari nol; migrasi ini idempoten (dua kali)", flush=True)
+        # Salinan fungsi v1 (migrasi 20261221100000) di bawah nama lain, untuk pembanding diferensial; tidak ada di migrasi.
+        v1 = MIGRASI_V1.read_text().replace("public.dashboard_ringkasan_transaksi(", "public.zz_ringkasan_v1(")
+        assert v1.count("zz_ringkasan_v1(") == 3, v1.count("zz_ringkasan_v1(")
+        pg.sql("begin;\n" + v1 + "\ncommit;")
+        # Cek pemasangan: id akun tampungan yang ada di database tetapi bernama lain menghentikan migrasi (id keliru tidak diam-diam dipakai).
+        pg.sql(f"insert into public.customers(id, name, phone) values ('{CS}', 'CS KAMO PUSAT', '0811') on conflict do nothing;")
+        pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")   # nama cocok: lolos
+        pg.sql(f"update public.customers set name = 'Orang Lain' where id = '{CS}';")
+        try:
+            pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")
+            raise AssertionError("migrasi harus berhenti bila id tampungan bernama lain")
+        except RuntimeError as error:
+            assert "DASHBOARD_RINGKASAN_TAMPUNGAN" in str(error), str(error)[:300]
+        pg.sql(f"delete from public.customers where id = '{CS}';")
+        pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")   # id tidak ada di database: lolos
+        print(f"PASS A: {len(semua)} migrasi repo berjalan dari nol; migrasi ini idempoten (dua kali); cek id tampungan (nama cocok lolos, nama lain berhenti, id tidak ada lolos)", flush=True)
 
         data(pg)
         isi_dokumen(pg, 700)
-        sebelum_hari = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-03-10", "2026-03-10", None))
-        sebelum_feb = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-02-01", "2026-02-28", CAB_A))
+        OWN = PENGGUNA["owner"][0]
+        HARI, FEB_A = ("2026-03-10", "2026-03-10", None), ("2026-02-01", "2026-02-28", CAB_A)
+        sebelum_hari = lewat_rpc(pg, OWN, None, HARI)
+        sebelum_feb = lewat_rpc(pg, OWN, None, FEB_A)
         kasus_tepi(pg)
+        sesudah_hari = lewat_rpc(pg, OWN, None, HARI)
+        sesudah_feb = lewat_rpc(pg, OWN, None, FEB_A)
+        kasus_segmen(pg)
+        seg = lewat_rpc(pg, OWN, None, FEB_A)
+        kasus_cs(pg)
+        cs_feb = lewat_rpc(pg, OWN, None, FEB_A)
+        cs_hari = lewat_rpc(pg, OWN, None, HARI)
         fx = {t: int(pg.last(f"select count(*) from public.{t};")) for t in ("sales", "sales_returns", "invoices", "clinic_refunds", "sales_invoices", "wholesale_returns", "visits")}
         uids = [PENGGUNA[n][0] for n in DIIZINKAN]
 
@@ -397,12 +485,11 @@ def main():
         assert 0 < kosong < total and len(beda_isi) > 20, "matriks tidak menguji cukup variasi"
         owner = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-01-01", "2026-12-31", None))
         assert all(owner["kanal"][k]["trx"] > 0 for k in owner["kanal"]), owner["kanal"]
+        assert owner["bagian"]["Petshop"]["trx"] > 0 and owner["bagian"]["Klinik"]["trx"] > 0 and owner["trx_tampungan"] > 0
         feb_semua = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-02-01", "2026-02-28", None))
         assert owner["trx_tanpa_pemilik"] > 0 and feb_semua["pelanggan_baru"] > 0 and feb_semua["pelanggan_lama"] > 0, (owner, feb_semua)
         assert owner["kunjungan_klinik"] < owner["kunjungan_hewan"], "fixture tanpa rombongan"
         # kasus tangan: selisih sebelum/sesudah kasus_tepi (angka dihitung dengan tangan, bukan dari Python di atas)
-        sesudah_hari = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-03-10", "2026-03-10", None))
-        sesudah_feb = lewat_rpc(pg, PENGGUNA["owner"][0], None, ("2026-02-01", "2026-02-28", CAB_A))
         # rombongan 10 Mar: pemilik 1 (3 hewan, 1 cabang) = 1; pemilik 2 (cabang A dan B) = 2; pemilik 3 (23:30 WIB 10 Mar) = 1; pemilik 4 diarsipkan = 0
         assert sesudah_hari["kunjungan_klinik"] - sebelum_hari["kunjungan_klinik"] == 4, (sebelum_hari, sesudah_hari)
         assert sesudah_hari["kunjungan_hewan"] - sebelum_hari["kunjungan_hewan"] == 6, (sebelum_hari, sesudah_hari)
@@ -410,6 +497,51 @@ def main():
         assert sesudah_feb["pelanggan_baru"] - sebelum_feb["pelanggan_baru"] == 3, (sebelum_feb, sesudah_feb)
         assert sesudah_feb["pelanggan_lama"] - sebelum_feb["pelanggan_lama"] == 4, (sebelum_feb, sesudah_feb)
         assert sesudah_feb["pelanggan_unik"] - sebelum_feb["pelanggan_unik"] == 7
+        # Pecahan Petshop/Klinik (kasus tangan, pelanggan 48..50): selisih sebelum/sesudah dihitung dengan tangan.
+        bg = lambda h, n, k: h["bagian"][n][k]
+        d = lambda sesudah, awal, f: f(sesudah) - f(awal)
+        assert d(seg, sesudah_feb, lambda h: h["pelanggan_unik"]) == 3 and d(seg, sesudah_feb, lambda h: h["pelanggan_baru"]) == 1 and d(seg, sesudah_feb, lambda h: h["pelanggan_lama"]) == 2, (sesudah_feb, seg)
+        assert d(seg, sesudah_feb, lambda h: bg(h, "Petshop", "pelanggan_unik")) == 2 and d(seg, sesudah_feb, lambda h: bg(h, "Petshop", "pelanggan_baru")) == 2 and d(seg, sesudah_feb, lambda h: bg(h, "Petshop", "pelanggan_lama")) == 0
+        assert d(seg, sesudah_feb, lambda h: bg(h, "Klinik", "pelanggan_unik")) == 2 and d(seg, sesudah_feb, lambda h: bg(h, "Klinik", "pelanggan_baru")) == 2 and d(seg, sesudah_feb, lambda h: bg(h, "Klinik", "pelanggan_lama")) == 0
+        assert d(seg, sesudah_feb, lambda h: h["pelanggan_keduanya"]) == 1
+        assert d(seg, sesudah_feb, lambda h: bg(h, "Petshop", "trx")) == 2 and d(seg, sesudah_feb, lambda h: bg(h, "Klinik", "trx")) == 2
+        assert d(seg, sesudah_feb, lambda h: h["trx"]) == 4 and d(seg, sesudah_feb, lambda h: h["omzet"]) == 600
+        # Akun tampungan (kasus tangan): +5 transaksi (3 struk + 1 invoice + 1 faktur) dan Rp1.500 tetap dihitung di transaksi/omzet/unit; pelanggan, baru, lama,
+        # rata-rata belanja (omzet_berpemilik, trx_berpemilik), 5 teratas TIDAK berubah; masuk trx_tampungan/omzet_tampungan.
+        dc = lambda f: f(cs_feb) - f(seg)
+        assert dc(lambda h: h["trx"]) == 5 and dc(lambda h: h["omzet"]) == 1500 and dc(lambda h: h["trx_tampungan"]) == 5 and dc(lambda h: h["omzet_tampungan"]) == 1500
+        for k in ("pelanggan_unik", "pelanggan_baru", "pelanggan_lama", "pelanggan_keduanya", "trx_berpemilik", "omzet_berpemilik", "trx_tanpa_pemilik", "omzet_tanpa_pemilik"):
+            assert dc(lambda h: h[k]) == 0, (k, seg[k], cs_feb[k])
+        assert cs_feb["top"] == seg["top"] and all(t["customer_id"] != CS for t in cs_feb["top"])
+        assert dc(lambda h: bg(h, "Petshop", "trx")) == 4 and dc(lambda h: bg(h, "Petshop", "omzet")) == 1300 and dc(lambda h: bg(h, "Klinik", "trx")) == 1 and dc(lambda h: bg(h, "Klinik", "omzet")) == 200
+        assert dc(lambda h: h["kanal"]["POS"]["trx"]) == 3 and dc(lambda h: h["kanal"]["Klinik"]["trx"]) == 1 and dc(lambda h: h["kanal"]["Grosir"]["trx"]) == 1
+        assert dc(lambda h: h["kunjungan_klinik"]) == 1 and dc(lambda h: h["kunjungan_hewan"]) == 1
+        # tiga kunjungan CS pada hari yang sama di cabang yang sama = 3 kedatangan (bukan 1)
+        assert cs_hari["kunjungan_klinik"] - sesudah_hari["kunjungan_klinik"] - 0 == 3 and cs_hari["kunjungan_hewan"] - sesudah_hari["kunjungan_hewan"] == 3, (sesudah_hari, cs_hari)
+        feb_o = lewat_rpc(pg, OWN, None, ("2026-01-01", "2026-12-31", None))
+        for h in [feb_o] + list(feb_o["bagian"].values()):
+            assert h["omzet"] == h["omzet_berpemilik"] + h["omzet_tampungan"] + h["omzet_tanpa_pemilik"], h   # omzet = pelanggan + tampungan + tanpa pemilik
+            assert h["trx"] == h["trx_berpemilik"] + h["trx_tampungan"] + h["trx_tanpa_pemilik"]
+        assert feb_o["omzet"] == sum(h["omzet"] for h in feb_o["bagian"].values()) and feb_o["trx"] == sum(h["trx"] for h in feb_o["bagian"].values())
+        assert feb_o["pelanggan_unik"] == feb_o["bagian"]["Petshop"]["pelanggan_unik"] + feb_o["bagian"]["Klinik"]["pelanggan_unik"] - feb_o["pelanggan_keduanya"] and feb_o["pelanggan_keduanya"] > 0
+        assert feb_o["trx_tampungan"] > 0 and all(t["customer_id"] != CS for t in feb_o["top"] + feb_o["bagian"]["Petshop"]["top"] + feb_o["bagian"]["Klinik"]["top"])
+        # Diferensial vs v1 (fungsi lama di bawah nama zz_ringkasan_v1): semua yang tidak menyangkut pelanggan identik; top v2 = top v1 tanpa CS (awalan).
+        beda_v1 = []
+        for u, header, f in itertools.product(uids, HEADER, FILTER):
+            lama = jl(pg.sql(sesi(u, header) + f"select public.zz_ringkasan_v1({q(f[0])}::date, {q(f[1])}::date, {q(f[2])}::uuid);\ncommit;").splitlines()[-1])
+            baru_ = lewat_rpc(pg, u, header, f)
+            for k in ("kanal", "trx", "omzet", "kunjungan_hewan"):
+                if lama[k] != baru_[k]:
+                    beda_v1.append((u, header, f, k))
+            idv1 = [t["customer_id"] for t in lama["top"] if t["customer_id"] != CS]
+            if [t["customer_id"] for t in baru_["top"]][:len(idv1)] != idv1:
+                beda_v1.append((u, header, f, "top"))
+            if baru_["pelanggan_unik"] > lama["pelanggan_unik"] or baru_["trx_tanpa_pemilik"] != lama["trx_tanpa_pemilik"]:
+                beda_v1.append((u, header, f, "pelanggan/tanpa pemilik"))
+            if baru_["trx_tampungan"] == 0 and (lama["pelanggan_unik"], lama["pelanggan_baru"], lama["pelanggan_lama"], lama["omzet_berpemilik"], lama["kunjungan_klinik"]) != \
+                    (baru_["pelanggan_unik"], baru_["pelanggan_baru"], baru_["pelanggan_lama"], baru_["omzet_berpemilik"], baru_["kunjungan_klinik"]):
+                beda_v1.append((u, header, f, "tanpa CS harus sama dengan v1"))
+        assert not beda_v1, f"v2 berbeda dari v1 di luar akun tampungan: {beda_v1[:3]}"
         print(f"PASS B: {total} kombinasi (pengguna x header cabang x filter) identik dengan definisi laporan; {len(beda_isi)} hasil berbeda, {kosong} kosong; fixture {fx}", flush=True)
         laporan["B"] = {"kombinasi": total, "hasil_berbeda": len(beda_isi), "kosong": kosong, **fx}
 
@@ -475,24 +607,48 @@ def main():
             "batas akhir eksklusif": [("i.created_at >= v_mulai and i.created_at <= v_akhir", "i.created_at >= v_mulai and i.created_at < v_akhir")],
             "tanpa pagar cabang struk": [("      and s.branch_id = any (v_boleh)\n      and (p_cabang is null or s.branch_id = p_cabang)", "      and (p_cabang is null or s.branch_id = p_cabang)")],
             "invoice kunjungan tanpa cabang dianggap boleh": [("(v.branch_id is null and v_null_ok))\n    union all", "(v.branch_id is null))\n    union all")],
-            "kunjungan tanpa cabang dianggap boleh": [("(v.branch_id is null and v_null_ok))\n  )\n  select", "(v.branch_id is null))\n  )\n  select")],
+            "kunjungan tanpa cabang dianggap boleh": [("(v.branch_id is null and v_null_ok))\n  ), bagian as", "(v.branch_id is null))\n  ), bagian as")],
             "filter cabang grosir diabaikan": [("      and (p_cabang is null or f.branch_id = p_cabang)\n", "")],
             "grosir batal ikut": [("\n      and lower(btrim(coalesce(f.status, ''))) <> 'batal'", "\n      and true")],
             "grosir void ikut": [("\n      and f.voided_on is null", "\n      and true")],
             "grosir diganti koreksi ikut": [("where g.replaces_invoice_id = f.id and g.tanggal >= p_dari", "where false and g.replaces_invoice_id = f.id and g.tanggal >= p_dari")],
             "grosir saldo awal ikut": [("\n      and f.opening_batch_id is null", "\n      and true")],
             "grosir selisih stok ikut": [("\n      and coalesce(f.kategori, 'umum') <> 'selisih_stok'", "\n      and true")],
-            "dokumen tanpa pemilik dihitung pelanggan": [("    from dok d\n    where d.customer_id is not null\n    group by d.customer_id", "    from dok d\n    group by d.customer_id")],
-            "lama hanya dari struk (klinik diabaikan)": [("            or exists (select 1 from public.visits v join public.invoices i on i.visit_id = v.id", "            or false and exists (select 1 from public.visits v join public.invoices i on i.visit_id = v.id")],
+            "dokumen tanpa pemilik dihitung pelanggan": [("    where d.pemilik is not null\n    group by d.pemilik, d.bagian", "    group by d.pemilik, d.bagian")],
+            "lama hanya dari struk (klinik diabaikan)": [("           exists (select 1 from public.visits v join public.invoices i on i.visit_id = v.id", "           false and exists (select 1 from public.visits v join public.invoices i on i.visit_id = v.id")],
             "lama hanya dari struk (grosir diabaikan)": [("            or exists (select 1 from public.sales_invoices f\n                       where f.customer_id = p.customer_id", "            or false and exists (select 1 from public.sales_invoices f\n                       where f.customer_id = p.customer_id")],
             "riwayat struk batal dihitung lama": [("                      and s.voided_at is null\n                      and (s.payment_plan is null or jsonb_typeof(s.payment_plan) = 'null' or s.payments_finalized_at is not null))\n            or exists", "                      and (s.payment_plan is null or jsonb_typeof(s.payment_plan) = 'null' or s.payments_finalized_at is not null))\n            or exists")],
             "batas awal riwayat inklusif": [("s.customer_id = p.customer_id and s.created_at < v_mulai", "s.customer_id = p.customer_id and s.created_at <= v_mulai")],
-            "kunjungan hitung per hewan": [("count(distinct (k.customer_id, k.cabang, k.hari)) filter (where k.customer_id is not null)", "count(*) filter (where k.customer_id is not null)")],
-            "kunjungan lintas cabang digabung": [("count(distinct (k.customer_id, k.cabang, k.hari))", "count(distinct (k.customer_id, k.hari))")],
+            "kunjungan hitung per hewan": [("count(distinct (k.pemilik, k.cabang, k.hari)) filter (where k.pemilik is not null)", "count(*) filter (where k.pemilik is not null)")],
+            "kunjungan lintas cabang digabung": [("count(distinct (k.pemilik, k.cabang, k.hari))", "count(distinct (k.pemilik, k.hari))")],
             "kunjungan hari menurut UTC": [("(v.created_at at time zone 'Asia/Jakarta')::date as hari", "(v.created_at at time zone 'UTC')::date as hari")],
             "kunjungan diarsipkan ikut": [("    where v.archived_at is null\n      and v.created_at", "    where v.created_at")],
-            "top lima terkecil": [("order by t.omzet desc, t.customer_id), '[]'::jsonb)", "order by t.omzet asc, t.customer_id), '[]'::jsonb)")],
-            "top tanpa nama": [("'nama', c.name", "'nama', null")],
+            "top lima terkecil": [("order by t.omzet desc, t.customer_id), '[]'::jsonb)\n            from (select p.customer_id", "order by t.omzet asc, t.customer_id), '[]'::jsonb)\n            from (select p.customer_id")],
+            "top tanpa nama": [("'kunjungan_hewan', (select count(*) from kunj),\n    'top', (select coalesce(jsonb_agg(jsonb_build_object('customer_id', t.customer_id, 'nama', c.name", "'kunjungan_hewan', (select count(*) from kunj),\n    'top', (select coalesce(jsonb_agg(jsonb_build_object('customer_id', t.customer_id, 'nama', null")],
+            # ---- v2: akun tampungan (CS KAMO PUSAT)
+            "tampungan dihitung sebagai pelanggan": [("case when d.customer_id = any (v_tampungan) then null else d.customer_id end as pemilik", "d.customer_id as pemilik")],
+            "tampungan dibuang dari transaksi dan omzet": [("    from dok0 d\n  ), pb as", "    from dok0 d where d.customer_id is null or d.customer_id <> all (v_tampungan)\n  ), pb as")],
+            "tampungan tidak dilaporkan (trx)": [("'trx_tampungan', count(*) filter (where d.tampungan),", "'trx_tampungan', count(*) filter (where false),")],
+            "omzet tampungan salah sumber": [("'omzet_tampungan', coalesce(sum(d.omzet) filter (where d.tampungan), 0),\n    'trx_tanpa_pemilik'", "'omzet_tampungan', coalesce(sum(d.omzet) filter (where d.customer_id is null), 0),\n    'trx_tanpa_pemilik'")],
+            "kunjungan tampungan digabung jadi satu kedatangan": [("select case when v.customer_id = any (v_tampungan) then null else v.customer_id end as pemilik", "select v.customer_id as pemilik")],
+            "id tampungan salah satu karakter": [("array['99516b73-4075-4a08-8a10-2c404fe71cac']::uuid[]", "array['99516b73-4075-4a08-8a10-2c404fe71cab']::uuid[]")],
+            "trx_berpemilik memuat tampungan": [("'trx_berpemilik', count(*) filter (where d.pemilik is not null),", "'trx_berpemilik', count(*) filter (where d.customer_id is not null),")],
+            "omzet_berpemilik memuat tampungan": [("'omzet_berpemilik', coalesce(sum(d.omzet) filter (where d.pemilik is not null), 0),\n    'trx_tampungan'", "'omzet_berpemilik', coalesce(sum(d.omzet) filter (where d.customer_id is not null), 0),\n    'trx_tampungan'")],
+            "tanpa pemilik memuat tampungan": [("'trx_tanpa_pemilik', count(*) filter (where d.customer_id is null),", "'trx_tanpa_pemilik', count(*) filter (where d.pemilik is null),")],
+            "top bagian memuat tampungan": [("from (select b.customer_id, b.trx, b.omzet from pb b where b.bagian = g.nama order by", "from (select d2.customer_id, count(*) as trx, sum(d2.omzet) as omzet from dok d2 where d2.customer_id is not null and d2.bagian = g.nama group by d2.customer_id) b order by")],
+            # ---- v2: pecahan Petshop/Klinik
+            "Grosir masuk Klinik": [("case when d.kanal = 'Klinik' then 'Klinik' else 'Petshop' end", "case when d.kanal in ('Klinik', 'Grosir') then 'Klinik' else 'Petshop' end")],
+            "Online masuk Klinik": [("case when d.kanal = 'Klinik' then 'Klinik' else 'Petshop' end", "case when d.kanal in ('Klinik', 'Online') then 'Klinik' else 'Petshop' end")],
+            "klinik masuk Petshop": [("case when d.kanal = 'Klinik' then 'Klinik' else 'Petshop' end", "'Petshop'")],
+            "keduanya memakai atau": [("where p.ada_petshop and p.ada_klinik)", "where p.ada_petshop or p.ada_klinik)")],
+            "baru per bagian memakai riwayat gabungan": [("count(*) filter (where not (case when b.bagian = 'Petshop' then k.lama_petshop else k.lama_klinik end)) as baru", "count(*) filter (where not (k.lama_petshop or k.lama_klinik)) as baru")],
+            "lama per bagian memakai bagian lain": [("count(*) filter (where (case when b.bagian = 'Petshop' then k.lama_petshop else k.lama_klinik end)) as lama", "count(*) filter (where (case when b.bagian = 'Petshop' then k.lama_klinik else k.lama_petshop end)) as lama")],
+            "pelanggan unik gabungan dijumlah per bagian": [("'pelanggan_unik', (select count(*) from pelanggan),", "'pelanggan_unik', (select coalesce(sum(unik), 0) from bagian_pelanggan),")],
+            "lama gabungan hanya petshop": [("'pelanggan_lama', (select count(*) from klasifikasi k where k.lama_petshop or k.lama_klinik),", "'pelanggan_lama', (select count(*) from klasifikasi k where k.lama_petshop),")],
+            "top bagian tanpa saringan bagian": [("from pb b where b.bagian = g.nama order by", "from pb b where true order by")],
+            "pelanggan bagian hanya Petshop": [("    from pb b\n    join klasifikasi k on k.customer_id = b.customer_id\n    group by b.bagian", "    from pb b\n    join klasifikasi k on k.customer_id = b.customer_id\n    where b.bagian = 'Petshop'\n    group by b.bagian")],
+            "tanpa pemilik per bagian memuat tampungan": [("count(d.dok_id) filter (where d.customer_id is null) as trx_tanpa_pemilik", "count(d.dok_id) filter (where d.pemilik is null) as trx_tanpa_pemilik")],
+            "omzet bagian tidak termasuk tampungan": [("coalesce(sum(d.omzet), 0) as omzet,\n           count(d.dok_id) filter", "coalesce(sum(d.omzet) filter (where not d.tampungan), 0) as omzet,\n           count(d.dok_id) filter")],
         }
         hidup = []
         for nama, ganti in mutan.items():
@@ -514,12 +670,21 @@ def main():
             except RuntimeError as error:
                 if teks in str(error):
                     hidup.append(nama + " (penolakan yang diharapkan masih muncul)")   # pagar dilepas tetapi tidak ketahuan
+        # cek pemasangan id tampungan: tanpa cek, nama lain lolos (mutan harus ketahuan: aslinya berhenti, mutan tidak)
+        cek_a = "  if found and v_nama is distinct from 'CS KAMO PUSAT' then"
+        assert asli.count(cek_a) == 1
+        pg.sql(f"insert into public.customers(id, name, phone) values ('{CS}', 'Orang Lain', '0') on conflict (id) do update set name = 'Orang Lain';")
+        try:
+            pg.sql("begin;\n" + asli.replace(cek_a, "  if false then") + "\ncommit;")
+        except RuntimeError:
+            hidup.append("tanpa cek nama tampungan (migrasi tetap berhenti)")
+        pg.sql(f"update public.customers set name = 'CS KAMO PUSAT' where id = '{CS}';")
         pg.sql("begin;\n" + asli + "\ncommit;")  # pulihkan
         assert not hidup, f"mutan lolos: {hidup}"
         _, _, _, beda_pulih = matriks(pg, uids[:2])
         assert not beda_pulih
-        print(f"PASS D: {len(mutan) + 2} mutan semuanya ketahuan (matriks B / pagar C); fungsi asli dipulihkan dan hijau lagi", flush=True)
-        laporan["D"] = {"mutan": len(mutan) + 2, "hidup": 0}
+        print(f"PASS D: {len(mutan) + 3} mutan semuanya ketahuan (matriks B / pagar C); fungsi asli dipulihkan dan hijau lagi", flush=True)
+        laporan["D"] = {"mutan": len(mutan) + 3, "hidup": 0}
 
         # E. kecepatan
         isi_dokumen(pg, 20000, mulai=10000)
