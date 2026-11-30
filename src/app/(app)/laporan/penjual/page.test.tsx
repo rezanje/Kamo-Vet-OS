@@ -154,6 +154,19 @@ it("A2: tampilan Rekap per item menjumlah qty per orang per item; tampilan rinci
   expect(bawaan).not.toContain("PER ITEM");
 });
 
+it("A2: item dalam satu tenaga penjual diurutkan nama A-Z (bukan qty terbesar)", async () => {
+  state.data = data([
+    baris({ id: "a", dokterId: "dokter", item: "Zinc", itemId: "zinc", jenis: "Obat", qty: 50, dokumenId: "d1" }),
+    baris({ id: "b", dokterId: "dokter", item: "obat tetes kutu Teal 0.4", itemId: "t4", jenis: "Obat", qty: 5, dokumenId: "d2" }),
+    baris({ id: "c", dokterId: "dokter", item: "Obat Tetes Kutu Teal 0.3", itemId: "t3", jenis: "Obat", qty: 1, dokumenId: "d3" }),
+    baris({ id: "d", dokterId: "dokter", item: "Albendazole", itemId: "alb", jenis: "Obat", qty: 2, dokumenId: "d4" }),
+  ]);
+  const bagian = (await render({ tampilan: "rekap-item" })).split("02 · REKAP PER TENAGA PENJUAL → PER ITEM")[1];
+  const urutan = ["Albendazole", "Obat Tetes Kutu Teal 0.3", "obat tetes kutu Teal 0.4", "Zinc"].map((n) => bagian.indexOf(n));
+  expect(urutan.every((i) => i >= 0)).toBe(true);
+  expect(urutan).toEqual([...urutan].sort((x, y) => x - y));
+});
+
 it("A3: tombol unduh lengkap membawa semua saringan aktif, termasuk satu karyawan dan tampilan", async () => {
   state.data = data([baris({ id: "a", dokterId: "dokter" })]);
   const html = await render({ dari: "2026-10-01", sampai: "2026-10-31", karyawan: "dokter", tampilan: "rekap-item", cabang_id: "cabang" });

@@ -150,9 +150,45 @@ describe("A2: rekap per tenaga penjual → per item", () => {
     ];
     const hasil = rekapPerItem(atribusiPenjual(rows));
     expect(hasil.map((r) => [r.employeeId, r.item, r.qty, r.netto, r.transaksi])).toEqual([
-      ["andi", "Royal Canin 2kg", 5, 500, 2],
       ["andi", "Pasir", 1, 50, 1],
+      ["andi", "Royal Canin 2kg", 5, 500, 2],
     ]);
+  });
+
+  it("mengurutkan item per orang menurut nama A-Z (bukan qty), tanpa beda huruf besar/kecil dan dengan angka berurutan", () => {
+    const rows = [
+      baris({ id: "1", penjualId: "andi", item: "RC MBC 100g", itemId: "rc", qty: 50 }),
+      baris({ id: "2", penjualId: "andi", item: "Obat Tetes Kutu Teal 0.4", itemId: "t4", qty: 9 }),
+      baris({ id: "3", penjualId: "andi", item: "vitamin c", itemId: "vc", qty: 7 }),
+      baris({ id: "4", penjualId: "andi", item: "Obat Tetes Kutu Teal 0.3", itemId: "t3", qty: 1 }),
+      baris({ id: "5", penjualId: "andi", item: "Albendazole", itemId: "alb", qty: 3 }),
+      baris({ id: "6", penjualId: "andi", item: "obat cacing", itemId: "oc", qty: 4 }),
+      baris({ id: "7", penjualId: "andi", item: "Obat Tetes Kutu Teal 0.10", itemId: "t10", qty: 2 }),
+      baris({ id: "8", penjualId: "andi", item: "Whiskas", itemId: "w", satuan: "1KG", qty: 1 }),
+      baris({ id: "9", penjualId: "andi", item: "Whiskas", itemId: "w", satuan: "1/2KG", qty: 99 }),
+      baris({ id: "10", penjualId: "andi", item: "Pasir", itemId: "pasir", qty: 20 }),
+      baris({ id: "11", penjualId: "budi", item: "Zebra", itemId: "z", qty: 100 }),
+      baris({ id: "12", penjualId: "budi", item: "apel", itemId: "a", qty: 1 }),
+      baris({ id: "13", item: "Tanpa orang A", itemId: "ta", qty: 1 }),
+    ];
+    const hasil = rekapPerItem(atribusiPenjual(rows));
+    expect(hasil.map((r) => [r.employeeId, r.item, r.satuan])).toEqual([
+      ["andi", "Albendazole", ""],
+      ["andi", "obat cacing", ""],
+      ["andi", "Obat Tetes Kutu Teal 0.3", ""],
+      ["andi", "Obat Tetes Kutu Teal 0.4", ""],
+      ["andi", "Obat Tetes Kutu Teal 0.10", ""],
+      ["andi", "Pasir", ""],
+      ["andi", "RC MBC 100g", ""],
+      ["andi", "vitamin c", ""],
+      ["andi", "Whiskas", "1/2KG"],
+      ["andi", "Whiskas", "1KG"],
+      ["budi", "apel", ""],
+      ["budi", "Zebra", ""],
+      [null, "Tanpa orang A", ""],
+    ]);
+    // Hanya urutan yang berubah: jumlah qty tetap.
+    expect(hasil.reduce((n, r) => n + r.qty, 0)).toBe(rows.reduce((n, r) => n + r.qty, 0));
   });
 
   it("retur mengurangi item asal (bukan jadi item baru) dan tidak menambah transaksi", () => {
