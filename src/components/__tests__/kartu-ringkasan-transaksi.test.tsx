@@ -122,6 +122,7 @@ describe("KartuRingkasanTransaksi", () => {
 
   it("per unit: tabel tetap ada dengan nama kanal laporan, rata-rata per kanal, dan bagiannya", () => {
     const h = html(kartu());
+    expect(h).toContain("<div data-per-unit>");   // tabel per unit ada dan tidak disembunyikan
     expect(h).toContain("Kasir (POS)");
     expect(h).toContain("Grosir (Faktur Penjualan)");
     expect(h).toMatch(/data-unit="Klinik"[^>]*><td[^>]*>Klinik<\/td><td[^>]*>8<\/td><td[^>]*>Rp 1\.200\.000<\/td><td[^>]*>Rp 150\.000<\/td>/);
