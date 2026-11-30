@@ -4,13 +4,8 @@ import { muatRingkasanTransaksi } from "../ringkasan-transaksi-server";
 const CAB = "11111111-1111-4111-8111-111111111111";
 const CAB_LAIN = "22222222-2222-4222-8222-222222222222";
 
-const hasil = (ubah: Record<string, unknown> = {}) => ({
-  dari: "2026-11-01", sampai: "2026-11-30", cabang: null,
-  kanal: { POS: { trx: 1, omzet: 100 }, Online: { trx: 0, omzet: 0 }, Klinik: { trx: 1, omzet: 200 }, Grosir: { trx: 0, omzet: 0 } },
-  trx: 2, omzet: 300, trx_berpemilik: 2, omzet_berpemilik: 300, trx_tanpa_pemilik: 0, omzet_tanpa_pemilik: 0,
-  pelanggan_unik: 1, pelanggan_baru: 1, pelanggan_lama: 0, kunjungan_klinik: 1, kunjungan_hewan: 1, top: [],
-  ...ubah,
-});
+import { mentah } from "./fixtures/ringkasan-mentah";
+const hasil = mentah;
 
 function klien(rpc: (nama: string, args: Record<string, unknown>) => unknown, cabang = [{ id: CAB, name: "Kamo Ciawi" }]) {
   const panggilan: { nama: string; args: Record<string, unknown> }[] = [];
@@ -36,7 +31,7 @@ describe("muatRingkasanTransaksi", () => {
   it("bulan ini: tiga panggilan (periode, pembanding sama-tanggal, hari ini) dengan tanggal yang benar dan cabang kosong", async () => {
     const k = klien(() => ({ data: hasil(), error: null }));
     const kartu = await muatRingkasanTransaksi(k.supabase, "OWNER", { hariIni: "2026-11-30" });
-    expect(kartu && kartu.galat === undefined && kartu.sekarang.trx).toBe(2);
+    expect(kartu && kartu.galat === undefined && kartu.sekarang.trx).toBe(18);
     expect(k.panggilan.map((p) => [p.nama, p.args.p_dari, p.args.p_sampai, p.args.p_cabang])).toEqual([
       ["dashboard_ringkasan_transaksi", "2026-11-01", "2026-11-30", null],
       ["dashboard_ringkasan_transaksi", "2026-10-01", "2026-10-30", null],
