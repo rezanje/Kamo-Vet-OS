@@ -13,6 +13,8 @@ import { KartuStokDashboard } from "@/components/KartuStok";
 import { muatKartuStok } from "@/lib/stok-analisis-server";
 import { KartuFollowUpDashboard } from "@/components/KartuFollowUp";
 import { muatKartuMarketing } from "@/lib/marketing-followup-server";
+import { KartuRingkasanTransaksi } from "@/components/KartuRingkasanTransaksi";
+import { muatRingkasanTransaksi } from "@/lib/ringkasan-transaksi-server";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 const rpJt = (n: number) => {
@@ -27,9 +29,9 @@ const BEBAN_COLORS = ["#2563eb", "#d97706", "#16a34a", "#7c3aed", "#dc2626", "#9
 export default async function Dashboard({
   searchParams,
 }: {
-  searchParams: Promise<{ sudut?: string }>;
+  searchParams: Promise<{ sudut?: string; rp?: string; rc?: string }>;
 }) {
-  const { sudut: sudutParam } = await searchParams;
+  const { sudut: sudutParam, rp: periodeParam, rc: cabangParam } = await searchParams;
   const supabase = await createClient();
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -45,7 +47,7 @@ export default async function Dashboard({
     return <DashboardLain sudut={sudut} role={profile?.role ?? null} />;
   }
 
-  const [hasil, pendingWork, kartuStok, kartuMarketing] = await Promise.all([
+  const [hasil, pendingWork, kartuStok, kartuMarketing, kartuRingkasan] = await Promise.all([
     // Galat ringkasan keuangan tidak boleh menjatuhkan seluruh halaman (7 Nov 2026:
     // Owner hanya melihat "Application error"). Halaman tetap tampil dengan keterangannya.
     getDashboard(supabase as never, today).then(
@@ -60,6 +62,8 @@ export default async function Dashboard({
     muatKartuStok(supabase, profile?.role ?? null),
     // Kartu "Perlu follow up" (marketing): hanya Owner / peran yang dicentang di Akses Grup; galat tidak menjatuhkan dashboard.
     muatKartuMarketing(supabase),
+    // Ringkasan Transaksi & Pelanggan (permintaan Andri 29 Nov): hanya peran yang melihat omzet di sini; dijumlah di database; galat tidak menjatuhkan dashboard.
+    muatRingkasanTransaksi(supabase, profile?.role ?? null, { periode: periodeParam, cabang: cabangParam, hariIni: hariIniWIB() }),
   ]);
 
   if (!hasil.data) {
@@ -100,6 +104,8 @@ export default async function Dashboard({
         <Kpi label="Saldo Kas & Bank" value={rpJt(d.saldoKas)} tone="b" />
         <Kpi label="Piutang belum tertagih" value={rpJt(d.penjualan.belumLunas)} tone={d.penjualan.belumLunas > 0 ? "o" : "g"} />
       </div>
+
+      <KartuRingkasanTransaksi data={kartuRingkasan} sudut={sudut} />
 
       {/* Baris 1: Laba/Rugi · Beban · Arus Kas */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 11, marginBottom: 13 }}>
