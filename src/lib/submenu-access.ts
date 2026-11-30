@@ -152,6 +152,8 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("pajak", "rekap-ppn", ["/keuangan/ppn"]),
   // ── Daftar Laporan ──
   e("laporan", "operasional-penjualan", ["/laporan/operasional-penjualan"]),
+  // Baris katalognya dipasang migrasi 20261222000000_okr_task_manager.sql.
+  e("laporan", "okr", ["/laporan/okr"], "Dashboard OKR & Task"),
   e("laporan", "stok-slow-moving", ["/laporan/stok-slow-moving"]),
   e("laporan", "stok-harus-order", ["/laporan/stok-harus-order"]),
   e("laporan", "jual-bawah-modal", ["/laporan/jual-bawah-modal"]),

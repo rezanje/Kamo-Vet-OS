@@ -252,6 +252,8 @@ export const TILES: Record<string, Tile[]> = {
     // Laporan operasional yang diminta tim (2026-08-01) — di luar laporan
     // keuangan standar Accurate, jadi ditaruh paling atas karena paling sering dibuka.
     { label: "Operation & Sales", icon: "ti-dashboard", ...A, nw: true, href: "/laporan/operasional-penjualan" },
+    // Dashboard OKR & Task Manager (permintaan Aldi, 30 Nov 2026): pengganti Google Sheet OKR; progres otomatis dari data ERP.
+    { label: "Dashboard OKR & Task", icon: "ti-target", ...A, nw: true, href: "/laporan/okr" },
     // Dashboard stok (permintaan Pak Andri, 13 Nov 2026): dari riwayat penjualan, semua gudang digabung.
     { label: "Stok Slow Moving / Berlebih", icon: "ti-snowflake", ...A, nw: true, href: "/laporan/stok-slow-moving" },
     { label: "Stok Harus Order", icon: "ti-shopping-cart", ...A, nw: true, href: "/laporan/stok-harus-order" },
