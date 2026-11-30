@@ -72,7 +72,7 @@ describe("KartuRingkasanTransaksi", () => {
     expect(h).toContain('data-selisih="naik"');
     expect(h).toContain("▲");
     const tanpa = html(kartu(mentah(), { sebelum: null }));
-    expect(tanpa).not.toContain("▲");
+    expect(tanpa).not.toContain('data-selisih="naik"');
     expect(tanpa).toContain("Pembanding (bulan lalu tgl 1–30) belum dapat dibaca");
     expect(html(kartu(mentah(), { sebelum: bacaRingkasan(mentah(KOSONG)) }))).toContain('data-selisih="kosong"');
   });
