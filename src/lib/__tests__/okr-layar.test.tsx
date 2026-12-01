@@ -29,7 +29,7 @@ import * as aksi from "@/app/(app)/okr/actions";
 import { FormItem } from "@/components/okr/OkrUi";
 import { bacaItem } from "@/lib/okr";
 
-const O = "11111111-1111-4111-8111-111111111111", K = "22222222-2222-4222-8222-222222222222", T = "33333333-3333-4333-8333-333333333333", KEY = "44444444-4444-4444-8444-444444444444";
+const O = "11111111-1111-4111-8111-111111111111", K = "22222222-2222-4222-8222-222222222222", T = "33333333-3333-4333-8333-333333333333", K2 = "55555555-5555-4555-8555-555555555555", KEY = "44444444-4444-4444-8444-444444444444";
 const html = (n: React.ReactElement) => renderToStaticMarkup(n);
 const sp = (o: Record<string, string> = {}) => Promise.resolve(o);
 const kr = (o: Record<string, unknown> = {}) => ({ id: K, tipe: "kr", nama: "Transaksi per hari <b>x</b>", bulan: "2026-11-01", satuan: "transaksi", arah: "naik", jenis: "level", start_value: 458, target_value: 518, nilai: 488, sumber: "otomatis",
@@ -269,9 +269,9 @@ describe("aksi: validasi sebelum database, pemetaan argumen, penolakan lewat ala
   });
   it("salin: susun item Objective/KR dengan target baru; kosong ditolak; bulan sama ditolak", async () => {
     state.out.okr_salin_bulan = { data: { bulan: "2026-12-01", objective: 1, kr: 1, tugas: 2, sudah_ada: 0 }, error: null };
-    const u = await jatuh(() => aksi.salinBulan(form({ request_key: KEY, kembali: "/okr/salin", dari: "2026-11", ke: "2026-12", obj: [O], [`start_${O}`]: "67734", [`target_${O}`]: "72.000", [`kr_${O}`]: [K], [`start_${K}`]: "448", [`target_${K}`]: "500", [`tugas_${K}`]: "1" })));
+    const u = await jatuh(() => aksi.salinBulan(form({ request_key: KEY, kembali: "/okr/salin", dari: "2026-11", ke: "2026-12", obj: [O], [`start_${O}`]: "67734", [`target_${O}`]: "72.000", [`kr_${O}`]: [K, K2], [`start_${K}`]: "448", [`target_${K}`]: "500", [`tugas_${K}`]: "1", [`start_${K2}`]: "10", [`target_${K2}`]: "20" })));
     expect(u).toMatch(/^\/okr\?bulan=2026-12&success=/);
-    expect(panggilan("okr_salin_bulan")[0].args).toMatchObject({ p_dari: "2026-11-01", p_ke: "2026-12-01", p_items: [{ objective_id: O, start_value: 67734, target_value: 72000, krs: [{ kr_id: K, start_value: 448, target_value: 500, tugas: true }] }] });
+    expect(panggilan("okr_salin_bulan")[0].args).toMatchObject({ p_dari: "2026-11-01", p_ke: "2026-12-01", p_items: [{ objective_id: O, start_value: 67734, target_value: 72000, krs: [{ kr_id: K, start_value: 448, target_value: 500, tugas: true }, { kr_id: K2, start_value: 10, target_value: 20, tugas: false }] }] });
     state.rpc = [];
     expect(await jatuh(() => aksi.salinBulan(form({ request_key: KEY, kembali: "/okr/salin", dari: "2026-11", ke: "2026-12" })))).toContain("error=");
     expect(await jatuh(() => aksi.salinBulan(form({ request_key: KEY, kembali: "/okr/salin", dari: "2026-11", ke: "2026-11", obj: [O] })))).toContain("error=");
