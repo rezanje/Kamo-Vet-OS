@@ -365,4 +365,13 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Vaccine Eurican 6", daftar: "Vaccine Eurican 6 (bogor)" },
   { sistem: "Tetes Mata", daftar: "Obat Tetes Mata" },
   { sistem: "Teskit FIV FeLV", daftar: "Teskit Aquris" },
+  // Mba Anisa 1 Des 2026, batch ketiga (5 butir). Arah dan ejaan diperiksa pada katalog item dan penjualan Nov 2026:
+  // kiri = nama persis di sistem, kanan = nama persis di daftar (perhatikan \"FELV\" vs \"feLV\", \"10Kg +\" vs \"10kg+\").
+  // \"Rawat Inap Anjing 10Kg + 10\" tidak ada di sistem; nama yang benar-benar dijual \"Rawat Inap Anjing 10Kg +\".
+  // \"Rawat Inap Anjing Intensive 10+\" adalah item lain dan tidak ikut.
+  { sistem: "Vaksinasi feLV", daftar: "Vaccine FELV" },
+  { sistem: "Injeksi Multi Vitamin Emergency", daftar: "Injeksi Multivitamin Emergency" },
+  { sistem: "Rawat Inap Anjing 10Kg +", daftar: "Rawat Inap Anjing 10kg+" },
+  { sistem: "Promo Vaccine Tricat Bogor", daftar: "Promo Vaccine Tricat (bogor)" },
+  { sistem: "Promo Oh Cat (Bogor)", daftar: "Promo OH (cat) Bogor" },
 ];
