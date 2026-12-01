@@ -154,6 +154,7 @@ export function InsentifDetail({ hasil, tampil, tautan = true }: { hasil: HasilI
         <div>Item bernilai yang tidak ada di daftar nominal (kategori A/B, semua dokter): {p.itemTidakDiDaftar.length === 0 ? "tidak ada." : p.itemTidakDiDaftar.slice(0, 25).map((i) => `${i.item} (qty ${num(i.qty)}, ${rp(i.netto)}${i.mirip ? `, mirip: ${i.mirip}` : ""})`).join("; ")}{p.itemTidakDiDaftar.length > 25 ? ` … dan ${p.itemTidakDiDaftar.length - 25} item lain (lihat Excel).` : ""}</div>
         {p.refundPaketTanpaQty > 0 && <div>Ada {p.refundPaketTanpaQty} baris refund paket klinik tanpa qty (kategori A/B): nominalnya tidak ikut dibalik, mohon cek manual.</div>}
         {(p.namaItemKembarDiDaftar.length > 0 || p.namaDokterKembarDiDaftar.length > 0) && <div>Nama kembar di daftar sumber: {[...p.namaItemKembarDiDaftar, ...p.namaDokterKembarDiDaftar].join("; ")}</div>}
+        {p.aliasBermasalah.length > 0 && <div>Alias nama item yang TIDAK berlaku (perbaiki di konfigurasi): {p.aliasBermasalah.map((x) => `${x.sistem} → ${x.daftar} (${x.masalah})`).join("; ")}</div>}
       </div>
     </>
   );
