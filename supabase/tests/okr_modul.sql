@@ -109,7 +109,7 @@ from generate_series(0, 29) d, generate_series(1, 5) n;
 insert into public.visits(id, branch_id, customer_id, pet_id, created_at) values
  (md5('v-okt')::uuid, 'b0000000-0000-0000-0000-000000000004', 'c0000000-0000-0000-0000-00000000000e', md5('pE1')::uuid, '2026-10-03 03:00+00');
 insert into public.visits(id, branch_id, customer_id, pet_id, created_at, archived_at, archived_by, archive_reason) values
- (md5('v-arsip')::uuid, 'b0000000-0000-0000-0000-000000000004', 'c0000000-0000-0000-0000-00000000000b', md5('pB1')::uuid, '2026-09-20 05:00+00', now(), 'a0000000-0000-0000-0000-000000000001', 'uji arsip fixture');
+ (md5('v-arsip')::uuid, 'b0000000-0000-0000-0000-000000000004', 'c0000000-0000-0000-0000-00000000000e', md5('pE1')::uuid, '2026-09-20 05:00+00', now(), 'a0000000-0000-0000-0000-000000000001', 'uji arsip fixture');
 insert into public.invoices(id, visit_id, total, created_at)
 select md5('i' || d || '-' || n)::uuid, md5('v' || d || '-' || n)::uuid, 150000 + (d % 5) * 25000, (('2026-09-01'::date + d) + time '09:30' + (n * interval '20 minutes'))::timestamp at time zone 'Asia/Jakarta'
 from generate_series(0, 29) d, generate_series(1, 5) n;
