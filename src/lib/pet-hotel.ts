@@ -153,7 +153,7 @@ export type LaporanCabang = {
 export type Laporan = { dari: string; sampai: string; asof: string; terlewat_menit: number; per_cabang: LaporanCabang[]; per_hari: { tanggal: string; hunian: number }[] };
 
 // ───────────── galat ramah ─────────────
-const GALAT_DIKENAL = /^(PET_HOTEL_[A-Z_]+|ACCESS_DENIED|IDEMPOTENCY_CONFLICT|CARE_INVALID|ADMIN_ONLINE_FUNCTION_DENIED|VISIT_ARCHIVED): (.{1,300})$/s;
+const GALAT_DIKENAL = /^(PET_HOTEL_[A-Z_]+|ACCESS_DENIED|IDEMPOTENCY_CONFLICT|CARE_INVALID|ADMIN_ONLINE_FUNCTION_DENIED|VISIT_ARCHIVED): ([\s\S]{1,300})$/;
 /** Hanya pesan dari penjaga database kita yang ditampilkan apa adanya; selain itu pesan umum (tidak membocorkan detail). */
 export function pesanGalatPetHotel(error: { message?: string; code?: string } | null | undefined): string {
   const msg = error?.message ?? "";

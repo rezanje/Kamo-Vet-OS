@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { BackLink } from "@/components/BackLink";
 import { createClient } from "@/lib/supabase/server";
 import { daftarDokter } from "@/lib/dokter";
-import { adalahUuid, tanggalPanjangWIB, tanggalSah, tanggalWIB } from "@/lib/pet-hotel";
+import { adalahUuid, datetimeLokalWIB, tanggalPanjangWIB, tanggalSah, tanggalWIB } from "@/lib/pet-hotel";
 import { PetHotelError, muatDetail } from "@/lib/pet-hotel-server";
 import { FormVisit } from "./FormVisit";
 
@@ -42,7 +42,7 @@ export default async function CatatVisitPage({ params, searchParams }: { params:
       {aktif && sudah && <div role="status" className="p2ban" style={{ color: "#92400e" }}>Slot ini sudah dicatat ({slot!.status}). Untuk mengubahnya pakai &ldquo;Koreksi&rdquo; pada riwayat visit.</div>}
       {aktif && !salah && !sudah && (
         <FormVisit stayId={id} branchId={detail.stay.branch_id} requestKey={randomUUID()} tanggal={tanggal} slot={slot ? slot.slot : null} jamSlot={slot?.jam ?? null} paramedis={para}
-          porsiBawaan={detail.plan?.porsi ?? ""} backHref={`/klinik/pet-hotel/${id}`} />
+          porsiBawaan={detail.plan?.porsi ?? ""} waktuAwal={tanggal === hariIni ? datetimeLokalWIB(new Date()) : `${tanggal}T12:00`} backHref={`/klinik/pet-hotel/${id}`} />
       )}
     </>
   );

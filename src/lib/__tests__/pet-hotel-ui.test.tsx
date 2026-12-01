@@ -141,8 +141,7 @@ describe("Papan Pet Hotel", () => {
   it("kosong: pesan jelas dengan jalur masuk; laporan kosong juga", async () => {
     s.papan = papan([], { tamu: 0, slot_total: 0, selesai: 0, belum: 0, jatuh_tempo: 0, selesai_jatuh_tempo: 0, kepatuhan_pct: null }); s.laporan = laporan(true);
     const h = await html(PetHotelPage({ searchParams: sp() }) as Promise<React.ReactElement>);
-    expect(h).toContain("papan-kosong"); expect(h).toContain("Masukkan Rawat Inap"); expect(h).toContain("laporan-kosong"); expect(h).toContain("—");   // kepatuhan tanpa data = strip, bukan 0%
-    expect(h).not.toContain("0%");
+    expect(h).toContain("papan-kosong"); expect(h).toContain("Masukkan Rawat Inap"); expect(h).toContain("laporan-kosong"); expect(h).toMatch(/KEPATUHAN<\/div><div[^>]*>—<\/div>/);   // kepatuhan tanpa data = strip, bukan 0%
   });
   it("gagal baca = galat, bukan papan kosong palsu", async () => {
     s.galat = "papan";
@@ -152,7 +151,7 @@ describe("Papan Pet Hotel", () => {
   it("ringkasan, kepatuhan, tabel laporan per cabang, hunian, dan tautan Unduh Excel membawa filter", async () => {
     const h = await html(PetHotelPage({ searchParams: sp({ cabang: U2, tanggal: "2026-12-01" }) }) as Promise<React.ReactElement>);
     expect(h).toContain("KEPATUHAN"); expect(h).toContain("100%"); expect(h).toContain("90%"); expect(h).toContain('data-testid="hunian"');
-    expect(h).toMatch(/href="\/klinik\/pet-hotel\/unduh\?cabang=0*[^"]*U2?[^"]*"|href="\/klinik\/pet-hotel\/unduh\?[^"]*cabang=1a6b2c1e/);
+    expect(h).toMatch(/href="\/klinik\/pet-hotel\/unduh\?[^"]*cabang=1a6b2c1e/);
     expect(h).toContain("Unduh Excel");
   });
   it("tanpa nomor HP", async () => { expect(await html(PetHotelPage({ searchParams: sp() }) as Promise<React.ReactElement>)).not.toMatch(/0899|0812/); });
@@ -162,7 +161,7 @@ describe("Detail tamu", () => {
   it("riwayat visit per hari, media tersembunyi tidak tampil, tautan bertanda tangan privat", async () => {
     const h = await html(TamuPage({ params, searchParams: sp() }) as Promise<React.ReactElement>);
     expect(h).toContain("RIWAYAT VISIT"); expect(h).toContain("makan lahap"); expect(h).toContain(`signed.example/cab/stay/${M1}.jpg`); expect(h).toContain(`signed.example/cab/stay/${M2}.mp4`);
-    expect(h).not.toContain(M3); expect(h).toContain("Takut suara keras".toLowerCase().replace("t", "t"));
+    expect(h).not.toContain(M3); expect(h).toContain("takut suara keras");
   });
   it("tombol pindah ke rawat inap sakit hanya untuk dokter/admin/owner", async () => {
     s.role = "OWNER"; expect(await html(TamuPage({ params, searchParams: sp() }) as Promise<React.ReactElement>)).toContain("blok-eskalasi");
@@ -196,8 +195,8 @@ describe("Galeri", () => {
   it("kronologis per hari, hanya yang tidak tersembunyi, dengan panel bagikan", async () => {
     s.detail = detail({ sesi: [sesi({ id: U2, tanggal: "2026-12-01", media: [media(M1)] }), sesi({ id: U3, tanggal: "2026-11-30", waktu: "2026-11-30T01:00:00Z", media: [media(M2, "video"), media(M3, "foto", true)] })] });
     const h = await html(GaleriPage({ params, searchParams: sp() }) as Promise<React.ReactElement>);
-    expect(h.match(/data-testid="galeri-hari"/g)?.length).toBe(2); expect(h.indexOf(M2)).toBeLessThan(h.indexOf(M1)); expect(h).not.toContain(M3);
-    expect(h).toContain("panel-bagi"); expect(h).toContain("tidak ada tautan publik".length ? "tautan privat" : "");
+    expect(h.match(/data-testid="galeri-hari"/g)?.length).toBe(2); expect(h.indexOf("30 November")).toBeLessThan(h.indexOf("1 Desember")); expect(h).not.toContain(M3);
+    expect(h).toContain("panel-bagi"); expect(h).toContain("tautan privat");
   });
 });
 
@@ -228,7 +227,7 @@ describe("Laporan Menginap (A4)", () => {
     const h = await html(LaporanPage({ params }) as Promise<React.ReactElement>);
     expect(h).toContain('data-kop="cabang"'); expect(h).toContain("Kamo Ciawi"); expect(h).toContain("Jl. Fiktif 1, Ciawi"); expect(h).toContain("LAPORAN MENGINAP");
     expect(h).toContain("makan lahap"); expect(h).toContain("Mochi"); expect(h).toContain("Para Fiktif");
-    expect(h).not.toMatch(/0899|111-2222|021-555-0000.*Para/); expect(h).not.toContain("Siti");
+    expect(h).not.toMatch(/0899|111-2222/); expect(h).not.toContain("Siti");
   });
   it("kosong: pesan jelas; tidak ada kop palsu dari cabang lain", async () => {
     s.detail = detail({ sesi: [] });
@@ -262,7 +261,7 @@ const pilihBerkas = async (files: File[]) => {
 beforeEach(() => { URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn(); });
 
 const renderVisit = async (o: Partial<React.ComponentProps<typeof FormVisit>> = {}) => {
-  await act(async () => root.render(<FormVisit stayId={U1} branchId={U2} requestKey="kunci-visit-1" tanggal="2026-12-01" slot={1} jamSlot="08:00" paramedis={[{ id: U1, nama: "Para Fiktif" }]} porsiBawaan="1 cup" backHref="/klinik/pet-hotel" {...o} />));
+  await act(async () => root.render(<FormVisit stayId={U1} branchId={U2} requestKey="kunci-visit-1" tanggal="2026-12-01" slot={1} jamSlot="08:00" paramedis={[{ id: U1, nama: "Para Fiktif" }]} porsiBawaan="1 cup" waktuAwal="2026-12-01T08:10" backHref="/klinik/pet-hotel" {...o} />));
 };
 const kirim = async () => { await act(async () => { (q("form") as HTMLFormElement).requestSubmit(); }); };
 

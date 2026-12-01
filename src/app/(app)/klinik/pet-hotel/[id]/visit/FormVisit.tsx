@@ -14,22 +14,18 @@ type Paramedis = { id: string; nama: string };
  * Catat Visit: ketuk tugas di papan (slot) atau catat visit lain. Foto dikompres di browser (EXIF/lokasi terbuang) lalu diunggah ke
  * bucket PRIVAT; server menyimpan visit + metadata berkas dalam satu transaksi. Galat tidak menghapus isian maupun foto yang dipilih.
  */
-export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot, paramedis, porsiBawaan, backHref }: {
-  stayId: string; branchId: string; requestKey: string; tanggal: string; slot: number | null; jamSlot: string | null; paramedis: Paramedis[]; porsiBawaan: string; backHref: string;
+export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot, paramedis, porsiBawaan, waktuAwal, backHref }: {
+  stayId: string; branchId: string; requestKey: string; tanggal: string; slot: number | null; jamSlot: string | null; paramedis: Paramedis[]; porsiBawaan: string; waktuAwal: string; backHref: string;
 }) {
   const [lewati, setLewati] = useState(false);
   const [berkas, setBerkas] = useState<BerkasPilihan[]>([]);
   const [galat, setGalat] = useState<string | null>(null);
   const [kerja, setKerja] = useState<string | null>(null);
   const [pending, mulai] = useTransition();
-  const [waktu, setWaktu] = useState("");
+  const [waktuUbah, setWaktuUbah] = useState<string | null>(null);   // null = belum disentuh staf
+  const waktu = waktuUbah ?? waktuAwal;
   const inputRef = useRef<HTMLInputElement>(null);
   const sudahVideo = berkas.filter((b) => b.jenis === "video").length;
-  // Waktu bawaan = sekarang (WIB) bila tanggal visit hari ini; selain itu jam 12:00 pada tanggal itu. Diisi setelah hidrasi (hindari beda server/klien).
-  useEffect(() => {
-    const sekarang = datetimeLokalWIB(new Date());
-    setWaktu(sekarang.slice(0, 10) === tanggal ? sekarang : `${tanggal}T12:00`);
-  }, [tanggal]);
   useEffect(() => () => berkas.forEach((b) => URL.revokeObjectURL(b.pratinjau)), [berkas]);
 
   async function pilih(files: FileList | null) {
@@ -56,6 +52,8 @@ export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
+    // Waktu yang tidak disentuh = saat tombol Simpan ditekan (bukan saat halaman dibuka), selama tanggal visit = hari ini.
+    if (waktuUbah === null) { const kini = datetimeLokalWIB(new Date()); data.set("waktu", kini.slice(0, 10) === tanggal ? kini : waktuAwal); }
     setGalat(null);
     mulai(async () => {
       const db = createClient();
@@ -115,7 +113,7 @@ export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot
       ) : (
         <>
           <div className="frow">
-            <label className="flab">Waktu<input className="fi" type="datetime-local" name="waktu" value={waktu} onChange={(e) => setWaktu(e.target.value)} required /></label>
+            <label className="flab">Waktu<input className="fi" type="datetime-local" name="waktu" value={waktu} onChange={(e) => setWaktuUbah(e.target.value)} required /></label>
             {slot === null && (
               <label className="flab">Jenis visit<select className="fi" name="jenis" defaultValue="monitoring" aria-label="Jenis visit">{JENIS_VISIT.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
             )}

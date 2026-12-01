@@ -413,6 +413,9 @@ def sec_jadwal(c, R):
         c.catat("staff_a", s, slot=1)
         r = c.board(asof=asof)["ringkas"]
         R.ok(r["kepatuhan_pct"] == 50 and r["selesai_jatuh_tempo"] == 1, r)
+        c.catat("staff_a", s, slot=2, sesi={"status": "dilewati", "catatan": "kucing sedang tidur", "kondisi": None, "paramedic_id": None})   # dilewati TIDAK dihitung patuh
+        r = c.board(asof=asof)["ringkas"]
+        R.ok(r["kepatuhan_pct"] == 50 and r["selesai_jatuh_tempo"] == 1 and r["dilewati"] == 1 and r["jatuh_tempo"] == 2, r)
         c.catat("staff_a", s, slot=3)   # selesai lebih awal dari jamnya: tidak mengubah angka sebelum jatuh tempo
         r = c.board(asof=asof)["ringkas"]
         R.ok(r["kepatuhan_pct"] == 50 and r["selesai"] == 2, r)
@@ -652,7 +655,7 @@ def sec_media(c, R):
         s = c.siap("M6")
         sid = c.catat("staff_a", s, media=c.media(s, 1))
         mid = c.scalar(f"select id from public.pet_hotel_media where session_id='{sid}';")
-        c.tolak_sql(None, "PET_HOTEL_TETAP", f"delete from public.pet_hotel_media where id='{mid}';")
+        c.tolak_sql(None, "tidak bisa dihapus (hanya disembunyikan)", f"delete from public.pet_hotel_media where id='{mid}';")
         c.tolak_sql(None, "PET_HOTEL_TETAP", f"update public.pet_hotel_media set storage_path='x/y.jpg' where id='{mid}';")
         c.tolak_sql(None, "PET_HOTEL_TETAP", f"update public.pet_hotel_media set size_bytes=1 where id='{mid}';")
         c.tolak_sql(None, ("PET_HOTEL_TETAP", "cannot truncate a table referenced"), "truncate public.pet_hotel_media;")
@@ -782,6 +785,15 @@ def sec_gerbang(c, R):
         for fn, kw in (("public.pet_hotel_berkas_boleh_tulis", dict(p_name=q(c.path(s2)))), ("public.pet_hotel_berkas_boleh_baca", dict(p_name=q("x"), p_owner=q(V["ao"]))),
                        ("public.pet_hotel_berkas_boleh_hapus", dict(p_name=q("x"), p_owner=q(V["ao"])))):
             R.ok(c.val("ao", fn, **kw) == "false", fn)
+
+    @k("G2b gerbang pelaku: Admin Online ditolak oleh pelaku pet hotel sendiri (bukan hanya oleh pagar fence); pengguna nonaktif ditolak; owner lolos")
+    def _():
+        def klaim(w):
+            return f"select set_config('request.jwt.claims', json_build_object('sub','{V[w]}','role','authenticated')::text, true);"
+        c.tolak_sql(None, "ADMIN_ONLINE_FUNCTION_DENIED", klaim("ao") + " select clinic_private.pet_hotel_actor(false);")
+        c.tolak_sql(None, "ADMIN_ONLINE_FUNCTION_DENIED", klaim("ao") + " select clinic_private.pet_hotel_actor(true);")
+        c.tolak_sql(None, "ACCESS_DENIED", klaim("off") + " select clinic_private.pet_hotel_actor(false);")
+        R.ok(c.scalar(f"begin; {klaim('owner')} select clinic_private.pet_hotel_actor(true)::text; commit;") == V["owner"])
 
     @k("G3 pengguna nonaktif, Finance (tanpa modul klinik), dan staf yang modul kliniknya dicabut tidak boleh menulis")
     def _():
