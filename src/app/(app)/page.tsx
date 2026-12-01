@@ -4,7 +4,7 @@ import { getDashboard } from "@/lib/dashboard";
 import { Donut, LineChart, CashFlowChart } from "@/components/Charts";
 import { bacaSudut, LABEL_SUDUT, SUDUT, type Sudut } from "@/lib/dashboard-peran";
 import { hariIniWIB } from "@/lib/tanggal";
-import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
+import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import { queueDayBounds } from "@/lib/queue";
 import { hitungGroomingKasir } from "@/lib/grooming-kasir";
 import { loadPendingWork } from "@/lib/pending-work";
@@ -15,6 +15,9 @@ import { KartuFollowUpDashboard } from "@/components/KartuFollowUp";
 import { muatKartuMarketing } from "@/lib/marketing-followup-server";
 import { KartuRingkasanTransaksi } from "@/components/KartuRingkasanTransaksi";
 import { muatRingkasanTransaksi } from "@/lib/ringkasan-transaksi-server";
+import { DashboardMarketing } from "@/components/DashboardMarketing";
+import { bacaFilterMarketing } from "@/lib/marketing-dashboard";
+import { muatDashboardMarketing, muatKartuFollowUpTersaring } from "@/lib/marketing-dashboard-server";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 const rpJt = (n: number) => {
@@ -29,9 +32,10 @@ const BEBAN_COLORS = ["#2563eb", "#d97706", "#16a34a", "#7c3aed", "#dc2626", "#9
 export default async function Dashboard({
   searchParams,
 }: {
-  searchParams: Promise<{ sudut?: string; rp?: string; rc?: string }>;
+  searchParams: Promise<{ sudut?: string; rp?: string; rc?: string; [kunci: string]: string | string[] | undefined }>;
 }) {
-  const { sudut: sudutParam, rp: periodeParam, rc: cabangParam } = await searchParams;
+  const semuaParam = await searchParams;
+  const { sudut: sudutParam, rp: periodeParam, rc: cabangParam } = semuaParam;
   const supabase = await createClient();
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -44,7 +48,7 @@ export default async function Dashboard({
   const sudut = bacaSudut(sudutParam, profile?.role ?? null);
 
   if (sudut !== "keuangan") {
-    return <DashboardLain sudut={sudut} role={profile?.role ?? null} />;
+    return <DashboardLain sudut={sudut} role={profile?.role ?? null} parameter={semuaParam} />;
   }
 
   const [hasil, pendingWork, kartuStok, kartuMarketing, kartuRingkasan] = await Promise.all([
@@ -253,7 +257,7 @@ function PilihSudut({ aktif }: { aktif: Sudut }) {
  * Angkanya sengaja HARI INI / BULAN INI, bukan setahun: yang dipakai orang
  * lapangan adalah "hari ini sudah berapa", bukan akumulasi tahunan.
  */
-async function DashboardLain({ sudut, role }: { sudut: Sudut; role?: string | null }) {
+async function DashboardLain({ sudut, role, parameter }: { sudut: Sudut; role?: string | null; parameter: Record<string, string | string[] | undefined> }) {
   const supabase = await createClient();
   const pendingWork = role ? await loadPendingWork(supabase, role) : [];
   const hariIni = hariIniWIB();
@@ -338,8 +342,9 @@ async function DashboardLain({ sudut, role }: { sudut: Sudut; role?: string | nu
     );
   }
 
-  // Marketing
-  const [{ count: promo }, { count: voucher }, { count: pelangganBaru }, { data: poin }, { data: laku }] =
+  // Marketing (tahap 1, 1 Des 2026): empat KPI lama tetap; semua angka baru dijumlah di database (marketing_dashboard_*), bukan di aplikasi.
+  const filterMarketing = bacaFilterMarketing(parameter);
+  const [{ count: promo }, { count: voucher }, { count: pelangganBaru }, { data: poin }, dasborMarketing] =
     await Promise.all([
       // "Aktif" harus berarti aktif HARI INI. Kolom is_active sendiri belum cukup:
       // di antara dua jalannya penyapu kedaluwarsa (lib/promo-kadaluarsa.ts) baris
@@ -351,23 +356,18 @@ async function DashboardLain({ sudut, role }: { sudut: Sudut; role?: string | nu
         .or(`valid_until.is.null,valid_until.gte.${hariIni}`),
       supabase.from("customers").select("*", { count: "exact", head: true }).gte("created_at", `${awalBulan}T00:00:00+07:00`),
       supabase.from("customers").select("points").gt("points", 0),
-      supabase.from("sale_items").select("nama, qty, sales!inner(created_at, payment_plan, payments_finalized_at, voided_at)")
-        .gte("sales.created_at", `${awalBulan}T00:00:00+07:00`),
+      muatDashboardMarketing(supabase, role ?? null, filterMarketing, hariIni),
     ]);
+  const kartuFollowUp = dasborMarketing.tampil
+    ? await muatKartuFollowUpTersaring(supabase, { cabang: dasborMarketing.filter.cabang, hari: dasborMarketing.filter.tidur })
+    : null;
 
   const poinBeredar = ((poin ?? []) as { points: number }[]).reduce((a, c) => a + Number(c.points), 0);
-  const perProduk = new Map<string, number>();
-  for (const r of (laku ?? []) as unknown as { nama: string; qty: number; sales: SaleCompletion | SaleCompletion[] | null }[]) {
-    const sale = Array.isArray(r.sales) ? r.sales[0] : r.sales;
-    if (!sale || !isCompletedSale(sale)) continue;
-    perProduk.set(r.nama, (perProduk.get(r.nama) ?? 0) + Number(r.qty));
-  }
-  const teratas = [...perProduk.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
 
   return (
     <>
       <div className="pg-hd">Dashboard</div>
-      <div className="pg-sub">Marketing · bulan berjalan</div>
+      <div className="pg-sub">Marketing · {dasborMarketing.utama.label}</div>
       <PilihSudut aktif={sudut} />
       <PendingWorkAlerts items={pendingWork} />
 
@@ -378,16 +378,7 @@ async function DashboardLain({ sudut, role }: { sudut: Sudut; role?: string | nu
         <Kpi label="Poin beredar" value={poinBeredar.toLocaleString("id-ID")} tone="o" />
       </div>
 
-      <div className="card">
-        <div className="card-hd"><i className="ti ti-flame" style={{ color: "var(--acc)" }} /> Produk terlaris bulan ini</div>
-        {teratas.length === 0 ? (
-          <Empty text="Belum ada penjualan bulan ini." />
-        ) : (
-          teratas.map(([nama, qty]) => (
-            <LegendRow key={nama} color="#2563eb" label={nama} value={`${qty.toLocaleString("id-ID")} terjual`} />
-          ))
-        )}
-      </div>
+      <DashboardMarketing data={dasborMarketing} kartuFollowUp={kartuFollowUp} />
     </>
   );
 }

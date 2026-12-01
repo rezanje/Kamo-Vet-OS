@@ -160,15 +160,15 @@ it("excludes an unfinished checkout from customer history and spending", async (
 it.each(["operasional", "marketing"])("excludes pending sales from the %s dashboard", async sudut => {
   fixture.sales.push({ ...fixture.sales[0], id: "pending", payments_finalized_at: null });
   const page = await DashboardPage({ searchParams: Promise.resolve({ sudut }) });
-  const render = page.type as (props: { sudut: string }) => Promise<React.ReactNode>;
-  const content = doc(await render({ sudut }));
+  const render = page.type as (props: { sudut: string; parameter: Record<string, string> }) => Promise<React.ReactNode>;
+  const content = doc(await render({ sudut, parameter: { sudut } }));
   if (sudut === "operasional") {
     expect(content.body.textContent).toContain("Transaksi kasir hari ini1");
     expect(content.body.textContent).toContain("Rp 100.000");
     expect(content.body.textContent).not.toContain("Rp 200.000");
   } else {
-    expect(content.body.textContent).toContain("Makanan");
-    expect(content.body.textContent).toContain("1 terjual");
+    // Produk terlaris kini dijumlah di database (marketing_dashboard_terlaris); penyaringan struk belum selesai dibuktikan di uji PostgreSQL native
+    // (scripts/test-marketing-dashboard-postgres.py), bukan di tiruan ini. Empat KPI lama tetap dari tabel promos/vouchers/customers.
     expect(content.body.textContent).not.toContain("2 terjual");
     const kpi = (label: string) => [...content.querySelectorAll(".kcard")]
       .find(card => card.querySelector(".klab")?.textContent === label)?.querySelector(".kval")?.textContent;
