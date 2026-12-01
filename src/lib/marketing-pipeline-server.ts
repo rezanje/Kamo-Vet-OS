@@ -37,7 +37,7 @@ function galatBaca(error: { code?: string; message?: string }): MarketingError {
   return new MarketingError("Pipeline belum dapat dimuat. Muat ulang sebentar lagi.");
 }
 
-const cabangArg = (f: FilterPipeline) => ({ p_cabang: f.cabang && f.cabang !== "kosong" ? f.cabang : null, p_cabang_kosong: f.cabang === "kosong" });
+const cabangArg = (f: FilterPipeline) => ({ p_cabang: f.cabang && f.cabang !== "kosong" ? f.cabang : null, p_cabang_kosong: false });
 
 /** Papan: kartu per tahap + jumlah per tahap (satu panggilan database). */
 export async function muatPapan(client: AnyClient, f: FilterPipeline, opsi: { limit?: number; hariIni?: string } = {}): Promise<HasilPapan> {
