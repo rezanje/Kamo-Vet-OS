@@ -499,15 +499,17 @@ def sec_datang(c, R):
         r = datang(x)
         R.ok(r["tahap"] == "Datang" and r["datang"]["tanggal"] == tgl(-3), r)
 
-    @k("D4 faktur grosir hidup = Datang; dibatalkan/selisih stok/digantikan tidak")
+    @k("D4 faktur grosir hidup = Datang; dibatalkan / selisih stok / digantikan tidak (masing-masing pelanggan sendiri)")
     def _():
-        x = c.baru()
-        c.plant(x, "Tertarik", 10)
-        grosir(c, x, 4, status="batal")
-        grosir(c, x, 4, voided=True)
-        grosir(c, x, 4, kategori="selisih_stok")
-        asli = grosir(c, x, 4)
-        R.ok(datang(x)["tahap"] == "Datang")
+        for nama, kw in (("batal", dict(status="batal")), ("voided", dict(voided=True)), ("selisih", dict(kategori="selisih_stok"))):
+            x = c.baru()
+            c.plant(x, "Tertarik", 10)
+            grosir(c, x, 4, **kw)
+            R.ok(datang(x)["tahap"] == "Menjawab" and datang(x)["datang"] is None, nama)
+        h = c.baru()
+        c.plant(h, "Tertarik", 10)
+        grosir(c, h, 4)
+        R.ok(datang(h)["tahap"] == "Datang" and datang(h)["datang"]["tanggal"] == tgl(-4))
         y = c.baru()
         c.plant(y, "Tertarik", 10)
         asli = grosir(c, y, 4)
@@ -769,6 +771,11 @@ def sec_move(c, R):
         c.kontak("owner", z, "Tertarik", k=kk)
         c.pindah_err("owner", "MARKETING_KUNCI_DIPAKAI", z, "Menjawab", k=kk)
         c.pindah_err("owner", "MARKETING_KUNCI_DIPAKAI", z, "Tidak berminat", k=kk)
+        a = siap(c, "Menjawab"); b = siap(c, "Menjawab")
+        k3 = str(uuid.uuid4())
+        c.pindah("owner", a, "Tidak berminat", catatan="x", k=k3)
+        c.pindah_err("owner", "MARKETING_KUNCI_DIPAKAI", b, "Tidak berminat", catatan="x", k=k3)   # kunci milik pelanggan lain
+        R.ok(c.tahap(b) == "Menjawab")
 
     @k("M7 jadwal ulang Booking (Booking -> Booking) dan Booking -> Menjawab")
     def _():
@@ -846,10 +853,10 @@ def sec_gate(c, R):
             try:
                 fn()
             except RuntimeError as e:
-                R.ok("ADMIN_ONLINE" in str(e).upper(), (nama, str(e)[:200]))
+                R.ok("ADMIN_ONLINE_FUNCTION_DENIED" in str(e), (nama, str(e)[:200]))   # pagar fungsi sendiri, bukan pagar tulis tabel
             else:
                 raise AssertionError(f"ao {nama} tidak ditolak")
-        c.pindah_err("ao", "ADMIN_ONLINE", x, "Menjawab")
+        c.pindah_err("ao", "ADMIN_ONLINE_FUNCTION_DENIED", x, "Menjawab")
         R.ok(c.tahap(x) == "Menjawab" or c.tahap(x) == "Booking")
 
     @k("G3 anon: tidak punya hak menjalankan kelima fungsi")

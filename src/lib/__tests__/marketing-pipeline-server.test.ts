@@ -9,7 +9,7 @@ const papan = { hari_ini: "2026-12-01", jendela: 30, total: 0, tahap, terlambat:
 const tindak = { hari_ini: "2026-12-01", total: 0, terlambat: 0, hari_ini_n: 0, akan_datang: 0, baris: [] };
 
 function klien(hasil: Record<string, { data?: unknown; error?: { code?: string; message?: string } }>) {
-  const rpc = vi.fn(async (nama: string) => hasil[nama] ?? { data: null, error: { code: "42883" } });
+  const rpc = vi.fn(async (nama: string, args?: unknown) => { void args; return hasil[nama] ?? { data: null, error: { code: "42883" } }; });
   return { rpc };
 }
 
