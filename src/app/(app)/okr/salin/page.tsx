@@ -25,8 +25,8 @@ export default async function SalinPage({ searchParams }: { searchParams: Promis
       <Kepala judul={`Salin ${namaBulan(dari)} → ${namaBulan(ke)}`} kembali={kembali} />
       <Banner error={sp.error} />
       <form method="get" action="/okr/salin" className={s.saring}>
-        <label>Salin dari<input type="month" name="dari" className="inp" defaultValue={dari.slice(0, 7)} /></label>
-        <label>Ke bulan<input type="month" name="ke" className="inp" defaultValue={ke.slice(0, 7)} /></label>
+        <label>Salin dari<input type="month" name="dari" className="fi" defaultValue={dari.slice(0, 7)} /></label>
+        <label>Ke bulan<input type="month" name="ke" className="fi" defaultValue={ke.slice(0, 7)} /></label>
         <button className="btn-def" type="submit">Ganti bulan</button>
       </form>
       {asal.objectives.length === 0 ? <div className="card"><div className={s.kosong}>Tidak ada Objective aktif di {namaBulan(dari)}.</div></div> : (
@@ -38,15 +38,15 @@ export default async function SalinPage({ searchParams }: { searchParams: Promis
             <section key={o.id} className={`card ${s.obj}`}>
               <label style={{ display: "flex", flexDirection: "row", gap: 6, alignItems: "center", fontWeight: 700 }}><input type="checkbox" name="obj" value={o.id} defaultChecked /> <span>{o.nama} <span className={s.meta}>({LABEL_UNIT[o.unit as UnitOkr] ?? o.unit})</span></span></label>
               <div className={s.grid} style={{ margin: "6px 0" }}>
-                <label>Awal<input name={`start_${o.id}`} className="inp" inputMode="decimal" defaultValue={o.start_value ?? ""} aria-label={`Awal ${o.nama}`} /></label>
-                <label>Target<input name={`target_${o.id}`} className="inp" inputMode="decimal" defaultValue={o.target_value ?? ""} aria-label={`Target ${o.nama}`} /></label>
+                <label>Awal<input name={`start_${o.id}`} className="fi" inputMode="decimal" defaultValue={o.start_value ?? ""} aria-label={`Awal ${o.nama}`} /></label>
+                <label>Target<input name={`target_${o.id}`} className="fi" inputMode="decimal" defaultValue={o.target_value ?? ""} aria-label={`Target ${o.nama}`} /></label>
               </div>
               {(o.krs ?? []).map((k) => (
                 <div key={k.id} style={{ borderTop: ".5px solid var(--bd)", padding: "6px 0" }}>
                   <label style={{ display: "flex", flexDirection: "row", gap: 6, alignItems: "center", fontSize: 12.5 }}><input type="checkbox" name={`kr_${o.id}`} value={k.id} defaultChecked /> {k.nama} <span className={s.meta}>(lalu: {formatNilai(k.start_value, k.satuan)} → {formatNilai(k.target_value, k.satuan)}; {k.tugas ? `${k.tugas.total - k.tugas.selesai} tugas belum selesai` : "tanpa tugas"})</span></label>
                   <div className={s.grid} style={{ marginTop: 4 }}>
-                    <label>Awal<input name={`start_${k.id}`} className="inp" inputMode="decimal" defaultValue={k.start_value ?? ""} aria-label={`Awal ${k.nama}`} /></label>
-                    <label>Target<input name={`target_${k.id}`} className="inp" inputMode="decimal" defaultValue={k.target_value ?? ""} aria-label={`Target ${k.nama}`} /></label>
+                    <label>Awal<input name={`start_${k.id}`} className="fi" inputMode="decimal" defaultValue={k.start_value ?? ""} aria-label={`Awal ${k.nama}`} /></label>
+                    <label>Target<input name={`target_${k.id}`} className="fi" inputMode="decimal" defaultValue={k.target_value ?? ""} aria-label={`Target ${k.nama}`} /></label>
                     <label style={{ display: "flex", flexDirection: "row", gap: 4, alignItems: "center" }}><input type="checkbox" name={`tugas_${k.id}`} value="1" defaultChecked /> salin tugas yang belum selesai</label>
                   </div>
                 </div>

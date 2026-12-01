@@ -33,6 +33,7 @@ export default async function OkrPage({ searchParams }: { searchParams: Promise<
     return <><Kepala judul="OKR" /><Galat pesan={e instanceof OkrError ? e.message : "OKR belum dapat dimuat. Muat ulang sebentar lagi."} /></>;
   }
   const kunci = crypto.randomUUID();
+  const sayaBelum = saya.filter((t) => t.status !== "Selesai").slice(0, 30);
   const adaOtomatis = data.objectives.some((o) => o.metric_key || (o.krs ?? []).some((k) => k.metric_key));
   const basi = data.objectives.some((o) => (o.metric_key && o.tanggal_nilai !== hariIni) || (o.krs ?? []).some((k) => k.metric_key && k.tanggal_nilai !== hariIni));
   const bulanIni = bulan === bulanBerjalan(hariIni);
@@ -47,8 +48,8 @@ export default async function OkrPage({ searchParams }: { searchParams: Promise<
       {bulanIni && adaOtomatis && basi && <PembaruOtomatis bulan={bulan} hariIni={hariIni} aksi={perbaruiOtomatis} />}
 
       <form method="get" action="/okr" className={s.saring} aria-label="Pilih bulan dan unit">
-        <label>Bulan<select name="bulan" className="inp" defaultValue={bulan.slice(0, 7)}>{pilihanBulan.map((b) => <option key={b} value={b.slice(0, 7)}>{namaBulan(b)}{bulanAda.has(b) ? "" : " (kosong)"}</option>)}</select></label>
-        <label>Unit<select name="unit" className="inp" defaultValue={unit ?? ""}><option value="">Semua unit</option>{UNIT_OKR.map((u) => <option key={u} value={u}>{LABEL_UNIT[u]}</option>)}</select></label>
+        <label>Bulan<select name="bulan" className="fi" defaultValue={bulan.slice(0, 7)}>{pilihanBulan.map((b) => <option key={b} value={b.slice(0, 7)}>{namaBulan(b)}{bulanAda.has(b) ? "" : " (kosong)"}</option>)}</select></label>
+        <label>Unit<select name="unit" className="fi" defaultValue={unit ?? ""}><option value="">Semua unit</option>{UNIT_OKR.map((u) => <option key={u} value={u}>{LABEL_UNIT[u]}</option>)}</select></label>
         {akses.kelola && <label style={{ flexDirection: "row", display: "flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="arsip" value="1" defaultChecked={arsip} /> tampilkan arsip</label>}
         <button className="btn-def" type="submit"><i className="ti ti-filter" /> Tampilkan</button>
       </form>
@@ -63,27 +64,27 @@ export default async function OkrPage({ searchParams }: { searchParams: Promise<
         <span className={s.meta}>Hari ke-{data.hari_berjalan} dari {data.hari_bulan}{bulanIni ? ` · hari ini ${tanggalPendek(hariIni)}` : ""} · penanda hitam pada bar = seharusnya hari ini</span>
       </div>
 
-      {saya.length > 0 && (
-        <section className="card" aria-label="Tugas saya" style={{ padding: "10px 12px", marginBottom: 10 }}>
-          <h3 style={{ fontSize: 14, margin: "0 0 6px" }}><i className="ti ti-user-check" /> Tugas saya ({saya.filter((t) => t.status !== "Selesai").length} belum selesai)</h3>
-          <div className={s.tabel}>
+      {sayaBelum.length > 0 && (
+        <details className="card" open={sayaBelum.length <= 4} aria-label="Tugas saya" style={{ padding: "8px 12px", marginBottom: 10 }}>
+          <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700 }}><i className="ti ti-user-check" /> Tugas saya ({sayaBelum.length} belum selesai)</summary>
+          <div className={s.tabel} style={{ marginTop: 6 }}>
             <table className="tbl"><thead><tr><th>Tugas</th><th>Key Result</th><th>Tenggat</th><th>Status &amp; report</th></tr></thead>
-              <tbody>{saya.map((t) => (
+              <tbody>{sayaBelum.map((t) => (
                 <tr key={t.id}>
                   <td>{t.judul}</td><td><Link href={`/okr/kr/${t.kr_id}`} prefetch={false}>{t.kr}</Link></td><td>{tanggalPendek(t.deadline)}</td>
                   <td>
-                    <form action={simpanTugas} style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    <form action={simpanTugas} style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
                       <input type="hidden" name="request_key" value={crypto.randomUUID()} /><input type="hidden" name="kembali" value={kembali} />
                       <input type="hidden" name="id" value={t.id} /><input type="hidden" name="kr_id" value={t.kr_id} /><input type="hidden" name="mode" value="pic" />
-                      <select name="status" className="inp" defaultValue={t.status} aria-label={`Status ${t.judul}`}>{["Belum", "Berjalan", "Selesai", "Tertunda"].map((x) => <option key={x}>{x}</option>)}</select>
-                      <input name="report" className="inp" defaultValue={t.report ?? ""} placeholder="Report" maxLength={4000} aria-label={`Report ${t.judul}`} />
+                      <select name="status" className="fi" defaultValue={t.status} aria-label={`Status ${t.judul}`}>{["Belum", "Berjalan", "Selesai", "Tertunda"].map((x) => <option key={x}>{x}</option>)}</select>
+                      <input name="report" className="fi" defaultValue={t.report ?? ""} placeholder="Report" maxLength={4000} aria-label={`Report ${t.judul}`} style={{ minWidth: 140 }} />
                       <SubmitButton className="btn-def" icon="ti-device-floppy">Simpan</SubmitButton>
                     </form>
                   </td>
                 </tr>))}
               </tbody></table>
           </div>
-        </section>
+        </details>
       )}
 
       {data.objectives.length === 0 ? (

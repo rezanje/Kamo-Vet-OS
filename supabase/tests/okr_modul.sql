@@ -1,4 +1,4 @@
--- Suite OKR (migrasi 20261222150000_okr_modul.sql). Satu transaksi, selalu ROLLBACK. Keluaran: baris "PASS<TAB>nama" / "FAIL<TAB>nama<TAB>info".
+-- Suite OKR (migrasi 20261223100000_okr_modul.sql). Satu transaksi, selalu ROLLBACK. Keluaran: baris "PASS<TAB>nama" / "FAIL<TAB>nama<TAB>info".
 -- Dijalankan oleh scripts/test-okr-postgres.py (rantai native tanpa/dengan kandidat). Tidak memakai hari ini kecuali untuk uji snapshot/bulan berjalan.
 \set ON_ERROR_STOP on
 begin;

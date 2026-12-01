@@ -98,9 +98,9 @@ describe("halaman OKR", () => {
     expect(panggilan("okr_bulan")[0].args.p_arsip).toBe(false);
   });
   it("tugas saya tampil dengan form status+report (mode pic)", async () => {
-    state.out.okr_tugas_saya = { data: [{ id: T, kr_id: K, kr: "Transaksi per hari", bulan: "2026-11-01", judul: "Kunjungan toko", status: "Berjalan", deadline: "2026-11-20", report: null }], error: null };
+    state.out.okr_tugas_saya = { data: [{ id: T, kr_id: K, kr: "Transaksi per hari", bulan: "2026-11-01", judul: "Kunjungan toko", status: "Berjalan", deadline: "2026-11-20", report: null }, { id: "t2", kr_id: K, kr: "Transaksi per hari", bulan: "2026-11-01", judul: "Sudah beres", status: "Selesai", deadline: null, report: null }], error: null };
     const h = html(await OkrPage({ searchParams: sp({ bulan: "2026-11" }) }));
-    expect(h).toContain("Tugas saya"); expect(h).toContain("Kunjungan toko"); expect(h).toContain('name="mode" value="pic"');
+    expect(h).toContain("Tugas saya (1 belum selesai)"); expect(h).toContain("Kunjungan toko"); expect(h).not.toContain("Sudah beres"); expect(h).toContain('name="mode" value="pic"');
   });
   it("pesan sukses/galat dari alamat ditampilkan sebagai teks (bukan HTML)", async () => {
     const h = html(await OkrPage({ searchParams: sp({ error: "<img src=x onerror=1>", success: "ok" }) }));

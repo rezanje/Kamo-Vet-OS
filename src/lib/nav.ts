@@ -46,6 +46,7 @@ const PATH_ALIAS: Record<string, string> = {
   keuangan: "Daftar Laporan",
   kasir: "POS Petshop",
   me: "Dashboard Pribadi",
+  okr: "OKR",
 };
 
 export const MODULE_LABEL: Record<string, string> = {

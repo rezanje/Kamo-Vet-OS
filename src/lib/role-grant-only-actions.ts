@@ -36,7 +36,7 @@ export const GRANT_ONLY_ACTIONS: readonly string[] = [
   "crm.komplain_kelola",
   // Jurnal Umum (Andri, 26 Nov 2026): koreksi/batalkan jurnal manual untuk Admin Umum; bawaan MATI (hari ini hanya Owner), migrasi 20261214110100_admin_umum_role.sql.
   "jurnal.koreksi_manual",
-  // OKR (Andri, 1 Des 2026): lihat dan kelola OKR. Owner/Admin/Admin Umum (+Finance untuk lihat) selalu boleh di database (okr_boleh); peran lain hanya bila dicentang di sini (migrasi 20261222150000_okr_modul.sql).
+  // OKR (Andri, 1 Des 2026): lihat dan kelola OKR. Owner/Admin/Admin Umum (+Finance untuk lihat) selalu boleh di database (okr_boleh); peran lain hanya bila dicentang di sini (migrasi 20261223100000_okr_modul.sql).
   "okr.lihat",
   "okr.kelola",
 ];

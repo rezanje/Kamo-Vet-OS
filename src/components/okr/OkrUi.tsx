@@ -115,31 +115,31 @@ export function FormItem({ tipe, item, bulan, unit, induk, katalog, cabang, pic,
       {item && <input type="hidden" name="id" value={item.id} />}
       {induk && <input type="hidden" name="induk" value={induk} />}
       <div className={s.grid}>
-        <label style={{ gridColumn: "1 / -1" }}>Nama<input name="nama" className="inp" defaultValue={item?.nama ?? ""} required minLength={2} maxLength={300} /></label>
+        <label style={{ gridColumn: "1 / -1" }}>Nama<input name="nama" className="fi" defaultValue={item?.nama ?? ""} required minLength={2} maxLength={300} /></label>
         {tipe === "objective" && baru && (
-          <label>Unit<select name="unit" className="inp" defaultValue={unit ?? "ALL_PETSHOP"}>{UNIT_OKR.map((u) => <option key={u} value={u}>{LABEL_UNIT[u]}</option>)}</select></label>
+          <label>Unit<select name="unit" className="fi" defaultValue={unit ?? "ALL_PETSHOP"}>{UNIT_OKR.map((u) => <option key={u} value={u}>{LABEL_UNIT[u]}</option>)}</select></label>
         )}
-        <label>Satuan<select name="satuan" className="inp" defaultValue={item?.satuan ?? "angka"}>{SATUAN_OKR.map((x) => <option key={x} value={x}>{LABEL_SATUAN[x]}</option>)}</select></label>
-        <label>Arah<select name="arah" className="inp" defaultValue={item?.arah ?? "naik"}><option value="naik">Naik lebih baik</option><option value="turun">Turun lebih baik</option></select></label>
-        <label>Jenis nilai<select name="jenis" className="inp" defaultValue={item?.jenis ?? "level"}><option value="level">Level (rata-rata, persen, nilai sesaat)</option><option value="kumulatif">Kumulatif (hitungan bulan berjalan)</option></select></label>
-        <label>Nilai awal<input name="start" className="inp" inputMode="decimal" defaultValue={item?.start_value ?? ""} required /></label>
-        <label>Target<input name="target" className="inp" inputMode="decimal" defaultValue={item?.target_value ?? ""} required /></label>
-        <label>PIC (akun)<select name="pic" className="inp" defaultValue={item?.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>
-        <label>PIC (teks bebas)<input name="pic_label" className="inp" defaultValue={item?.pic_label ?? ""} maxLength={100} /></label>
+        <label>Satuan<select name="satuan" className="fi" defaultValue={item?.satuan ?? "angka"}>{SATUAN_OKR.map((x) => <option key={x} value={x}>{LABEL_SATUAN[x]}</option>)}</select></label>
+        <label>Arah<select name="arah" className="fi" defaultValue={item?.arah ?? "naik"}><option value="naik">Naik lebih baik</option><option value="turun">Turun lebih baik</option></select></label>
+        <label>Jenis nilai<select name="jenis" className="fi" defaultValue={item?.jenis ?? "level"}><option value="level">Level (rata-rata, persen, nilai sesaat)</option><option value="kumulatif">Kumulatif (hitungan bulan berjalan)</option></select></label>
+        <label>Nilai awal<input name="start" className="fi" inputMode="decimal" defaultValue={item?.start_value ?? ""} required /></label>
+        <label>Target<input name="target" className="fi" inputMode="decimal" defaultValue={item?.target_value ?? ""} required /></label>
+        <label>PIC (akun)<select name="pic" className="fi" defaultValue={item?.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>
+        <label>PIC (teks bebas)<input name="pic_label" className="fi" defaultValue={item?.pic_label ?? ""} maxLength={100} /></label>
       </div>
       <fieldset style={{ border: ".5px solid var(--bd)", borderRadius: 8, padding: "8px 10px" }}>
         <legend style={{ fontSize: 12, fontWeight: 700 }}>Sumber nilai</legend>
         <div className={s.grid}>
-          <label>Sumber<select name="sumber" className="inp" defaultValue={otomatis ? "otomatis" : "manual"}><option value="manual">Manual (diisi tangan)</option><option value="otomatis">Otomatis dari data sistem</option></select></label>
+          <label>Sumber<select name="sumber" className="fi" defaultValue={otomatis ? "otomatis" : "manual"}><option value="manual">Manual (diisi tangan)</option><option value="otomatis">Otomatis dari data sistem</option></select></label>
           <label>Metrik (bila otomatis)
-            <select name="metric_key" className="inp" defaultValue={item?.metric_key ?? ""}>
+            <select name="metric_key" className="fi" defaultValue={item?.metric_key ?? ""}>
               <option value="">— pilih metrik —</option>
               {katalog.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
             </select>
           </label>
-          <label>Ambang/parameter (bila metrik meminta)<input name="param" className="inp" inputMode="decimal" defaultValue={item?.metric_param ?? ""} /></label>
-          <label>Periode dari (kosong = awal bulan)<input name="dari" type="date" className="inp" defaultValue={item?.periode_dari ?? ""} /></label>
-          <label>Periode sampai (kosong = akhir bulan/hari ini)<input name="sampai" type="date" className="inp" defaultValue={item?.periode_sampai ?? ""} /></label>
+          <label>Ambang/parameter (bila metrik meminta)<input name="param" className="fi" inputMode="decimal" defaultValue={item?.metric_param ?? ""} /></label>
+          <label>Periode dari (kosong = awal bulan)<input name="dari" type="date" className="fi" defaultValue={item?.periode_dari ?? ""} /></label>
+          <label>Periode sampai (kosong = akhir bulan/hari ini)<input name="sampai" type="date" className="fi" defaultValue={item?.periode_sampai ?? ""} /></label>
         </div>
         <div className={s.meta} style={{ margin: "6px 0 2px" }}>Cabang (kosong = semua cabang yang boleh dilihat):</div>
         <div className={s.cabang}>
@@ -150,7 +150,7 @@ export function FormItem({ tipe, item, bulan, unit, induk, katalog, cabang, pic,
           <ul style={{ fontSize: 12, margin: "6px 0 0 16px" }}>{katalog.map((m) => <li key={m.key}><strong>{m.label}</strong> — {m.definisi}</li>)}</ul>
         </details>
       </fieldset>
-      {!baru && <label>Alasan perubahan (opsional, tercatat di riwayat)<input name="alasan" className="inp" maxLength={500} /></label>}
+      {!baru && <label>Alasan perubahan (opsional, tercatat di riwayat)<input name="alasan" className="fi" maxLength={500} /></label>}
       <div><SubmitButton className="btn-acc" icon="ti-device-floppy">{baru ? "Simpan" : "Simpan perubahan"}</SubmitButton></div>
     </form>
   );
@@ -162,7 +162,7 @@ export function FormArsip({ tipe, id, arsip, kembali, kunci, label }: { tipe: "o
       <input type="hidden" name="request_key" value={kunci} /><input type="hidden" name="kembali" value={kembali} />
       <input type="hidden" name="tipe" value={tipe} /><input type="hidden" name="id" value={id} />
       {arsip && <input type="hidden" name="pulihkan" value="1" />}
-      <input name="alasan" className="inp" placeholder="Alasan (opsional)" maxLength={500} style={{ width: 150 }} aria-label="Alasan" />
+      <input name="alasan" className="fi" placeholder="Alasan (opsional)" maxLength={500} style={{ width: 150 }} aria-label="Alasan" />
       <SubmitButton className="btn-def" icon={arsip ? "ti-arrow-back-up" : "ti-archive"}>{arsip ? `Pulihkan ${label}` : `Arsipkan ${label}`}</SubmitButton>
     </form>
   );
@@ -181,8 +181,8 @@ export function FormNilaiManual({ item, kembali, kunci }: { item: ItemOkr; kemba
       <form action={simpanNilaiManual} className={s.saring}>
         <input type="hidden" name="request_key" value={kunci} /><input type="hidden" name="kembali" value={kembali} />
         <input type="hidden" name="tipe" value={item.tipe} /><input type="hidden" name="id" value={item.id} />
-        <label>Nilai<input name="nilai" className="inp" inputMode="decimal" required defaultValue={item.manual_value ?? ""} /></label>
-        <label style={{ flex: "1 1 220px" }}>Catatan{otomatis ? " (wajib saat menimpa nilai otomatis)" : " (opsional)"}<input name="catatan" className="inp" maxLength={500} required={otomatis} /></label>
+        <label>Nilai<input name="nilai" className="fi" inputMode="decimal" required defaultValue={item.manual_value ?? ""} /></label>
+        <label style={{ flex: "1 1 220px" }}>Catatan{otomatis ? " (wajib saat menimpa nilai otomatis)" : " (opsional)"}<input name="catatan" className="fi" maxLength={500} required={otomatis} /></label>
         <SubmitButton className="btn-acc" icon="ti-device-floppy">Simpan nilai</SubmitButton>
       </form>
       {item.manual_value !== null && (
@@ -218,13 +218,13 @@ export function BarisTugas({ t, kelola, saya, pic, kembali, kunci }: { t: TugasO
           <input type="hidden" name="id" value={t.id} /><input type="hidden" name="kr_id" value={t.kr_id} />
           {!kelola && <input type="hidden" name="mode" value="pic" />}
           <div className={s.grid}>
-            {kelola && <label style={{ gridColumn: "1 / -1" }}>Judul<input name="judul" className="inp" defaultValue={t.judul} required maxLength={500} /></label>}
-            <label>Status<select name="status" className="inp" defaultValue={t.status}>{STATUS_TUGAS.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
-            {kelola && <label>Tenggat<input name="deadline" type="date" className="inp" defaultValue={t.deadline ?? ""} /></label>}
-            {kelola && <label>PIC (akun)<select name="pic" className="inp" defaultValue={t.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>}
-            {kelola && <label>PIC (teks)<input name="pic_label" className="inp" defaultValue={t.pic_label ?? ""} maxLength={100} /></label>}
-            {kelola && <label>Nilai aktivitas<input name="nilai" className="inp" inputMode="decimal" defaultValue={t.nilai_aktivitas ?? ""} /></label>}
-            <label style={{ gridColumn: "1 / -1" }}>Report<textarea name="report" className="inp" rows={2} defaultValue={t.report ?? ""} maxLength={4000} /></label>
+            {kelola && <label style={{ gridColumn: "1 / -1" }}>Judul<input name="judul" className="fi" defaultValue={t.judul} required maxLength={500} /></label>}
+            <label>Status<select name="status" className="fi" defaultValue={t.status}>{STATUS_TUGAS.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+            {kelola && <label>Tenggat<input name="deadline" type="date" className="fi" defaultValue={t.deadline ?? ""} /></label>}
+            {kelola && <label>PIC (akun)<select name="pic" className="fi" defaultValue={t.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>}
+            {kelola && <label>PIC (teks)<input name="pic_label" className="fi" defaultValue={t.pic_label ?? ""} maxLength={100} /></label>}
+            {kelola && <label>Nilai aktivitas<input name="nilai" className="fi" inputMode="decimal" defaultValue={t.nilai_aktivitas ?? ""} /></label>}
+            <label style={{ gridColumn: "1 / -1" }}>Report<textarea name="report" className="fi" rows={2} defaultValue={t.report ?? ""} maxLength={4000} /></label>
           </div>
           <div><SubmitButton className="btn-acc" icon="ti-device-floppy">Simpan tugas</SubmitButton></div>
         </form>
@@ -239,11 +239,11 @@ export function FormTugasBaru({ krId, pic, kembali, kunci }: { krId: string; pic
     <form action={simpanTugas} className={s.form} aria-label="Tambah tugas">
       <input type="hidden" name="request_key" value={kunci} /><input type="hidden" name="kembali" value={kembali} /><input type="hidden" name="kr_id" value={krId} />
       <div className={s.grid}>
-        <label style={{ gridColumn: "1 / -1" }}>Tugas / aktivitas<input name="judul" className="inp" required minLength={2} maxLength={500} /></label>
-        <label>PIC (akun)<select name="pic" className="inp" defaultValue=""><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>
-        <label>PIC (teks)<input name="pic_label" className="inp" maxLength={100} /></label>
-        <label>Status<select name="status" className="inp" defaultValue="Belum">{STATUS_TUGAS.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
-        <label>Tenggat<input name="deadline" type="date" className="inp" /></label>
+        <label style={{ gridColumn: "1 / -1" }}>Tugas / aktivitas<input name="judul" className="fi" required minLength={2} maxLength={500} /></label>
+        <label>PIC (akun)<select name="pic" className="fi" defaultValue=""><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>
+        <label>PIC (teks)<input name="pic_label" className="fi" maxLength={100} /></label>
+        <label>Status<select name="status" className="fi" defaultValue="Belum">{STATUS_TUGAS.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label>Tenggat<input name="deadline" type="date" className="fi" /></label>
       </div>
       <div><SubmitButton className="btn-acc" icon="ti-plus">Tambah tugas</SubmitButton></div>
     </form>
