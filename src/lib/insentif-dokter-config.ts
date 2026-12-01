@@ -313,7 +313,7 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   { item: "Promo Kastrasi Dog 10-20kg (bogor)", A: 72599.2, B: 108898.8 },
   // Grooming — permintaan Mba Anisa (1 Des 2026, lalu tambahan "Grooming Kering"): Rp 5.000 per 1 tindakan (x qty) untuk
   // kategori A DAN B; kategori V/X/Y/Z tetap persen omset (baris ini tidak dipakai mereka). HANYA nama di bawah; varian
-  // lain (mis. "Grooming VET Lengkap + CU Surken", "Grooming Dog ...", "Grooming Kucing Lengkap") BELUM diminta, jadi
+  // lain (mis. "Grooming Kucing Lengkap") BELUM diminta, jadi
   // sengaja tidak dimasukkan.
   { item: "Grooming VET Lengkap + CU", A: 5000.0, B: 5000.0 },
   // "Grooming Anjing" di sistem dijual sebagai empat nama ukuran/kondisi (tidak ada item bernama persis "Grooming Anjing"):
@@ -324,9 +324,13 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   // Tambahan Mba Anisa: nama di sistem persis "Grooming Kering" (bukan alias; nominalnya sama dengan Grooming lain):
   { item: "Grooming Kering", A: 5000.0, B: 5000.0 },
   // Tambahan Mba Anisa (batch kelima, "grooming dog insentifnya samakan 5000"): satu-satunya nama "Grooming Dog ..." yang
-  // dijual Nov 2026 adalah "Grooming Dog Large Kutu Jamur" (persis, bukan alias). "Grooming Kucing Lengkap" dan
-  // "Grooming VET Lengkap + CU Surken" tidak mengandung "Dog" dan tetap tidak ikut.
+  // dijual Nov 2026 adalah "Grooming Dog Large Kutu Jamur" (persis, bukan alias). "Grooming Kucing Lengkap" tidak
+  // mengandung "Dog" dan tetap tidak ikut.
   { item: "Grooming Dog Large Kutu Jamur", A: 5000.0, B: 5000.0 },
+  // Tambahan Mba Anisa (batch kedelapan, "Grooming VET Lengkap + CU Surken sama insentifnya 5000"): nama di sistem persis
+  // "Grooming VET Lengkap + CU Surken" (dijual Nov 2026; item lain dari "Grooming VET Lengkap + CU", bukan alias).
+  // "Grooming Kucing Lengkap" tetap belum diminta.
+  { item: "Grooming VET Lengkap + CU Surken", A: 5000.0, B: 5000.0 },
 ];
 
 // ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
@@ -422,6 +426,14 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Vaccine F3", daftar: "Vaccine F3 (bogor)" },
   { sistem: "Vaksinasi DHPPI+L4", daftar: "Vaccine Eurican 6 (bogor)" },
   { sistem: "Teskit FIP", daftar: "Teskit Aquris" },
+  // Mba Anisa 1 Des 2026, batch kedelapan (semua cabang). Kiri = nama persis di sistem (Jasa yang dijual di klinik, Nov 2026),
+  // kanan = nama persis di daftar; sesuai perintah dipilih (bogor) walau daftar juga punya entri (bandung):
+  //  - "Vaksinasi F3" -> "Vaccine F3 (bogor)"; "Vaksinasi Tricat" -> "Vaccine Tricat (bogor)"; "Vaksinasi Eurican 6" -> "Vaccine Eurican 6 (bogor)".
+  //  - Nama sistem lain ("Vaccine F3", "Vaccine Eurican 6", "Vaccine DHPPI+L4", "Vaksinasi DHPPI+L4") sudah punya alias sendiri ke entri
+  //    daftar yang sama; tiap baris terjual dihitung sekali. "Vaccine Tricat" (nama polos) dan "Promo Vaccine F3" belum diminta.
+  { sistem: "Vaksinasi F3", daftar: "Vaccine F3 (bogor)" },
+  { sistem: "Vaksinasi Tricat", daftar: "Vaccine Tricat (bogor)" },
+  { sistem: "Vaksinasi Eurican 6", daftar: "Vaccine Eurican 6 (bogor)" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
