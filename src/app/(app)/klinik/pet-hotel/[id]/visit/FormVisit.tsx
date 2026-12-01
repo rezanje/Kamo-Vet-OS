@@ -7,6 +7,7 @@ import {
 } from "@/lib/pet-hotel";
 import { bersihkanUnggahan, periksaVideo, unggahMedia, type BerkasPilihan } from "@/lib/pet-hotel-media";
 import { catatVisit } from "../../actions";
+import { PetHotelGaya } from "../../PetHotelGaya";
 
 type Paramedis = { id: string; nama: string };
 
@@ -91,7 +92,8 @@ export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot
   );
 
   return (
-    <form onSubmit={kirim} style={{ display: "grid", gap: 14, maxWidth: 720 }} data-testid="form-visit">
+    <form onSubmit={kirim} className="ph-form" style={{ display: "grid", gap: 14, maxWidth: 720 }} data-testid="form-visit">
+      <PetHotelGaya />
       <input type="hidden" name="stayId" value={stayId} />
       <input type="hidden" name="requestKey" value={requestKey} />
       <input type="hidden" name="tanggal" value={tanggal} />
@@ -112,7 +114,7 @@ export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot
         <label className="flab">Alasan dilewati *<textarea className="fi" name="catatan" required minLength={3} maxLength={1000} rows={3} placeholder="mis. kucing tidur pulas, makan diberikan 30 menit kemudian" /></label>
       ) : (
         <>
-          <div className="frow">
+          <div className="ph-baris">
             <label className="flab">Waktu<input className="fi" type="datetime-local" name="waktu" value={waktu} onChange={(e) => setWaktuUbah(e.target.value)} required /></label>
             {slot === null && (
               <label className="flab">Jenis visit<select className="fi" name="jenis" defaultValue="monitoring" aria-label="Jenis visit">{JENIS_VISIT.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
@@ -120,7 +122,7 @@ export function FormVisit({ stayId, branchId, requestKey, tanggal, slot, jamSlot
           </div>
           <label className="flab">Porsi diberikan<input className="fi" name="porsi" maxLength={120} defaultValue={porsiBawaan} placeholder="mis. 1 cup" /></label>
           <div><div className="flab">Makan habis</div>{chip("makan_habis", OPSI_MAKAN_HABIS)}</div>
-          <div className="frow">
+          <div className="ph-baris">
             <div><div className="flab">Minum</div>{chip("minum", OPSI_MINUM_PH)}</div>
             <div><div className="flab">BAB</div>{chip("bab", OPSI_BAB_PH)}</div>
             <div><div className="flab">BAK</div>{chip("bak", OPSI_BAK_PH)}</div>

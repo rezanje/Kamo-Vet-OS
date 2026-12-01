@@ -10,6 +10,7 @@ import {
 } from "@/lib/pet-hotel";
 import { PetHotelError, muatDetail, tautanBerkas } from "@/lib/pet-hotel-server";
 import { koreksiVisit, pindahKeSakit } from "../actions";
+import { PetHotelGaya } from "../PetHotelGaya";
 
 const SUKSES: Record<string, string> = {
   checkin: "Check-in tersimpan.", visit: "Visit tercatat.", dilewati: "Slot ditandai dilewati.", koreksi: "Koreksi tersimpan (snapshot sebelum diubah tersimpan di riwayat perubahan).",
@@ -50,13 +51,13 @@ function BarisSesi({ s, stayId, aktif, paramedis, url }: { s: SesiDetail; stayId
       {aktif && (
         <details style={{ marginTop: 6 }}>
           <summary style={{ fontSize: 11, color: "var(--posb)", cursor: "pointer" }}>Koreksi</summary>
-          <form action={koreksiVisit} style={{ display: "grid", gap: 6, marginTop: 6, maxWidth: 480 }}>
+          <form action={koreksiVisit} className="ph-form" style={{ display: "grid", gap: 6, marginTop: 6, maxWidth: 480 }}>
             <input type="hidden" name="stayId" value={stayId} /><input type="hidden" name="sesiId" value={s.id} /><input type="hidden" name="requestKey" value={randomUUID()} />
             {lewat ? (
               <label className="flab">Ternyata sudah dilakukan?<select className="fi" name="status" defaultValue="dilewati"><option value="dilewati">Tetap dilewati</option><option value="selesai">Ubah jadi selesai</option></select></label>
             ) : null}
             {!lewat && (
-              <div className="frow">
+              <div className="ph-baris">
                 <label className="flab">Jenis<select className="fi" name="jenis" defaultValue={s.jenis}>{JENIS_VISIT.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
                 <label className="flab">Kondisi<select className="fi" name="kondisi" defaultValue={s.kondisi ?? ""}>{OPSI_KONDISI_PH.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
                 <label className="flab">Makan<select className="fi" name="makan_habis" defaultValue={s.makan_habis ?? ""}><option value="">—</option>{OPSI_MAKAN_HABIS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
@@ -117,6 +118,7 @@ export default async function PetHotelTamuPage({ params, searchParams }: { param
       {sp.error && <div role="alert" className="p2ban" style={{ color: "#b91c1c" }}>{sp.error}</div>}
       {dipindah && <div role="status" className="p2ban" style={{ color: "#92400e" }} data-testid="banner-dipindah">Tamu ini sudah dipindah ke rawat inap sakit ({detail.eskalasi?.alasan}). Riwayat Pet Hotel tetap tersimpan; catatan berikutnya lewat <Link href={`/klinik/rawat-inap/${stay.id}`}>Rawat inap</Link>.</div>}
 
+      <PetHotelGaya />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         {aktifPetHotel && <Link href={`/klinik/pet-hotel/${id}/visit`} className="btn-acc" style={{ textDecoration: "none", background: "var(--posb)", padding: "8px 14px", minHeight: 36 }}><i className="ti ti-clipboard-plus" /> Catat visit</Link>}
         <Link href={`/klinik/pet-hotel/${id}/galeri`} className="btn-def" style={{ textDecoration: "none", padding: "8px 14px", minHeight: 36 }}><i className="ti ti-photo" /> Galeri &amp; bagikan</Link>

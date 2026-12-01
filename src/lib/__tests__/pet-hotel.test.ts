@@ -127,6 +127,8 @@ describe("pet-hotel: media", () => {
     expect(validasiMedia([video(), video(), video()]).ok).toBe(false);
     expect(validasiMedia([foto(BATAS.fotoMaksByte)]).ok).toBe(true);
     expect(validasiMedia([foto(BATAS.fotoMaksByte + 1)]).ok).toBe(false);
+    expect(validasiMedia([foto(5 * 1024 * 1024)]).ok).toBe(true); expect(validasiMedia([foto(5 * 1024 * 1024 + 1)]).ok).toBe(false);   // angka harus sama dengan SQL (5 MB)
+    expect(validasiMedia([video(25 * 1024 * 1024)]).ok).toBe(true); expect(validasiMedia([video(25 * 1024 * 1024 + 1)]).ok).toBe(false);
     expect(validasiMedia([video(BATAS.videoMaksByte)]).ok).toBe(true);
     expect(validasiMedia([video(BATAS.videoMaksByte + 1)]).ok).toBe(false);
     expect(validasiMedia([{ ...foto(), mime: "image/gif" }]).ok).toBe(false);

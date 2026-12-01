@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BATAS, jamDariFrekuensi, type Rencana } from "@/lib/pet-hotel";
 import { simpanCheckin } from "../../actions";
+import { PetHotelGaya } from "../../PetHotelGaya";
 
 type Barang = { nama: string; jumlah: string; catatan: string };
 
@@ -15,7 +16,8 @@ export function FormCheckin({ stayId, requestKey, rencana, tglMasuk, backHref }:
   const ubah = !!rencana;
 
   return (
-    <form action={simpanCheckin} style={{ display: "grid", gap: 14, maxWidth: 760 }} data-testid="form-checkin">
+    <form action={simpanCheckin} className="ph-form" style={{ display: "grid", gap: 14, maxWidth: 760 }} data-testid="form-checkin">
+      <PetHotelGaya />
       <input type="hidden" name="stayId" value={stayId} />
       <input type="hidden" name="requestKey" value={requestKey} />
       <input type="hidden" name="tgl_masuk" value={tglMasuk} />
@@ -29,7 +31,7 @@ export function FormCheckin({ stayId, requestKey, rencana, tglMasuk, backHref }:
             </label>
           ))}
         </div>
-        <div className="frow">
+        <div className="ph-baris">
           <label className="flab">Merek makanan<input className="fi" name="merek" maxLength={120} defaultValue={rencana?.merek ?? ""} placeholder="mis. Royal Canin Kitten" /></label>
           <label className="flab">Porsi per kali makan<input className="fi" name="porsi" maxLength={120} defaultValue={rencana?.porsi ?? ""} placeholder="mis. 1 cup / 80 gram" /></label>
         </div>
@@ -56,7 +58,7 @@ export function FormCheckin({ stayId, requestKey, rencana, tglMasuk, backHref }:
 
       <fieldset className="card" style={{ padding: 14, border: ".5px solid var(--bd)" }}>
         <legend style={{ fontWeight: 800, fontSize: 12.5, color: "var(--posb)", padding: "0 6px" }}>Rencana &amp; obat</legend>
-        <div className="frow">
+        <div className="ph-baris">
           <label className="flab">Rencana keluar<input className="fi" type="date" name="rencana_keluar" defaultValue={rencana?.rencana_keluar ?? ""} /></label>
         </div>
         <label className="flab">Obat rutin (nama, dosis, jam)<textarea className="fi" name="obat_rutin" rows={2} maxLength={1000} defaultValue={rencana?.obat_rutin ?? ""} placeholder="kosong bila tidak ada" /></label>
@@ -66,7 +68,7 @@ export function FormCheckin({ stayId, requestKey, rencana, tglMasuk, backHref }:
         <legend style={{ fontWeight: 800, fontSize: 12.5, color: "var(--posb)", padding: "0 6px" }}>Barang titipan</legend>
         <div style={{ display: "grid", gap: 6 }} data-testid="barang-titipan">
           {barang.map((b, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,2fr) auto", gap: 6, alignItems: "end" }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 120px), 1fr))", gap: 6, alignItems: "end" }}>
               <label className="flab">Barang<input className="fi" name="barang_nama" maxLength={120} value={b.nama} required onChange={(e) => setBarang(barang.map((x, k) => (k === i ? { ...x, nama: e.target.value } : x)))} placeholder="mis. Selimut" /></label>
               <label className="flab">Jumlah<input className="fi" name="barang_jumlah" maxLength={30} value={b.jumlah} onChange={(e) => setBarang(barang.map((x, k) => (k === i ? { ...x, jumlah: e.target.value } : x)))} /></label>
               <label className="flab">Catatan<input className="fi" name="barang_baris_catatan" maxLength={300} value={b.catatan} onChange={(e) => setBarang(barang.map((x, k) => (k === i ? { ...x, catatan: e.target.value } : x)))} placeholder="kondisi / warna" /></label>
@@ -80,7 +82,7 @@ export function FormCheckin({ stayId, requestKey, rencana, tglMasuk, backHref }:
 
       <fieldset className="card" style={{ padding: 14, border: ".5px solid var(--bd)" }}>
         <legend style={{ fontWeight: 800, fontSize: 12.5, color: "var(--posb)", padding: "0 6px" }}>Kontak darurat, perilaku &amp; alergi</legend>
-        <div className="frow">
+        <div className="ph-baris">
           <label className="flab">Nama kontak darurat<input className="fi" name="kontak_darurat_nama" maxLength={120} defaultValue={rencana?.kontak_darurat_nama ?? ""} /></label>
           <label className="flab">No. HP kontak darurat<input className="fi" name="kontak_darurat_hp" inputMode="tel" maxLength={20} defaultValue={rencana?.kontak_darurat_hp ?? ""} placeholder="0812…" /></label>
         </div>
