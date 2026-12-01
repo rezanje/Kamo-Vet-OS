@@ -970,6 +970,7 @@ def jalankan(pg, args, laporan, replay):
             Hitung.ok("MARKETING_DASHBOARD_TAMPUNGAN" in str(error), "cek id tampungan")
         pg.sql(f"update public.customers set name = 'CS KAMO PUSAT' where id = '{CS}';")
         pg.sql("begin;\n" + asli + "\ncommit;")
+        pg.sql(f"delete from public.customers where id = '{CS}';")      # data uji dipasang sendiri oleh rk.data (kasus_cs)
         print(f"PASS A: {len(semua)} migrasi repo berjalan dari nol; migrasi ini idempoten; cek id tampungan", flush=True)
         rk.data(pg)
     else:
