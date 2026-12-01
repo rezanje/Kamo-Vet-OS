@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => ({ akses: { ok: true, role: "OWNER", bolehUnduh: t
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-vi.mock("./actions", () => ({ catatDihubungiAksi: vi.fn() }));
+vi.mock("./actions", () => ({ catatDihubungiAksi: vi.fn(), pindahTahapAksi: vi.fn() }));
 vi.mock("@/lib/marketing-followup-server", () => ({
   MarketingError: class extends Error {},
   periksaAksesMarketing: async () => mock.akses,

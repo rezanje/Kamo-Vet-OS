@@ -12,6 +12,7 @@ import {
   type BarisFollowUp, type FilterFollowUp, type HasilDaftar, type KartuPemilik, type TabId,
 } from "@/lib/marketing-followup";
 import type { CatatHasil, CatatInput } from "@/lib/marketing-followup-server";
+import { FollowUpTab } from "./FollowUpTab";
 
 export type CatatFn = (input: CatatInput) => Promise<CatatHasil>;
 
@@ -117,7 +118,7 @@ export function DialogSudahDihubungi({ kartu, tab, onTutup, onSimpan }: {
     <div className="fu-overlay" role="dialog" aria-modal="true" aria-label="Sudah dihubungi" data-dialog-kontak>
       <form className="fu-dialog" onSubmit={kirim} noValidate>
         <div style={{ fontWeight: 700, fontSize: 14 }}>Sudah dihubungi</div>
-        <div style={{ fontSize: 11.5, color: "var(--tm)", margin: "2px 0 10px" }}>{kartu.nama} · {kartu.hp ?? "-"}. Catatan ini hanya untuk tim, tidak mengirim apa pun ke pelanggan. Tab: {TAB_FOLLOWUP.find(t => t.id === tab)?.label}.</div>
+        <div style={{ fontSize: 11.5, color: "var(--tm)", margin: "2px 0 10px" }}>{kartu.nama}{kartu.hp ? ` · ${kartu.hp}` : ""}. Catatan ini hanya untuk tim, tidak mengirim apa pun ke pelanggan. Tab: {TAB_FOLLOWUP.find(t => t.id === tab)?.label}.</div>
         <label className="flab" htmlFor="fu-hasil">Hasil</label>
         <select id="fu-hasil" name="hasil" className="fi" style={{ width: "100%" }} value={hasil} onChange={e => setHasil(e.target.value)} required>
           <option value="">Pilih hasil…</option>
@@ -207,14 +208,7 @@ export function FollowUpPelanggan({ data, filter, bolehUnduh, catat, namaKlinik 
         </div>
       </div>
 
-      <nav className="fu-tabs" aria-label="Daftar follow up">
-        {TAB_FOLLOWUP.map(t => (
-          <Link key={t.id} href={tautanFilter(filter, { tab: t.id, cabang: "", cari: "" })} aria-current={t.id === tab ? "page" : undefined} className="back-btn" style={{
-            padding: "7px 14px", borderRadius: 8, fontSize: 11.5, fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap",
-            border: ".5px solid var(--bd)", background: t.id === tab ? "var(--posb)" : "#fff", color: t.id === tab ? "#fff" : "var(--tm)",
-          }}>{t.label}</Link>
-        ))}
-      </nav>
+      <FollowUpTab aktif={tab} filter={filter} />
 
       {tampilRiwayat && (
         <div className="p2ban" data-banner-riwayat><i className="ti ti-info-circle" /> {KETERANGAN_RIWAYAT}
