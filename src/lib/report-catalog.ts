@@ -9,7 +9,7 @@ function category(tile:Tile):string {
   if(/SPT|Bukti Potong/.test(tile.label))return 'Pajak';
   if(tile.label==='Laporan HPP')return 'Persediaan';
   if(path.startsWith('/keuangan/')||path.startsWith('/kas-bank/')||path==='/pos/shift')return 'Keuangan';
-  if(/\/(absensi|gaji|kpi)$/.test(path))return 'HRIS';
+  if(/\/(absensi|gaji|kpi|gaji\/insentif-dokter)$/.test(path))return 'HRIS';
   if(/\/(rekap-klinik|anamnesa|jadwal-anabul|visit)$/.test(path))return 'Klinik';
   if(/\/(retensi|member|akuisisi|promo)$/.test(path))return 'Marketing & pelanggan';
   if(path==='/laporan/pembelian')return 'Pembelian';
@@ -37,5 +37,6 @@ export function buildReportCatalog(role:string,rules:AturanTersimpan):CatalogRep
     add({label:'HPP & Margin Racikan',href:'/laporan/margin-racikan',icon:'ti-flask',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
     add({label:'Hasil Stok Opname',href:'/laporan/hasil-opname',icon:'ti-clipboard-check',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
   }
-  return [...rows.values()].map(row=>row.href&&!bolehBukaPath(role,row.href,rules)?{...row,href:undefined,status:'restricted'}:row);
+  const dataGaji=(href?:string)=>href==='/laporan/gaji/insentif-dokter'&&!['OWNER','FINANCE'].includes(role);
+  return [...rows.values()].map(row=>row.href&&(dataGaji(row.href)||!bolehBukaPath(role,row.href,rules))?{...row,href:undefined,status:'restricted'}:row);
 }
