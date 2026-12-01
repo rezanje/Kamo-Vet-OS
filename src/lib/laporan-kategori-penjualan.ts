@@ -87,6 +87,46 @@ export function ringkasKategori(rows: readonly BarisRingkas[]): RingkasanKategor
   };
 }
 
+/** Pilihan ringkasan pada laporan: per kategori (bawaan) atau per item (barang/layanan). Nilai lain jatuh ke bawaan. */
+export type PilihanRingkasan = "kategori" | "item";
+export const pilihanRingkasan = (value: string | null | undefined): PilihanRingkasan => (value === "item" ? "item" : "kategori");
+
+type BarisItem = BarisRingkas & { nama: string; kode: string; jenis: string; itemId?: string; satuan?: string };
+export type GrupItem = Jumlah & { nama: string; kode: string; kategori: string; subKategori: string; jenis: string; satuan: string };
+export type RingkasanItem = { items: GrupItem[]; totalQty: number; totalNilai: number; totalBaris: number };
+
+const urutNama = (a: string, b: string) => a.localeCompare(b, "id", { numeric: true, sensitivity: "accent" });
+
+/**
+ * Ringkasan per item: baris induk dikelompokkan per id barang (cadangan: nama + satuan bila tanpa id); satuan berbeda
+ * untuk barang yang sama tetap baris terpisah dan berdampingan. Baris anak BMHP diabaikan persis seperti ringkasan kategori,
+ * dan jumlah akhir dihitung dari baris yang sama dengan ringkasKategori (desimal eksak) sehingga sama dengan total rincian.
+ */
+export function ringkasItem(rows: readonly BarisItem[]): RingkasanItem {
+  type Akum = { qty: InstanceType<typeof PosDecimal>; nilai: InstanceType<typeof PosDecimal>; baris: number };
+  const baru = (): Akum => ({ qty: new PosDecimal(0), nilai: new PosDecimal(0), baris: 0 });
+  const total = baru();
+  const peta = new Map<string, { akum: Akum; contoh: BarisItem; jenis: Set<string> }>();
+  for (const row of rows) {
+    if (row.indukId) continue;
+    total.qty = total.qty.plus(row.qty); total.nilai = total.nilai.plus(row.nilai); total.baris += 1;
+    const satuan = (row.satuan ?? "").trim();
+    const kunci = `${row.itemId ? `id:${row.itemId}` : `nama:${row.nama.trim().toLocaleLowerCase("id-ID")}`}\u0000${satuan.toLocaleLowerCase("id-ID")}`;
+    let grup = peta.get(kunci);
+    if (!grup) { grup = { akum: baru(), contoh: row, jenis: new Set() }; peta.set(kunci, grup); }
+    else if ((urutNama(row.nama, grup.contoh.nama) || (row.nama < grup.contoh.nama ? -1 : 0)) < 0) grup.contoh = row; // nama wakil deterministik, bukan tergantung urutan baris
+    grup.akum.qty = grup.akum.qty.plus(row.qty); grup.akum.nilai = grup.akum.nilai.plus(row.nilai); grup.akum.baris += 1;
+    grup.jenis.add(row.jenis);
+  }
+  const items = [...peta.values()].map(({ akum, contoh, jenis }): GrupItem => ({
+    nama: contoh.nama, kode: contoh.kode, kategori: contoh.kategori, subKategori: contoh.subKategori,
+    jenis: [...jenis].sort(urutNama).join(", "), satuan: (contoh.satuan ?? "").trim(),
+    qty: akum.qty.toNumber(), nilai: akum.nilai.toNumber(), baris: akum.baris,
+  })).sort((a, b) => urutNama(a.nama, b.nama) || urutNama(a.satuan, b.satuan) || urutNama(a.kode, b.kode)
+    || urutNama(a.kategori, b.kategori) || urutNama(a.subKategori, b.subKategori));
+  return { items, totalQty: total.qty.toNumber(), totalNilai: total.nilai.toNumber(), totalBaris: total.baris };
+}
+
 export const LABEL_TANPA_SUB = "(tanpa sub kategori)";
 export type BarisTabelRingkasan = { tingkat: "kategori" | "sub"; kategori: string; subKategori: string; qty: number; nilai: number; baris: number };
 

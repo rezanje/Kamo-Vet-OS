@@ -76,6 +76,8 @@ export type Baris = {
   pelaksanaIds?: string[];
   /** Baris anak BMHP: id baris induknya. Nilainya 0 dan tidak masuk total. */
   indukId?: string;
+  /** id barang (items.id) bila baris punya; dipakai mengelompokkan "Ringkasan per item". Hanya keterangan. */
+  itemId?: string;
   satuan?: string;
   hpp?: number;
 };
@@ -510,6 +512,8 @@ export async function ambilPenjualanBarang({ dari, sampai, kanal, jenis, q, caba
       const { items: itemKategori, peta } = await bacaKategoriBarang(supabase, itemIdBaris.values());
       for (const row of rows) {
         Object.assign(row, klasifikasiBaris({ jenis: row.jenis, itemId: itemIdBaris.get(row.id), items: itemKategori, peta }));
+        const itemId = itemIdBaris.get(row.id);
+        if (itemId) row.itemId = itemId;
         for (const anak of anakBmhp.get(row.id) ?? []) Object.assign(anak, { kode: row.kode, kategori: row.kategori, subKategori: row.subKategori });
       }
     } catch (error) {

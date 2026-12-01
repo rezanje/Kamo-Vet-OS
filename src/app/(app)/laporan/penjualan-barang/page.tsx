@@ -5,7 +5,7 @@ import { ambilOpsiCabangPenjualanBarang, ambilPenjualanBarang, waktuWIB } from "
 import { denganTampil, laporanDiminta } from "@/lib/report-gate";
 import { normalizeReportColumns } from "@/lib/report-columns";
 import { jenisLaporan, SEMUA_JENIS_KLINIK } from "@/lib/laporan-penjualan-barang";
-import { barisTabelRingkasan } from "@/lib/laporan-kategori-penjualan";
+import { barisTabelRingkasan, pilihanRingkasan, ringkasItem } from "@/lib/laporan-kategori-penjualan";
 import { KANAL_SEMUA, type Kanal } from "@/lib/laporan-transaksi";
 import { uniqueOptionLabels } from "@/lib/branch-display";
 
@@ -13,7 +13,7 @@ const rupiah = (value: number) => `Rp ${Math.round(value).toLocaleString("id-ID"
 const UKURAN_HALAMAN_TAMPILAN = 100;
 
 export default async function LaporanPenjualanBarangPage({ searchParams }: {
-  searchParams: Promise<{ dari?: string; sampai?: string; kanal?: string; jenis?: string; q?: string; cabang_id?: string; pelaksana_id?: string; kategori?: string; kolom?: string; halaman?: string; tampil?: string }>;
+  searchParams: Promise<{ dari?: string; sampai?: string; kanal?: string; jenis?: string; q?: string; cabang_id?: string; pelaksana_id?: string; kategori?: string; kolom?: string; halaman?: string; tampil?: string; ringkasan?: string }>;
 }) {
   const sp = await searchParams;
   const siap = laporanDiminta(sp);
@@ -26,6 +26,7 @@ export default async function LaporanPenjualanBarangPage({ searchParams }: {
   const cabangId = (sp.cabang_id ?? "").slice(0, 80);
   const pelaksanaId = (sp.pelaksana_id ?? "").slice(0, 80);
   const kategori = (sp.kategori ?? "").trim().slice(0, 80);
+  const tampilRingkasan = pilihanRingkasan(sp.ringkasan);
   const halamanDiminta = Number(sp.halaman);
   const halaman = Number.isSafeInteger(halamanDiminta) && halamanDiminta > 0 ? halamanDiminta : 1;
   let kolom = "";
@@ -56,10 +57,13 @@ export default async function LaporanPenjualanBarangPage({ searchParams }: {
   const terlihat = terpilih.slice((halamanAktif - 1) * UKURAN_HALAMAN_TAMPILAN, halamanAktif * UKURAN_HALAMAN_TAMPILAN);
   const tautanHalaman = (nomor: number) => {
     const params = new URLSearchParams({ dari, sampai, kanal, jenis, q, cabang_id: cabangId, pelaksana_id: pelaksanaId, kategori, halaman: String(nomor) });
+    if (tampilRingkasan === "item") params.set("ringkasan", "item");
     if (kolom) params.set("kolom", kolom);
     return denganTampil(`/laporan/penjualan-barang?${params}`);
   };
   const csvParams = new URLSearchParams({ dari, sampai, kanal, jenis, q, cabang_id: cabangId, pelaksana_id: pelaksanaId, kategori });
+  if (tampilRingkasan === "item") csvParams.set("ringkasan", "item");
+  const perItem = tampilRingkasan === "item" ? ringkasItem(terpilih) : null;
 
   return (
     <LaporanPage
@@ -92,6 +96,9 @@ export default async function LaporanPenjualanBarangPage({ searchParams }: {
           {kategori && !kategoriOptions.includes(kategori) && <option value={kategori}>{kategori}</option>}
           {kategoriOptions.map(nama => <option key={nama} value={nama}>{nama}</option>)}
         </select></div>
+        <div><label className="flab">Ringkasan</label><select className="fi" name="ringkasan" defaultValue={tampilRingkasan}>
+          <option value="kategori">Per kategori</option><option value="item">Per item</option>
+        </select></div>
         <div><label className="flab">Pelaksana tersimpan</label><select className="fi" name="pelaksana_id" defaultValue={pelaksanaId}>
           <option value="">Semua pelaksana</option>
           {pelaksanaId && !pelaksanaOptions.some(person => person.id === pelaksanaId) && <option value={pelaksanaId}>{siap ? "Pelaksana tidak ada pada data" : "Pelaksana terpilih"}</option>}
@@ -119,24 +126,48 @@ export default async function LaporanPenjualanBarangPage({ searchParams }: {
             <Link className="btn-def" href={`/laporan/penjualan-barang/unduh?${csvParams}&format=xlsx`}>Excel lengkap</Link>
             <a className="btn-def" href={`/laporan/penjualan-barang/unduh?${csvParams}&format=print`} target="_blank" rel="noopener noreferrer">Cetak / PDF lengkap</a>
           </div>
+          {perItem ? <>
+            <div style={{ fontWeight: 700, fontSize: 12, margin: "4px 0 6px" }}>Ringkasan per item</div>
+            <div style={{ overflowX: "auto", marginBottom: 16 }}><table className="tbl" style={{ minWidth: 820, width: "100%" }}>
+              <thead><tr><th>Barang / layanan</th><th>Kode</th><th>Kategori</th><th>Sub kategori</th><th>Jenis</th><th style={{ textAlign: "right" }}>Baris</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Total</th></tr></thead>
+              <tbody>
+                {perItem.items.map((item, index) => <tr key={`${index}-${item.nama}-${item.satuan}`}>
+                  <td style={{ fontWeight: 600 }}>{item.nama}</td>
+                  <td style={{ fontSize: 10.5 }}>{item.kode}</td>
+                  <td style={{ fontSize: 10.5 }}>{item.kategori}</td>
+                  <td style={{ fontSize: 10.5 }}>{item.subKategori}</td>
+                  <td>{item.jenis}</td>
+                  <td style={{ textAlign: "right" }}>{item.baris.toLocaleString("id-ID")}</td>
+                  <td style={{ textAlign: "right" }}>{item.qty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}{item.satuan ? ` ${item.satuan}` : ""}</td>
+                  <td style={{ textAlign: "right", fontWeight: 700 }}>{rupiah(item.nilai)}</td>
+                </tr>)}
+                {perItem.items.length === 0 && <TabelKosong kolom={8} pesan="Belum ada penjualan untuk pilihan ini." />}
+                <tr style={{ fontWeight: 800 }}><td colSpan={5}>Jumlah semua item</td>
+                  <td style={{ textAlign: "right" }}>{perItem.totalBaris.toLocaleString("id-ID")}</td>
+                  <td style={{ textAlign: "right" }}>{perItem.totalQty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</td>
+                  <td style={{ textAlign: "right" }}>{rupiah(perItem.totalNilai)}</td></tr>
+              </tbody>
+            </table></div>
+          </> : <>
           <div style={{ fontWeight: 700, fontSize: 12, margin: "4px 0 6px" }}>Ringkasan per kategori</div>
-          <div style={{ overflowX: "auto", marginBottom: 16 }}><table className="tbl" style={{ minWidth: 520, width: "100%" }}>
-            <thead><tr><th>Kategori</th><th>Sub kategori</th><th style={{ textAlign: "right" }}>Baris</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Total</th></tr></thead>
-            <tbody>
-              {barisTabelRingkasan(ringkasan).map(baris => <tr key={`${baris.tingkat}-${baris.kategori}-${baris.subKategori}`} style={baris.tingkat === "sub" ? { background: "var(--sf1)" } : undefined}>
-                <td style={{ fontWeight: baris.tingkat === "kategori" ? 700 : 400 }}>{baris.tingkat === "kategori" ? baris.kategori : ""}</td>
-                <td>{baris.tingkat === "sub" ? baris.subKategori : "—"}</td>
-                <td style={{ textAlign: "right" }}>{baris.baris.toLocaleString("id-ID")}</td>
-                <td style={{ textAlign: "right" }}>{baris.qty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</td>
-                <td style={{ textAlign: "right", fontWeight: baris.tingkat === "kategori" ? 700 : 400 }}>{rupiah(baris.nilai)}</td>
-              </tr>)}
-              {ringkasan.groups.length === 0 && <TabelKosong kolom={5} pesan="Belum ada penjualan untuk pilihan ini." />}
-              <tr style={{ fontWeight: 800 }}><td colSpan={2}>Jumlah semua kategori</td>
-                <td style={{ textAlign: "right" }}>{ringkasan.totalBaris.toLocaleString("id-ID")}</td>
-                <td style={{ textAlign: "right" }}>{ringkasan.totalQty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</td>
-                <td style={{ textAlign: "right" }}>{rupiah(ringkasan.totalNilai)}</td></tr>
-            </tbody>
-          </table></div>
+            <div style={{ overflowX: "auto", marginBottom: 16 }}><table className="tbl" style={{ minWidth: 520, width: "100%" }}>
+              <thead><tr><th>Kategori</th><th>Sub kategori</th><th style={{ textAlign: "right" }}>Baris</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ textAlign: "right" }}>Total</th></tr></thead>
+              <tbody>
+                {barisTabelRingkasan(ringkasan).map(baris => <tr key={`${baris.tingkat}-${baris.kategori}-${baris.subKategori}`} style={baris.tingkat === "sub" ? { background: "var(--sf1)" } : undefined}>
+                  <td style={{ fontWeight: baris.tingkat === "kategori" ? 700 : 400 }}>{baris.tingkat === "kategori" ? baris.kategori : ""}</td>
+                  <td>{baris.tingkat === "sub" ? baris.subKategori : "—"}</td>
+                  <td style={{ textAlign: "right" }}>{baris.baris.toLocaleString("id-ID")}</td>
+                  <td style={{ textAlign: "right" }}>{baris.qty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</td>
+                  <td style={{ textAlign: "right", fontWeight: baris.tingkat === "kategori" ? 700 : 400 }}>{rupiah(baris.nilai)}</td>
+                </tr>)}
+                {ringkasan.groups.length === 0 && <TabelKosong kolom={5} pesan="Belum ada penjualan untuk pilihan ini." />}
+                <tr style={{ fontWeight: 800 }}><td colSpan={2}>Jumlah semua kategori</td>
+                  <td style={{ textAlign: "right" }}>{ringkasan.totalBaris.toLocaleString("id-ID")}</td>
+                  <td style={{ textAlign: "right" }}>{ringkasan.totalQty.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</td>
+                  <td style={{ textAlign: "right" }}>{rupiah(ringkasan.totalNilai)}</td></tr>
+              </tbody>
+            </table></div>
+          </>}
           <div style={{ fontWeight: 700, fontSize: 12, margin: "4px 0 6px" }}>Rincian per baris</div>
           <div style={{ overflowX: "auto" }}><table className="tbl" style={{ minWidth: 1650, width: "100%" }}>
             <thead><tr>
