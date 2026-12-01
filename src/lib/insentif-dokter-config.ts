@@ -9,6 +9,12 @@
 //   - Kategori A, B       : insentif = nominal tetap per item (kolom A atau B pada INSENTIF_ITEM_NOMINAL) x qty.
 //                           `persen` pada dokter A/B hanya salinan dari berkas sumber dan tidak dipakai menghitung.
 //
+// Dua jenis pembaruan nama/nominal dari Mba Anisa:
+//   1. TABEL ALIAS (INSENTIF_ALIAS_ITEM, di bawah): nama item di SISTEM (yang tercetak di invoice) -> nama item pada
+//      DAFTAR insentif di atas. Pencocokan: alias dulu, lalu nama persis (setelah normalisasi). Nama yang sudah
+//      beralias tidak lagi ditandai "mirip" dan tidak muncul di daftar item yang belum ada di daftar.
+//   2. Nominal tetap tambahan: cukup tambah baris di INSENTIF_ITEM_NOMINAL (lihat blok "Grooming" di ujung daftar).
+//
 // CARA MEMPERBARUI: ubah kategori/persen dokter atau nominal item di berkas ini (satu baris per dokter / item),
 // jalankan `npx vitest run src/lib/__tests__/insentif-dokter` (tes memeriksa kategori sah, persen V/X/Y/Z > 0,
 // nama item unik setelah normalisasi), lalu ajukan PR. Perubahan di sini butuh rilis aplikasi; belum ada layar
@@ -18,6 +24,8 @@ export type KategoriInsentif = "A" | "B" | "V" | "X" | "Y" | "Z";
 
 export type DokterInsentifConfig = { nama: string; kategori: KategoriInsentif; persen: number };
 export type ItemNominalConfig = { item: string; A: number; B: number };
+/** `sistem` = nama item di sistem/invoice; `daftar` = nama item pada INSENTIF_ITEM_NOMINAL (harus ada di sana). */
+export type AliasItemConfig = { sistem: string; daftar: string };
 
 export const INSENTIF_DOKTER: readonly DokterInsentifConfig[] = [
   { nama: "DRH. ANLISIA RAHMAWATI", kategori: "B", persen: 0.3 },
@@ -293,4 +301,52 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   { item: "Promo Vaccine Pentacat", A: 12250.0, B: 18375.0 },
   { item: "Wellness - Parasit Care <4kg", A: 24804.2, B: 37206.3 },
   { item: "Promo Kastrasi Dog 10-20kg (bogor)", A: 72599.2, B: 108898.8 },
+  // Grooming — permintaan Mba Anisa (1 Des 2026): Rp 5.000 per 1 tindakan (x qty) untuk kategori A DAN B; kategori
+  // V/X/Y/Z tetap persen omset (baris ini tidak dipakai mereka). HANYA nama di bawah; varian lain (mis. "Grooming VET
+  // Lengkap + CU Surken", "Grooming Kering", "Grooming Dog ...") BELUM diminta, jadi sengaja tidak dimasukkan.
+  { item: "Grooming VET Lengkap + CU", A: 5000.0, B: 5000.0 },
+  // "Grooming Anjing" di sistem dijual sebagai empat nama ukuran/kondisi (tidak ada item bernama persis "Grooming Anjing"):
+  { item: "Grooming Anjing Sehat <10kg", A: 5000.0, B: 5000.0 },
+  { item: "Grooming Anjing Sehat >10kg", A: 5000.0, B: 5000.0 },
+  { item: "Grooming Anjing Kutu Jamur <10kg", A: 5000.0, B: 5000.0 },
+  { item: "Grooming Anjing Kutu Jamur >10kg", A: 5000.0, B: 5000.0 },
+];
+
+// ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
+// Arah SELALU sistem -> daftar (arah ditentukan dari data penjualan/Item Nov 2026, bukan dari urutan tulisan Mba
+// Anisa). Normalisasi (huruf besar/kecil, spasi ganda) berlaku di kedua sisi; tanda baca TIDAK diabaikan.
+// Tambah pemetaan baru = tambah satu baris di sini (tes memastikan `daftar` ada di INSENTIF_ITEM_NOMINAL dan
+// `sistem` tidak ganda). Satu nama sistem hanya boleh punya satu tujuan.
+export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
+  // Mba Anisa 1 Des 2026, daftar 9 butir (butir 1 = nominal Grooming di atas):
+  { sistem: "Injeksi Multi Vitamin", daftar: "Injeksi Multivitamin" },
+  { sistem: "Vaksinasi F4", daftar: "Vaccine F4 (bogor)" },
+  { sistem: "Vaksinasi Rabies 10Ds DF", daftar: "Vaccine Rabies 10ds DF (bogor)" },
+  { sistem: "Promo Kastrasi Cat (Bogor)", daftar: "Promo Kastrasi Cat Bogor" },
+  { sistem: "Kimia Darah - Kolega", daftar: "Kimia Darah Comprehensive Vs2 - Kolega" },
+  { sistem: "Hematologi - Kolega", daftar: "Hematologi HM 5 - Kolega" },
+  { sistem: "Promo Vaccine Pentacat (1-HCPCh + FeLV)", daftar: "Promo Vaccine Pentacat" },
+  { sistem: "Promo Vaccine Tricat Bandung", daftar: "Promo Vaccine Tricat (bandung)" },
+  // Obat tetes kutu: di sistem namanya "Obat Tetes Kutu Teal <ukuran>", di daftar "Obat tetes kutu <ukuran>"
+  // (konfirmasi Mba Anisa). Satu baris per ukuran (bukan pola) supaya tidak mengenai item lain.
+  { sistem: "Obat Tetes Kutu Teal 0.1", daftar: "Obat tetes kutu 0.1" },
+  { sistem: "Obat Tetes Kutu Teal 0.2", daftar: "Obat tetes kutu 0.2" },
+  { sistem: "Obat Tetes Kutu Teal 0.3", daftar: "Obat tetes kutu 0.3" },
+  { sistem: "Obat Tetes Kutu Teal 0.4", daftar: "Obat tetes kutu 0.4" },
+  { sistem: "Obat Tetes Kutu Teal 0.5", daftar: "Obat tetes kutu 0.5" },
+  { sistem: "Obat Tetes Kutu Teal 0.6", daftar: "Obat tetes kutu 0.6" },
+  { sistem: "Obat Tetes Kutu Teal 0.7", daftar: "Obat tetes kutu 0.7" },
+  { sistem: "Obat Tetes Kutu Teal 0.8", daftar: "Obat tetes kutu 0.8" },
+  { sistem: "Obat Tetes Kutu Teal 0.9", daftar: "Obat tetes kutu 0.9" },
+  { sistem: "Obat Tetes Kutu Teal 1.0", daftar: "Obat tetes kutu 1.0" },
+  { sistem: "Obat Tetes Kutu Teal 1.1", daftar: "Obat tetes kutu 1.1" },
+  { sistem: "Obat Tetes Kutu Teal 1.2", daftar: "Obat tetes kutu 1.2" },
+  { sistem: "Obat Tetes Kutu Teal 1.3", daftar: "Obat tetes kutu 1.3" },
+  { sistem: "Obat Tetes Kutu Teal 1.4", daftar: "Obat tetes kutu 1.4" },
+  { sistem: "Obat Tetes Kutu Teal 1.5", daftar: "Obat tetes kutu 1.5" },
+  { sistem: "Obat Tetes Kutu Teal 1.6", daftar: "Obat tetes kutu 1.6" },
+  { sistem: "Obat Tetes Kutu Teal 1.7", daftar: "Obat tetes kutu 1.7" },
+  { sistem: "Obat Tetes Kutu Teal 1.8", daftar: "Obat tetes kutu 1.8" },
+  { sistem: "Obat Tetes Kutu Teal 1.9", daftar: "Obat tetes kutu 1.9" },
+  { sistem: "Obat Tetes Kutu Teal 2.0", daftar: "Obat tetes kutu 2.0" },
 ];

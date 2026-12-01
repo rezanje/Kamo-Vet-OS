@@ -23,8 +23,8 @@
 //     tampil, jadi layar, Excel, dan cetak selalu sama.
 
 import {
-  INSENTIF_DOKTER, INSENTIF_ITEM_NOMINAL,
-  type DokterInsentifConfig, type ItemNominalConfig, type KategoriInsentif,
+  INSENTIF_ALIAS_ITEM, INSENTIF_DOKTER, INSENTIF_ITEM_NOMINAL,
+  type AliasItemConfig, type DokterInsentifConfig, type ItemNominalConfig, type KategoriInsentif,
 } from "./insentif-dokter-config";
 import type { AtribusiPenjual, BarisPenjual } from "./laporan-tenaga-penjual";
 import { PosDecimal } from "./pos-money";
@@ -93,11 +93,18 @@ export function cocokkanDokter(
 export type IndeksItem = {
   tepat: Map<string, ItemNominalConfig>;
   longgar: Map<string, ItemNominalConfig>;
+  /** Nama item SISTEM (dinormalisasi) -> item pada daftar; dicek lebih dulu daripada `tepat`. */
+  alias: Map<string, ItemNominalConfig>;
   /** Nama item pada daftar yang kembar setelah normalisasi. */
   kembar: string[];
+  /** Alias yang tidak dapat dipakai: tujuan tidak ada di daftar, atau nama sistem yang sama punya dua tujuan berbeda. */
+  aliasBermasalah: { sistem: string; daftar: string; masalah: string }[];
 };
 
-export function bangunIndeksItem(daftar: readonly ItemNominalConfig[] = INSENTIF_ITEM_NOMINAL): IndeksItem {
+export function bangunIndeksItem(
+  daftar: readonly ItemNominalConfig[] = INSENTIF_ITEM_NOMINAL,
+  daftarAlias: readonly AliasItemConfig[] = INSENTIF_ALIAS_ITEM,
+): IndeksItem {
   const tepat = new Map<string, ItemNominalConfig>();
   const longgar = new Map<string, ItemNominalConfig>();
   const kembar: string[] = [];
@@ -107,7 +114,17 @@ export function bangunIndeksItem(daftar: readonly ItemNominalConfig[] = INSENTIF
     const l = kunciLonggar(item.item);
     if (!longgar.has(l)) longgar.set(l, item);
   }
-  return { tepat, longgar, kembar };
+  const alias = new Map<string, ItemNominalConfig>();
+  const aliasBermasalah: IndeksItem["aliasBermasalah"] = [];
+  for (const a of daftarAlias) {
+    const tujuan = tepat.get(normalisasiItem(a.daftar));
+    if (!tujuan) { aliasBermasalah.push({ ...a, masalah: "Tujuan alias tidak ada di daftar nominal insentif" }); continue; }
+    const k = normalisasiItem(a.sistem);
+    const lama = alias.get(k);
+    if (lama && lama !== tujuan) { aliasBermasalah.push({ ...a, masalah: `Nama sistem ini sudah beralias ke \"${lama.item}\"` }); continue; }
+    alias.set(k, tujuan);
+  }
+  return { tepat, longgar, alias, kembar, aliasBermasalah };
 }
 
 // ── Hasil ─────────────────────────────────────────────────────────────────────
@@ -122,6 +139,7 @@ export const ALASAN_TIDAK_DI_DAFTAR = "Item tidak ada di daftar nominal insentif
 export const ALASAN_NILAI_NOL = "Nilai netto Rp 0 (isi paket atau gratis); nilainya ada di baris kepala paket";
 export const ALASAN_PENJUAL_LAMA = "Tercatat sebagai Penjual (dokumen lama), bukan Dokter";
 export const ALASAN_NOMINAL = "Ada di daftar nominal insentif";
+export const alasanAlias = (namaDaftar: string): string => `${ALASAN_NOMINAL} (alias; nama di daftar: ${namaDaftar})`;
 
 export type BarisInsentif = {
   id: string;
@@ -190,6 +208,8 @@ export type PeringatanInsentif = {
   refundPaketTanpaQty: number;
   namaItemKembarDiDaftar: string[];
   namaDokterKembarDiDaftar: string[];
+  /** Alias item yang tidak berlaku (tujuan hilang dari daftar / nama sistem ganda): perlu diperbaiki di config. */
+  aliasBermasalah: { sistem: string; daftar: string; masalah: string }[];
 };
 
 export type HasilInsentif = {
@@ -206,6 +226,7 @@ export type MasukanInsentif = {
   dokterId?: string;
   daftarDokter?: readonly DokterInsentifConfig[];
   daftarItem?: readonly ItemNominalConfig[];
+  daftarAlias?: readonly AliasItemConfig[];
 };
 
 const bulat = (angka: number | string | InstanceType<typeof PosDecimal>): number => new PosDecimal(angka).toDecimalPlaces(0).toNumber();
@@ -226,7 +247,7 @@ const urutBaris = (a: BarisInsentif, b: BarisInsentif): number =>
 export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
   const { atribusi, karyawan } = masukan;
   const cocok = cocokkanDokter(karyawan, masukan.daftarDokter);
-  const indeks = bangunIndeksItem(masukan.daftarItem);
+  const indeks = bangunIndeksItem(masukan.daftarItem, masukan.daftarAlias);
   const namaKaryawan = new Map(karyawan.map((k) => [k.id, k.nama]));
 
   const blok = new Map<string, BlokDokter>();
@@ -290,13 +311,15 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
 
     // Kategori A / B: nominal tetap per item.
     const kunciNama = normalisasiItem(nama(baris));
-    const item = indeks.tepat.get(kunciNama);
+    // Alias (nama sistem -> nama daftar) lebih dulu, baru nama persis.
+    const lewatAlias = indeks.alias.get(kunciNama);
+    const item = lewatAlias ?? indeks.tepat.get(kunciNama);
     if (item) {
       const nominal = b.kategori === "A" ? item.A : item.B;
       if (baris.retur && baris.qty === 0) refundPaketTanpaQty += 1;
       b.baris.push({
         ...barisDasar(baris), basis: "Nominal tetap per item", tarif: nominal,
-        insentif: bulat(new PosDecimal(nominal).times(baris.qty)), status: "ada", alasan: ALASAN_NOMINAL,
+        insentif: bulat(new PosDecimal(nominal).times(baris.qty)), status: "ada", alasan: lewatAlias ? alasanAlias(lewatAlias.item) : ALASAN_NOMINAL,
       });
       continue;
     }
@@ -340,6 +363,7 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
       refundPaketTanpaQty,
       namaItemKembarDiDaftar: indeks.kembar,
       namaDokterKembarDiDaftar: cocok.kembarDiDaftar,
+      aliasBermasalah: indeks.aliasBermasalah,
     },
   };
 }

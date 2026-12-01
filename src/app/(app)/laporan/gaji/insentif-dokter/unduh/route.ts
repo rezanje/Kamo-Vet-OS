@@ -42,6 +42,7 @@ export async function GET(request: Request) {
     ...p.itemTidakDiDaftar.map((x): (string | number)[] => ["Item bernilai tidak ada di daftar nominal A/B", `${x.item}${x.mirip ? ` (mirip: ${x.mirip})` : ""} — qty ${x.qty}, ${x.baris} baris`, x.netto]),
     ...(p.refundPaketTanpaQty ? [["Refund paket tanpa qty (A/B), cek manual", "", p.refundPaketTanpaQty] as (string | number)[]] : []),
     ...[...p.namaItemKembarDiDaftar, ...p.namaDokterKembarDiDaftar].map((x): (string | number)[] => ["Nama kembar di daftar sumber", x, ""]),
+    ...p.aliasBermasalah.map((x): (string | number)[] => ["Alias nama item tidak berlaku", `${x.sistem} → ${x.daftar}`, x.masalah]),
   ];
 
   const book = new ExcelJS.Workbook();
