@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  atribusiPenjual, barisPerOrang, rekapPerItem, rekapTenagaPenjual, saringAtribusi,
+  atribusiPenjual, barisPerOrang, rekapPerItem, rekapPerItemPerCabang, rekapTenagaPenjual, saringAtribusi,
   type BarisPenjual,
 } from "../laporan-tenaga-penjual";
 import { alokasiPotonganDokumen, selisihKepalaDokumen } from "../alokasi-potongan";
@@ -234,5 +234,94 @@ describe("A2: rekap per tenaga penjual → per item", () => {
     expect(semua.at(-1)?.employeeId).toBeNull();
     const andi = rekapPerItem(saringAtribusi(atribusiPenjual(rows), { karyawanId: "andi" }));
     expect(andi.map((r) => r.item)).toEqual(["Punya Andi"]);
+  });
+});
+
+describe("rekap per tenaga penjual → per cabang → per item", () => {
+  const CMGG = { cabangId: "cmgg", cabang: "CMGG" };
+  const CIAWI = { cabangId: "ciawi", cabang: "Ciawi" };
+  const rows = [
+    baris({ id: "1", dokumenId: "d1", dokterId: "anlis", ...CMGG, item: "Vaksin Rabies", itemId: "rabies", qty: 2, bruto: 200, netto: 180 }),
+    baris({ id: "2", dokumenId: "d1", dokterId: "anlis", ...CMGG, item: "Albendazole", itemId: "alb", qty: 1, netto: 50, bruto: 50 }),
+    baris({ id: "3", dokumenId: "d2", dokterId: "anlis", ...CIAWI, item: "Vaksin Rabies", itemId: "rabies", qty: 3, bruto: 300, netto: 300 }),
+    baris({ id: "4", dokumenId: "d3", dokterId: "anlis", ...CIAWI, item: "Zinc", itemId: "zinc", qty: 4, bruto: 40, netto: 40 }),
+    baris({ id: "5", dokumenId: "d4", dokterId: "anlis", stafId: "rina", ...CIAWI, item: "Cek", itemId: "cek", qty: 1, bruto: 10, netto: 10 }),
+    baris({ id: "6", dokumenId: "d5", dokterId: "lain", ...CMGG, item: "Zinc", itemId: "zinc", qty: 9, netto: 90, bruto: 90 }),
+  ];
+
+  it("membagi satu orang per cabang, cabang A-Z dan item A-Z di dalamnya", () => {
+    const [anlis] = rekapPerItemPerCabang(saringAtribusi(atribusiPenjual(rows), { karyawanId: "anlis" }));
+    expect(anlis.employeeId).toBe("anlis");
+    expect(anlis.cabang.map((c) => c.cabang)).toEqual(["Ciawi", "CMGG"]);
+    expect(anlis.cabang.map((c) => c.item.map((r) => r.item))).toEqual([
+      ["Cek", "Vaksin Rabies", "Zinc"],
+      ["Albendazole", "Vaksin Rabies"],
+    ]);
+    // Item yang sama di dua cabang tidak digabung: qty 3 di Ciawi, qty 2 di CMGG.
+    expect(anlis.cabang[0].item.find((r) => r.item === "Vaksin Rabies")?.qty).toBe(3);
+    expect(anlis.cabang[1].item.find((r) => r.item === "Vaksin Rabies")?.qty).toBe(2);
+  });
+
+  it("subtotal tiap cabang (qty, netto, transaksi) berjumlah sama dengan total orang di rekap lama", () => {
+    const terpilih = saringAtribusi(atribusiPenjual(rows), { karyawanId: "anlis" });
+    const [anlis] = rekapPerItemPerCabang(terpilih);
+    const lama = rekapTenagaPenjual(terpilih).orang.find((r) => r.employeeId === "anlis")!;
+
+    expect(anlis.cabang.map((c) => [c.cabang, c.qty, c.netto, c.transaksi])).toEqual([
+      ["Ciawi", 8, 350, 3],
+      ["CMGG", 3, 230, 1],
+    ]);
+    expect(anlis.cabang.reduce((j, c) => j + c.netto, 0)).toBe(anlis.total.netto);
+    expect(anlis.cabang.reduce((j, c) => j + c.qty, 0)).toBe(anlis.total.qty);
+    expect(anlis.cabang.reduce((j, c) => j + c.transaksi, 0)).toBe(anlis.total.transaksi);
+    expect(anlis.total).toMatchObject({ qty: lama.qty, netto: lama.netto, transaksi: lama.transaksi });
+    expect(anlis.peran).toEqual(lama.peran);
+  });
+
+  it("tanpa saringan karyawan: tiap orang punya blok sendiri dan baris berdua dihitung penuh untuk keduanya", () => {
+    const blok = rekapPerItemPerCabang(atribusiPenjual(rows));
+    expect(blok.map((o) => o.employeeId).sort()).toEqual(["anlis", "lain", "rina"]);
+    expect(blok.find((o) => o.employeeId === "rina")?.total.netto).toBe(10);
+    const lama = rekapTenagaPenjual(atribusiPenjual(rows)).orang;
+    for (const o of blok) {
+      const l = lama.find((r) => r.employeeId === o.employeeId)!;
+      expect([o.total.qty, o.total.netto, o.total.transaksi]).toEqual([l.qty, l.netto, l.transaksi]);
+    }
+  });
+
+  it("retur di cabang yang sama mengurangi item asalnya dan tidak menambah transaksi item", () => {
+    const [anlis] = rekapPerItemPerCabang(atribusiPenjual([
+      baris({ id: "j", dokumenId: "d1", dokterId: "anlis", ...CMGG, item: "Zinc", itemId: "zinc", qty: 5, netto: 500, bruto: 500 }),
+      baris({ id: "r", dokumenId: "d9", dokterId: "anlis", ...CMGG, item: "Retur · Zinc", namaItem: "Zinc", itemId: "zinc", qty: -2, netto: -200, bruto: -200, retur: true }),
+    ]));
+    expect(anlis.cabang[0].item).toHaveLength(1);
+    expect(anlis.cabang[0]).toMatchObject({ qty: 3, qtyRetur: 2, netto: 300, transaksi: 2 });
+  });
+
+  it("baris tanpa tenaga penjual jadi blok sendiri di bawah; cabang tanpa id dikelompokkan menurut nama", () => {
+    const blok = rekapPerItemPerCabang(atribusiPenjual([
+      baris({ id: "x", dokterId: "anlis", cabangId: null, cabang: "—" }),
+      baris({ id: "y", cabangId: null, cabang: "—", dokumenId: "d7" }),
+    ]));
+    expect(blok.map((o) => o.employeeId)).toEqual(["anlis", null]);
+    expect(blok[0].cabang).toHaveLength(1);
+  });
+
+  it("tidak merusak rekap per item lama: urutan A-Z dan kepala paket tetap, isi paket bernilai nol", () => {
+    const paket = [
+      baris({ id: "kepala", dokumenId: "d1", dokterId: "anlis", ...CMGG, jenis: "Paket", item: "Promo Vaccine Pentacat", namaItem: "Promo Vaccine Pentacat", itemId: "paket", qty: 1, bruto: 245, netto: 245 }),
+      baris({ id: "isi1", dokumenId: "d1", dokterId: "anlis", ...CMGG, jenis: "Obat", item: "Vaccine Tetracat", itemId: "tetra", qty: 1, bruto: 0, netto: 0 }),
+      baris({ id: "isi2", dokumenId: "d1", dokterId: "anlis", ...CMGG, jenis: "Obat", item: "Vaccine FeLV", itemId: "felv", qty: 1, bruto: 0, netto: 0 }),
+    ];
+    const terpilih = atribusiPenjual(paket);
+    const [anlis] = rekapPerItemPerCabang(terpilih);
+    expect(anlis.cabang[0].item.map((r) => [r.item, r.jenis, r.netto])).toEqual([
+      ["Promo Vaccine Pentacat", "Paket", 245],
+      ["Vaccine FeLV", "Obat", 0],
+      ["Vaccine Tetracat", "Obat", 0],
+    ]);
+    // Persis sama dengan rekap per item yang sudah ada (cabang tunggal).
+    expect(anlis.cabang[0].item).toEqual(rekapPerItem(terpilih));
+    expect(anlis.total.netto).toBe(245);
   });
 });

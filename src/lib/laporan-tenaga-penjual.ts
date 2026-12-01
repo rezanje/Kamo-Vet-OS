@@ -292,3 +292,73 @@ export function rekapPerItem(atribusi: readonly AtribusiPenjual[]): RekapItemPen
       || a.satuan.localeCompare(b.satuan, "id", URUTAN_ABJAD)
       || a.kunci.localeCompare(b.kunci));
 }
+
+// ── Rekap per tenaga penjual → per cabang → per item ──────────────────────────
+//
+// Permintaan Finance (Mba Anisa): pilih satu karyawan (mis. drh Anlisia) dengan "Semua cabang",
+// lalu dalam SEKALI tarik lihat penjualannya per cabang (CMGG, Ciawi, dst.), tiap cabang dengan
+// rekap per item A-Z dan subtotalnya, ditutup total keseluruhan. Cabang diambil dari DOKUMEN
+// penjualan (baris.cabangId), bukan dari data karyawan. Murni lapisan laporan: baris dan rumus
+// hitungnya sama dengan rekapPerItem / rekapTenagaPenjual; hanya dikelompokkan lagi per cabang.
+
+export type TotalBlokPenjual = {
+  /** Qty bersih (sudah dikurangi retur) — sama dengan kolom Qty di rekap per orang. */
+  qty: number;
+  qtyRetur: number;
+  netto: number;
+  /** Dokumen berbeda (penjualan maupun retur) — sama dengan kolom Transaksi di rekap per orang. */
+  transaksi: number;
+};
+
+export type BlokCabangPenjual = TotalBlokPenjual & {
+  cabangId: string | null;
+  cabang: string;
+  item: RekapItemPenjual[];
+};
+
+export type BlokOrangPerCabang = {
+  employeeId: string | null;
+  peran: PeranPenjual[];
+  /** Cabang A-Z menurut nama. */
+  cabang: BlokCabangPenjual[];
+  /** Jumlah seluruh cabang; identik dengan baris orang itu di rekap per orang. */
+  total: TotalBlokPenjual;
+};
+
+export function rekapPerItemPerCabang(atribusi: readonly AtribusiPenjual[]): BlokOrangPerCabang[] {
+  const perOrang = new Map<string, { employeeId: string | null; cabang: Map<string, { cabangId: string | null; nama: string; rows: AtribusiPenjual[] }> }>();
+  for (const pasangan of atribusi) {
+    const kunciOrang = pasangan.employeeId ?? "";
+    const orang = perOrang.get(kunciOrang) ?? { employeeId: pasangan.employeeId, cabang: new Map() };
+    const { cabangId, cabang } = pasangan.baris;
+    const kunciCabang = cabangId ?? `nama:${cabang}`;
+    const blok = orang.cabang.get(kunciCabang) ?? { cabangId, nama: cabang, rows: [] };
+    blok.rows.push(pasangan);
+    orang.cabang.set(kunciCabang, blok);
+    perOrang.set(kunciOrang, orang);
+  }
+
+  const totalDari = (rows: readonly AtribusiPenjual[], item: readonly RekapItemPenjual[]): TotalBlokPenjual => ({
+    qty: item.reduce((jumlah, r) => jumlah + r.qty, 0),
+    qtyRetur: item.reduce((jumlah, r) => jumlah + r.qtyRetur, 0),
+    netto: item.reduce((jumlah, r) => jumlah + r.netto, 0),
+    transaksi: new Set(rows.map(({ baris }) => baris.dokumenId)).size,
+  });
+
+  return [...perOrang.values()].map(({ employeeId, cabang }) => {
+    const blok: BlokCabangPenjual[] = [...cabang.values()]
+      .map(({ cabangId, nama, rows }) => {
+        const item = rekapPerItem(rows);
+        return { cabangId, cabang: nama, item, ...totalDari(rows, item) };
+      })
+      .sort((a, b) => a.cabang.localeCompare(b.cabang, "id", URUTAN_ABJAD) || (a.cabangId ?? "").localeCompare(b.cabangId ?? ""));
+    const semuaRows = [...cabang.values()].flatMap((c) => c.rows);
+    const semuaItem = blok.flatMap((b) => b.item);
+    return {
+      employeeId,
+      peran: PERAN_SEMUA.filter((p) => semuaRows.some((r) => r.peran === p)),
+      cabang: blok,
+      total: totalDari(semuaRows, semuaItem),
+    };
+  });
+}

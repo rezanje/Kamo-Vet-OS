@@ -2,17 +2,18 @@
 // unduhan Excel/CSV (A3, meeting 12 Nov 2026), supaya angka di layar dan di berkas
 // selalu dari saringan & rumus yang sama.
 import {
-  atribusiPenjual, rekapPerItem, rekapTenagaPenjual, saringAtribusi,
+  atribusiPenjual, rekapPerItem, rekapPerItemPerCabang, rekapTenagaPenjual, saringAtribusi,
   JENIS_PENJUAL, KANAL_PENJUAL, LABEL_KANAL_PENJUAL, LABEL_PERAN, PERAN_SEMUA,
-  type AtribusiPenjual, type KanalPenjual, type PeranPenjual, type RekapItemPenjual, type RekapPenjual, type TotalPerusahaan,
+  type AtribusiPenjual, type BlokOrangPerCabang, type KanalPenjual, type PeranPenjual, type RekapItemPenjual, type RekapPenjual, type TotalPerusahaan,
 } from "@/lib/laporan-tenaga-penjual";
 import type { JenisBarisPenjualan } from "@/lib/laporan-penjualan-barang";
 import type { DataTenagaPenjual, FakturBelumLunas } from "./data";
 
-export type TampilanPenjual = "rekap-item" | "rincian";
-export const TAMPILAN_PENJUAL: TampilanPenjual[] = ["rekap-item", "rincian"];
+export type TampilanPenjual = "rekap-item" | "rekap-cabang" | "rincian";
+export const TAMPILAN_PENJUAL: TampilanPenjual[] = ["rekap-item", "rekap-cabang", "rincian"];
 export const LABEL_TAMPILAN: Record<TampilanPenjual, string> = {
   "rekap-item": "Rekap per item (qty)",
+  "rekap-cabang": "Rekap per item per cabang",
   rincian: "Rincian per transaksi",
 };
 
@@ -49,6 +50,8 @@ export type LaporanPenjualSiap = {
   total: TotalPerusahaan;
   barisRekap: RekapPenjual[];
   perItem: RekapItemPenjual[];
+  /** Per orang → per cabang → per item (Tampilan "Rekap per item per cabang"), urutan orang sama dengan rekap per orang. */
+  perCabang: BlokOrangPerCabang[];
   fakturTerpilih: FakturBelumLunas[];
   labelOrang: (employeeId: string | null) => string;
 };
@@ -74,10 +77,13 @@ export function olahLaporanPenjual(
   const perItem = rekapPerItem(terpilih)
     .sort((a, b) => (urutanOrang.get(a.employeeId) ?? 0) - (urutanOrang.get(b.employeeId) ?? 0));
 
+  const perCabang = rekapPerItemPerCabang(terpilih)
+    .sort((a, b) => (urutanOrang.get(a.employeeId) ?? 0) - (urutanOrang.get(b.employeeId) ?? 0));
+
   return {
     terpilih, orang, tanpaPenjual, total,
     barisRekap: [...orang, ...(tanpaPenjual ? [tanpaPenjual] : [])],
-    perItem,
+    perItem, perCabang,
     fakturTerpilih: data.faktur.filter((f) => !saringan.karyawanId || f.penjualId === saringan.karyawanId),
     labelOrang,
   };
