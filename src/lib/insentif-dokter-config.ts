@@ -254,6 +254,9 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   { item: "Tindakan Prolaps Uteri", A: 303096.2, B: 454644.3 },
   { item: "Ulas Darah", A: 6651.0, B: 9976.5 },
   { item: "Ulas Darah Emergency", A: 12781.2, B: 19171.8 },
+  // Tambahan Mba Anisa 1 Des 2026: "USG Cat insentifnya 13.000 per 1 pcs untuk kategori A", "kategori B tetap di 19.500". Hanya nama
+  // persis "USG Cat"; "USG Cat Emergency" (26.000/39.000) dan "USG Dog"/"USG Dog Emergency" tidak berubah. Kategori V/X/Y/Z tetap persen.
+  { item: "USG Cat", A: 13000.0, B: 19500.0 },
   { item: "USG Cat Emergency", A: 26000.0, B: 39000.0 },
   { item: "USG Dog", A: 26000.0, B: 39000.0 },
   { item: "USG Dog Emergency", A: 52000.0, B: 78000.0 },
