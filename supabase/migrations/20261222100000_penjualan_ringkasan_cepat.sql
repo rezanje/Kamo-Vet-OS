@@ -14,6 +14,7 @@
 --   * per cabang: struk + invoice dalam periode, urut omzet turun; per barang: nama barang sale_items + deskripsi invoice_items yang sama
 --     digabung, omzet = qty x harga per baris (sebelum diskon), 20 teratas (seri omzet sama: nama naik, supaya hasil tetap)
 --   * "Riwayat penjualan dibatalkan": semua struk batal yang boleh dibaca, tanpa filter periode; dibatasi 50 terbaru (+ jumlah seluruhnya)
+-- (sales.branch_id NOT NULL; kunjungan tanpa cabang = impor lama, hanya pemilik/peran dengan akses semua cabang lewat user_can_access_branch(null).)
 -- Hak baca = persis RLS halaman lama: SECURITY DEFINER hanya untuk melewati RLS per baris yang lambat; cabang yang boleh dibaca diambil
 -- SEKALI per cabang lewat user_can_access_branch (logika yang sama dengan kebijakan sales/invoices/visits). Admin Online ditolak,
 -- anon tanpa EXECUTE, tanpa akses peran baru (halaman lama tidak punya pembatas peran selain RLS; gerbang modul tetap di middleware).
@@ -62,7 +63,7 @@ begin
     select s.id, s.branch_id, s.total, s.created_at, coalesce(s.channel, '') = '' as pos
     from public.sales s
     where (s.created_at >= v_awal and s.created_at < v_akhir or s.created_at >= v_bulan_awal and s.created_at < v_hari_akhir)
-      and (s.branch_id = any (v_boleh) or (s.branch_id is null and v_null_ok))
+      and s.branch_id = any (v_boleh)
       and s.voided_at is null
       and (s.payment_plan is null or jsonb_typeof(s.payment_plan) = 'null' or s.payments_finalized_at is not null)
   ), sp as materialized (
@@ -97,7 +98,7 @@ begin
     select s.id, s.no_struk, s.void_reason, s.voided_at
     from public.sales s
     where s.voided_at is not null
-      and (s.branch_id = any (v_boleh) or (s.branch_id is null and v_null_ok))
+      and s.branch_id = any (v_boleh)
   )
   select jsonb_build_object(
     'dari', p_dari, 'sampai', p_sampai, 'hari_ini', v_hari, 'bulan_mulai', v_bulan,
