@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cashierPriceFloorDbMessage, cashierPriceFloorIssue } from "../cashier-price-floor";
 import { alasanBawahModalPerBaris, alasanBersih, BELOW_COST_ACTION, alasanDariPilihan, belowCostSaleAllowed, pesanBawahModalDb } from "../jual-bawah-modal";
 import { GRANT_ONLY_ACTIONS, legacyRoleHasAction } from "../role-grant-only-actions";
@@ -117,8 +117,12 @@ describe("izin khusus & laporan", () => {
     expect(sel.slice(5, 10)).toEqual([2, "pcs", 52152, 35000, 17152]);
   });
   it("total rugi dan rentang tanggal", () => {
+    // Tanggal dipatok: tanpa ini hasilnya bergantung hari ini (tanggal 1 membuat awal bulan bawaan > 2026-11-05).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T05:00:00Z"));
     expect(totalRugi([baris(), baris({ rugi: 8576.5 })])).toBe(25728.5);
     expect(rentangBawahModal({ dari: "2026-11-10", sampai: "2026-11-01" })).toEqual({ dari: "2026-11-01", sampai: "2026-11-10" });
     expect(rentangBawahModal({ dari: "bukan", sampai: "2026-11-05" }).sampai).toBe("2026-11-05");
+    vi.useRealTimers();
   });
 });
