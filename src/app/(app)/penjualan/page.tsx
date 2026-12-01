@@ -2,174 +2,61 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { TileGrid } from "@/components/ModuleHome";
-import { hariIniWIB, tanggalWIB } from "@/lib/tanggal";
-import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
+import { hariIniWIB } from "@/lib/tanggal";
+import {
+  BATAS_BATAL, FUNGSI_PENJUALAN, bacaPenjualanRingkasan, bacaTanggalFilter, type PenjualanRingkasan,
+} from "@/lib/penjualan-ringkasan";
 
 // ponytail: format rupiah helper
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 
-// ponytail: one() helper untuk nested Supabase relation (object atau array)
-type Rel<T> = T | T[] | null;
-function one<T>(r: Rel<T>): T | null {
-  return Array.isArray(r) ? (r[0] ?? null) : r;
-}
-
-async function semuaBaris<T>(ambil: (awal: number, akhir: number) => Promise<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
-  const hasil: T[] = [];
-  for (let awal = 0; ; awal += 1000) {
-    const { data, error } = await ambil(awal, awal + 999);
-    if (error) throw new Error(`Gagal memuat rekap penjualan: ${error.message}`);
-    hasil.push(...(data ?? []));
-    if ((data?.length ?? 0) < 1000) return hasil;
-  }
-}
-
-type SaleRow = SaleCompletion & {
-  id: string; no_struk: string | null; void_reason: string | null;
-  branch_id: string | null;
-  total: number;
-  created_at: string;
-  channel: string | null;
-  branches: { code: string; name: string } | { code: string; name: string }[] | null;
-};
-
-type SaleItemRow = {
-  sale_id: string;
-  nama: string;
-  qty: number;
-  harga: number;
-};
-
-type InvoiceRow = {
-  id: string;
-  total: number;
-  paid_status: string;
-  created_at: string;
-  visits: Rel<{ branch_id: string | null; branches: Rel<{ name: string }> }>;
-};
-
-type InvoiceItemRow = { invoice_id: string; deskripsi: string; qty: number; harga: number };
-
+// Seluruh penjumlahan (kartu, per channel, per cabang, per barang) dikerjakan database lewat satu fungsi baca-saja
+// (public.penjualan_ringkasan, hak baca = RLS halaman lama). Halaman tidak lagi mengunduh seluruh tabel penjualan.
 export default async function PenjualanPage({
   searchParams,
 }: {
   searchParams: Promise<{ dari?: string; sampai?: string }>;
 }) {
-  const { dari, sampai } = await searchParams;
+  const sp = await searchParams;
+  const dari = bacaTanggalFilter(sp.dari);
+  const sampai = bacaTanggalFilter(sp.sampai);
   const supabase = await createClient();
   const TODAY_STR = hariIniWIB();
   const MONTH_START = `${TODAY_STR.slice(0, 7)}-01`;
-  const MONTH_END = TODAY_STR;
 
-  // Ambil seluruh halaman; batas bawaan database 1000 baris tidak boleh memotong laporan diam-diam.
-  const [salesRead, saleItemsAll, invoicesAll, invoiceItemsAll] = await Promise.all([
-    semuaBaris<SaleRow>((awal, akhir) => supabase.from("sales")
-      .select("id, no_struk, void_reason, branch_id, total, created_at, channel, payment_plan, payments_finalized_at, voided_at, branches(code, name)")
-      .order("id").range(awal, akhir) as unknown as Promise<{ data: SaleRow[] | null; error: { message: string } | null }>),
-    semuaBaris<SaleItemRow>((awal, akhir) => supabase.from("sale_items")
-      .select("sale_id, nama, qty, harga").order("id").range(awal, akhir) as unknown as Promise<{ data: SaleItemRow[] | null; error: { message: string } | null }>),
-    semuaBaris<InvoiceRow>((awal, akhir) => supabase.from("invoices")
-      .select("id, total, paid_status, created_at, visits(branch_id, branches(name))")
-      .is("voided_at", null).order("id").range(awal, akhir) as unknown as Promise<{ data: InvoiceRow[] | null; error: { message: string } | null }>),
-    semuaBaris<InvoiceItemRow>((awal, akhir) => supabase.from("invoice_items")
-      .select("invoice_id, deskripsi, qty, harga").order("id").range(awal, akhir) as unknown as Promise<{ data: InvoiceItemRow[] | null; error: { message: string } | null }>),
-  ]);
-  const salesAll = salesRead.filter(isCompletedSale);
-
-  // filter periode (laporan Penjualan ala Accurate): berlaku ke seksi per cabang & per barang
-  const dalamPeriode = (iso: string) => {
-    const d = tanggalWIB(iso);
-    if (dari && d < dari) return false;
-    if (sampai && d > sampai) return false;
-    return true;
-  };
-  const sales = salesAll.filter((s) => dalamPeriode(s.created_at));
-  const salesIds = new Set(sales.map((s) => s.id));
-  const saleItems = saleItemsAll.filter((si) => salesIds.has(si.sale_id));
-  const invoices = invoicesAll.filter((inv) => dalamPeriode(inv.created_at));
-  const invoiceIds = new Set(invoices.map((inv) => inv.id));
-  const invoiceItems = invoiceItemsAll.filter((item) => invoiceIds.has(item.invoice_id));
-
-  // channel null = POS retail (perilaku lama); channel terisi = order online.
-  const salesPos = sales.filter((s) => !s.channel);
-  const salesOnline = sales.filter((s) => !!s.channel);
-  const onlineTotalOmzet = salesOnline.reduce((a, s) => a + Number(s.total), 0);
-
-  // ponytail: helper cek tanggal dalam rentang string YYYY-MM-DD
-  const inRange = (iso: string, start: string, end: string) => {
-    const d = tanggalWIB(iso);
-    return d >= start && d <= end;
-  };
-
-  // ponytail: agregat POS — kartu hari ini/bulan ini selalu dari semua data (tak ikut filter periode)
-  const posHariIni = salesAll.filter((s) => inRange(s.created_at, TODAY_STR, TODAY_STR));
-  const posBulanIni = salesAll.filter((s) => inRange(s.created_at, MONTH_START, MONTH_END));
-
-  const posOmzetHariIni = posHariIni.reduce((a, s) => a + Number(s.total), 0);
-  const posOmzetBulanIni = posBulanIni.reduce((a, s) => a + Number(s.total), 0);
-  const posTotalOmzet = salesPos.reduce((a, s) => a + Number(s.total), 0);
-
-  // ponytail: agregat Klinik (invoices lunas / DP dihitung — semua yg ada)
-  const klinikHariIni = invoicesAll.filter((inv) => inRange(inv.created_at, TODAY_STR, TODAY_STR));
-  const klinikBulanIni = invoicesAll.filter((inv) => inRange(inv.created_at, MONTH_START, MONTH_END));
-
-  const klinikOmzetHariIni = klinikHariIni.reduce((a, inv) => a + Number(inv.total), 0);
-  const klinikOmzetBulanIni = klinikBulanIni.reduce((a, inv) => a + Number(inv.total), 0);
-  const klinikTotalOmzet = invoices.reduce((a, inv) => a + Number(inv.total), 0);
-
-  // ponytail: kartu summary — kombinasi POS + Klinik
-  const omzetHariIni = posOmzetHariIni + klinikOmzetHariIni;
-  const omzetBulanIni = posOmzetBulanIni + klinikOmzetBulanIni;
-  const totalTransaksi = salesPos.length + salesOnline.length + invoices.length;
-
-  // Semua kanal memakai cabang asal transaksi, termasuk invoice klinik.
-  type BranchStat = { name: string; omzet: number; trx: number };
-  const branchMap = new Map<string, BranchStat>();
-  for (const s of sales) {
-    const br = one(s.branches as Rel<{ code: string; name: string }>);
-    const key = s.branch_id ?? "__unknown__";
-    const name = br?.name ?? "Cabang tidak diketahui";
-    const prev = branchMap.get(key) ?? { name, omzet: 0, trx: 0 };
-    branchMap.set(key, { name, omzet: prev.omzet + Number(s.total), trx: prev.trx + 1 });
-  }
-  for (const inv of invoices) {
-    const visit = one(inv.visits);
-    const key = visit?.branch_id ?? "__unknown__";
-    const name = one(visit?.branches ?? null)?.name ?? "Cabang tidak diketahui";
-    const prev = branchMap.get(key) ?? { name, omzet: 0, trx: 0 };
-    branchMap.set(key, { name, omzet: prev.omzet + Number(inv.total), trx: prev.trx + 1 });
-  }
-  const branchStats = Array.from(branchMap.values()).sort((a, b) => b.omzet - a.omzet);
-
-  // ponytail: Seksi 03 — produk terlaris dari sale_items
-  type ProdStat = { nama: string; qty: number; omzet: number };
-  const prodMap = new Map<string, ProdStat>();
-  for (const si of saleItems) {
-    const prev = prodMap.get(si.nama) ?? { nama: si.nama, qty: 0, omzet: 0 };
-    prodMap.set(si.nama, {
-      nama: si.nama,
-      qty: prev.qty + Number(si.qty),
-      omzet: prev.omzet + Number(si.qty) * Number(si.harga),
+  let ringkasan: PenjualanRingkasan | null = null;
+  let galat = "";
+  try {
+    const { data, error } = await supabase.rpc(FUNGSI_PENJUALAN, {
+      p_dari: dari || null, p_sampai: sampai || null, p_hari_ini: TODAY_STR,
     });
+    if (error) throw new Error(error.message);
+    ringkasan = bacaPenjualanRingkasan(data);
+  } catch (e) {
+    galat = e instanceof Error ? e.message : "Gagal memuat rekap penjualan.";
   }
-  for (const item of invoiceItems) {
-    const nama = item.deskripsi;
-    const prev = prodMap.get(nama) ?? { nama, qty: 0, omzet: 0 };
-    prodMap.set(nama, {
-      nama,
-      qty: prev.qty + Number(item.qty),
-      omzet: prev.omzet + Number(item.qty) * Number(item.harga),
-    });
-  }
-  // laporan "Penjualan per Barang" ala Accurate: urut omzet, 20 teratas
-  const topProduk = Array.from(prodMap.values())
-    .sort((a, b) => b.omzet - a.omzet)
-    .slice(0, 20);
+
+  const salesPos = ringkasan?.pos ?? { trx: 0, omzet: 0 };
+  const salesOnline = ringkasan?.online ?? { trx: 0, omzet: 0 };
+  const klinik = ringkasan?.klinik ?? { trx: 0, omzet: 0 };
+  const posTotalOmzet = salesPos.omzet;
+  const onlineTotalOmzet = salesOnline.omzet;
+  const klinikTotalOmzet = klinik.omzet;
+
+  // ponytail: kartu summary — kombinasi POS + Klinik (hari ini / bulan ini tak ikut filter periode)
+  const omzetHariIni = (ringkasan?.kartu.posHariIni ?? 0) + (ringkasan?.kartu.klinikHariIni ?? 0);
+  const omzetBulanIni = (ringkasan?.kartu.posBulanIni ?? 0) + (ringkasan?.kartu.klinikBulanIni ?? 0);
+  const totalTransaksi = salesPos.trx + salesOnline.trx + klinik.trx;
+  const branchStats = ringkasan?.cabang ?? [];
+  const topProduk = ringkasan?.barang ?? [];
+  const batal = ringkasan?.batal ?? [];
+  const batalJumlah = ringkasan?.batalJumlah ?? 0;
 
   return (
     <>
-      {salesRead.some(s => s.voided_at) && <details className="crm-sec"><summary>Riwayat penjualan dibatalkan</summary>
-        {salesRead.filter(s => s.voided_at).map(s => <div key={s.id}><Link href={`/penjualan/${s.id}`}>{s.no_struk ?? "Penjualan"}</Link> · Dibatalkan · {s.void_reason}</div>)}
+      {batalJumlah > 0 && <details className="crm-sec"><summary>Riwayat penjualan dibatalkan</summary>
+        {batal.map(s => <div key={s.id}><Link href={`/penjualan/${s.id}`}>{s.noStruk ?? "Penjualan"}</Link> · Dibatalkan · {s.alasan}</div>)}
+        {batalJumlah > BATAS_BATAL && <div style={{ fontSize: 11, color: "var(--td)", marginTop: 4 }}>Menampilkan {BATAS_BATAL} pembatalan terbaru dari {batalJumlah.toLocaleString("id-ID")}.</div>}
       </details>}
       {/* ponytail: judul halaman tanpa back-link (ini root /penjualan) */}
       <div style={{ marginBottom: 14 }}>
@@ -184,6 +71,15 @@ export default async function PenjualanPage({
       <div style={{ marginBottom: 18 }}>
         <TileGrid moduleId="penjualan" />
       </div>
+
+      {galat && (
+        <div className="card" role="alert" style={{ padding: "13px 15px", marginBottom: 18, borderLeft: "3px solid var(--rd, #c0392b)" }}>
+          <div style={{ fontWeight: 700, fontSize: 12.5 }}>Rekap penjualan belum berhasil dimuat.</div>
+          <div style={{ fontSize: 11.5, color: "var(--td)", marginTop: 4 }}>
+            Server sedang sibuk atau hasil rekap tidak lengkap. Muat ulang halaman beberapa saat lagi; menu di atas tetap bisa dipakai. ({galat})
+          </div>
+        </div>
+      )}
 
       {/* Kartu summary */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 18 }}>
@@ -236,7 +132,7 @@ export default async function PenjualanPage({
                 <span className="bge g" style={{ marginRight: 6 }}>POS</span>
                 Penjualan Retail
               </td>
-              <td style={{ textAlign: "right" }}>{salesPos.length.toLocaleString("id-ID")}</td>
+              <td style={{ textAlign: "right" }}>{salesPos.trx.toLocaleString("id-ID")}</td>
               <td style={{ textAlign: "right", fontWeight: 600 }}>{rp(posTotalOmzet)}</td>
             </tr>
             <tr>
@@ -244,7 +140,7 @@ export default async function PenjualanPage({
                 <span className="bge" style={{ marginRight: 6, background: "#fff1eb", color: "#ea580c" }}>Online</span>
                 Marketplace &amp; WA
               </td>
-              <td style={{ textAlign: "right" }}>{salesOnline.length.toLocaleString("id-ID")}</td>
+              <td style={{ textAlign: "right" }}>{salesOnline.trx.toLocaleString("id-ID")}</td>
               <td style={{ textAlign: "right", fontWeight: 600 }}>{rp(onlineTotalOmzet)}</td>
             </tr>
             <tr>
@@ -252,7 +148,7 @@ export default async function PenjualanPage({
                 <span className="bge b" style={{ marginRight: 6 }}>Klinik</span>
                 Invoice Medis
               </td>
-              <td style={{ textAlign: "right" }}>{invoices.length.toLocaleString("id-ID")}</td>
+              <td style={{ textAlign: "right" }}>{klinik.trx.toLocaleString("id-ID")}</td>
               <td style={{ textAlign: "right", fontWeight: 600 }}>{rp(klinikTotalOmzet)}</td>
             </tr>
           </tbody>
@@ -266,7 +162,7 @@ export default async function PenjualanPage({
             </tr>
           </tfoot>
         </table>
-        {salesPos.length === 0 && salesOnline.length === 0 && invoices.length === 0 && (
+        {!galat && salesPos.trx === 0 && salesOnline.trx === 0 && klinik.trx === 0 && (
           <div style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 12 }}>
             Belum ada data penjualan.
           </div>
@@ -297,9 +193,9 @@ export default async function PenjualanPage({
               </thead>
               <tbody>
                 {branchStats.map((b, i) => (
-                  <tr key={b.name}>
+                  <tr key={b.kunci}>
                     <td style={{ color: "var(--td)", fontSize: 11 }}>{i + 1}</td>
-                    <td style={{ fontWeight: 500 }}>{b.name}</td>
+                    <td style={{ fontWeight: 500 }}>{b.nama}</td>
                     <td style={{ textAlign: "right", fontSize: 12 }}>{b.trx.toLocaleString("id-ID")}</td>
                     <td style={{ textAlign: "right", fontWeight: 600 }}>{rp(b.omzet)}</td>
                   </tr>
