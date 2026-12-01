@@ -86,6 +86,21 @@ export async function GET(request: Request) {
         r.qty, r.qtyRetur, r.transaksi, r.netto]),
       angka: ["Qty bersih", "Qty retur", "Transaksi", "Netto"],
     },
+    ...(saringan.tampilan === "rekap-cabang" ? [{
+      nama: "Rekap item per cabang",
+      kolom: ["Tenaga penjual", "Peran", "Cabang", "Kode", "Item", "Jenis", "Satuan", "Qty bersih", "Qty retur", "Transaksi", "Netto"],
+      // Per orang: tiap cabang (item A-Z) + baris Subtotal cabang, ditutup baris Total orang (= rekap per orang).
+      baris: hasil.perCabang.flatMap((o): Sel[][] => [
+        ...o.cabang.flatMap((c): Sel[][] => [
+          ...c.item.map((r): Sel[] => [labelOrang(o.employeeId), labelPeran(r.peran), c.cabang, r.kode, r.item, r.jenis, r.satuan,
+            r.qty, r.qtyRetur, r.transaksi, r.netto]),
+          [labelOrang(o.employeeId), labelPeran(o.peran), c.cabang, "", `Subtotal ${c.cabang}`, "", "", c.qty, c.qtyRetur, c.transaksi, c.netto],
+        ]),
+        [labelOrang(o.employeeId), labelPeran(o.peran), "Semua cabang", "", `Total ${labelOrang(o.employeeId)}`, "", "",
+          o.total.qty, o.total.qtyRetur, o.total.transaksi, o.total.netto],
+      ]),
+      angka: ["Qty bersih", "Qty retur", "Transaksi", "Netto"],
+    }] : []),
     {
       nama: "Rincian baris",
       kolom: ["Tenaga penjual", "Peran", "Tanggal", "Dokumen", "Kanal", "Cabang", "Pelanggan", "Pasien", "Kode", "Item", "Jenis", "Satuan", "Qty", "Bruto", "Netto"],
