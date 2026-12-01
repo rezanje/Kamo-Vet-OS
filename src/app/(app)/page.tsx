@@ -4,7 +4,7 @@ import { getDashboard } from "@/lib/dashboard";
 import { Donut, LineChart, CashFlowChart } from "@/components/Charts";
 import { bacaSudut, LABEL_SUDUT, SUDUT, type Sudut } from "@/lib/dashboard-peran";
 import { hariIniWIB } from "@/lib/tanggal";
-import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
+import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import { queueDayBounds } from "@/lib/queue";
 import { hitungGroomingKasir } from "@/lib/grooming-kasir";
 import { loadPendingWork } from "@/lib/pending-work";
