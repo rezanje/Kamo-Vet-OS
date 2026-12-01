@@ -145,7 +145,11 @@ ROWS = ("select (select count(*) from public.journal_entries)||' '||(select coun
 
 
 def run_digest(c, a):
-    c.clone('old'); c.clone('new'); c.apply('new', cand_text())
+    c.clone('old'); c.clone('new')
+    # Hosted: tabel baru dari migrasi lain sudah dipagari saat mereka dipasang (langkah fence_all/guard_all). Rantai native belum, jadi pagari dulu di kedua klon
+    # agar digest hanya mengukur apa yang DIUBAH migrasi OKR (migrasi ini sendiri memanggil guard_all/fence_all di akhir).
+    for nm in ('old', 'new'): c.raw('select admin_online_private.guard_all(); select admin_online_private.fence_all();', nm)
+    c.apply('new', cand_text())
     ro = c.raw(DIGEST, 'old'); rn = c.raw(DIGEST, 'new')
     o = ro[1].strip() or '0 ERR'; n = rn[1].strip() or '0 ERR'
     if o == '0 ERR' or n == '0 ERR': print('DIGEST SQL error:', (ro[2] or rn[2])[:400], flush=True)
