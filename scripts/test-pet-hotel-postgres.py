@@ -1123,6 +1123,32 @@ def sec_tagihan(c, R):
         c.admin(f"insert into public.inpatient_daily_logs(inpatient_record_id,condition_note,log_date,log_kind) values ('{s}','catatan harian lama tetap jalan',current_date,'monitoring');")
         R.ok(c.hitung("inpatient_daily_logs", f"inpatient_record_id='{s}'") == 1)
 
+    @k("P4 batal: blok 'drop/delete' di kepala migrasi dijalankan = semua objek pet hotel hilang, objek lama tetap, tracking katalog/registri kembali")
+    def _():
+        import re as _re
+        s_ = c.siap("P4")
+        c.catat("staff_a", s_, slot=1, media=c.media(s_, 1))
+        n_lama = int(c.scalar("select count(*) from pg_proc p where p.pronamespace::regnamespace::text in ('public','clinic_private','admin_online_private','role_settings_private') and p.proname not like '%pet\\_hotel%';"))
+        n_ranap = c.hitung("inpatient_records")
+        blok, cur = [], None
+        for l in MIGRASI.read_text().splitlines():
+            if _re.match(r"^--   (drop|delete) ", l):
+                cur = l[2:].strip(); blok.append(cur)
+            elif cur is not None and _re.match(r"^--     \S", l):
+                blok[-1] += " " + l[2:].strip()
+            else:
+                cur = None
+        R.ok(len(blok) >= 8, blok)
+        R.ok(c.scalar("select count(*) from role_settings_private.submenu_catalog where id='klinik.pet-hotel' and module_id='klinik';") == "1")
+        c.admin("\n".join(x if x.endswith(";") else x + ";" for x in blok))
+        R.ok(c.scalar("select count(*) from pg_class where relnamespace='public'::regnamespace and relname like 'pet\\_hotel\\_%';") == "0")
+        R.ok(c.scalar("select count(*) from pg_proc p where p.proname like '%pet\\_hotel%';") == "0")
+        R.ok(c.scalar("select count(*) from pg_policies where policyname like 'pet\\_hotel\\_%';") == "0")
+        R.ok(c.scalar("select count(*) from public.activity_log_sources where entity like 'pet\\_hotel\\_%';") == "0")
+        R.ok(c.scalar("select count(*) from role_settings_private.submenu_catalog where id='klinik.pet-hotel';") == "0")
+        R.ok(int(c.scalar("select count(*) from pg_proc p where p.pronamespace::regnamespace::text in ('public','clinic_private','admin_online_private','role_settings_private') and p.proname not like '%pet\\_hotel%';")) == n_lama)
+        R.ok(c.hitung("inpatient_records") == n_ranap)
+
 
 def semua_bagian():
     return {"skema": sec_skema, "checkin": sec_checkin, "jadwal": sec_jadwal, "sesi": sec_sesi, "media": sec_media, "koreksi": sec_koreksi, "gerbang": sec_gerbang,

@@ -27,12 +27,13 @@
 --     public.pet_hotel_board(uuid, date, timestamptz), public.pet_hotel_stay_detail(uuid, timestamptz), public.pet_hotel_report(date, date, uuid, timestamptz);
 --   drop policy pet_hotel_media_baca on storage.objects; drop policy pet_hotel_media_tulis on storage.objects; drop policy pet_hotel_media_hapus on storage.objects;
 --   drop function public.pet_hotel_berkas_boleh_baca(text, text), public.pet_hotel_berkas_boleh_tulis(text), public.pet_hotel_berkas_boleh_hapus(text, text);
---   drop function clinic_private.pet_hotel_media_masuk(public.pet_hotel_session, jsonb), clinic_private.pet_hotel_objek_ada(text),
---     clinic_private.pet_hotel_stay(uuid, text), clinic_private.pet_hotel_actor(boolean), clinic_private.pet_hotel_slots(uuid, date, date),
---     clinic_private.pet_hotel_wib(timestamptz), clinic_private.pet_hotel_jam_ok(text[]), clinic_private.pet_hotel_cfg();
+--   drop function clinic_private.pet_hotel_media_masuk(public.pet_hotel_session, jsonb);
 --   delete from public.activity_log_sources where entity in ('pet_hotel_plan', 'pet_hotel_session', 'pet_hotel_media');
+--   delete from role_settings_private.submenu_catalog where id = 'klinik.pet-hotel';
 --   drop table public.pet_hotel_share, public.pet_hotel_escalation, public.pet_hotel_edits, public.pet_hotel_media, public.pet_hotel_session, public.pet_hotel_plan;
 --   drop function public.guard_pet_hotel_append_only(), public.guard_pet_hotel_session(), public.guard_pet_hotel_media();
+--   drop function clinic_private.pet_hotel_objek_ada(text), clinic_private.pet_hotel_stay(uuid, text), clinic_private.pet_hotel_actor(boolean),
+--     clinic_private.pet_hotel_slots(uuid, date, date), clinic_private.pet_hotel_wib(timestamptz), clinic_private.pet_hotel_jam_ok(text[]), clinic_private.pet_hotel_cfg();
 --   (bucket boleh ditinggal; kalau perlu: delete from storage.objects where bucket_id = 'pet-hotel-media'; delete from storage.buckets where id = 'pet-hotel-media';)
 set local lock_timeout = '5s';
 
@@ -47,6 +48,11 @@ begin
     raise exception 'PET_HOTEL_DASAR: fungsi dasar (Admin Online / modul klinik / nama petugas) belum terpasang';
   end if;
 end $check$;
+
+-- ───────────── 0b. Katalog Akses Grup: sub-menu Pet Hotel di modul Klinik (dipasang SEBELUM aplikasi dideploy; bawaannya semua sub-menu boleh) ─────────────
+insert into role_settings_private.submenu_catalog(id, module_id) values
+('klinik.pet-hotel','klinik')
+on conflict (id) do nothing;
 
 -- ───────────── 1. Satu tempat untuk angka ─────────────
 create function clinic_private.pet_hotel_cfg() returns jsonb
@@ -1084,4 +1090,5 @@ begin
       raise exception 'PET_HOTEL_KEBIJAKAN: tiga kebijakan storage harus ada'; end if;
   end if;
   if (select count(*) from public.activity_log_sources where entity like 'pet\_hotel\_%') <> 3 then raise exception 'PET_HOTEL: registri log aktivitas tidak lengkap'; end if;
+  if not exists (select 1 from role_settings_private.submenu_catalog where id = 'klinik.pet-hotel' and module_id = 'klinik') then raise exception 'PET_HOTEL: katalog sub-menu belum ada'; end if;
 end $check$;
