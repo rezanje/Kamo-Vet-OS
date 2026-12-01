@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uji migrasi 20261223100000 (Pet Hotel: jadwal feeding, catat visit, foto/video, eskalasi, laporan) di PostgreSQL 17 sungguhan, data fiktif.
+"""Uji migrasi 20261223200000 (Pet Hotel: jadwal feeding, catat visit, foto/video, eskalasi, laporan) di PostgreSQL 17 sungguhan, data fiktif.
 
 Dasar: skema penuh repo (semua migrasi KECUALI migrasi ini) diputar dari nol; tiap bagian uji memakai klon database sendiri.
 Mode:
@@ -32,7 +32,7 @@ _spec.loader.exec_module(mk)
 hris = mk.hris
 
 MIGRATIONS = ROOT / "supabase/migrations"
-MIGRASI = MIGRATIONS / "20261223100000_pet_hotel.sql"
+MIGRASI = MIGRATIONS / "20261223200000_pet_hotel.sql"
 CAB_A, CAB_B = mk.CAB_A, mk.CAB_B
 q = mk.q
 V = {}
@@ -789,7 +789,8 @@ def sec_gerbang(c, R):
     @k("G2b gerbang pelaku: Admin Online ditolak oleh pelaku pet hotel sendiri (bukan hanya oleh pagar fence); pengguna nonaktif ditolak; owner lolos")
     def _():
         def klaim(w):
-            return f"select set_config('request.jwt.claims', json_build_object('sub','{V[w]}','role','authenticated')::text, true);"
+            return (f"select set_config('request.jwt.claim.sub','{V[w]}',true); select set_config('request.jwt.claim.role','authenticated',true); "
+                    f"select set_config('request.jwt.claims', json_build_object('sub','{V[w]}','role','authenticated')::text, true);")
         c.tolak_sql(None, "ADMIN_ONLINE_FUNCTION_DENIED", klaim("ao") + " select clinic_private.pet_hotel_actor(false);")
         c.tolak_sql(None, "ADMIN_ONLINE_FUNCTION_DENIED", klaim("ao") + " select clinic_private.pet_hotel_actor(true);")
         c.tolak_sql(None, "ACCESS_DENIED", klaim("off") + " select clinic_private.pet_hotel_actor(false);")
