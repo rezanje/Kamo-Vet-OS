@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cakupanKosong, mentah } from "@/lib/__tests__/fixtures/ringkasan-mentah";
 
 const CAB = "11111111-1111-4111-8111-111111111111";
@@ -35,10 +35,15 @@ async function buku(res: Response) {
   return b;
 }
 
+// Tanggal dipatok tengah bulan: pada tanggal 1 "bulan ini" hanya satu hari (nama berkas tanpa "-sd-"), tes jadi bergantung kalender.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-20T05:00:00Z"));
   sesi.user = { id: "u1" }; sesi.role = "OWNER"; sesi.profilError = null; sesi.rpc = []; sesi.rpcHasil = null; sesi.profilDibaca = 0;
   sesi.cabang = [{ id: CAB, name: "Kamo Ciawi" }, { id: CAB2, name: "Kamo Cimanggu" }];
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe("GET /api/dashboard/ringkasan-unduh", () => {
   it.each(["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"])("%s boleh: berkas xlsx dengan nama dan header unduhan", async (role) => {

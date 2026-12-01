@@ -233,15 +233,26 @@ it("struk gabungan tanpa tagihan memakai cabang kunjungan acuannya sendiri untuk
   expect(out).toContain("Jl. Raya Cimanggu 12, Bogor");
 });
 
-it("struk petshop (POS back office dan kasir) TIDAK berubah: tanpa kop identitas, tanpa membaca identitas cabang", async () => {
+it("struk petshop (POS back office dan kasir): nama cabang + alamat/telepon cabang PENERBIT struk (branch_id penjualan), tanpa logo", async () => {
   state.identity = IDN;
   for (const render of termalPetshop) {
     state.eqs = [];
     const out = renderToStaticMarkup(await render());
+    expect(out).toContain("data-kop-struk");
+    expect(out).toContain("Jl. Raya Cimanggu 12, Bogor · Telp. 0251 8888");
     expect(kopIni(out)).toBe(false);
-    expect(out).not.toContain("data-kop-struk");
-    expect(out).not.toContain("Jl. Raya Cimanggu");
+    expect(out).not.toContain("<img");
     expect(out).not.toContain("storage.test");
-    expect(state.eqs.some((e) => e.startsWith("branches.id="))).toBe(false);
+    expect(state.eqs).toContain("branches.id=saved-east");
+    expect(state.eqs.some((e) => e === "branches.id=selected-west")).toBe(false);
+  }
+});
+
+it("struk petshop tanpa alamat/telepon tersimpan: hanya nama cabang seperti semula (tanpa baris kontak)", async () => {
+  state.identity = { alamat: null, telepon: null, logo_path: null };
+  for (const render of termalPetshop) {
+    const out = renderToStaticMarkup(await render());
+    expect(out).toContain("data-kop-struk");
+    expect(out).not.toContain("data-kop-struk-kontak");
   }
 });

@@ -79,9 +79,9 @@ export default async function CabangPage({
       <div className="crm-sec">
         <SecHeader
           num="01" title="IDENTITAS CABANG DI DOKUMEN CETAK"
-          desc="Logo, nama, alamat, dan telepon cabang yang tercetak di kop Rekam Medis (sesuai cabang kunjungannya). Kosong = kop memakai nama cabang saja."
+          desc="Logo, nama, alamat, dan telepon cabang yang tercetak di kop dokumen: rekam medis, invoice, resep, struk, dan Faktur Penjualan (sesuai cabang penerbit dokumennya, termasuk DC dan petshop). Kosong = kop memakai nama cabang saja."
         />
-        {identitasGalat ? <p role="alert">Identitas cabang belum dapat dimuat. Muat ulang sebelum menyimpan.</p> : cabang.filter((b) => b.type === "KLINIK" || b.type === "BOTH").map((b) => {
+        {identitasGalat ? <p role="alert">Identitas cabang belum dapat dimuat. Muat ulang sebelum menyimpan.</p> : cabang.map((b) => {
           const idn = identitasById.get(b.id);
           return (
             <IdentitasCabangForm
@@ -91,7 +91,7 @@ export default async function CabangPage({
           );
         })}
         <div style={{ fontSize: 10, color: "var(--td)", marginTop: 8 }}>
-          Nama cabang diubah di Perusahaan › Cabang (tombol Ubah). Hanya cabang klinik yang ditampilkan di sini.
+          Nama cabang diubah di Perusahaan › Cabang (tombol Ubah). Semua cabang ditampilkan di sini, termasuk DC dan petshop.
         </div>
       </div>
 

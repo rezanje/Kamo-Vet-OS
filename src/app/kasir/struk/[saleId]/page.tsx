@@ -1,5 +1,7 @@
 import { catatanStrukMundur } from "@/lib/jual-tanggal-mundur";
 import { printBranchHeading } from "@/components/print-branch-heading";
+import { KopStruk } from "@/components/KopStruk";
+import { bacaIdentitasKop } from "@/lib/cabang-identitas-server";
 import { formatPosMoney } from "@/lib/pos-money";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -46,6 +48,8 @@ export default async function KasirStrukPage({ params, searchParams }: { params:
 
   const cust = one(sale.customers);
   const branch = one(sale.branches);
+  // Kop = alamat/telepon cabang PENERBIT struk (branch_id tersimpan pada penjualan), bukan cabang terpilih; gagal baca = nama cabang saja.
+  const identitas = await bacaIdentitasKop(supabase, sale.branch_id);
   const tgl = new Date(sale.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   // Struk bertanggal mundur: tanggal di atas = tanggal pembukuan; waktu nyata pencatatan = waktu finalisasi pembayaran.
   const catatanMundur = catatanStrukMundur(sale.created_at, (sale as { payments_finalized_at?: string | null }).payments_finalized_at);
@@ -65,9 +69,7 @@ export default async function KasirStrukPage({ params, searchParams }: { params:
       </div>
 
       <KasirReceiptPaper>
-        <div style={{ textAlign: "center", marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, letterSpacing: ".05em" }}>{printBranchHeading(branch)}</div>
-        </div>
+        <KopStruk nama={printBranchHeading(branch)} alamat={identitas.alamat} telepon={identitas.telepon} />
         <Hr />
         <Row k="No" v={sale.no_struk ?? "-"} />
         <Row k="Tgl" v={tgl} />

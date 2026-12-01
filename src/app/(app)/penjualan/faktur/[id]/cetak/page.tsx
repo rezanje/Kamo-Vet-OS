@@ -6,6 +6,9 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PrintButton } from "@/components/PrintButton";
 import { printBranchHeading } from "@/components/print-branch-heading";
+import { KopCabang } from "@/components/KopCabang";
+import { bacaIdentitasKop } from "@/lib/cabang-identitas-server";
+import { susunKopFaktur } from "@/lib/kop-faktur";
 import { subtotalBaris } from "@/lib/faktur-jual-edit";
 import { sisaPiutangGrosir } from "@/lib/retur-grosir";
 import { readCompleteList } from "@/lib/checked-list";
@@ -23,12 +26,12 @@ export default async function CetakFakturPenjualanPage({ params }: { params: Pro
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const db = await createClient();
   const { data: invoice, error } = await db.from("sales_invoices")
-    .select("id,no_faktur,tanggal,jatuh_tempo,total,dpp,ppn,carried_paid,returned_ar,status,customers(name,phone,address,npwp),branches(name,code)")
+    .select("id,no_faktur,branch_id,tanggal,jatuh_tempo,total,dpp,ppn,carried_paid,returned_ar,status,customers(name,phone,address,npwp),branches(name,code)")
     .eq("id", id).maybeSingle();
   if (error) throw new Error("Faktur belum dapat dibaca. Muat ulang sebelum mencetak.");
   if (!invoice) notFound();
 
-  const [items, receipts, company] = await Promise.all([
+  const [items, receipts, company, identitas] = await Promise.all([
     readCompleteList<Baris>((from, to) => db.from("sales_invoice_items")
       .select("id,nama,qty,harga,diskon,satuan", { count: "exact" })
       .eq("invoice_id", id).order("id").range(from, to), "Barang faktur", { maxRows: null }),
@@ -36,12 +39,14 @@ export default async function CetakFakturPenjualanPage({ params }: { params: Pro
       .select("id,jumlah", { count: "exact" })
       .eq("invoice_id", id).order("id").range(from, to), "Penerimaan faktur", { maxRows: null }),
     db.from("company_settings").select("nama_perusahaan,alamat,npwp").eq("id", true).maybeSingle(),
+    // Kop = identitas CABANG PENERBIT faktur (branch_id tersimpan pada faktur), bukan cabang terpilih; tidak pernah melempar.
+    bacaIdentitasKop(db, invoice.branch_id),
   ]);
   if (company.error) throw new Error("Identitas perusahaan belum dapat dibaca. Muat ulang sebelum mencetak.");
 
   const customer = one(invoice.customers);
   const branch = one(invoice.branches);
-  const perusahaan = company.data;
+  const kop = susunKopFaktur(printBranchHeading(branch), identitas, company.data);
   // Dihitung persis seperti halaman detail faktur supaya angka di kertas = angka di layar.
   const dibayar = Number(invoice.carried_paid) + receipts.reduce((s, r) => s + Number(r.jumlah), 0);
   const retur = Number(invoice.returned_ar ?? 0);
@@ -63,11 +68,12 @@ export default async function CetakFakturPenjualanPage({ params }: { params: Pro
 
     <div className="faktur-doc" style={{ maxWidth: 760, margin: "0 auto", background: "#fff", border: ".5px solid var(--bd)", borderRadius: 10, padding: "32px 36px", fontSize: 12.5, color: "#141413" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, borderBottom: "2px solid #16213e", paddingBottom: 14, marginBottom: 18 }}>
-        <div>
-          <div style={{ fontSize: 20, fontWeight: 900 }}>{perusahaan?.nama_perusahaan?.trim() || printBranchHeading(branch)}</div>
-          {perusahaan?.nama_perusahaan?.trim() && <div style={{ fontSize: 11.5, fontWeight: 600 }}>{printBranchHeading(branch)}</div>}
-          {perusahaan?.alamat && <div style={{ fontSize: 11, color: "var(--tm)", maxWidth: 360 }}>{perusahaan.alamat}</div>}
-          {perusahaan?.npwp && <div style={{ fontSize: 11, color: "var(--tm)" }}>NPWP {perusahaan.npwp}</div>}
+        <div style={{ minWidth: 0, maxWidth: 440 }}>
+          <KopCabang nama={kop.nama} alamat={kop.alamat} telepon={kop.telepon} logoUrl={identitas.logoUrl} ukuranNama={20} warnaNama="#141413" ukuranKontak={10}
+            tambahan={<>
+              {kop.cabang && <div data-kop-cabang-baris style={{ fontSize: 11.5, fontWeight: 600, marginTop: 2 }}>Cabang {kop.cabang}</div>}
+              {kop.npwp && <div data-kop-npwp style={{ fontSize: 10, color: "var(--tm)" }}>NPWP {kop.npwp}</div>}
+            </>} />
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: ".04em" }}>FAKTUR PENJUALAN</div>

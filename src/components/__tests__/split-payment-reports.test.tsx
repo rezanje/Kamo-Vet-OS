@@ -16,6 +16,20 @@ vi.mock("@/lib/shift", () => ({ getOpenShift: async () => ({ id: "shift", opened
 vi.mock("@/app/kasir/tutup/TutupForm", () => ({ TutupForm: () => null }));
 vi.mock("@/components/PostingRequestIdentity", () => ({ PostingRequestIdentity: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "actor" } } }) },
+  // /penjualan memanggil satu fungsi database (penjualan_ringkasan); penyaringan struk belum selesai dibuktikan di uji PostgreSQL native + berkas emas.
+  // Tiruan ini hanya meniru bentuk hasilnya dari fixture (struk selesai, dalam periode) supaya halaman diuji menampilkan hasil yang benar.
+  rpc: async (name: string, args: { p_dari: string | null; p_sampai: string | null; p_hari_ini: string }) => {
+    if (name !== "penjualan_ringkasan") return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name} in the schema cache` } };   // fungsi lain belum ada = pembaca lama (seperti sebelum ada rpc di tiruan ini)
+    const selesai = fixture.sales.filter(s => !s.voided_at && (s.payment_plan == null || s.payments_finalized_at)
+      && (!args.p_dari || String(s.created_at).slice(0, 10) >= args.p_dari) && (!args.p_sampai || String(s.created_at).slice(0, 10) <= args.p_sampai));
+    const jumlah = (rows: Record<string, unknown>[]) => rows.reduce((a, s) => a + Number(s.total), 0);
+    const pos = selesai.filter(s => !s.channel), online = selesai.filter(s => s.channel);
+    return { data: { dari: args.p_dari, sampai: args.p_sampai, hari_ini: args.p_hari_ini, bulan_mulai: `${args.p_hari_ini.slice(0, 7)}-01`,
+      kartu: { pos_hari_ini: 0, pos_bulan_ini: 0, klinik_hari_ini: 0, klinik_bulan_ini: 0 },
+      pos: { trx: pos.length, omzet: jumlah(pos) }, online: { trx: online.length, omzet: jumlah(online) }, klinik: { trx: 0, omzet: 0 },
+      cabang: selesai.length ? [{ kunci: "branch", nama: "A", trx: selesai.length, omzet: jumlah(selesai) }] : [],
+      barang: selesai.length ? [{ nama: "Makanan", qty: selesai.length, omzet: selesai.length * 100000 }] : [], batal_jumlah: 0, batal: [] }, error: null };
+  },
   from(table: string) {
     const filters: Record<string, unknown> = {};
     const alternatives: ((row: Record<string, unknown>) => boolean)[] = [];

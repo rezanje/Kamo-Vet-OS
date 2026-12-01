@@ -14,7 +14,7 @@ type Props = {
   bolehKelola: boolean;
 };
 
-/** Satu form per cabang klinik: alamat, telepon, logo (unggah ≤ 1 MB, pratinjau, hapus). Nama cabang diubah di Perusahaan > Cabang. */
+/** Satu form per cabang (klinik, petshop, DC, dll.): alamat, telepon, logo (unggah ≤ 1 MB, pratinjau, hapus). Nama cabang diubah di Perusahaan > Cabang. */
 export function IdentitasCabangForm({ branch, bolehKelola }: Props) {
   const [alamat, setAlamat] = useState(branch.alamat ?? "");
   const [telepon, setTelepon] = useState(branch.telepon ?? "");
