@@ -413,6 +413,15 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Vaccine F4", daftar: "Vaccine F4 (bogor)" },
   { sistem: "Tindakan Lahiran Normal (Per 1 Anak)", daftar: "TIndakan Lahiran Normal ( per 1 anak)" },
   { sistem: "Vaccine Rabies 10Ds DF", daftar: "Vaccine Rabies 10ds DF (bogor)" },
+  // Mba Anisa 1 Des 2026, batch ketujuh (semua cabang). Kiri = nama persis di sistem (Nov 2026), kanan = nama persis di daftar:
+  //  - "Vaccine F3" -> "Vaccine F3 (bogor)" (daftar punya F3 (bandung)/(bogor); sesuai perintah dipilih bogor).
+  //  - "Vaksinasi DHPPI+L4" (Jasa, dijual sebagai baris sendiri) -> "Vaccine Eurican 6 (bogor)"; nama sistem lain ("Vaccine DHPPI+L4",
+  //    "Vaccine Eurican 6") sudah punya alias sendiri ke entri daftar yang sama, jadi beberapa nama sistem boleh berbagi satu entri daftar.
+  //  - "Teskit FIP" -> "Teskit Aquris": entri daftar yang sama dengan "Teskit FIV FeLV" (A 10.000 / B 15.000); tiap baris terjual tetap
+  //    dihitung sekali. Catatan: Teskit FIP dan Teskit FIV FeLV dua tes berbeda, dipetakan sesuai perintah.
+  { sistem: "Vaccine F3", daftar: "Vaccine F3 (bogor)" },
+  { sistem: "Vaksinasi DHPPI+L4", daftar: "Vaccine Eurican 6 (bogor)" },
+  { sistem: "Teskit FIP", daftar: "Teskit Aquris" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
