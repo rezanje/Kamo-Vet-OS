@@ -21,7 +21,7 @@ const form=(v:Record<string,string>)=>{const d=new FormData();for(const [k,x] of
 const run=async(p:Promise<unknown>)=>{try{await p;return 'returned';}catch(e){return (e as Error).message;}};
 
 it('K14 admission sends the chosen stay type through the typed RPC',async()=>{
- expect(await run(admitInpatient(form({visitId:'v',treatment_plan:'Titip 3 hari',request_key:'k',stay_type:'pet_hotel'})))).toContain('REDIRECT /klinik/rawat-inap/stay?success=admit');
+ expect(await run(admitInpatient(form({visitId:'v',treatment_plan:'Titip 3 hari',request_key:'k',stay_type:'pet_hotel'})))).toContain('REDIRECT /klinik/pet-hotel/stay/checkin?success=admit');
  expect(f.calls).toEqual([{name:'clinic_admit_inpatient_typed',args:expect.objectContaining({p_stay_type:'pet_hotel',p_request_key:'k'})}]);
 });
 it('K14 before migration: sick admission falls back to the old RPC, pet hotel is refused clearly',async()=>{
