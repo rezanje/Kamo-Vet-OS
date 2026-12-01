@@ -67,7 +67,7 @@ describe("pencocokan dokter", () => {
   });
   it("konfigurasi nyata: 27 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
     expect(INSENTIF_DOKTER).toHaveLength(27);
-    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(250);
+    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(251);
     for (const d of INSENTIF_DOKTER) {
       expect(["A", "B", "V", "X", "Y", "Z"]).toContain(d.kategori);
       if (["V", "X", "Y", "Z"].includes(d.kategori)) expect(d.persen).toBeGreaterThan(0);
@@ -722,5 +722,50 @@ describe("batch kelima: nominal Grooming Dog dan 5 alias global", () => {
     expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Pemerikasan Mikroskopis Emergency"]);
     expect(blok(h, "rais").baris).toEqual([]);
     expect(blok(h, "rais").total).toBe(10500);
+  });
+});
+
+describe("nominal tetap USG Cat", () => {
+  const indeks = bangunIndeksItem();
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.find((i) => i.item === nama);
+
+  it("USG Cat: A Rp 13.000 dan B Rp 19.500 per pcs, nama persis dan tidak beralias; USG lain tidak berubah", () => {
+    expect(INSENTIF_ITEM_NOMINAL.filter((i) => normalisasiItem(i.item) === normalisasiItem("USG Cat"))).toHaveLength(1);
+    expect(nominal("USG Cat")).toMatchObject({ A: 13000, B: 19500 });
+    expect(INSENTIF_ALIAS_ITEM.some((a) => normalisasiItem(a.sistem) === normalisasiItem("USG Cat"))).toBe(false);
+    expect(indeks.aliasBermasalah).toEqual([]);
+    expect(nominal("USG Cat Emergency")).toMatchObject({ A: 26000, B: 39000 });
+    expect(nominal("USG Dog")).toMatchObject({ A: 26000, B: 39000 });
+    expect(nominal("USG Dog Emergency")).toMatchObject({ A: 52000, B: 78000 });
+  });
+
+  it("dihitung per qty: B memakai 19.500, A memakai 13.000, di semua cabang; kategori X tetap persen", () => {
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([
+        baris({ id: "b", item: "USG Cat", qty: 2, netto: 400000 }),
+        baris({ id: "a", dokterId: "rah", item: "USG Cat", qty: 3, netto: 600000, cabangId: "bogor" }),
+        baris({ id: "x", dokterId: "rais", item: "USG Cat", qty: 1, netto: 200000 }),
+      ]),
+      karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+    });
+    expect(blok(h, "anl").baris.map((r) => [r.item, r.tarif, r.insentif, r.alasan])).toEqual([["USG Cat", 19500, 39000, ALASAN_NOMINAL]]);
+    expect(blok(h, "rah").baris.map((r) => [r.item, r.tarif, r.insentif, r.alasan])).toEqual([["USG Cat", 13000, 39000, ALASAN_NOMINAL]]);
+    expect(blok(h, "rais").baris).toEqual([]);
+    expect(blok(h, "rais").total).toBe(21000); // 10,5% x 200.000
+  });
+
+  it("varian USG lain tetap memakai nominalnya sendiri; nama USG yang tidak ada di daftar tidak ikut USG Cat", () => {
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([
+        baris({ id: "1", item: "USG Cat Emergency", qty: 1, netto: 300000 }),
+        baris({ id: "2", item: "USG Dog", qty: 1, netto: 300000 }),
+        baris({ id: "3", item: "USG Kucing", qty: 1, netto: 200000 }),
+        baris({ id: "4", item: "USG Cat 2", qty: 1, netto: 200000 }),
+      ]),
+      karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+    });
+    const b = blok(h, "anl");
+    expect(b.baris.map((r) => [r.item, r.tarif])).toEqual([["USG Cat Emergency", 39000], ["USG Dog", 39000]]);
+    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["USG Cat 2", "USG Kucing"]);
   });
 });
