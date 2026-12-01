@@ -67,7 +67,7 @@ describe("pencocokan dokter", () => {
   });
   it("konfigurasi nyata: 27 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
     expect(INSENTIF_DOKTER).toHaveLength(27);
-    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(248);
+    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(249);
     for (const d of INSENTIF_DOKTER) {
       expect(["A", "B", "V", "X", "Y", "Z"]).toContain(d.kategori);
       if (["V", "X", "Y", "Z"].includes(d.kategori)) expect(d.persen).toBeGreaterThan(0);
@@ -361,9 +361,9 @@ describe("konfigurasi nyata: alias Mba Anisa dan nominal Grooming", () => {
   });
 
   const hitungNyata = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
-  const GROOMING = ["Grooming VET Lengkap + CU", "Grooming Anjing Sehat <10kg", "Grooming Anjing Sehat >10kg", "Grooming Anjing Kutu Jamur <10kg", "Grooming Anjing Kutu Jamur >10kg"];
+  const GROOMING = ["Grooming VET Lengkap + CU", "Grooming Anjing Sehat <10kg", "Grooming Anjing Sehat >10kg", "Grooming Anjing Kutu Jamur <10kg", "Grooming Anjing Kutu Jamur >10kg", "Grooming Kering"];
 
-  it("Grooming VET Lengkap + CU dan 4 ukuran Grooming Anjing: Rp 5.000 x qty untuk A dan B", () => {
+  it("Grooming VET Lengkap + CU, 4 ukuran Grooming Anjing, dan Grooming Kering: Rp 5.000 x qty untuk A dan B", () => {
     for (const nama of GROOMING) {
       const h = hitungNyata([
         baris({ id: "b", item: nama, qty: 3, netto: 300000 }),
@@ -378,18 +378,82 @@ describe("konfigurasi nyata: alias Mba Anisa dan nominal Grooming", () => {
     const h = hitungNyata([
       baris({ id: "x", dokterId: "rais", item: "Grooming VET Lengkap + CU", qty: 2, netto: 200000 }),
       baris({ id: "v1", item: "Grooming VET Lengkap + CU Surken", netto: 75000 }),
-      baris({ id: "v2", item: "Grooming Kering", netto: 50000 }),
+      baris({ id: "v2", item: "Grooming Kucing Lengkap", netto: 50000 }),
       baris({ id: "v3", item: "Grooming Dog Large Kutu Jamur", netto: 115000 }),
     ]);
     expect(blok(h, "rais").baris).toEqual([]);
     expect(blok(h, "rais").total).toBe(21000); // 10,5% x 200.000
     expect(blok(h, "anl").baris).toEqual([]);
-    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Grooming VET Lengkap + CU Surken", "Grooming Kering", "Grooming Dog Large Kutu Jamur"]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Grooming VET Lengkap + CU Surken", "Grooming Kucing Lengkap", "Grooming Dog Large Kutu Jamur"]);
   });
 
   it("nama beralias pada konfigurasi nyata dihitung (Injeksi Multi Vitamin) dan tidak masuk daftar item belum terdaftar", () => {
     const h = hitungNyata([baris({ id: "1", item: "Injeksi Multi Vitamin", qty: 2 }), baris({ id: "2", item: "Injeksi Multi Vitamin Emergency" })]);
     expect(blok(h, "anl").baris[0]).toMatchObject({ tarif: 7275, insentif: 14550 });
     expect(h.peringatan.itemTidakDiDaftar.map((i) => i.item)).toEqual(["Injeksi Multi Vitamin Emergency"]);
+  });
+
+  const BATCH2: [string, string][] = [
+    ["Obat Racik Penambah Darah", "Obat Penambah darah"],
+    ["Promo Vaccine F4", "Promo Vaccine F4 (bogor)"],
+    ["Promo Vaccine Rabies 10ds DF", "Promo Vaccine Rabies 10ds DF (bogor)"],
+    ["Promo Vaccine DHPPI", "Promo Vaccine Eurican 4 (bogor)"],
+    ["Vaccine DHPPI", "Vaccine Eurican 4 (bogor)"],
+    ["Promo Vaccine Eurican 6", "Promo Vaccine Eurican 6 (bogor)"],
+    ["Vaccine Eurican 6", "Vaccine Eurican 6 (bogor)"],
+    ["Tetes Mata", "Obat Tetes Mata"],
+    ["Teskit FIV FeLV", "Teskit Aquris"],
+  ];
+
+  it("batch kedua Mba Anisa (butir 1-2, 4-10): arah sistem -> daftar dan nominal A/B dari item daftar", () => {
+    for (const [sistem, daftar] of BATCH2) {
+      expect(ALIAS_SISTEM(sistem)).toBe(daftar);
+      const tujuan = INSENTIF_ITEM_NOMINAL.find((i) => normalisasiItem(i.item) === normalisasiItem(daftar))!;
+      const h = hitungNyata([
+        baris({ id: "b", item: sistem, qty: 2, netto: 100000 }),
+        baris({ id: "a", dokterId: "rah", item: sistem, qty: 3, netto: 150000 }),
+      ]);
+      expect(blok(h, "anl").baris[0]).toMatchObject({ tarif: tujuan.B, status: "ada", alasan: alasanAlias(tujuan.item) });
+      expect(blok(h, "rah").baris[0]).toMatchObject({ tarif: tujuan.A, status: "ada", alasan: alasanAlias(tujuan.item) });
+      expect(h.peringatan.itemTidakDiDaftar).toEqual([]);
+    }
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+  });
+
+  it("Obat Racik Penambah Darah hanya mengalias namanya sendiri: racikan lain tidak ikut dan tetap menurut nama persis", () => {
+    const h = hitungNyata([
+      baris({ id: "1", item: "Obat Racik Penambah Darah", qty: 1, netto: 50000 }),
+      baris({ id: "2", item: "Obat Racik Kapsul Vitamin", qty: 1, netto: 50000 }), // ada di daftar dengan nama persis
+      baris({ id: "3", item: "Obat Racik Kapsul Antigiardia", qty: 1, netto: 50000 }), // tidak ada di daftar
+      baris({ id: "4", item: "Obat Racik Penambah Darah 2", qty: 1, netto: 50000 }), // varian lain: tidak beralias
+    ]);
+    const b = blok(h, "anl");
+    expect(b.baris.map((r) => [r.item, r.tarif])).toEqual([["Obat Racik Penambah Darah", 6728.4], ["Obat Racik Kapsul Vitamin", 7083]]);
+    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Obat Racik Kapsul Antigiardia", "Obat Racik Penambah Darah 2"]);
+  });
+
+  it("pasangan yang tidak ada di daftar dilaporkan sebagai alias bermasalah, tidak ditebak (ejaan salah 'tetea'/'aquris' tidak dipakai)", () => {
+    const indeks2 = bangunIndeksItem(INSENTIF_ITEM_NOMINAL, [
+      { sistem: "Tetes Mata", daftar: "Obat tetea mata" },
+      { sistem: "Teskit FIV FeLV", daftar: "Teskit Aquaris" },
+    ]);
+    expect(indeks2.aliasBermasalah.map((a) => a.sistem)).toEqual(["Tetes Mata", "Teskit FIV FeLV"]);
+    expect(indeks2.alias.size).toBe(0);
+    // Pada konfigurasi nyata ejaan tujuan sah: "Obat Tetes Mata" dan "Teskit Aquris" ada persis satu kali di daftar.
+    for (const nama of ["Obat Tetes Mata", "Teskit Aquris"]) {
+      expect(INSENTIF_ITEM_NOMINAL.filter((i) => normalisasiItem(i.item) === normalisasiItem(nama))).toHaveLength(1);
+    }
+    expect(ALIAS_SISTEM("Tetes Mata Plus")).toBeUndefined();
+  });
+
+  it("Grooming Kering: nominal tetap Rp 5.000 x qty (A dan B) sebagai nama persis, bukan alias; varian Grooming lain belum", () => {
+    expect(INSENTIF_ITEM_NOMINAL.find((i) => i.item === "Grooming Kering")).toMatchObject({ A: 5000, B: 5000 });
+    expect(ALIAS_SISTEM("Grooming Kering")).toBeUndefined();
+    const h = hitungNyata([
+      baris({ id: "k", item: "Grooming Kering", qty: 2, netto: 100000 }),
+      baris({ id: "s", item: "Grooming VET Lengkap + CU Surken", qty: 1, netto: 100000 }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.item, r.alasan, r.insentif])).toEqual([["Grooming Kering", ALASAN_NOMINAL, 10000]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Grooming VET Lengkap + CU Surken"]);
   });
 });

@@ -301,15 +301,18 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   { item: "Promo Vaccine Pentacat", A: 12250.0, B: 18375.0 },
   { item: "Wellness - Parasit Care <4kg", A: 24804.2, B: 37206.3 },
   { item: "Promo Kastrasi Dog 10-20kg (bogor)", A: 72599.2, B: 108898.8 },
-  // Grooming — permintaan Mba Anisa (1 Des 2026): Rp 5.000 per 1 tindakan (x qty) untuk kategori A DAN B; kategori
-  // V/X/Y/Z tetap persen omset (baris ini tidak dipakai mereka). HANYA nama di bawah; varian lain (mis. "Grooming VET
-  // Lengkap + CU Surken", "Grooming Kering", "Grooming Dog ...") BELUM diminta, jadi sengaja tidak dimasukkan.
+  // Grooming — permintaan Mba Anisa (1 Des 2026, lalu tambahan "Grooming Kering"): Rp 5.000 per 1 tindakan (x qty) untuk
+  // kategori A DAN B; kategori V/X/Y/Z tetap persen omset (baris ini tidak dipakai mereka). HANYA nama di bawah; varian
+  // lain (mis. "Grooming VET Lengkap + CU Surken", "Grooming Dog ...", "Grooming Kucing Lengkap") BELUM diminta, jadi
+  // sengaja tidak dimasukkan.
   { item: "Grooming VET Lengkap + CU", A: 5000.0, B: 5000.0 },
   // "Grooming Anjing" di sistem dijual sebagai empat nama ukuran/kondisi (tidak ada item bernama persis "Grooming Anjing"):
   { item: "Grooming Anjing Sehat <10kg", A: 5000.0, B: 5000.0 },
   { item: "Grooming Anjing Sehat >10kg", A: 5000.0, B: 5000.0 },
   { item: "Grooming Anjing Kutu Jamur <10kg", A: 5000.0, B: 5000.0 },
   { item: "Grooming Anjing Kutu Jamur >10kg", A: 5000.0, B: 5000.0 },
+  // Tambahan Mba Anisa: nama di sistem persis "Grooming Kering" (bukan alias; nominalnya sama dengan Grooming lain):
+  { item: "Grooming Kering", A: 5000.0, B: 5000.0 },
 ];
 
 // ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
@@ -349,4 +352,17 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Obat Tetes Kutu Teal 1.8", daftar: "Obat tetes kutu 1.8" },
   { sistem: "Obat Tetes Kutu Teal 1.9", daftar: "Obat tetes kutu 1.9" },
   { sistem: "Obat Tetes Kutu Teal 2.0", daftar: "Obat tetes kutu 2.0" },
+  // Mba Anisa 1 Des 2026, batch kedua ("tambah ini yaa", butir 3 = nominal Grooming Kering di atas). Kiri = nama di
+  // sistem, kanan = nama di daftar; arah dan keberadaan tiap nama diperiksa pada katalog item dan penjualan Nov 2026.
+  // Hanya nama persis (bukan pola): "Obat Racik Penambah Darah" dijual sebagai baris obat biasa, jadi baris racikan
+  // lain ("Obat Racik Kapsul ...", "Obat Racik Sirup ...") tidak ikut terkena.
+  { sistem: "Obat Racik Penambah Darah", daftar: "Obat Penambah darah" },
+  { sistem: "Promo Vaccine F4", daftar: "Promo Vaccine F4 (bogor)" },
+  { sistem: "Promo Vaccine Rabies 10ds DF", daftar: "Promo Vaccine Rabies 10ds DF (bogor)" },
+  { sistem: "Promo Vaccine DHPPI", daftar: "Promo Vaccine Eurican 4 (bogor)" },
+  { sistem: "Vaccine DHPPI", daftar: "Vaccine Eurican 4 (bogor)" },
+  { sistem: "Promo Vaccine Eurican 6", daftar: "Promo Vaccine Eurican 6 (bogor)" },
+  { sistem: "Vaccine Eurican 6", daftar: "Vaccine Eurican 6 (bogor)" },
+  { sistem: "Tetes Mata", daftar: "Obat Tetes Mata" },
+  { sistem: "Teskit FIV FeLV", daftar: "Teskit Aquris" },
 ];
