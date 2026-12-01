@@ -72,6 +72,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Rekam medis", icon: "ti-medical-cross", ...G, href: "/klinik/rekam-medis" },
     { label: "Impor rekam medis", icon: "ti-file-import", ...B, nw: true, href: "/klinik/rekam-medis/impor" },
     { label: "Rawat inap", icon: "ti-bed", ...G, href: "/klinik/rawat-inap" },
+    // Pet Hotel (permintaan Andri, 1 Des 2026): jadwal feeding, catat visit, dokumentasi, laporan. Masuk lewat Rawat Inap tipe Pet hotel.
+    { label: "Pet hotel", icon: "ti-paw", ...G, nw: true, href: "/klinik/pet-hotel" },
     { label: "Racik obat", icon: "ti-flask", ...G, href: "/klinik/racik" },
     { label: "Aturan Klinik DEMO", icon: "ti-adjustments", ...G, href: "/klinik/aturan-demo" },
     { label: "Form Persetujuan Rawat Inap", icon: "ti-file-check", ...G, href: "/klinik/persetujuan" },
