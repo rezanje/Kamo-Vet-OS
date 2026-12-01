@@ -314,3 +314,12 @@ article[id^="payment-"]:target, article[id^="receipt-"]:target {
 @media (pointer: coarse) {
   :root { --perf-select-h: 34px; --perf-select-fs: 13px; }
 }
+
+/* Pipeline CRM (tab Pipeline di Follow up pelanggan): papan per tahap, nyaman di HP (kolom bertumpuk). */
+.fu-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(270px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 6px; align-items: start; }
+.fu-col { background: #f8fafc; border: .5px solid var(--bd); border-radius: 10px; padding: 9px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fu-col-hd { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; }
+.fu-col-hd [data-jumlah] { font-weight: 800; font-size: 15px; }
+@media (max-width: 700px) {
+  .fu-board { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); overflow-x: visible; }
+}

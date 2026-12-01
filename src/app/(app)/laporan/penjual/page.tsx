@@ -46,7 +46,7 @@ export default async function PenjualPage({
   const karyawanId = data.karyawan.some((k) => k.id === sp.karyawan) ? sp.karyawan! : "";
 
   // Saringan & rumus bersama halaman dan unduhan (olah.ts) — angka layar = angka berkas.
-  const { terpilih, orang, tanpaPenjual, total, barisRekap, perItem, fakturTerpilih, labelOrang } =
+  const { terpilih, orang, tanpaPenjual, total, barisRekap, perItem, perCabang, fakturTerpilih, labelOrang } =
     olahLaporanPenjual(data, { cabangId, kanal, peran, karyawanId, jenis, tampilan });
   const sisaFaktur = fakturTerpilih.reduce((jumlah, f) => jumlah + f.sisa, 0);
   // Rekap "faktur belum lunas per penjual" — permintaan Kamo Group 24 Agu 2026.
@@ -140,7 +140,7 @@ export default async function PenjualPage({
       }
     >
       <div className="no-print" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-        <span style={{ fontSize: 11, color: "var(--tm)" }}>Unduh lengkap (rekap per orang, rekap per item, rincian baris, faktur grosir):</span>
+        <span style={{ fontSize: 11, color: "var(--tm)" }}>Unduh lengkap (rekap per orang, rekap per item, rincian baris, faktur grosir; Tampilan per cabang menambah lembar rekap per cabang):</span>
         <a className="btn-def" style={{ fontSize: 11 }} href={`/laporan/penjual/unduh?${paramUnduh}`}>Excel</a>
         <a className="btn-def" style={{ fontSize: 11 }} href={`/laporan/penjual/unduh?${paramUnduh}&format=csv`}>CSV</a>
       </div>
@@ -238,7 +238,105 @@ export default async function PenjualPage({
         </div>
       </div>
 
-      {tampilan === "rekap-item" ? (
+      {tampilan === "rekap-cabang" ? (
+      <div className="crm-sec" style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 8 }}>02 · REKAP PER TENAGA PENJUAL → PER CABANG → PER ITEM</div>
+        {perCabang.length === 0 && <div style={{ fontSize: 11, color: "var(--td)" }}>Belum ada baris penjualan pada saringan ini.</div>}
+        {perCabang.map((orangCabang) => (
+          <div key={orangCabang.employeeId ?? "tanpa-penjual"} style={{ marginBottom: 18 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 2 }}>
+              {labelOrang(orangCabang.employeeId)}
+              <span style={{ fontSize: 10.5, fontWeight: 500, color: "var(--tm)", marginLeft: 8 }}>{labelPeran(orangCabang.peran)}</span>
+            </div>
+            <div style={{ overflowX: "auto", marginBottom: 8 }}>
+              <table className="tbl" style={{ minWidth: 460, maxWidth: 640 }} aria-label={`Ringkasan per cabang ${labelOrang(orangCabang.employeeId)}`}>
+                <thead>
+                  <tr>
+                    <th>Cabang</th>
+                    <th style={{ width: 90, textAlign: "center" }}>Transaksi</th>
+                    <th style={{ width: 150, textAlign: "right" }}>Netto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orangCabang.cabang.map((c) => (
+                    <tr key={c.cabangId ?? `nama:${c.cabang}`}>
+                      <td style={{ fontSize: 11, fontWeight: 600 }}>{c.cabang}</td>
+                      <td style={{ textAlign: "center", fontSize: 11 }}>{c.transaksi}</td>
+                      <td style={{ textAlign: "right", fontSize: 11 }}>{rp(c.netto)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td style={{ fontSize: 11, fontWeight: 800 }}>Total semua cabang</td>
+                    <td style={{ textAlign: "center", fontSize: 11, fontWeight: 700 }}>{orangCabang.total.transaksi}</td>
+                    <td style={{ textAlign: "right", fontSize: 11.5, fontWeight: 800 }}>{rp(orangCabang.total.netto)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table className="tbl" style={{ minWidth: 900 }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 100 }}>Kode</th>
+                    <th>Item</th>
+                    <th style={{ width: 80 }}>Jenis</th>
+                    <th style={{ width: 70 }}>Satuan</th>
+                    <th style={{ width: 80, textAlign: "right" }}>Qty</th>
+                    <th style={{ width: 70, textAlign: "right" }}>Retur</th>
+                    <th style={{ width: 75, textAlign: "center" }}>Transaksi</th>
+                    <th style={{ width: 130, textAlign: "right" }}>Netto</th>
+                  </tr>
+                </thead>
+                {orangCabang.cabang.map((c) => (
+                  <tbody key={c.cabangId ?? `nama:${c.cabang}`}>
+                    <tr>
+                      <td colSpan={8} style={{ fontSize: 11.5, fontWeight: 800, background: "var(--bg2, #f3f4f6)" }}>Cabang {c.cabang}</td>
+                    </tr>
+                    {c.item.map((r) => (
+                      <tr key={r.kunci}>
+                        <td style={{ fontSize: 10.5, fontFamily: "monospace" }}>{r.kode || "—"}</td>
+                        <td style={{ fontSize: 11 }}>{r.item}</td>
+                        <td style={{ fontSize: 10.5 }}>{r.jenis}</td>
+                        <td style={{ fontSize: 10.5 }}>{r.satuan || "—"}</td>
+                        <td style={{ textAlign: "right", fontSize: 11.5, fontWeight: 700 }}>{num(r.qty)}</td>
+                        <td style={{ textAlign: "right", fontSize: 10.5, color: r.qtyRetur ? "#b91c1c" : "var(--td)" }}>{r.qtyRetur ? num(r.qtyRetur) : "—"}</td>
+                        <td style={{ textAlign: "center", fontSize: 11 }}>{r.transaksi}</td>
+                        <td style={{ textAlign: "right", fontSize: 11 }}>{rp(r.netto)}</td>
+                      </tr>
+                    ))}
+                    <tr>
+                      <td colSpan={4} style={{ fontSize: 11, fontWeight: 700 }}>Subtotal {c.cabang}</td>
+                      <td style={{ textAlign: "right", fontSize: 11.5, fontWeight: 700 }}>{num(c.qty)}</td>
+                      <td style={{ textAlign: "right", fontSize: 10.5 }}>{c.qtyRetur ? num(c.qtyRetur) : "—"}</td>
+                      <td style={{ textAlign: "center", fontSize: 11, fontWeight: 700 }}>{c.transaksi}</td>
+                      <td style={{ textAlign: "right", fontSize: 11.5, fontWeight: 700 }}>{rp(c.netto)}</td>
+                    </tr>
+                  </tbody>
+                ))}
+                <tfoot>
+                  <tr>
+                    <td colSpan={4} style={{ fontSize: 11.5, fontWeight: 800 }}>Total {labelOrang(orangCabang.employeeId)} (semua cabang)</td>
+                    <td style={{ textAlign: "right", fontSize: 11.5, fontWeight: 800 }}>{num(orangCabang.total.qty)}</td>
+                    <td style={{ textAlign: "right", fontSize: 10.5 }}>{orangCabang.total.qtyRetur ? num(orangCabang.total.qtyRetur) : "—"}</td>
+                    <td style={{ textAlign: "center", fontSize: 11, fontWeight: 800 }}>{orangCabang.total.transaksi}</td>
+                    <td style={{ textAlign: "right", fontSize: 12, fontWeight: 800, color: "#15803d" }}>{rp(orangCabang.total.netto)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        ))}
+        <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 8, lineHeight: 1.6 }}>
+          Cabang diambil dari dokumen penjualannya (struk, tagihan klinik, faktur), bukan dari data karyawan: satu orang bisa
+          punya penjualan di beberapa cabang. Tiap cabang berisi rekap per item A-Z dengan subtotalnya; &quot;Total semua cabang&quot;
+          sama dengan baris orang itu di rekap per tenaga penjual (01). Pilih satu karyawan dan &quot;Semua cabang&quot; untuk
+          melihat satu orang di semua cabang sekaligus. Qty = terjual dikurangi retur; item sama dengan satuan berbeda ditulis
+          terpisah, jadi jumlah qty antar-satuan hanya penunjuk.
+        </div>
+      </div>
+      ) : tampilan === "rekap-item" ? (
       <div className="crm-sec" style={{ marginBottom: 12 }}>
         <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 8 }}>02 · REKAP PER TENAGA PENJUAL → PER ITEM</div>
         <div style={{ overflowX: "auto" }}>

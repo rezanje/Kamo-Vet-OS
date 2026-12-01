@@ -38,12 +38,14 @@ const ketik = async (el: HTMLTextAreaElement, v: string) => { await act(async ()
 const kirimForm = async () => { await act(async () => { (q("[data-dialog-kontak] form") as HTMLFormElement).requestSubmit(); }); };
 
 describe("tab dan saringan", () => {
-  it("empat tab bertaut ke saringan yang sama dan menandai tab aktif; label mengikuti permintaan", async () => {
+  it("empat tab daftar + tab Pipeline bertaut ke saringan yang sama dan menandai tab aktif; label mengikuti permintaan", async () => {
     await render(data());
     const tabs = qa("nav.fu-tabs a");
-    expect(tabs.map(a => a.textContent)).toEqual(["Lama tidak balik", "Grooming", "Hari ini", "Pelanggan baru"]);
+    expect(tabs.map(a => a.textContent)).toEqual(["Lama tidak balik", "Grooming", "Hari ini", "Pelanggan baru", "Pipeline"]);
     expect(tabs[0].getAttribute("aria-current")).toBe("page");
     expect(tabs[1].getAttribute("href")).toBe("/crm/follow-up?tab=grooming");
+    expect(tabs[4].getAttribute("href")).toBe("/crm/follow-up?tab=pipeline");
+    expect(tabs[4].getAttribute("aria-current")).toBeNull();
   });
   it("saringan: cabang (dengan jumlah, termasuk tanpa cabang), periode 60/90/180, status, cari; GET ke halaman yang sama", async () => {
     await render(data());

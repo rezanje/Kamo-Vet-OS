@@ -173,3 +173,44 @@ it("A3: tombol unduh lengkap membawa semua saringan aktif, termasuk satu karyawa
   expect(html).toContain('href="/laporan/penjual/unduh?dari=2026-10-01&amp;sampai=2026-10-31&amp;cabang_id=cabang&amp;karyawan=dokter&amp;tampilan=rekap-item"');
   expect(html).toContain("&amp;format=csv");
 });
+
+it("rekap per item per cabang: satu karyawan, semua cabang → blok per cabang, subtotal dan total sama dengan rekap 01", async () => {
+  state.data = data([
+    baris({ id: "a", dokterId: "dokter", cabangId: "cmgg", cabang: "CMGG", item: "Zinc", itemId: "zinc", jenis: "Obat", qty: 2, netto: 200, bruto: 200, dokumenId: "d1" }),
+    baris({ id: "b", dokterId: "dokter", cabangId: "ciawi", cabang: "Ciawi", item: "Albendazole", itemId: "alb", jenis: "Obat", qty: 3, netto: 300, bruto: 300, dokumenId: "d2" }),
+    baris({ id: "c", dokterId: "dokter", cabangId: "ciawi", cabang: "Ciawi", item: "Zinc", itemId: "zinc", jenis: "Obat", qty: 1, netto: 100, bruto: 100, dokumenId: "d3" }),
+    baris({ id: "d", penjualId: "perawat", cabangId: "cmgg", cabang: "CMGG", item: "Pasir", itemId: "pasir", jenis: "Barang", kanal: "Petshop", netto: 999, bruto: 999, dokumenId: "s1" }),
+  ], { cabangOptions: [{ id: "cmgg", name: "CMGG" }, { id: "ciawi", name: "Ciawi" }] });
+  const html = await render({ tampilan: "rekap-cabang", karyawan: "dokter" });
+  const bagian = html.split("02 · REKAP PER TENAGA PENJUAL → PER CABANG → PER ITEM")[1];
+  expect(bagian).toBeDefined();
+  expect(bagian).not.toContain("Pasir");
+  expect(bagian).toContain("Cabang CMGG");
+  expect(bagian).toContain("Cabang Ciawi");
+  expect(bagian).toContain("Subtotal CMGG");
+  expect(bagian).toContain("Subtotal Ciawi");
+  expect(bagian).toContain("Total Drh. Fiktif (semua cabang)");
+  // Ringkasan cabang di atas blok: CMGG 1 transaksi Rp 200, Ciawi 2 transaksi Rp 400, total Rp 600.
+  expect(bagian).toContain("Total semua cabang");
+  expect(bagian).toContain("Rp 600");
+  expect(bagian.indexOf("Cabang Ciawi")).toBeLessThan(bagian.indexOf("Cabang CMGG"));
+  // Item A-Z di Ciawi, dan tabel lain tidak ikut tampil.
+  const ciawi = bagian.split("Cabang Ciawi")[1];
+  expect(ciawi.indexOf("Albendazole")).toBeLessThan(ciawi.indexOf("Zinc"));
+  expect(html).not.toContain("02 · RINCIAN BARIS PER ORANG");
+  expect(html).not.toContain("02 · REKAP PER TENAGA PENJUAL → PER ITEM");
+  // Rekap 01 memberi total orang yang sama.
+  expect(html).toContain("Rp 600");
+});
+
+it("rekap per item per cabang: tampilan lain tidak berubah dan opsi tampilan tersedia", async () => {
+  state.data = data([baris({ id: "a", dokterId: "dokter", item: "Zinc", itemId: "zinc", jenis: "Obat" })]);
+  const rincian = await render();
+  expect(rincian).toContain("02 · RINCIAN BARIS PER ORANG");
+  expect(rincian).not.toContain("PER CABANG → PER ITEM");
+  const item = await render({ tampilan: "rekap-item" });
+  expect(item).toContain("02 · REKAP PER TENAGA PENJUAL → PER ITEM");
+  expect(item).not.toContain("PER CABANG → PER ITEM");
+  const unduh = await render({ tampilan: "rekap-cabang", karyawan: "dokter" });
+  expect(unduh).toContain("tampilan=rekap-cabang");
+});
