@@ -46,6 +46,8 @@ export async function admitInpatient(formData: FormData) {
   }
   if (error || !recordId) redirect(`${back}?error=${encodeURIComponent(error?.message ?? "Gagal masuk rawat inap")}`);
   for (const path of ["/klinik/antrian", "/klinik/rekam-medis", "/klinik/rawat-inap", `/klinik/pembayaran/${visitId}`, back]) revalidatePath(path);
+  // Pet hotel: langsung ke Check-in Pet Hotel (jadwal feeding, barang titipan, kontak darurat); pintu masuknya tetap Rawat Inap.
+  if (stayType === "pet_hotel") redirect(`/klinik/pet-hotel/${recordId}/checkin?success=admit${transactionDraftAck(formData)}`);
   redirect(`/klinik/rawat-inap/${recordId}?success=admit${transactionDraftAck(formData)}`);
 }
 

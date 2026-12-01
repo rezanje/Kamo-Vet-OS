@@ -646,6 +646,12 @@ begin
   if s.slot is not null and n.jenis <> 'feeding' then
     raise exception using errcode = 'P0001', message = 'PET_HOTEL_INVALID: visit pada slot jadwal harus berjenis feeding';
   end if;
+  if (n.makan_habis is not null and n.makan_habis not in ('habis', 'sebagian', 'tidak')) or (n.minum is not null and n.minum not in ('normal', 'sedikit', 'tidak'))
+     or (n.bab is not null and n.bab not in ('normal', 'lembek', 'diare', 'tidak')) or (n.bak is not null and n.bak not in ('normal', 'sedikit', 'tidak'))
+     or (n.kondisi is not null and n.kondisi not in ('baik', 'lesu', 'muntah', 'diare', 'lainnya'))
+     or length(coalesce(n.catatan, '')) > 1000 or length(coalesce(n.porsi, '')) > 120 then
+    raise exception using errcode = 'P0001', message = 'PET_HOTEL_INVALID: isian visit di luar pilihan (makan, minum, BAB, BAK, kondisi) atau terlalu panjang';
+  end if;
   if n.status = 'selesai' then
     v_para := n.paramedic_id;
     if v_para is null or n.kondisi is null then
@@ -760,7 +766,8 @@ declare
   v_old public.pet_hotel_escalation%rowtype;
   v_id uuid;
 begin
-  r := clinic_private.pet_hotel_stay(p_stay_id, 'tulis');
+  -- Gerbang peran + cabang dulu (tamu pet hotel atau yang sudah dipindah), supaya ulangan kunci yang sama sesudah berhasil tetap dijawab.
+  r := clinic_private.pet_hotel_stay(p_stay_id, 'bagi');
   if not exists (select 1 from public.profiles where id = auth.uid() and role in ('DOCTOR', 'OWNER', 'ADMIN', 'ADMIN_UMUM')) then
     raise exception using errcode = 'P0001', message = 'ACCESS_DENIED: pindah ke rawat inap sakit hanya oleh dokter, admin, atau owner';
   end if;
@@ -774,6 +781,7 @@ begin
     end if;
     return v_old.id;
   end if;
+  r := clinic_private.pet_hotel_stay(p_stay_id, 'tulis');     -- kunci baris + wajib masih pet hotel dan belum pulang
   insert into public.pet_hotel_escalation(stay_id, branch_id, alasan, request_key, created_by) values (p_stay_id, r.branch_id, v_alasan, v_key, auth.uid()) returning id into v_id;
   update public.inpatient_records set stay_type = 'sakit' where id = p_stay_id;
   update public.pet_hotel_plan set berakhir_at = now() where stay_id = p_stay_id and berakhir_at is null;
@@ -802,7 +810,7 @@ begin
   with st as (
     select r.id, r.branch_id, r.admitted_at, r.discharged_at, r.condition_status, r.stay_type, v.pet_id, v.customer_id
       from public.inpatient_records r join public.visits v on v.id = r.visit_id
-     where (r.stay_type = 'pet_hotel' or exists (select 1 from public.pet_hotel_plan x where x.stay_id = r.id))
+     where (r.stay_type = 'pet_hotel' or exists (select 1 from public.pet_hotel_plan x where x.stay_id = r.id and x.berakhir_at is not null and v_tgl < clinic_private.pet_hotel_wib(x.berakhir_at)))
        and public.user_can_access_branch(r.branch_id) and (p_branch is null or r.branch_id = p_branch)
        and clinic_private.pet_hotel_wib(r.admitted_at) <= v_tgl and (r.discharged_at is null or clinic_private.pet_hotel_wib(r.discharged_at) >= v_tgl)
   ), sl as (
@@ -829,7 +837,7 @@ begin
     left join public.pet_hotel_plan pl on pl.stay_id = st.id;
   with st as (
     select r.id from public.inpatient_records r
-     where (r.stay_type = 'pet_hotel' or exists (select 1 from public.pet_hotel_plan x where x.stay_id = r.id))
+     where (r.stay_type = 'pet_hotel' or exists (select 1 from public.pet_hotel_plan x where x.stay_id = r.id and x.berakhir_at is not null and v_tgl < clinic_private.pet_hotel_wib(x.berakhir_at)))
        and public.user_can_access_branch(r.branch_id) and (p_branch is null or r.branch_id = p_branch)
        and clinic_private.pet_hotel_wib(r.admitted_at) <= v_tgl and (r.discharged_at is null or clinic_private.pet_hotel_wib(r.discharged_at) >= v_tgl)
   ), sl as (

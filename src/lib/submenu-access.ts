@@ -25,6 +25,7 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("klinik", "rekam-medis", ["/klinik/rekam-medis"]),
   e("klinik", "impor-rekam-medis", ["/klinik/rekam-medis/impor"]),
   e("klinik", "rawat-inap", ["/klinik/rawat-inap"]),
+  e("klinik", "pet-hotel", ["/klinik/pet-hotel"]),
   e("klinik", "racik", ["/klinik/racik"]),
   e("klinik", "aturan-demo", ["/klinik/aturan-demo"]),
   e("klinik", "persetujuan", ["/klinik/persetujuan", "/klinik/consent"]),
