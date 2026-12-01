@@ -714,6 +714,7 @@ begin
   d := pg_temp.j(pg_temp.u(1), format($q$select public.okr_detail('objective', %L)::text$q$, pg_temp.id('o1')));
   perform pg_temp.ok('okr_detail objective: item + snapshot + riwayat, tanpa tugas', d -> 'item' ->> 'id' = pg_temp.id('o1')::text and jsonb_array_length(d -> 'snapshot') >= 1 and jsonb_array_length(d -> 'riwayat') >= 1 and d -> 'tugas' = 'null'::jsonb);
   d := pg_temp.j(pg_temp.u(1), format($q$select public.okr_detail('kr', %L)::text$q$, pg_temp.id('k1')));
+  perform pg_temp.ok('okr_detail kr: riwayat memuat nama pelaku (actor_nama) dan tidak membocorkan actor_id', exists (select 1 from jsonb_array_elements(d -> 'riwayat') h where nullif(h ->> 'actor_nama', '') is not null) and not exists (select 1 from jsonb_array_elements(d -> 'riwayat') h where h ? 'actor_id'));
   perform pg_temp.ok('okr_detail kr: memuat objective induk (nama, bulan) dan snapshot terurut', d -> 'objective' ->> 'bulan' = '2026-09-01' and (d -> 'snapshot' -> 0 ->> 'tanggal') < (d -> 'snapshot' -> 1 ->> 'tanggal'));
   perform pg_temp.ok('okr_detail: id tidak ada ditolak (OKR_TIDAK_ADA)', pg_temp.err(pg_temp.u(1), format($q$select public.okr_detail('kr', %L)::text$q$, gen_random_uuid()), 'OKR_TIDAK_ADA'));
   perform pg_temp.ok('okr_detail: tipe salah ditolak (OKR_TIPE)', pg_temp.err(pg_temp.u(1), format($q$select public.okr_detail('x', %L)::text$q$, gen_random_uuid()), 'OKR_TIPE'));

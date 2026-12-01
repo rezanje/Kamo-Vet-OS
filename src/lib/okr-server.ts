@@ -57,3 +57,8 @@ export async function muatCabang(supabase: Supabase): Promise<{ id: string; code
   const { data } = await supabase.from("branches").select("id, code, name").eq("is_active", true).order("code");
   return (data ?? []) as { id: string; code: string; name: string }[];
 }
+
+/** Jalankan pemuatan data; galat database dikembalikan sebagai pesan (JSX tidak boleh dibangun di dalam try/catch). */
+export async function coba<T>(fn: () => Promise<T>, bawaan: string): Promise<{ ok: true; v: T } | { ok: false; pesan: string }> {
+  try { return { ok: true, v: await fn() }; } catch (e) { return { ok: false, pesan: e instanceof OkrError ? e.message : bawaan }; }
+}

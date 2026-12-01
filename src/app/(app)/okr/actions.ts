@@ -33,7 +33,7 @@ async function panggil(nama: string, args: Record<string, unknown>): Promise<Has
 function bacaIsian(f: FormData, bulan: string): { galat: string } | { data: Record<string, unknown> } {
   const metricKey = teks(f, "sumber") === "otomatis" ? teks(f, "metric_key") : "";
   if (teks(f, "sumber") === "otomatis" && !metricKey) return { galat: "Pilih metrik dari katalog, atau pilih sumber nilai Manual." };
-  const cabang = f.getAll("cabang").map(String).filter(Boolean);
+  const cabang = metricKey ? f.getAll("cabang").map(String).filter(Boolean) : [];
   const start = bacaAngka(teks(f, "start")), target = bacaAngka(teks(f, "target")), param = metricKey ? bacaAngka(teks(f, "param")) : null;
   const dari = metricKey ? teks(f, "dari") : "", sampai = metricKey ? teks(f, "sampai") : "";
   const galat = validasiItem({ nama: teks(f, "nama"), satuan: teks(f, "satuan"), arah: teks(f, "arah"), jenis: teks(f, "jenis"), start, target, metricKey, cabang, param, dari, sampai }, bulan);
