@@ -320,6 +320,10 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   { item: "Grooming Anjing Kutu Jamur >10kg", A: 5000.0, B: 5000.0 },
   // Tambahan Mba Anisa: nama di sistem persis "Grooming Kering" (bukan alias; nominalnya sama dengan Grooming lain):
   { item: "Grooming Kering", A: 5000.0, B: 5000.0 },
+  // Tambahan Mba Anisa (batch kelima, "grooming dog insentifnya samakan 5000"): satu-satunya nama "Grooming Dog ..." yang
+  // dijual Nov 2026 adalah "Grooming Dog Large Kutu Jamur" (persis, bukan alias). "Grooming Kucing Lengkap" dan
+  // "Grooming VET Lengkap + CU Surken" tidak mengandung "Dog" dan tetap tidak ikut.
+  { item: "Grooming Dog Large Kutu Jamur", A: 5000.0, B: 5000.0 },
 ];
 
 // ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
@@ -384,6 +388,16 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   // Mba Anisa 1 Des 2026, batch keempat (semua cabang): "Vaksinasi DHPPI = Vaccine Eurican 4 (bogor)". Nama sistem persis
   // "Vaksinasi DHPPI" (dijual Nov 2026); "Vaksinasi DHPPI+L4" dan "Vaksinasi Eurican 4" adalah item lain dan tidak ikut.
   { sistem: "Vaksinasi DHPPI", daftar: "Vaccine Eurican 4 (bogor)" },
+  // Mba Anisa 1 Des 2026, batch kelima (semua cabang). Kiri = nama persis di sistem (Nov 2026), kanan = nama persis di daftar:
+  //  - "Teskit Combo FPV, FCOV, GIA" (sistem) -> "Testkit Combo FPV, FCOB, GIA" (daftar; ejaan daftar "Testkit" dan "FCOB").
+  //  - Racikan kapsul (dijual tanpa item_id, nama baris = nama racikan): Antigiardia / 1 / 2 -> Antibiotic / 1 / 2
+  //    (koreksi Mba Anisa: butir 4 = "antibiotic 1"). Hanya tiga nama ini; racikan lain tidak ikut.
+  //  - "Pemerikasan Mikroskopis" (sistem, salah eja) -> "Pemeriksaan Mikroskopis"; varian "... Emergency" belum diminta.
+  { sistem: "Teskit Combo FPV, FCOV, GIA", daftar: "Testkit Combo FPV, FCOB, GIA" },
+  { sistem: "Obat Racik Kapsul Antigiardia", daftar: "Obat Racik Kapsul Antibiotic" },
+  { sistem: "Obat Racik Kapsul Antigiardia 1", daftar: "Obat Racik Kapsul Antibiotic 1" },
+  { sistem: "Obat Racik Kapsul Antigiardia 2", daftar: "Obat Racik Kapsul Antibiotic 2" },
+  { sistem: "Pemerikasan Mikroskopis", daftar: "Pemeriksaan Mikroskopis" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
