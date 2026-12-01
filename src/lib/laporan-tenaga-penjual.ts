@@ -32,7 +32,7 @@ export const LABEL_KANAL_PENJUAL: Record<KanalPenjual, string> = {
   Grosir: "Grosir (faktur)",
 };
 
-export const JENIS_PENJUAL: JenisBarisPenjualan[] = ["Barang", "Obat", "Jasa", "Racikan", "Biaya Admin"];
+export const JENIS_PENJUAL: JenisBarisPenjualan[] = ["Barang", "Obat", "Jasa", "Racikan", "Biaya Admin", "Paket"];
 
 /** Satu baris penjualan (atau baris retur) yang sudah siap dinisbahkan ke orang. */
 export type BarisPenjual = {
@@ -114,7 +114,7 @@ export function saringAtribusi(rows: readonly AtribusiPenjual[], saringan: Sarin
 
 const kanalKosong = (): Record<KanalPenjual, number> => ({ Petshop: 0, Klinik: 0, Grosir: 0 });
 const jenisKosong = (): Record<JenisBarisPenjualan, number> =>
-  ({ Barang: 0, Obat: 0, Jasa: 0, Racikan: 0, "Biaya Admin": 0 });
+  ({ Barang: 0, Obat: 0, Jasa: 0, Racikan: 0, "Biaya Admin": 0, Paket: 0 });
 const peranKosong = (): Record<PeranPenjual, number> => ({ Dokter: 0, "Non-dokter": 0, Penjual: 0 });
 
 export type RekapPenjual = {

@@ -31,6 +31,17 @@ describe("KopCabang (kop bersama invoice dan dokumen klinik)", () => {
     expect(html({ nama: "A", alamat: "Jl. A" })).toContain("font-size:8.5px");
     expect(html({ nama: "A", alamat: "Jl. A", ukuranKontak: 10 })).toContain("font-size:10px");
   });
+  it("baris tambahan (mis. NPWP faktur) tampil di bawah kontak dan tidak ada bila tidak diberikan", () => {
+    const h = html({ nama: "A", alamat: "Jl. A", tambahan: <div data-extra>NPWP 01.2</div> });
+    expect(h).toContain("NPWP 01.2"); expect(h.indexOf("data-kop-kontak")).toBeLessThan(h.indexOf("data-extra"));
+    expect(html({ nama: "A", alamat: "Jl. A" })).not.toContain("data-extra");
+    expect(html({ nama: "A", tambahan: <div data-extra>X</div>, tagline: "T-LINE" })).toContain("T-LINE");
+  });
+  it("logo cakar bawaan ikut tercetak walau opsi 'grafik latar' browser mati (print-color-adjust exact)", () => {
+    const h = html({ nama: "A" });
+    expect(h).toContain("print-color-adjust:exact");
+    expect(html({ nama: "A", logoUrl: "https://x.test/l.png" })).not.toContain("print-color-adjust");
+  });
   it("RekamMedisKop tetap memakai cadangan nama + tagline yang sama seperti sebelumnya", () => {
     const h = renderToStaticMarkup(<RekamMedisKop nama="  " />);
     expect(h).toContain("KAMO PET CARE"); expect(h).toContain("WE CARE, THEY DESERVE"); expect(h).toContain("font-size:16px");
