@@ -409,7 +409,7 @@ def kasus_promo(pg):
     # Struk 1: promo A pada 2 baris (potongan 10+20), voucher UJIV10, total 400 (diskon 70: 30 promo + 40 voucher/lain). Dihitung SEKALI untuk promo A.
     s += [struk(101, 81, CAB_A, "2026-05-03 10:00:00+07", 400, voucher="UJIV10", diskon=70),
           baris_struk(101, 101, 5, "Cat Choize Tuna adult", 2, 100, promo=1, potongan=10), baris_struk(101, 102, 5, "Cat Choize Tuna adult", 3, 100, promo=1, potongan=20),
-          baris_struk(101, 103, 8, "Amoxicillin 500", 1, 40), baris_struk(101, 109, None, "Hadiah Gratis Uji", 5, 0)]
+          baris_struk(101, 103, 8, "Amoxicillin 500", 1, 40), baris_struk(101, 190, None, "Hadiah Gratis Uji", 5, 0)]
     # Struk 2: promo A + promo B (nonaktif), kampanye UJIKAMP, final; struk 3: promo A, batal (tidak dihitung); struk 4: promo terhapus (id tidak ada di master) cabang B.
     s += [struk(102, 82, CAB_A, "2026-05-04 10:00:00+07", 150, kampanye="UJIKAMP", diskon=30, final=True),
           baris_struk(102, 104, 5, "Cat Choize Tuna adult", 1, 100, promo=1, potongan=10), baris_struk(102, 105, 8, "Amoxicillin 500", 2, 40, promo=2, potongan=20),
@@ -897,7 +897,7 @@ def siapkan_data(pg):
         rk.kasus_tepi(pg)
         rk.kasus_segmen(pg)
         rk.kasus_cs(pg)
-    if int(pg.last("select count(*) from public.items;") or 0) == 0:
+    if int(pg.last("select count(*) from public.items where code like 'UJ-%';") or 0) == 0:
         fixture_marketing(pg)
         kasus_atribusi(pg)
         kasus_promo(pg)
@@ -998,7 +998,7 @@ def jalankan(pg, args, laporan, replay):
             print("  GAGAL:", g[0], str(g[1])[:300])
         assert not Hitung.gagal, f"{len(Hitung.gagal)} pernyataan gagal"
         laporan["pernyataan"] = Hitung.n
-    hanya = None
+    hanya = [x for x in os.environ.get("MUTAN_HANYA", "").split("|") if x] or None
     mati, hidup, crash = uji_mutan(pg, asli, hanya)
     print(f"MUTAN: {len(MUTAN)} mutan; mati {mati}; hidup {hidup}; crash {crash}", flush=True)
     laporan["mutan"] = {"jumlah": len(MUTAN), "mati": mati, "hidup": hidup, "crash": crash}
