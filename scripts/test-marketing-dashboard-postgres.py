@@ -298,6 +298,9 @@ def grosir(i, cust, cab, tgl, total):
             f"({uid('c7000000', i)}, 'UJI-MG-{i}', '{cab}', {uuid_c(cust)}, date '{tgl}', date '2026-12-01', {total}, 0, {total}, 'berjalan');")
 
 
+DORMAN = None
+
+
 def kontak(n, cust, waktu, hasil, jenis="lama_tidak_balik", cab=CAB_A, staf=None, pet=None):
     return (f"insert into public.marketing_followup_log(id, customer_id, pet_id, jenis, branch_id, hasil, created_by, created_at, request_key) values "
             f"({uid('a5000000', n)}, {uuid_c(cust) if isinstance(cust, int) else q(cust)}, {uid('d1000000', pet) if pet else 'null'}, '{jenis}', '{cab}', '{hasil}', "
@@ -312,6 +315,12 @@ def jadwal(n, cust, tanggal, buat, jenis="Kontrol", status="Menunggu", diingatka
 
 def kasus_atribusi(pg):
     """Kasus tangan atribusi. Hari ini = 2026-06-30 (WIB). Kontak 1-2 Mei kecuali dicatat lain."""
+    global DORMAN
+    DORMAN = pg.last("""with ev as (select customer_id, created_at t from public.sales where customer_id is not null and voided_at is null and created_at < '2026-03-01 00:00+07'
+        union all select customer_id, created_at from public.visits where customer_id is not null and archived_at is null and created_at < '2026-03-01 00:00+07')
+        select customer_id::text from ev e join public.customers c on c.id = e.customer_id where c.hidden_at is null and c.id <> '""" + CS + """' and c.name like 'Pelanggan Uji %'
+        group by customer_id having max(t) < '2026-03-01 00:00+07' order by max(t), customer_id limit 1;""")
+    assert DORMAN, "fixture tanpa pelanggan dorman"
     s = ["set session_replication_role = replica;"]
     # 51: kontak Tertarik lalu DUA transaksi: struk 5 Mei (100, produk) dan invoice klinik 10 Mei (200): hanya pertama (100).
     s += [kontak(1, 51, "2026-05-02 10:00:00+07", "Tertarik"),
@@ -380,6 +389,8 @@ def kasus_atribusi(pg):
           invoice(24, 75, CAB_A, "2026-05-12 09:00:00+07", 90, visit_no=2475), baris_invoice(24, 24, 3, "Jasa Konsultasi B", 1, 90),
           jadwal(7, 75, "2026-05-10", "2026-05-12 08:00:00+07", "Kontrol", "Menunggu", None, visit=2475),
           jadwal(8, 76, "2026-05-10", "2026-05-01 09:30:00+07", "Obat habis", "Selesai", None)]
+    # 5xx: pelanggan LAMA (riwayat sebelum Mei, paling lama diam) dihubungi 3 Mei, Nomor salah, tidak kembali: ikut kohort, keluar dari populasi pembanding.
+    s.append(kontak(20, DORMAN, "2026-05-03 10:00:00+07", "Nomor salah"))
     s.append("update public.follow_ups set completed_at = now() where status = 'Selesai';")
     s.append("set session_replication_role = origin;")
     pg.sql("\n".join(s))
@@ -401,6 +412,8 @@ def kasus_promo(pg):
           struk(105, 85, CAB_A, "2026-05-05 12:00:00+07", 70, plan='{"rencana":1}'), baris_struk(105, 108, 5, "Cat Choize Tuna adult", 1, 100, promo=1, potongan=10),
           struk(106, 86, CAB_A, "2026-05-06 12:00:00+07", 85, voucher="KODEHILANG", diskon=15),
           baris_struk(106, 109, 5, "Cat Choize Tuna adult", 1, 100, promo=1, potongan=10, tipe="nominal", nilai_diskon=15)]
+    # Struk dengan kode kampanye UJIKAMP2 tetapi pembayaran BELUM final (tanpa rencana): tidak dihitung sebagai pemakaian kampanye.
+    s += [struk(107, 80, CAB_A, "2026-05-06 13:00:00+07", 50, kampanye="UJIKAMP2"), baris_struk(107, 112, 8, "Amoxicillin 500", 1, 50)]
     # Invoice klinik: voucher UJIV10 + kampanye UJIKAMP; promo B pada invoice (invoice_promo_lines); invoice batal tidak ikut.
     s += [invoice(101, 87, CAB_A, "2026-05-07 10:00:00+07", 300, diskon=60, voucher="UJIV10", kampanye="UJIKAMP"), baris_invoice(101, 101, 3, "Jasa Konsultasi B", 1, 360),
           f"insert into public.invoice_promo_lines(id, invoice_id, item_id, promo_id, promo_name, potongan) values ({uid('e6000000', 1)}, {uid('e7000000', 101)}, {uid('f1000000', 3)}, {uid('f2000000', 2)}, 'Promo Uji B', 25);",
@@ -496,6 +509,7 @@ def uji_promo(pg):
     K = kp["UJIKAMP"]
     Hitung.sama((K["dipakai"], float(K["omzet"]), float(K["diskon"]), K["status"], K["tipe"]), (2, 450.0, 90.0, "aktif", "kampanye uji"), "kampanye (struk final + invoice)")
     Hitung.sama(blok["kampanye"]["dipakai"], 2, "total kampanye")
+    Hitung.ok("UJIKAMP2" not in kp, "kampanye pada struk yang belum final tidak dihitung")
     # oracle SQL independen: dokumen dan omzet mei (semua cabang)
     orc = jl(pg.last("""select jsonb_build_object('dok', (select count(*) from public.sales s where s.voided_at is null and (s.payment_plan is null or s.payments_finalized_at is not null)
           and s.created_at >= '2026-05-01 00:00+07' and s.created_at < '2026-06-01 00:00+07') + (select count(*) from public.invoices i where i.voided_at is null
@@ -538,11 +552,16 @@ def uji_terlaris(pg):
          and (s.payment_plan is null or s.payments_finalized_at is not null) and s.created_at >= '2026-05-01 00:00+07' and s.created_at < '2026-06-01 00:00+07'),
       'klinik_dry', (select sum(ii.qty) from public.invoice_items ii join public.invoices i on i.id = ii.invoice_id where ii.item_id = """ + uid('f1000000', 5) + """ and i.voided_at is null
          and i.created_at >= '2026-05-01 00:00+07' and i.created_at < '2026-06-01 00:00+07'),
+      'dry_omzet', (select sum(si.qty * si.harga - least(si.qty * si.harga, greatest(0, case when coalesce(si.item_discount_value, 0) > 0 and si.item_discount_type = 'nominal' then si.item_discount_value
+           when coalesce(si.item_discount_value, 0) > 0 and si.item_discount_type = 'percent' then round(si.qty * si.harga * si.item_discount_value / 100) else coalesce(si.promo_discount, 0) end)))
+         from public.sale_items si join public.sales s on s.id = si.sale_id where si.item_id = """ + uid('f1000000', 5) + """ and s.voided_at is null
+         and (s.payment_plan is null or s.payments_finalized_at is not null) and s.created_at >= '2026-05-01 00:00+07' and s.created_at < '2026-06-01 00:00+07'),
       'amox_klinik', (select sum(ii.qty * ii.harga) from public.invoice_items ii join public.invoices i on i.id = ii.invoice_id where ii.item_id = """ + uid('f1000000', 8) + """ and i.voided_at is null
          and i.created_at >= '2026-05-01 00:00+07' and i.created_at < '2026-06-01 00:00+07'))::text;"""))
     Hitung.sama(float(petshop["Cat Choize Tuna adult"]["qty"]), float(orc["petshop_dry"]), "qty barang Petshop == oracle")
     Hitung.sama(float(klinik["Cat Choize Tuna adult"]["qty"]), float(orc["klinik_dry"]), "qty barang Klinik == oracle")
-    Hitung.sama(float(klinik["Amoxicillin 500"]["omzet"]), float(orc["amox_klinik"]) - 0 if False else float(klinik["Amoxicillin 500"]["omzet"]), "omzet klinik terbaca")
+    Hitung.dekat(klinik["Amoxicillin 500"]["omzet"], orc["amox_klinik"], "omzet barang klinik == oracle")
+    Hitung.dekat(petshop["Cat Choize Tuna adult"]["omzet"], orc["dry_omzet"], "omzet barang Petshop (diskon manual menang atas promo) == oracle")
     Hitung.sama(float(semua["Cat Choize Tuna adult"]["qty"]), float(petshop["Cat Choize Tuna adult"]["qty"]) + float(klinik["Cat Choize Tuna adult"]["qty"]), "gabungan = Petshop + Klinik (barang sama)")
     Hitung.sama((float(petshop["Barang Bebas Uji"]["qty"]), float(petshop["Barang Bebas Uji"]["omzet"])), (4.0, 100.0), "barang tanpa item dikelompokkan menurut nama")
     Hitung.ok("Delivery <5 km" not in semua and "Biaya Admin" not in semua, "ongkir dan biaya admin tidak ikut peringkat")
@@ -576,10 +595,10 @@ def H(pg, hari=14, dari="2026-05-01", sampai="2026-06-30", cab=None, u=OWN, limi
 def uji_atribusi(pg):
     h = H(pg)
     k = h["kontak"]["total"]
-    Hitung.sama((k["unik"], k["kontak"]), (17, 18), "kohort: 17 pelanggan (CS dibuang), 18 kontak (kontak ganda dihitung terpisah)")
-    Hitung.sama((k["menjawab"], k["tertarik"], k["nanti"], k["tidak_berminat"], k["tidak_diangkat"], k["nomor_salah"]), (16, 13, 2, 1, 1, 0),
+    Hitung.sama((k["unik"], k["kontak"]), (18, 19), "kohort: 18 pelanggan (CS dibuang), 19 kontak (kontak ganda dihitung terpisah)")
+    Hitung.sama((k["menjawab"], k["tertarik"], k["nanti"], k["tidak_berminat"], k["tidak_diangkat"], k["nomor_salah"]), (16, 13, 2, 1, 1, 1),
                 "rincian hasil: kontak PERTAMA tiap pelanggan (55 = Tidak berminat)")
-    Hitung.sama((k["matang"], k["belum_matang"]), (16, 1), "matang/belum matang (kontak 25 Jun belum matang)")
+    Hitung.sama((k["matang"], k["belum_matang"]), (17, 1), "matang/belum matang (kontak 25 Jun belum matang)")
     Hitung.sama((k["kembali"], k["kembali_belum_matang"]), (10, 1), "kembali (matang) 10; yang belum matang dipisah")
     Hitung.sama((k["matang_menjawab"], k["kembali_menjawab"], k["kembali_tidak_menjawab"]), (15, 9, 1), "kembali per jawaban")
     Hitung.dekat(k["omzet"], 5958, "omzet = hanya transaksi PERTAMA (51: 100 bukan 300; 53: 50 bukan 1049; 57: 1000)")
@@ -596,22 +615,22 @@ def uji_atribusi(pg):
     Hitung.dekat(sum(om.values()), float(k["omzet"]), "jumlah omzet per jenis == omzet total (tanpa selisih)", 0.02)
     # per jenis follow up / cabang / staf
     pj = {r["kunci"]: r for r in h["kontak"]["per_jenis"]}
-    Hitung.sama({kk: v["unik"] for kk, v in pj.items()}, {"lama_tidak_balik": 14, "grooming": 1, "baru_belum_balik": 1, "followup_klinik": 1}, "per jenis follow up")
+    Hitung.sama({kk: v["unik"] for kk, v in pj.items()}, {"lama_tidak_balik": 15, "grooming": 1, "baru_belum_balik": 1, "followup_klinik": 1}, "per jenis follow up")
     Hitung.sama((pj["grooming"]["kembali"], float(pj["grooming"]["omzet"])), (1, 77.0), "per jenis: grooming")
     Hitung.sama((pj["baru_belum_balik"]["kembali"], pj["baru_belum_balik"]["matang"]), (0, 1), "per jenis: batas 14 hari (17 Mei 00:30) tidak dihitung")
     Hitung.sama((pj["followup_klinik"]["kembali"], float(pj["followup_klinik"]["omzet"])), (1, 4000.0), "per jenis: faktur grosir (tanggal saja)")
     pc = {r["label"]: r for r in h["kontak"]["per_cabang"]}
-    Hitung.sama({n: v["unik"] for n, v in pc.items()}, {"Cabang Uji A": 16, "Cabang Uji B": 1}, "per cabang")
+    Hitung.sama({n: v["unik"] for n, v in pc.items()}, {"Cabang Uji A": 17, "Cabang Uji B": 1}, "per cabang")
     Hitung.dekat(pc["Cabang Uji B"]["omzet"], 300, "omzet cabang B")
     ps = {r["label"]: r for r in h["kontak"]["per_staf"]}
-    Hitung.sama({n: v["unik"] for n, v in ps.items()}, {"Uji owner": 15, "Uji finance": 2}, "per staf pencatat")
+    Hitung.sama({n: v["unik"] for n, v in ps.items()}, {"Uji owner": 16, "Uji finance": 2}, "per staf pencatat")
     Hitung.sama((ps["Uji finance"]["kembali"], float(ps["Uji finance"]["omzet"])), (2, 1200.0), "per staf: omzet")
     # jendela 7 dan 30 hari
     h7 = H(pg, hari=7)["kontak"]["total"]
-    Hitung.sama((h7["matang"], h7["kembali"]), (16, 9), "7 hari: 62 (16 Mei) keluar")
+    Hitung.sama((h7["matang"], h7["kembali"]), (17, 9), "7 hari: 62 (16 Mei) keluar")
     Hitung.dekat(h7["omzet"], 5927, "omzet 7 hari")
     h30 = H(pg, hari=30)["kontak"]["total"]
-    Hitung.sama((h30["matang"], h30["kembali"]), (16, 12), "30 hari: 52 dan 63 masuk")
+    Hitung.sama((h30["matang"], h30["kembali"]), (17, 12), "30 hari: 52 dan 63 masuk")
     Hitung.dekat(h30["omzet"], 6080, "omzet 30 hari")
     # pembanding: populasi dormant >= 60 hari pada awal periode (oracle SQL mentah) dan tidak dihubungi
     pop = int(pg.last("""with ev as (select customer_id, branch_id, created_at t from public.sales where voided_at is null and customer_id is not null and created_at < '2026-05-01 00:00+07'
@@ -664,8 +683,12 @@ def uji_atribusi(pg):
     # cabang & akses: admin cabang A tidak melihat kontak cabang B; peran tanpa izin ditolak
     pg.sql("insert into role_settings_private.submenu_policies(role, module_id, allowed) values ('FINANCE', 'crm', array['crm.follow-up-pelanggan']) on conflict (role, module_id) do update set allowed = excluded.allowed;")
     fin = H(pg, u=PENGGUNA["finance"][0])["kontak"]["total"]
-    Hitung.sama(fin["unik"], 0, "finance (cabang B saja, tidak ada kontak di B dalam fixture lain?) hanya kontak cabang yang boleh") if False else Hitung.ok(fin["unik"] <= 17, "finance: kohort dibatasi cabang")
-    a_ = H(pg, u=PENGGUNA["admin_umum_a"][0]) if False else None
+    Hitung.sama(fin["unik"], 18, "finance (akses semua cabang menurut kapabilitas peran): melihat seluruh kohort")
+    pg.sql("insert into role_settings_private.submenu_policies(role, module_id, allowed) values ('ADMIN_UMUM', 'crm', array['crm.follow-up-pelanggan']) on conflict (role, module_id) do update set allowed = excluded.allowed;")
+    ad = H(pg, u=PENGGUNA["admin_umum_a"][0])
+    Hitung.sama((ad["kontak"]["total"]["unik"], [r["label"] for r in ad["kontak"]["per_cabang"]]), (17, ["Cabang Uji A"]), "admin cabang A: kontak cabang B tidak terlihat")
+    Hitung.sama(ad["kontak_tercatat_semua_waktu"], 19, "admin cabang A: total kontak tanpa cabang B")
+    pg.sql("delete from role_settings_private.submenu_policies where role = 'ADMIN_UMUM' and module_id = 'crm';")
     c_b = H(pg, cab=CAB_B)["kontak"]["total"]
     Hitung.sama((c_b["unik"], c_b["kembali"], float(c_b["omzet"])), (1, 1, 300.0), "filter cabang B")
     # kosong: tanpa kontak -> nol, tanpa bagi nol
@@ -679,7 +702,7 @@ def uji_atribusi(pg):
               and all(v["omzet"] is None for v in s["kontak"]["total"]["jenis_transaksi"].values()), "STAFF diizinkan: angka ada, rupiah null")
     pg.sql("delete from role_settings_private.submenu_policies where role = 'STAFF' and module_id = 'crm';")
     # tabel kontak/booking
-    Hitung.sama((h["kontak_tercatat_semua_waktu"], h["booking_tabel"]), (19, 4), "penghitung tabel kontak/booking (CS ikut di total semua waktu)")
+    Hitung.sama((h["kontak_tercatat_semua_waktu"], h["booking_tabel"]), (20, 4), "penghitung tabel kontak/booking (CS ikut di total semua waktu)")
 
 
 # ------------------------------------------------------------------------------------------------ babak D: pagar
