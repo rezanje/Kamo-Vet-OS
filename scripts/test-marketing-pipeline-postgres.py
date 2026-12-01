@@ -1395,7 +1395,79 @@ def jalankan_bagian(pg, teks, nama_db, bagian=None, R=None):
 
 
 # nama mutan: (teks lama, teks baru, bagian yang dijalankan)
-ANCHORS = {}
+ANCHORS = {
+    # --- aturan tahap dari kontak (trigger) ---
+    "percobaan_maks_99": ("'maks_percobaan', 3,", "'maks_percobaan', 99,", ["trans", "model"]),
+    "tindak_nanti_6": ("'tindak_nanti', 7,", "'tindak_nanti', 6,", ["trans", "model"]),
+    "tindak_tertarik_3": ("'tindak_tertarik', 2,", "'tindak_tertarik', 3,", ["trans", "model"]),
+    "tindak_ulang_1": ("'tindak_ulang', 2,", "'tindak_ulang', 1,", ["trans", "model"]),
+    "booking_tidak_dibawa": ("if not v_baru and cur.to_stage = 'Booking' and cur.tanggal_booking >= v_tgl then", "if false then", ["trans"]),
+    "booking_lewat_dibawa": ("and cur.tanggal_booking >= v_tgl then", "and cur.tanggal_booking >= v_tgl - 999 then", ["trans"]),
+    "episode_datang_diabaikan": ("if found and k.datang_at is not null and k.datang_at < p_log.created_at then v_baru := true; end if;", "if false then v_baru := true; end if;", ["datang"]),
+    "menjawab_mundur_dihubungi": ("v_to := cur.to_stage; v_next := v_tgl + (cfg ->> 'tindak_ulang')::integer;\n    end if;", "v_to := 'Dihubungi'; v_next := v_tgl + (cfg ->> 'tindak_ulang')::integer;\n    end if;", ["trans", "model"]),
+    "tidak_menjawab_di_menjawab": ("elsif cur.to_stage = 'Dihubungi' then\n      if v_perc >=", "elsif cur.to_stage in ('Dihubungi', 'Menjawab') then\n      if v_perc >=", ["trans", "model"]),
+    "tidak_berminat_jadi_menjawab": ("elsif p_log.hasil = 'Tidak berminat' then\n    v_to := 'Tidak berminat';", "elsif p_log.hasil = 'Tidak berminat' then\n    v_to := 'Menjawab';", ["trans", "model"]),
+    "percobaan_lompat_dua": ("v_perc := case when v_baru then 1 else coalesce(cur.percobaan, 0) + 1 end;", "v_perc := case when v_baru then 1 else coalesce(cur.percobaan, 0) + 2 end;", ["trans", "model"]),
+    "pemicu_mati": ("for each row execute function clinic_private.marketing_pipeline_trg();", "for each row when (false) execute function clinic_private.marketing_pipeline_trg();", ["trans"]),
+    "peristiwa_terakhir_terlama": ("     where p_customer is null or e.customer_id = p_customer\n     order by e.customer_id, e.seq desc", "     where p_customer is null or e.customer_id = p_customer\n     order by e.customer_id, e.seq asc", ["trans"]),
+    "awal_episode_terlama": ("     order by e.customer_id, e.seq desc\n  ), l2 as (", "     order by e.customer_id, e.seq asc\n  ), l2 as (", ["datang"]),
+    # --- Datang otomatis ---
+    "datang_struk_batal_ikut": ("where s.voided_at is null and s.created_at > m.mulai", "where s.created_at > m.mulai", ["datang"]),
+    "datang_invoice_batal_ikut": ("where i.voided_at is null and i.created_at > m.mulai", "where i.created_at > m.mulai", ["datang"]),
+    "datang_sebelum_kontak_ikut": ("where i.voided_at is null and i.created_at > m.mulai", "where i.voided_at is null and i.created_at > m.mulai - interval '30 days'", ["datang"]),
+    "datang_jam_sama_ikut": ("where i.voided_at is null and i.created_at > m.mulai", "where i.voided_at is null and i.created_at >= m.mulai", ["datang"]),
+    "datang_tanpa_batas_hari": ("where (d.ts at time zone 'Asia/Jakarta')::date <= (m.mulai at time zone 'Asia/Jakarta')::date + p_hari", "where true", ["datang"]),
+    "datang_batas_lebih_satu": ("(m.mulai at time zone 'Asia/Jakarta')::date + p_hari\n   order by", "(m.mulai at time zone 'Asia/Jakarta')::date + p_hari + 1\n   order by", ["datang"]),
+    "tampungan_dihitung": ("where u.cid <> all (clinic_private.marketing_pipeline_tampungan())", "where true", ["datang"]),
+    "datang_terakhir_bukan_pertama": ("order by d.cid, d.ts;", "order by d.cid, d.ts desc;", ["datang"]),
+    "grosir_batal_ikut": ("and lower(btrim(coalesce(f.status, ''))) <> 'batal' and f.voided_on is null", "and f.voided_on is null", ["datang"]),
+    "grosir_selisih_ikut": ("and coalesce(f.kategori, 'umum') <> 'selisih_stok'", "and true", ["datang"]),
+    "grosir_digantikan_ikut": ("and not exists (select 1 from public.sales_invoices g where g.replaces_invoice_id = f.id)", "", ["datang"]),
+    "selesai_otomatis_mati": ("'selesai_otomatis', 14,", "'selesai_otomatis', 9999,", ["datang"]),
+    "selesai_otomatis_13": ("'selesai_otomatis', 14,", "'selesai_otomatis', 13,", ["datang"]),
+    "selesai_manual_tak_dihitung": ("case when l2.to_stage = 'Selesai' then 'Selesai'", "case when false then 'Selesai'", ["datang"]),
+    # --- pindah tahap ---
+    "selesai_dari_datang_dan_menjawab": ("when 'Datang'    then array['Selesai']", "when 'Datang'    then array['Selesai', 'Menjawab']", ["move"]),
+    "selesai_dari_menjawab": ("when 'Menjawab'  then array['Menjawab', 'Booking', 'Tidak berminat', 'Nomor salah', 'Tidak menjawab']", "when 'Menjawab'  then array['Menjawab', 'Booking', 'Tidak berminat', 'Nomor salah', 'Tidak menjawab', 'Selesai']", ["move"]),
+    "tutup_masih_bisa_pindah": ("if v_cur.tahap = any (clinic_private.marketing_pipeline_tahap('akhir')) then\n    raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_TUTUP", "if false then\n    raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_TUTUP", ["move"]),
+    "booking_tanggal_opsional": ("if p_tanggal_booking is null then\n      raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_BOOKING_TANGGAL", "if false then\n      raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_BOOKING_TANGGAL", ["move"]),
+    "nanti_tanggal_opsional": ("if p_hasil = 'Nanti' and p_tindak_lanjut is null then", "if false then", ["move"]),
+    "booking_rentang_dihapus": ("if p_tanggal_booking < v_hari or p_tanggal_booking > v_hari + (cfg ->> 'booking_maks_hari')::integer then", "if false then", ["move"]),
+    "booking_maks_61": ("'booking_maks_hari', 60,", "'booking_maks_hari', 61,", ["move"]),
+    "tindak_maks_181": ("'tindak_maks_hari', 180", "'tindak_maks_hari', 181", ["move"]),
+    "tutup_tanpa_catatan_kontak": ("if p_ke in ('Tidak berminat', 'Nomor salah') then\n    -- lewat jalur", "if false then\n    -- lewat jalur", ["move"]),
+    "kunci_beda_pelaku_diterima": ("or v_dup.hasil is distinct from p_hasil or v_dup.catatan is distinct from v_catatan or v_dup.created_by is distinct from v_actor then", "or false then", ["move"]),
+    "kunci_catatan_kontak_diterima": ("if p_ke not in ('Tidak berminat', 'Nomor salah') or v_log.customer_id <> p_customer_id", "if false and v_log.customer_id <> p_customer_id", ["move"]),
+    "tidak_menjawab_tanpa_percobaan": ("case when p_ke = 'Tidak menjawab' then v_cur.percobaan end", "null", ["move"]),
+    # --- izin, cabang, hak ---
+    "daftar_tanpa_izin": ("v_cari text := nullif(btrim(coalesce(p_cari, '')), ''); v_like text;\nbegin\n  perform admin_online_private.deny_admin_online();\n  if not public.marketing_followup_allowed() then", "v_cari text := nullif(btrim(coalesce(p_cari, '')), ''); v_like text;\nbegin\n  perform admin_online_private.deny_admin_online();\n  if false then", ["gate"]),
+    "move_tanpa_izin": ("v_boleh text[]; v_next date; v_res jsonb; v_id uuid; v_at timestamptz;\nbegin\n  perform admin_online_private.deny_admin_online();\n  if not public.marketing_followup_allowed() then", "v_boleh text[]; v_next date; v_res jsonb; v_id uuid; v_at timestamptz;\nbegin\n  perform admin_online_private.deny_admin_online();\n  if false then", ["gate"]),
+    "move_tanpa_pagar_admin_online": ("begin\n  perform admin_online_private.deny_admin_online();\n  if not public.marketing_followup_allowed() then\n    raise exception using errcode = '42501', message = 'MARKETING_DITOLAK: hanya Owner atau peran yang diberi akses Follow up pelanggan.';\n  end if;\n  if p_request_key is null", "begin\n  null; -- admin_online_private.deny_admin_online\n  if not public.marketing_followup_allowed() then\n    raise exception using errcode = '42501', message = 'MARKETING_DITOLAK: hanya Owner atau peran yang diberi akses Follow up pelanggan.';\n  end if;\n  if p_request_key is null", ["gate"]),
+    "daftar_tanpa_pagar_admin_online": ("v_cari text := nullif(btrim(coalesce(p_cari, '')), ''); v_like text;\nbegin\n  perform admin_online_private.deny_admin_online();", "v_cari text := nullif(btrim(coalesce(p_cari, '')), ''); v_like text;\nbegin\n  null; -- admin_online_private.deny_admin_online", ["gate"]),
+    "daftar_tanpa_batas_cabang": ("where c.hidden_at is null and ((x.branch_id is null and v_null_ok) or x.branch_id = any (v_vis))\n  ), f0 as (", "where c.hidden_at is null\n  ), f0 as (", ["gate"]),
+    "daftar_tanpa_cabang_selalu_boleh": ("v_null_ok := coalesce(public.user_can_access_branch(null::uuid), false);\n\n  with k as (\n    select x.*, c.name as nama\n", "v_null_ok := true;\n\n  with k as (\n    select x.*, c.name as nama\n", ["gate"]),
+    "move_tanpa_cek_cabang": ("if not public.user_can_access_branch(v_cur.branch_id) then", "if false then", ["gate"]),
+    "riwayat_tanpa_cek_cabang": ("if found and not public.user_can_access_branch(kn.branch_id) then", "if false then", ["gate"]),
+    "tabel_klien_bisa_menulis": ("revoke all on table public.marketing_pipeline_event from public, anon, authenticated, service_role;", "revoke all on table public.marketing_pipeline_event from public, anon, authenticated, service_role;\ngrant insert on table public.marketing_pipeline_event to authenticated;", ["gate"]),
+    "anon_boleh_daftar": ("revoke all on function public.marketing_pipeline_daftar(uuid, boolean, text, uuid, date, date, text, text, integer, integer, date) from public, anon, service_role;", "revoke all on function public.marketing_pipeline_daftar(uuid, boolean, text, uuid, date, date, text, text, integer, integer, date) from public, service_role;", ["gate"]),
+    "kini_bisa_dipanggil_klien": ("revoke all on function clinic_private.marketing_pipeline_kini(integer, date, uuid) from public, anon, authenticated, service_role;", "revoke all on function clinic_private.marketing_pipeline_kini(integer, date, uuid) from public, anon, service_role;", ["gate"]),
+    # --- baca ---
+    "tindak_depan_diabaikan": ("and x.next_action_date <= v_hari + p_depan", "and true", ["read"]),
+    "tindak_urut_terbalik": ("row_number() over (order by k.next_action_date, k.nama, k.customer_id)", "row_number() over (order by k.next_action_date desc, k.nama, k.customer_id)", ["read"]),
+    "terlambat_termasuk_hari_ini": ("'terlambat', (select count(*) from fc where tahap = any (clinic_private.marketing_pipeline_tahap('buka')) and next_action_date < v_hari),", "'terlambat', (select count(*) from fc where tahap = any (clinic_private.marketing_pipeline_tahap('buka')) and next_action_date <= v_hari),", ["read"]),
+    "tersembunyi_ikut": ("where c.hidden_at is null and ((x.branch_id is null and v_null_ok) or x.branch_id = any (v_vis))\n  ), f0 as (", "where ((x.branch_id is null and v_null_ok) or x.branch_id = any (v_vis))\n  ), f0 as (", ["read"]),
+    "cari_wildcard_tak_diescape": ("v_like := '%' || replace(replace(replace(v_cari, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%';", "v_like := '%' || v_cari || '%';", ["read"]),
+    "batas_per_tahap_diabaikan": ("select * from rk where rn <= p_limit", "select * from rk", ["read"]),
+    "hari_tidak_divalidasi": ("if p_hari is null or p_hari not in (7, 14, 30) then\n    raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_HARI: pilih 7, 14 atau 30 hari.';\n  end if;\n  if p_jenis is not null", "if false then\n    raise exception using errcode = '22023', message = 'MARKETING_PIPELINE_HARI: pilih 7, 14 atau 30 hari.';\n  end if;\n  if p_jenis is not null", ["read"]),
+    "nomor_hp_bocor_di_papan": ("'customer_id', t.customer_id, 'pet_id', t.pet_id, 'nama', t.nama, 'hewan', coalesce(hw.nama, '[]'::jsonb),", "'customer_id', t.customer_id, 'pet_id', t.pet_id, 'nama', t.nama, 'hp', (select phone from public.customers where id = t.customer_id), 'hewan', coalesce(hw.nama, '[]'::jsonb),", ["read"]),
+    # --- riwayat tidak bisa diubah & batasan ---
+    "riwayat_hanya_hapus_ditolak": ("create trigger marketing_pipeline_event_append_only before update or delete on", "create trigger marketing_pipeline_event_append_only before delete on", ["immut"]),
+    "batasan_booking_dihapus": ("  constraint mpe_booking_wajib_tanggal check (to_stage <> 'Booking' or tanggal_booking is not null),\n", "", ["immut"]),
+    "batasan_tutup_tanpa_tindak_dihapus": ("  constraint mpe_akhir_tanpa_tindak check (to_stage <> all (clinic_private.marketing_pipeline_tahap('akhir')) or next_action_date is null),\n", "", ["immut"]),
+    "kunci_tidak_unik": ("request_key uuid not null unique,", "request_key uuid not null,", ["immut"]),
+    "log_id_tidak_unik": ("create unique index marketing_pipeline_event_log_uq on public.marketing_pipeline_event (log_id) where log_id is not null;", "create index marketing_pipeline_event_log_uq on public.marketing_pipeline_event (log_id) where log_id is not null;", ["immut"]),
+    "backfill_urutan_terbalik": ("for l in select * from public.marketing_followup_log x order by x.created_at, x.id loop", "for l in select * from public.marketing_followup_log x order by x.created_at desc, x.id loop", ["__pembeda__"]),
+}
 
 
 def main():
@@ -1439,7 +1511,9 @@ def main():
                 if pilih and nama not in pilih and nama != "kontrol":
                     continue
                 try:
-                    R = jalankan_bagian(pg, teks, f"mv{i}", set(bagian) if bagian else pilih_bagian)
+                    R = jalankan_bagian(pg, teks, f"mv{i}", ((set(bagian) - {"__pembeda__"}) or {"__none__"}) if bagian else pilih_bagian)
+                    if nama == "kontrol" or (bagian and "__pembeda__" in bagian):
+                        bagian_pembeda(pg, teks, R)
                 except Exception as e:  # noqa: BLE001
                     hasil_mutan[nama] = {"gagal": ["PASANG: " + str(e)[:200]], "total": 0, "crash": True}
                     print(f"{'KONTROL RUSAK' if nama == 'kontrol' else 'MATI(pasang)'} {nama}", flush=True)
