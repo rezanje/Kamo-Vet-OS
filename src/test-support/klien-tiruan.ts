@@ -24,6 +24,7 @@ export function bikinKlienTiruan(tables: Record<string, Baris[]>, rpcs?: Record<
         select: (kolom: string) => { select = kolom; return q; },
         eq: (kolom: string, v: unknown) => { teks.push(`${kolom}=${String(v)}`); filters.push(b => nilai(b, kolom) === v); return q; },
         is: (kolom: string, v: unknown) => { teks.push(`${kolom} is ${String(v)}`); filters.push(b => (nilai(b, kolom) ?? null) === v); return q; },
+        not: (kolom: string, op: string, v: unknown) => { teks.push(`${kolom} not ${op} ${String(v)}`); filters.push(b => (op === "is" ? (nilai(b, kolom) ?? null) !== v : nilai(b, kolom) !== v)); return q; },
         gte: (kolom: string, v: string) => { teks.push(`${kolom}>=${v}`); filters.push(b => String(nilai(b, kolom)) >= v); return q; },
         lte: (kolom: string, v: string) => { teks.push(`${kolom}<=${v}`); filters.push(b => String(nilai(b, kolom)) <= v); return q; },
         in: (kolom: string, v: unknown[]) => { teks.push(`${kolom} in (${v.length})`); filters.push(b => v.includes(nilai(b, kolom))); return q; },

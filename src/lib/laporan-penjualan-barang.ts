@@ -1,4 +1,5 @@
-export type JenisBarisPenjualan = "Barang" | "Obat" | "Jasa" | "Racikan" | "Biaya Admin";
+/** "Paket" = baris kepala item Grup/paket di laporan Penjualan per Tenaga Penjual (isi paketnya tetap memakai jenisnya sendiri, bernilai nol). */
+export type JenisBarisPenjualan = "Barang" | "Obat" | "Jasa" | "Racikan" | "Biaya Admin" | "Paket";
 /** Every posted line of each clinic invoice, so a mixed invoice can be read whole and reconciled to its total. */
 export const SEMUA_JENIS_KLINIK = "Semua";
 const JENIS_KLINIK = [SEMUA_JENIS_KLINIK, "Obat", "Jasa", "Racikan", "Biaya Admin"];

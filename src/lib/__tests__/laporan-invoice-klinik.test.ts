@@ -113,7 +113,8 @@ describe("Penjualan per Tenaga Penjual (bagian Klinik): jalur baru == jalur lama
       expect(hasilBaru.rows.filter(r => r.kanal === "Klinik").length).toBeGreaterThan(10);
       expect(hasilBaru).toEqual(hasilLama);
       expect(sidik(hasilBaru)).toBe(sidik(hasilLama));
-      expect(query(b, [...tabelInvoice])).toHaveLength(0);
+      // Satu-satunya pembacaan tabel invoice di jalur baru: asal paket (kolom package_item_id tidak ada di fungsi baca-saja).
+      expect(query(b, [...tabelInvoice]).map(c => `${c.table}:${c.select}`)).toEqual(["invoice_items:id, invoice_id, package_item_id, package_qty"]);
       expect(b.catatanRpc.filter(p => p.nama === INVOICE_KLINIK_RPC)).toHaveLength(jml(dari, sampai));
     });
   }
