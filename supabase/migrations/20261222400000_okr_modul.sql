@@ -483,7 +483,7 @@ language sql immutable set search_path = '' as $$
     ('petshop_porsi_100rb', 'Porsi transaksi Petshop Rp100.000 ke atas', 'persen', 'level', 'PETSHOP', true, null,
      'Persen dokumen Petshop yang omzet bersihnya >= Rp100.000 dari seluruh dokumen Petshop dalam periode.', 1),
     ('petshop_ipt', 'Item per transaksi (IPT) Petshop', 'angka', 'level', 'PETSHOP', true, null,
-     'Jumlah unit barang (sale_items.qty) dibagi jumlah struk Kasir/Online (faktur Grosir tidak masuk; tidak punya baris kasir).', 1),
+     'Jumlah BARIS barang (sale_items, bukan jumlah unit) dibagi jumlah struk Kasir/Online; faktur Grosir tidak masuk (tidak punya baris kasir). Definisi ini yang mendekati angka sheet (1,54 - 1,72).', 1),
     ('petshop_data_konsumen_asli_persen', 'Struk Petshop dengan data konsumen asli', 'persen', 'level', 'PETSHOP', true, null,
      'Persen struk Kasir/Online yang terhubung ke kartu pelanggan dengan nama terisi dan nomor HP valid (08.../628..., 10-13 digit, bukan angka berulang); akun tampungan tidak dihitung asli.', 1),
     ('klinik_trx_periode', 'Transaksi Klinik (jumlah invoice)', 'transaksi', 'kumulatif', 'KLINIK', true, null,
@@ -499,7 +499,7 @@ language sql immutable set search_path = '' as $$
     ('klinik_kedatangan_per_hari', 'Kunjungan Klinik per hari (kedatangan)', 'angka', 'level', 'KLINIK', true, null,
      'Kedatangan klinik dibagi jumlah hari dalam periode berjalan.', 1),
     ('klinik_pasien_baru', 'Pasien baru Klinik (hewan baru)', 'ekor', 'kumulatif', 'KLINIK', true, null,
-     'Jumlah hewan (pasien) yang kunjungan PERTAMA-nya (semua riwayat kunjungan yang boleh dibaca, tidak diarsip) jatuh dalam periode; dengan filter cabang = cabang kunjungan pertama.', 1),
+     'Jumlah hewan (pasien) yang kunjungan PERTAMA-nya (semua riwayat kunjungan yang boleh dibaca, tidak diarsip) jatuh dalam periode; dengan filter cabang = cabang kunjungan pertama. PERINGATAN: riwayat kunjungan sebelum 1 Nov 2026 di VetOS hanya sebagian (sekitar 450 kunjungan/bulan), jadi angka Nov-Des 2026 melebihi kenyataan; layak dipakai setelah riwayat cukup.', 1),
     ('klinik_customer_baru', 'Customer baru Klinik (pemilik baru)', 'pelanggan', 'kumulatif', 'KLINIK', true, null,
      'Jumlah pemilik yang kunjungan klinik pertamanya jatuh dalam periode (tanpa pemilik dan akun tampungan tidak dihitung).', 1),
     ('database_customer_total', 'Total database customer dengan nama dan HP (kumulatif)', 'pelanggan', 'kumulatif', 'GROUP', false, null,
@@ -516,7 +516,7 @@ revoke all on function public.okr_metrik_ada(text) from public, anon, authentica
 
 -- Dokumen Petshop (definisi persis dok0 Dashboard): struk POS/Online selesai, faktur Grosir hidup. Omzet bersih = total - retur.
 create function public.okr_dok_petshop(p_dari date, p_sampai date, p_cabang uuid[])
-returns table (kanal text, dok_id uuid, customer_id uuid, branch_id uuid, tanggal date, omzet numeric, qty numeric)
+returns table (kanal text, dok_id uuid, customer_id uuid, branch_id uuid, tanggal date, omzet numeric, baris numeric)
 language plpgsql stable security definer set search_path = '' as $$
 declare v_boleh uuid[]; v_mulai timestamptz; v_akhir timestamptz;
 begin
@@ -529,7 +529,7 @@ begin
          (coalesce(s.total, 0) - coalesce(r.jumlah, 0))::numeric, coalesce(q.jumlah, 0)::numeric
   from public.sales s
   left join lateral (select sum(coalesce(x.total, 0)) as jumlah from public.sales_returns x where x.sale_id = s.id and x.voided_at is null) r on true
-  left join lateral (select sum(si.qty) as jumlah from public.sale_items si where si.sale_id = s.id) q on true
+  left join lateral (select count(*) as jumlah from public.sale_items si where si.sale_id = s.id) q on true
   where s.created_at >= v_mulai and s.created_at <= v_akhir
     and s.branch_id = any (v_boleh)
     and s.voided_at is null
@@ -601,7 +601,7 @@ begin
     select count(*), coalesce(sum(d.omzet), 0),
            count(*) filter (where d.omzet >= 100000),
            count(distinct d.customer_id) filter (where d.customer_id is not null and not (d.customer_id = any (v_tamp))),
-           coalesce(sum(d.qty) filter (where d.kanal <> 'Grosir'), 0),
+           coalesce(sum(d.baris) filter (where d.kanal <> 'Grosir'), 0),
            count(*) filter (where d.kanal <> 'Grosir'),
            count(*) filter (where d.kanal <> 'Grosir' and d.customer_id is not null and not (d.customer_id = any (v_tamp))
                               and nullif(btrim(coalesce(c.name, '')), '') is not null and public.okr_hp_valid(c.phone))

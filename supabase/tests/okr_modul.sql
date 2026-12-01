@@ -241,7 +241,7 @@ language sql as $$
   select (select count(*) from a), (select coalesce(sum(om), 0) from a),
          (select count(distinct customer_id) from a where customer_id is not null and customer_id <> '99516b73-4075-4a08-8a10-2c404fe71cac'),
          (select count(*) from a where om >= 100000), (select count(*) from s),
-         (select coalesce(sum(i.qty), 0) from public.sale_items i where i.sale_id in (select id from s)),
+         (select count(*) from public.sale_items i where i.sale_id in (select id from s)),
          (select count(*) from s join public.customers c on c.id = s.customer_id where s.customer_id <> '99516b73-4075-4a08-8a10-2c404fe71cac' and btrim(c.name) <> '' and regexp_replace(c.phone, '[^0-9]', '', 'g') ~ '^(62|0)8[0-9]{8,12}$' and substr(regexp_replace(c.phone, '[^0-9]', '', 'g'), 3) !~ '^(.)\1*$')
 $$;
 create function pg_temp.orc_klinik(p_dari date, p_sampai date, p_cab uuid[] default null) returns table (trx bigint, omzet numeric, pemilik bigint)
@@ -267,7 +267,7 @@ begin
   perform pg_temp.ok('petshop_customer_pemilik Sep = oracle (tampungan & tanpa pemilik tidak dihitung)', pg_temp.num(pg_temp.hitung('petshop_customer_pemilik', '2026-09-01', '2026-09-30')) = o.pemilik, o.pemilik::text);
   perform pg_temp.ok('pelanggan pemilik (<) struk: definisi per struk berbeda dari per pemilik', o.pemilik < o.trx and o.pemilik = 5);
   perform pg_temp.ok('petshop_porsi_100rb Sep = round(100*n100/trx,2)', pg_temp.num(pg_temp.hitung('petshop_porsi_100rb', '2026-09-01', '2026-09-30')) = round(o.n100 * 100.0 / o.trx, 2));
-  perform pg_temp.ok('petshop_ipt Sep = qty/struk Kasir (grosir tidak masuk)', pg_temp.num(pg_temp.hitung('petshop_ipt', '2026-09-01', '2026-09-30')) = round(o.qty / o.struk, 3));
+  perform pg_temp.ok('petshop_ipt Sep = baris/struk Kasir (grosir tidak masuk)', pg_temp.num(pg_temp.hitung('petshop_ipt', '2026-09-01', '2026-09-30')) = round(o.qty / o.struk, 3));
   perform pg_temp.ok('petshop_data_konsumen_asli_persen Sep = oracle', pg_temp.num(pg_temp.hitung('petshop_data_konsumen_asli_persen', '2026-09-01', '2026-09-30')) = round(o.asli * 100.0 / o.struk, 2), o.asli::text);
   -- hari berjalan / rentang
   perform pg_temp.ok('petshop_trx_per_hari rentang 1-10 Sep = oracle/10', pg_temp.num(pg_temp.hitung('petshop_trx_per_hari', '2026-09-01', '2026-09-10')) = round((select trx from pg_temp.orc_petshop('2026-09-01', '2026-09-10'))::numeric / 10, 2));
