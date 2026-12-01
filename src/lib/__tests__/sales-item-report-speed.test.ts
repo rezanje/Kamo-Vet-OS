@@ -55,7 +55,9 @@ function buatData() {
   }
   return { invoiceItems, medicalRecords, recipes, snapshots, itemsMaster, kategori };
 }
-const sidikJari = (hasil: unknown) => createHash("sha256").update(JSON.stringify(hasil)).digest("hex");
+// itemId (kunci "Ringkasan per item") adalah satu-satunya bidang baris yang ditambahkan sesudah sidik jari ini dibuat;
+// dibuang dari hash supaya sidik jari lama tetap membuktikan semua bidang lain identik dengan implementasi lama.
+const sidikJari = (hasil: unknown) => createHash("sha256").update(JSON.stringify(hasil, (kunci, nilai) => (kunci === "itemId" ? undefined : nilai))).digest("hex");
 const filters = { dari: "2026-11-01", sampai: "2026-11-17", kanal: "Klinik" as const, jenis: "Semua", q: "" };
 const jalankan = async (extra: Record<string, unknown> = {}) => {
   const data = buatData();
