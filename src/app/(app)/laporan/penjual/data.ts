@@ -14,6 +14,7 @@ import { tanggalWIB } from "@/lib/tanggal";
 import { hrefInvoiceKlinik } from "@/lib/tautan-dokumen";
 import type { ServicePerformersSnapshot } from "@/lib/service-performers";
 import type { BarisPenjual } from "@/lib/laporan-tenaga-penjual";
+import { bentukBarisPaket, type InfoPaketBaris, type ItemPaket } from "@/lib/laporan-paket-penjual";
 import { bacaAnakPerInduk } from "@/lib/laporan-baca-berkelompok";
 import { bacaStrukKasirCepat } from "@/lib/laporan-struk-kasir";
 import { bacaInvoiceKlinikCepat } from "@/lib/laporan-invoice-klinik";
@@ -123,6 +124,41 @@ async function bacaKodeBarang(supabase: any, itemIds: (string | null | undefined
     console.error("Kode barang laporan tenaga penjual gagal dibaca:", error);
   }
   return kode;
+}
+
+/**
+ * Asal paket per baris invoice klinik (invoice_items.package_item_id / package_qty). Dibaca terpisah dari jalur cepat karena
+ * fungsi baca-saja `laporan_invoice_klinik` tidak membawa kolom ini (tanpa migrasi). Hanya baris paket yang dibaca (indeks parsial,
+ * ratusan baris), disaring ke invoice laporan di memori. Gagal dibaca = laporan tampil seperti sebelumnya (tanpa baris kepala);
+ * total tidak terpengaruh.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function bacaAsalPaket(supabase: any, invoiceIds: ReadonlySet<string>): Promise<{ info: Map<string, InfoPaketBaris>; item: Map<string, ItemPaket> }> {
+  const info = new Map<string, InfoPaketBaris>();
+  const item = new Map<string, ItemPaket>();
+  if (invoiceIds.size === 0) return { info, item };
+  try {
+    const baris = await readReportRows<{ id: string; invoice_id: string; package_item_id: string | null; package_qty: number | string | null }>(async (awal, ujung) => {
+      const { data, error, count } = await supabase.from("invoice_items")
+        .select("id, invoice_id, package_item_id, package_qty", { count: "exact" })
+        .not("package_item_id", "is", null).order("id").range(awal, ujung);
+      return { data, error, count };
+    });
+    for (const b of baris) {
+      if (b.package_item_id && invoiceIds.has(b.invoice_id)) info.set(b.id, { paketId: b.package_item_id, paketQty: Number(b.package_qty) || 1 });
+    }
+    const ids = [...new Set([...info.values()].map((p) => p.paketId))];
+    const kelompok = await petaBerbatas(potong(ids), BATAS_BACA_LAPORAN, batch => readReportRows<{ id: string; name: string | null; code: string | null }>(async (awal, ujung) => {
+      const { data, error, count } = await supabase.from("items").select("id, name, code", { count: "exact" }).in("id", batch).order("id").range(awal, ujung);
+      return { data, error, count };
+    }));
+    for (const paket of kelompok.flat()) if (paket.name) item.set(paket.id, { nama: paket.name, kode: paket.code ?? "" });
+  } catch (error) {
+    console.error("Asal paket baris klinik laporan tenaga penjual gagal dibaca:", error);
+    info.clear();
+    item.clear();
+  }
+  return { info, item };
 }
 
 export type PilihanKaryawanPenjual = { id: string; nama: string; jabatan: string | null; branchName: string | null };
@@ -418,6 +454,15 @@ export async function ambilTenagaPenjual({ dari, sampai, cabangId = "" }: {
       qtyAsalKlinik.set(item.id, qty);
     }
 
+    // Item Grup/paket: satu baris kepala bernama item Grup membawa nilai jual; baris isinya tetap ada dengan nilai nol.
+    // Jumlah bruto/netto per orang dan per dokumen tidak berubah (kepala = jumlah isi). Lihat laporan-paket-penjual.ts.
+    const asalPaket = await bacaAsalPaket(supabase, new Set(barisPerInvoice.keys()));
+    const paket = bentukBarisPaket(
+      invoiceItems.map((item) => ({ sumberId: item.id, baris: barisKlinikPerId.get(item.id)! })),
+      asalPaket.info, asalPaket.item,
+    );
+    rows.push(...paket.kepala);
+
     // ── Petshop / kasir ───────────────────────────────────────────────────────
     const barisPerStruk = new Map<string, SaleItemRow[]>();
     for (const item of saleItems) {
@@ -585,6 +630,10 @@ export async function ambilTenagaPenjual({ dari, sampai, cabangId = "" }: {
         const qtyAsal = qtyAsalKlinik.get(item.invoice_item_id) ?? 0;
         if (!asal || qtyAsal <= 0) continue;
         const porsi = (Number(item.qty) || 0) / qtyAsal;
+        // Isi paket sudah dinolkan di laporan (nilainya ada di baris kepala): refund-nya membalik nilai di baris kepala,
+        // dan baris isi hanya membalik qty, supaya total per orang sama dengan sebelum ada baris kepala.
+        const dariPaket = paket.asal.get(item.invoice_item_id);
+        const nilaiNegatif = (nilai: number): number => (nilai === 0 ? 0 : -nilai);
         rows.push({
           ...asal,
           id: `refund-${item.id}`,
@@ -592,10 +641,23 @@ export async function ambilTenagaPenjual({ dari, sampai, cabangId = "" }: {
           tanggal: refund.tanggal,
           item: `Refund · ${asal.item}`,
           qty: -(Number(item.qty) || 0),
-          bruto: -asal.bruto * porsi,
-          netto: -asal.netto * porsi,
+          bruto: nilaiNegatif(asal.bruto * porsi),
+          netto: nilaiNegatif(asal.netto * porsi),
           retur: true,
         });
+        if (dariPaket) {
+          rows.push({
+            ...dariPaket.kepala,
+            id: `refund-paket-${item.id}`,
+            waktu: `${refund.tanggal}T00:00:00+07:00`,
+            tanggal: refund.tanggal,
+            item: `Refund · ${dariPaket.kepala.item}`,
+            qty: 0,
+            bruto: nilaiNegatif(dariPaket.bruto * porsi),
+            netto: nilaiNegatif(dariPaket.netto * porsi),
+            retur: true,
+          });
+        }
       }
     }
 
