@@ -381,6 +381,9 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Rawat Inap Anjing 10Kg +", daftar: "Rawat Inap Anjing 10kg+" },
   { sistem: "Promo Vaccine Tricat Bogor", daftar: "Promo Vaccine Tricat (bogor)" },
   { sistem: "Promo Oh Cat (Bogor)", daftar: "Promo OH (cat) Bogor" },
+  // Mba Anisa 1 Des 2026, batch keempat (semua cabang): "Vaksinasi DHPPI = Vaccine Eurican 4 (bogor)". Nama sistem persis
+  // "Vaksinasi DHPPI" (dijual Nov 2026); "Vaksinasi DHPPI+L4" dan "Vaksinasi Eurican 4" adalah item lain dan tidak ikut.
+  { sistem: "Vaksinasi DHPPI", daftar: "Vaccine Eurican 4 (bogor)" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
