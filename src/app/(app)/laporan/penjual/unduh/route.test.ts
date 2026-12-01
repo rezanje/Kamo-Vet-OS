@@ -98,3 +98,30 @@ it("A3: menolak pengguna tanpa akses laporan, tanpa membaca data", async () => {
   expect(response.status).toBe(403);
   expect(state.argumen).toEqual([]);
 });
+
+it("Tampilan rekap per item per cabang: lembar tambahan per cabang dengan subtotal dan total; tampilan lain tanpa lembar itu", async () => {
+  state.rows = [
+    baris({ id: "a", dokterId: "dokter", itemId: "zinc", item: "Zinc", kode: "Z1", qty: 2, netto: 200, dokumenId: "d1", cabangId: "cmgg", cabang: "CMGG" }),
+    baris({ id: "b", dokterId: "dokter", itemId: "alb", item: "Albendazole", qty: 3, netto: 300, dokumenId: "d2", cabangId: "ciawi", cabang: "Ciawi" }),
+    baris({ id: "c", dokterId: "dokter", itemId: "zinc", item: "Zinc", kode: "Z1", qty: 1, netto: 100, dokumenId: "d3", cabangId: "ciawi", cabang: "Ciawi" }),
+  ];
+  const url = "https://contoh.test/laporan/penjual/unduh?dari=2026-10-01&sampai=2026-10-31&karyawan=dokter";
+  const response = await GET(new Request(`${url}&tampilan=rekap-cabang`));
+  const { book, isi } = await bukaXlsx(response);
+  expect(book.worksheets.map((s) => s.name)).toEqual(["Filter", "Rekap per orang", "Rekap per item", "Rekap item per cabang", "Rincian baris", "Faktur grosir"]);
+  expect(isi("Rekap item per cabang")).toEqual([
+    ["Tenaga penjual", "Peran", "Cabang", "Kode", "Item", "Jenis", "Satuan", "Qty bersih", "Qty retur", "Transaksi", "Netto"],
+    ["Drh. Fiktif", "Dokter", "Ciawi", "", "Albendazole", "Obat", "", 3, 0, 1, 300],
+    ["Drh. Fiktif", "Dokter", "Ciawi", "Z1", "Zinc", "Obat", "", 1, 0, 1, 100],
+    ["Drh. Fiktif", "Dokter", "Ciawi", "", "Subtotal Ciawi", "", "", 4, 0, 2, 400],
+    ["Drh. Fiktif", "Dokter", "CMGG", "Z1", "Zinc", "Obat", "", 2, 0, 1, 200],
+    ["Drh. Fiktif", "Dokter", "CMGG", "", "Subtotal CMGG", "", "", 2, 0, 1, 200],
+    ["Drh. Fiktif", "Dokter", "Semua cabang", "", "Total Drh. Fiktif", "", "", 6, 0, 3, 600],
+  ]);
+  // Total cocok dengan rekap per orang.
+  expect(isi("Rekap per orang")[1].slice(0, 5)).toEqual(["Drh. Fiktif", "Dokter", 3, 3, 6]);
+
+  const csv = await (await GET(new Request(`${url}&tampilan=rekap-cabang&format=csv`))).text();
+  expect(csv).toContain("Rekap item per cabang");
+  expect(csv).toContain("Subtotal Ciawi");
+});

@@ -6,7 +6,7 @@ import { aturanEfektif, bacaAkses } from "@/lib/akses-akun";
 import { reportCsv } from "@/lib/csv-report";
 import { hariIniWIB } from "@/lib/tanggal";
 import { jenisLaporan } from "@/lib/laporan-penjualan-barang";
-import { KOLOM_ACCURATE, amankanSel, barisAccurate, barisTabelRingkasan } from "@/lib/laporan-kategori-penjualan";
+import { KOLOM_ACCURATE, amankanSel, barisAccurate, barisTabelRingkasan, pilihanRingkasan, ringkasItem, type RingkasanItem } from "@/lib/laporan-kategori-penjualan";
 import { KANAL_SEMUA, type Kanal } from "@/lib/laporan-transaksi";
 import { statusGalatLaporan } from "@/lib/laporan-galat";
 import { ambilPenjualanBarang, waktuWIB } from "../data";
@@ -24,6 +24,27 @@ function tambahRingkasanKategori(book: ExcelJS.Workbook, ringkasan: Parameters<t
   [24, 26, 10, 14, 18].forEach((lebar, index) => { sheet.getColumn(index + 1).width = lebar; });
   sheet.getColumn(4).numFmt = "#,##0.00";
   sheet.getColumn(5).numFmt = "#,##0.00";
+}
+
+const KOLOM_RINGKASAN_ITEM = ["Barang / layanan", "Kode", "Kategori", "Sub kategori", "Jenis", "Satuan", "Baris", "Kuantitas", "Total Harga"];
+const barisRingkasanItem = (ringkasan: RingkasanItem) => [
+  ...ringkasan.items.map(item => [item.nama, item.kode, item.kategori, item.subKategori, item.jenis, item.satuan, item.baris, item.qty, item.nilai]),
+  ["Jumlah semua item", "", "", "", "", "", ringkasan.totalBaris, ringkasan.totalQty, ringkasan.totalNilai],
+];
+
+/** Hanya dipakai bila pengguna memilih "Ringkasan per item"; lembar kategori tetap ada seperti biasa. */
+function tambahRingkasanItem(book: ExcelJS.Workbook, ringkasan: RingkasanItem) {
+  const sheet = book.addWorksheet("Ringkasan per item", { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.addRow(KOLOM_RINGKASAN_ITEM);
+  sheet.getRow(1).font = { bold: true };
+  const isi = barisRingkasanItem(ringkasan);
+  isi.forEach((baris, index) => {
+    const row = sheet.addRow(baris.map(amankanSel));
+    if (index === isi.length - 1) row.font = { bold: true };
+  });
+  [36, 14, 22, 24, 16, 12, 10, 14, 18].forEach((lebar, index) => { sheet.getColumn(index + 1).width = lebar; });
+  sheet.getColumn(8).numFmt = "#,##0.00";
+  sheet.getColumn(9).numFmt = "#,##0.00";
 }
 
 export async function GET(request: Request) {
@@ -50,9 +71,11 @@ export async function GET(request: Request) {
   const cabangId = (params.get("cabang_id") ?? "").slice(0, 80);
   const pelaksanaId = (params.get("pelaksana_id") ?? "").slice(0, 80);
   const kategori = (params.get("kategori") ?? "").trim().slice(0, 80);
+  const perItem = pilihanRingkasan(params.get("ringkasan")) === "item";
   const { rows, cabangOptions, pelaksanaOptions = [], pesanError, kodeError, nilaiTotal, qtyTotal, ringkasan } = await ambilPenjualanBarang({ dari, sampai, kanal, jenis, q, cabangId, pelaksanaId, ...(kategori ? { kategori } : {}) });
   if (pesanError) return NextResponse.json({ error: pesanError }, { status: statusGalatLaporan(kodeError) });
 
+  const ringkasanItem = perItem ? ringkasItem(rows) : null;
   const headers = {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
@@ -68,7 +91,7 @@ export async function GET(request: Request) {
     : kanal === "Klinik"
       ? "Neto invoice klinik dibagi ke tiap baris setelah diskon invoice, termasuk promo, voucher, poin, dan pembulatan. Pajak dan DP tidak masuk nilai baris. Racikan dicocokkan dengan resep pada kunjungan yang sama."
       : "Nilai setelah diskon item. Diskon tingkat nota, retur, dan pajak belum dibagi ke tiap baris; total dapat berbeda dari pembayaran.";
-  const metadata: (string | number)[][] = [["Rincian penjualan per barang"], ["Dari tanggal WIB", dari], ["Sampai tanggal WIB", sampai],
+  const metadata: (string | number)[][] = [["Rincian penjualan per barang"], ...(perItem ? [["Ringkasan", "Per item"]] : []), ["Dari tanggal WIB", dari], ["Sampai tanggal WIB", sampai],
     ["Sumber", kanal], ["Jenis", jenis], ["Kategori", kategori || "Semua"], ["Cabang", cabangId ? `${cabangOptions.find(branch => branch.id === cabangId)?.name ?? "Tidak tersedia"} · ${cabangId}` : "Semua cabang yang dapat diakses"],
     ["Pelaksana tersimpan", pelaksanaId ? `${pelaksanaOptions.find(person => person.id === pelaksanaId)?.nama ?? "Tidak tersedia"} · ${pelaksanaId}` : "Semua pelaksana"], ["Cari", q], ["Baris penjualan", rows.length], ["Jumlah terjual", qtyTotal],
     [kanal === "POS" ? "Neto barang sebelum retur dan fee (Rp)" : kanal === "Klinik" || kanal === "Grosir" ? "Neto baris sebelum pajak (Rp)" : "Nilai setelah diskon item (Rp)", nilaiTotal], ["Keterangan", context]];
@@ -88,6 +111,7 @@ export async function GET(request: Request) {
     });
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: KOLOM_ACCURATE.length } };
     tambahRingkasanKategori(book, ringkasan);
+    if (ringkasanItem) tambahRingkasanItem(book, ringkasanItem);
     book.addWorksheet("Filter").addRows(metadata.map(row => row.map(amankanSel)));
     const buffer = await book.xlsx.writeBuffer();
     return new NextResponse(new Uint8Array(buffer), { headers: { ...headers,
@@ -110,6 +134,7 @@ export async function GET(request: Request) {
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
     book.addWorksheet("Ringkasan dan filter").addRows(metadata.map(row => row.map(amankanSel)));
     tambahRingkasanKategori(book, ringkasan);
+    if (ringkasanItem) tambahRingkasanItem(book, ringkasanItem);
     const buffer = await book.xlsx.writeBuffer();
     return new NextResponse(new Uint8Array(buffer), { headers: { ...headers,
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -122,6 +147,7 @@ export async function GET(request: Request) {
       <style>body{font:11px Arial;color:#172033}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #ccd2dc;padding:5px;text-align:left}th{background:#f0f3f8}thead{display:table-header-group}tr{break-inside:avoid}@page{size:A3 landscape;margin:10mm}@media print{button{display:none}}</style></head><body>
       <button onclick="window.print()">Cetak / simpan PDF</button><h1>Rincian penjualan per barang</h1><p>Semua ${rows.length} baris sesuai filter</p>
       <table><tbody>${metadata.map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      ${ringkasanItem ? `<h2>Ringkasan per item</h2><table><thead><tr>${KOLOM_RINGKASAN_ITEM.map(column => `<th>${escape(column)}</th>`).join("")}</tr></thead><tbody>${barisRingkasanItem(ringkasanItem).map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : ""}
       <table><thead><tr>${columns.map(column => `<th>${escape(column)}</th>`).join("")}</tr></thead><tbody>${data.map(row => `<tr>${row.map(cell => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`;
     return new NextResponse(html, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'",
@@ -130,7 +156,8 @@ export async function GET(request: Request) {
   const ringkasanCsv = [["Kategori", "Sub kategori", "Baris", "Kuantitas", "Total Harga"],
     ...barisTabelRingkasan(ringkasan).map(baris => [baris.kategori, baris.tingkat === "sub" ? baris.subKategori : "", baris.baris, baris.qty, baris.nilai]),
     ["Jumlah semua kategori", "", ringkasan.totalBaris, ringkasan.totalQty, ringkasan.totalNilai]];
-  const csv = reportCsv(columns, [...data, [], ["Ringkasan dan filter"], ...metadata, [], ["Ringkasan per kategori"], ...ringkasanCsv]);
+  const csv = reportCsv(columns, [...data, [], ["Ringkasan dan filter"], ...metadata, [], ["Ringkasan per kategori"], ...ringkasanCsv,
+    ...(ringkasanItem ? [[], ["Ringkasan per item"], KOLOM_RINGKASAN_ITEM, ...barisRingkasanItem(ringkasanItem)] : [])]);
   return new NextResponse(csv, { headers: { ...headers,
     "Content-Type": "text/csv; charset=utf-8",
     "Content-Disposition": `attachment; filename="${filename}.csv"`,
