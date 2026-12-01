@@ -1,6 +1,6 @@
 // Dashboard Marketing tahap 1 (permintaan Andri, 1 Des 2026) — logika murni, dites di __tests__/marketing-dashboard.test.ts.
 //
-// Semua angka dijumlah di database (fungsi baca-saja marketing_dashboard_*, migrasi 20261222200000); di sini hanya pembaca bentuk hasil,
+// Semua angka dijumlah di database (fungsi baca-saja marketing_dashboard_*, migrasi 20261222350000); di sini hanya pembaca bentuk hasil,
 // parameter URL, persen yang aman dari bagi nol, dan tautan. Definisi pelanggan baru/lama/aktif sama dengan Ringkasan Dashboard,
 // Akuisisi, dan Retensi (lib/retensi.ts); lihat catatan migrasi untuk aturan atribusi "Hasil Follow Up".
 import { bacaPeriode, susunPeriode, type Periode, type RentangBerlabel } from "./ringkasan-transaksi";

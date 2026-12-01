@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uji migrasi 20261222200000 (public.marketing_dashboard_{pelanggan,promo,terlaris,hasil_followup}) di PostgreSQL sungguhan, data fiktif.
+"""Uji migrasi 20261222350000 (public.marketing_dashboard_{pelanggan,promo,terlaris,hasil_followup}) di PostgreSQL sungguhan, data fiktif.
 
 Babak:
   A. SKEMA PENUH - seluruh migrasi repo diputar dari nol, termasuk migrasi ini (dua kali: idempoten).
@@ -36,7 +36,7 @@ rk = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rk)
 
 MIGRATIONS = rk.MIGRATIONS
-MIGRASI = MIGRATIONS / "20261222200000_marketing_dashboard.sql"
+MIGRASI = MIGRATIONS / "20261222350000_marketing_dashboard.sql"
 PENGGUNA, CAB_A, CAB_B, CAB_X, CS, HEADER, WIB = rk.PENGGUNA, rk.CAB_A, rk.CAB_B, rk.CAB_X, rk.CS, rk.HEADER, rk.WIB
 uid, q, jl = rk.uid, rk.q, rk.jl
 
