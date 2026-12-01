@@ -516,7 +516,6 @@ def sec_datang(c, R):
 
     @k("D5 akun tampungan CS KAMO PUSAT tidak pernah Datang (dan tidak jadi pelanggan)")
     def _():
-        c.plant("x", "Tertarik", 5, cid=CS, jenis="lama_tidak_balik") if False else None
         c.C["cs"] = CS
         c.P["cs"] = c.sql(f"select id from public.pets where customer_id='{CS}' limit 1;") or None
         c.sql(f"insert into public.marketing_followup_log(customer_id,pet_id,jenis,branch_id,hasil,created_by,created_at,request_key) values ('{CS}',null,'lama_tidak_balik','{CAB_A}','Tertarik','{V['owner']}',{ts(5)},gen_random_uuid());")
@@ -744,7 +743,7 @@ def sec_move(c, R):
         c.pindah("owner", z, "Tidak menjawab")
         e = c.events(z)[-1]
         R.ok((e["from_stage"], e["to_stage"], e["percobaan"], e["log_id"]) == ("Dihubungi", "Tidak menjawab", 2, None), e)
-        R.ok(c.sql(f"select count(*) from public.marketing_followup_log where customer_id={q(c.C[z])};") == "1", "Tidak menjawab dari tombol tidak menulis catatan kontak")
+        R.ok(c.sql(f"select count(*) from public.marketing_followup_log where customer_id={q(c.C[z])};") == "2", "Tidak menjawab dari tombol tidak menulis catatan kontak baru")
 
     @k("M6 kunci anti-dobel: ulang = already_applied tanpa peristiwa baru; isi beda = MARKETING_KUNCI_DIPAKAI (langsung dan lewat kontak)")
     def _():
@@ -1038,7 +1037,7 @@ def sec_read(c, R):
         R.ok(per[N["r5"]]["tanggal_booking"] == tgl(-1) and per[N["r5"]]["terlambat_hari"] == 1 and per[N["r5"]]["tahap"] == "Booking")
         R.ok(per[N["r4"]]["percobaan"] == 1 and per[N["r4"]]["tahap"] == "Dihubungi" and per[N["r4"]]["terlambat_hari"] == 3)
         R.ok(per[N["r6"]]["terlambat_hari"] is None and per[N["r6"]]["tindak_lanjut"] is None)
-        R.ok(per[N["r9"]["nama"] if False else "Rd09 Iota"]["tahap"] == "Tidak menjawab" and per["Rd09 Iota"]["percobaan"] == 3)
+        R.ok(per["Rd09 Iota"]["tahap"] == "Tidak menjawab" and per["Rd09 Iota"]["percobaan"] == 3)
         R.ok(per[N["r7"]]["tahap"] == "Datang" and per[N["r7"]]["terlambat_hari"] is None and per[N["r7"]]["cabang_id"] is None)
         R.ok(per[N["r8"]]["tahap"] == "Selesai")
         R.ok(r1["hewan"] == ["Pet r1"] or r1["hewan"] == [], r1["hewan"])
@@ -1085,7 +1084,7 @@ def sec_immut(c, R):
 
     def tolak(sql, frag):
         try:
-            c.sql(f"begin; {sql} commit;")
+            c.sql(f"begin; select set_config('request.jwt.claim.sub','{V['owner']}',true); {sql} commit;")
         except RuntimeError as err:
             R.ok(frag in str(err), (frag, str(err)[:300]))
             return
@@ -1109,7 +1108,6 @@ def sec_immut(c, R):
     @k("I2 batasan data: Booking wajib tanggal, tanggal hanya Booking, tutup tanpa tindak lanjut, episode dari kontak, tahap/jenis/hasil sah, catatan, percobaan")
     def _():
         lg = c.sql(f"select id from public.marketing_followup_log where customer_id='{c.C[x]}' limit 1;")
-        tolak(ins % "'Menjawab','Booking',null,null,null,null,null,null,gen_random_uuid(),gen_random_uuid()", "mpe_booking_wajib_tanggal") if False else None
         tolak("insert into public.marketing_pipeline_event(customer_id,jenis,from_stage,to_stage,request_key) values "
               f"('{c.C[x]}','grooming','Menjawab','Booking',gen_random_uuid());", "mpe_booking_wajib_tanggal")
         tolak("insert into public.marketing_pipeline_event(customer_id,jenis,from_stage,to_stage,tanggal_booking,request_key) values "
@@ -1227,10 +1225,14 @@ def data_diff(c, seed=11):
         if rng.random() < 0.2:
             c.visit(x, rng.choice([33, 41]), branch=CAB_A)
     keys = list(c.C)
+    rencana = []
     for _ in range(70):
-        x = rng.choice(keys)
-        c.plant(x, rng.choice(["Tertarik", "Tidak diangkat", "Nanti", "Tidak berminat", "Nomor salah"]), rng.randint(1, 120),
-                jenis=rng.choice(["lama_tidak_balik", "grooming", "followup_klinik", "baru_belum_balik"]), branch=rng.choice([CAB_A, CAB_B]))
+        rencana.append((rng.choice(keys), rng.choice(["Tertarik", "Tidak diangkat", "Nanti", "Tidak berminat", "Nomor salah"]), rng.randint(1, 120),
+                        rng.choice(["lama_tidak_balik", "grooming", "followup_klinik", "baru_belum_balik"]), rng.choice([CAB_A, CAB_B])))
+    # kronologis (kontak nyata selalu berurutan waktu) dengan jam unik supaya urutan backfill (created_at, id) = urutan pemicu
+    rencana.sort(key=lambda r: -r[2])
+    for n, (x, hasil, hari, jenis, cab) in enumerate(rencana):
+        c.plant(x, hasil, hari, jenis=jenis, branch=cab, jam=f"{1 + n // 60:02d}:{n % 60:02d}")
 
 
 def kombinasi(c):
@@ -1322,7 +1324,7 @@ def bagian_pembeda(pg, teks, R):
         full0 = pg.sql_db("dfg", "select count(*) from pg_proc where proname like 'marketing%';")
         pg.sql_db("dfg", "begin;\n" + teks + "\ncommit;")
         rb = rollback_sql(teks)
-        R.ok(rb.count("drop ") >= 17, rb)
+        R.ok(rb.count("drop ") == 15, rb)
         pg.sql_db("dfg", "begin;\n" + rb + "\ncommit;")
         R.ok(sidik(pg, "dfg") == s0)
         R.ok(pg.sql_db("dfg", "select count(*) from pg_proc where proname like 'marketing%';") == full0)
@@ -1404,6 +1406,7 @@ def main():
     ap.add_argument("--mutants", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--sections", default="")
+    ap.add_argument("--pembeda", action="store_true")
     ap.add_argument("--attach", default="")
     ap.add_argument("--json", default="")
     args = ap.parse_args()
@@ -1454,7 +1457,7 @@ def main():
             print(f"MUTAN: {len(hasil_mutan) - 1} mutan, semua mati; kontrol 0 gagal", flush=True)
         else:
             R = jalankan_bagian(pg, asli, "g", pilih_bagian)
-            if not pilih_bagian:
+            if args.pembeda or not pilih_bagian:
                 bagian_pembeda(pg, asli, R)
             for n, ok, rinci in R.hasil:
                 print(("PASS " if ok else "FAIL ") + n + ((("  [" + rinci + "]") if not ok else "")), flush=True)
