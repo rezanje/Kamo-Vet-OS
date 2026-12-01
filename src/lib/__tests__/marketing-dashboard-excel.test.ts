@@ -42,6 +42,10 @@ describe("Excel: Hasil Follow Up", () => {
     expect(vals[14]).toBe(4); expect(vals[15]).toBeCloseTo(0.5);
     expect(vals[17]).toBe(1_000_000);
   });
+  it("memuat baris pembanding (lama tidak balik, tidak dihubungi) dengan angkanya", async () => {
+    const t = semuaTeks(await buka(await berkasHasil(h(), konteks())));
+    expect(t).toMatch(/Pembanding \(lama tidak balik, tidak dihubungi\)\n20 dari 200 kembali dalam 14 hari/);
+  });
   it("memuat tahap booking 'BELUM TERBACA' bila tabel booking kosong dan label korelasi", async () => {
     const t = semuaTeks(await buka(await berkasHasil(h(), konteks())));
     expect(t).toMatch(/BELUM TERBACA/);

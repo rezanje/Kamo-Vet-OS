@@ -171,7 +171,7 @@ describe("Hasil Follow Up: corong end-to-end", () => {
     expect(b).toMatch(/data-tahap="datang"[^]*?>4</); expect(b).toContain("50% dari 8 kontak matang");
     expect(b).toContain("2 kontak belum matang");
     expect(b).toContain("Rp 1.000.000"); expect(b).toContain("Rp 250.000 per pelanggan");
-    expect(b).toContain("data-pembanding"); expect(b).toMatch(/20 dari 200 kembali dalam 14 hari \(10,0%\)/);
+    expect(b).toContain('data-pembanding="true"'); expect(b).toMatch(/20 dari 200 kembali dalam 14 hari \(10,0%\)/);
   });
   it("pecahan jenis transaksi: vaksin, grooming, berobat, produk", () => {
     const b = blok(html(data()), "hasil");
@@ -219,6 +219,11 @@ describe("Hasil Follow Up: corong end-to-end", () => {
       klinik: { ...hasilMentah().klinik, total: m("total"), per_jenis: [m("Kontrol")], per_cabang: [m("c")] } });
     const b = blok(html(data({ lihatUang: false, hasil: { sekarang: bacaHasilFollowUp(k)!, sebelum: null } })), "hasil");
     expect(b).not.toContain("Rp"); expect(b).toContain("Rupiah hanya untuk peran yang melihat omzet");
+  });
+  it("data berisi omzet tetapi lihat_omzet=false (jaring pengaman): tidak ada rupiah di corong", () => {
+    const k = hasilMentah({ lihat_omzet: false });
+    const b = blok(html(data({ lihatUang: false, hasil: { sekarang: bacaHasilFollowUp(k)!, sebelum: null } })), "hasil");
+    expect(b).not.toContain("Rp");
   });
   it("tanpa akses Follow up pelanggan: blok tidak ada", () => {
     expect(html(data({ hasil: null, aksesFollowUp: false }))).not.toContain('data-blok="hasil"');

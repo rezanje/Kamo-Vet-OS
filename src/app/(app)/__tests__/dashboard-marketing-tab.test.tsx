@@ -76,7 +76,10 @@ describe("Dashboard → Marketing", () => {
     const h = await render({ rc: CAB, tidur: "180" });
     expect(h).toContain(`/crm/follow-up?tab=lama&amp;hari=180&amp;cabang=${CAB}`);
     expect(h).toContain(`/crm/follow-up?tab=grooming&amp;cabang=${CAB}`);
-    expect(sesi.rpc.filter((r) => r.nama === "marketing_followup_daftar")).toHaveLength(3);
+    const daftar = sesi.rpc.filter((r) => r.nama === "marketing_followup_daftar");
+    expect(daftar).toHaveLength(3);
+    expect(daftar.every((r) => r.args.p_cabang === CAB)).toBe(true);
+    expect(daftar.find((r) => r.args.p_tab === "lama")!.args.p_hari).toBe(180);
   });
   it("Admin Online: hanya KPI lama, tidak ada pembacaan fungsi marketing_dashboard_*", async () => {
     sesi.role = "ADMIN_ONLINE"; sesi.boleh = false;

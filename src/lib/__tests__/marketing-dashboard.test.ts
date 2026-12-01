@@ -65,6 +65,7 @@ describe("angka aman (tanpa NaN / Infinity / bagi nol)", () => {
   it("selisihPersen: null bila pembanding kosong/nol; turun negatif", () => {
     expect(selisihPersen(110, 100)).toBeCloseTo(10);
     expect(selisihPersen(50, 100)).toBeCloseTo(-50);
+    expect(selisihPersen(-50, -100)).toBeCloseTo(50);   // pembanding negatif: pembagi mutlak
     expect(selisihPersen(5, 0)).toBeNull();
     expect(selisihPersen(5, null)).toBeNull();
     expect(selisihPersen(null, 5)).toBeNull();
