@@ -401,6 +401,18 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Obat Racik Kapsul Antigiardia 1", daftar: "Obat Racik Kapsul Antibiotic 1" },
   { sistem: "Obat Racik Kapsul Antigiardia 2", daftar: "Obat Racik Kapsul Antibiotic 2" },
   { sistem: "Pemerikasan Mikroskopis", daftar: "Pemeriksaan Mikroskopis" },
+  // Mba Anisa 1 Des 2026, batch keenam (semua cabang). Kiri = nama persis di sistem (Nov 2026), kanan = nama persis di daftar:
+  //  - "Vaccine DHPPI+L4" -> "Vaccine Eurican 6 (bogor)"; "Promo Vaccine DHPPI+L4" -> "Promo Vaccine Eurican 6 (bogor)".
+  //  - "Vaccine Tetracat" -> "Vaccine F4 (bogor)": sesuai perintah, walau Tetracat dan F4 dua nama produk berbeda.
+  //  - "Vaccine F4" (nama polos di sistem; daftar hanya punya F4 (bandung)/(bogor)) -> "Vaccine F4 (bogor)".
+  //  - "Tindakan Lahiran Normal (Per 1 Anak)" -> "TIndakan Lahiran Normal ( per 1 anak)" (ejaan daftar persis: spasi dalam kurung).
+  //  - "Vaccine Rabies 10Ds DF" -> "Vaccine Rabies 10ds DF (bogor)".
+  { sistem: "Vaccine DHPPI+L4", daftar: "Vaccine Eurican 6 (bogor)" },
+  { sistem: "Promo Vaccine DHPPI+L4", daftar: "Promo Vaccine Eurican 6 (bogor)" },
+  { sistem: "Vaccine Tetracat", daftar: "Vaccine F4 (bogor)" },
+  { sistem: "Vaccine F4", daftar: "Vaccine F4 (bogor)" },
+  { sistem: "Tindakan Lahiran Normal (Per 1 Anak)", daftar: "TIndakan Lahiran Normal ( per 1 anak)" },
+  { sistem: "Vaccine Rabies 10Ds DF", daftar: "Vaccine Rabies 10ds DF (bogor)" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
