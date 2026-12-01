@@ -46,6 +46,7 @@ const PATH_ALIAS: Record<string, string> = {
   keuangan: "Daftar Laporan",
   kasir: "POS Petshop",
   me: "Dashboard Pribadi",
+  okr: "OKR",
 };
 
 export const MODULE_LABEL: Record<string, string> = {
@@ -277,6 +278,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Laporan Visit Rawat Inap", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/visit" },
     { label: "Member & Poin", icon: "ti-users", ...A, nw: true, href: "/laporan/member" },
     { label: "Nilai KPI Karyawan", icon: "ti-chart-dots", ...A, nw: true, href: "/laporan/kpi" },
+    // OKR (Andri, 1 Des 2026): pengganti Google Sheet OKR 2026. Hak (okr.lihat/okr.kelola) ditentukan database (lihat SELALU_BOLEH di akses.ts).
+    { label: "OKR", icon: "ti-target-arrow", ...A, nw: true, href: "/okr" },
     { label: "Laba Rugi", icon: "ti-chart-bar", ...G, href: "/keuangan/laba-rugi" },
     { label: "Neraca", icon: "ti-scale", ...G, href: "/keuangan/neraca" },
     { label: "Neraca Saldo", icon: "ti-list-check", ...G, href: "/keuangan/neraca-saldo" },
