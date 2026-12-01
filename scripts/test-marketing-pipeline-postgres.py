@@ -1371,6 +1371,9 @@ def nuevo(pg, nama, teks, dasar="tpl_base"):
     pg.sql(f"drop database if exists {nama} with (force);")
     pg.sql(f"create database {nama} template {dasar};")
     if teks:
+        # hosted: hak bawaan Supabase untuk tabel/fungsi baru; tanpa ini mutan 'revoke dihapus' setara di rantai telanjang
+        pg.sql_db(nama, "alter default privileges for role postgres in schema clinic_private grant all on functions to anon, authenticated, service_role;"
+                        "alter default privileges for role postgres in schema clinic_private grant all on tables to anon, authenticated, service_role;")
         pg.sql_db(nama, "begin;\n" + teks + "\ncommit;")
         pg.sql_db(nama, "select admin_online_private.fence_all(); select admin_online_private.guard_all();")
     pg.sql_db(nama, fixture_dasar())
@@ -1425,7 +1428,7 @@ ANCHORS = {
     "grosir_digantikan_ikut": ("and not exists (select 1 from public.sales_invoices g where g.replaces_invoice_id = f.id)", "", ["datang"]),
     "selesai_otomatis_mati": ("'selesai_otomatis', 14,", "'selesai_otomatis', 9999,", ["datang"]),
     "selesai_otomatis_13": ("'selesai_otomatis', 14,", "'selesai_otomatis', 13,", ["datang"]),
-    "selesai_manual_tak_dihitung": ("case when l2.to_stage = 'Selesai' then 'Selesai'", "case when false then 'Selesai'", ["datang"]),
+    "selesai_manual_tak_dihitung": (["case when l2.to_stage = 'Selesai' then 'Selesai'", "from l2 where l2.to_stage <> 'Selesai'"], ["case when false then 'Selesai'", "from l2 where true"], ["datang"]),
     # --- pindah tahap ---
     "selesai_dari_datang_dan_menjawab": ("when 'Datang'    then array['Selesai']", "when 'Datang'    then array['Selesai', 'Menjawab']", ["move"]),
     "selesai_dari_menjawab": ("when 'Menjawab'  then array['Menjawab', 'Booking', 'Tidak berminat', 'Nomor salah', 'Tidak menjawab']", "when 'Menjawab'  then array['Menjawab', 'Booking', 'Tidak berminat', 'Nomor salah', 'Tidak menjawab', 'Selesai']", ["move"]),
@@ -1503,8 +1506,11 @@ def main():
         elif args.mutants:
             varian = [("kontrol", asli, None)]
             for nama, (lama, baru, bagian) in ANCHORS.items():
-                assert asli.count(lama) == 1, f"jangkar mutan {nama} muncul {asli.count(lama)}x"
-                varian.append((nama, asli.replace(lama, baru), bagian))
+                teks_m = asli
+                for l1, b1 in (zip(lama, baru) if isinstance(lama, list) else [(lama, baru)]):
+                    assert asli.count(l1) == 1, f"jangkar mutan {nama} muncul {asli.count(l1)}x"
+                    teks_m = teks_m.replace(l1, b1)
+                varian.append((nama, teks_m, bagian))
             pilih = {x for x in args.only.split(",") if x}
             hasil_mutan = {}
             for i, (nama, teks, bagian) in enumerate(varian):

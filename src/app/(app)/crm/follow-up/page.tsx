@@ -11,7 +11,7 @@ import { catatDihubungiAksi, pindahTahapAksi } from "./actions";
 type SearchParams = Record<string, string | string[] | undefined>;
 const GALAT_UMUM = "Daftar belum dapat dimuat. Muat ulang sebentar lagi.";
 
-async function HalamanPipeline({ searchParams, akses }: { searchParams: SearchParams; akses: AksesMarketing }) {
+async function halamanPipeline(searchParams: SearchParams, akses: AksesMarketing) {
   const filter = bacaFilterPipeline(searchParams);
   const supabase = await createClient();
   try {
@@ -34,7 +34,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
     return <div className="p2ban" role="alert">Halaman ini berisi nomor HP pelanggan dan belum diizinkan untuk akun Anda. Minta Owner mencentang &quot;Follow up pelanggan&quot; di Akses Grup (CRM).</div>;
   }
   const tab = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
-  if (tab === TAB_PIPELINE) return <HalamanPipeline searchParams={sp} akses={akses} />;
+  if (tab === TAB_PIPELINE) return halamanPipeline(sp, akses);
   const filter = bacaFilter(sp);
   let data: HasilDaftar | null = null;
   let galat = "";
