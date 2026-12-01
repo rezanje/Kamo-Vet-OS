@@ -1,5 +1,7 @@
 import { catatanStrukMundur } from "@/lib/jual-tanggal-mundur";
 import { printBranchHeading } from "@/components/print-branch-heading";
+import { KopStruk } from "@/components/KopStruk";
+import { bacaIdentitasKop } from "@/lib/cabang-identitas-server";
 import { formatPosMoney } from "@/lib/pos-money";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -35,7 +37,7 @@ export default async function PosStrukPage({ params, searchParams }: {
   const checkoutKey = (await searchParams)?.draft_done;
   const supabase = await createClient();
 
-  const SALE_COLUMNS = "id, no_struk, cashier_name, subtotal, discount, diskon_kategori, total, merchant_fee_total, metode_bayar, bayar, kembali, payment_plan, payments_finalized_at, voided_at, sale_payments(method, amount, fee_percent, fee_amount), poin_earned, created_at, customers(name, customer_categories(nama, diskon_persen)), branches(name, code)";
+  const SALE_COLUMNS = "id, no_struk, cashier_name, branch_id, subtotal, discount, diskon_kategori, total, merchant_fee_total, metode_bayar, bayar, kembali, payment_plan, payments_finalized_at, voided_at, sale_payments(method, amount, fee_percent, fee_amount), poin_earned, created_at, customers(name, customer_categories(nama, diskon_persen)), branches(name, code)";
   // Kolom dipilih dari string yang dirakit: hasilnya sengaja tidak bertipe (dibaca persis seperti sebelumnya).
   const readSale = (columns: string) => supabase.from("sales").select(columns).eq("id", saleId).is("channel", null).maybeSingle() as unknown as Promise<SaleRead>;
   // Pilihan promo kasir (kolom promo_pick_mode/promo_selection): bila kolomnya belum ada di database struk tetap dicetak tanpa catatan, bukan 404.
@@ -54,6 +56,8 @@ export default async function PosStrukPage({ params, searchParams }: {
 
   const cust = one(sale.customers) as { name: string; customer_categories?: unknown } | null;
   const branch = one(sale.branches);
+  // Kop = alamat/telepon cabang PENERBIT struk (branch_id tersimpan pada penjualan), bukan cabang terpilih; gagal baca = nama cabang saja.
+  const identitas = await bacaIdentitasKop(supabase, sale.branch_id);
 
   // Diskon golongan dicetak sebagai baris sendiri supaya struk jujur: mana diskon
   // sistem (golongan) dan mana diskon yang diketik kasir.
@@ -75,9 +79,7 @@ export default async function PosStrukPage({ params, searchParams }: {
       </div>
 
       <div style={{ width: "74mm", margin: "0 auto", background: "#fff", padding: "10px 8px", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11, color: "#000", lineHeight: 1.5 }}>
-        <div style={{ textAlign: "center", marginBottom: 6 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, letterSpacing: ".05em" }}>{printBranchHeading(branch)}</div>
-        </div>
+        <KopStruk nama={printBranchHeading(branch)} alamat={identitas.alamat} telepon={identitas.telepon} />
         <Hr />
         <Row k="No" v={sale.no_struk ?? "-"} />
         <Row k="Tgl" v={tgl} />
