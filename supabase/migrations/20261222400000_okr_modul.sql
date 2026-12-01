@@ -856,7 +856,7 @@ begin
                                                     from public.okr_tugas t where t.kr_id = p_id), '[]'::jsonb) end,
     'snapshot', coalesce((select jsonb_agg(jsonb_build_object('tanggal', s.tanggal, 'nilai', s.nilai, 'otomatis', s.nilai_otomatis, 'sumber', s.sumber, 'start', s.start_saat_itu, 'target', s.target_saat_itu) order by s.tanggal)
                           from public.okr_snapshot s where (case when p_tipe = 'kr' then s.kr_id else s.objective_id end) = p_id), '[]'::jsonb),
-    'riwayat', coalesce((select jsonb_agg(to_jsonb(h) - 'actor_id' order by h.id desc)
+    'riwayat', coalesce((select jsonb_agg((to_jsonb(h) - 'actor_id') || jsonb_build_object('actor_nama', (select coalesce(nullif(btrim(p.full_name), ''), 'Pengguna') from public.profiles p where p.id = h.actor_id)) order by h.id desc)
                          from (select r.* from public.okr_riwayat r
                                 where (r.objek = (case when p_tipe = 'kr' then 'kr' else 'objective' end) and r.objek_id = p_id)
                                    or (p_tipe = 'kr' and r.objek = 'tugas' and r.objek_id in (select t.id from public.okr_tugas t where t.kr_id = p_id))
