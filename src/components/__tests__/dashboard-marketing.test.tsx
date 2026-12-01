@@ -209,6 +209,15 @@ describe("Hasil Follow Up: corong end-to-end", () => {
     expect(b).toMatch(/data-tahap="klinik-diingatkan"[^]*?>30</); expect(b).toContain("60%"); expect(b).toMatch(/data-tahap="klinik-datang"[^]*?>10</); expect(b).toContain("25%");
     expect(b).toContain("Rp 5.000.000");
   });
+  it("tabel klinik memakai judul kolom klinik (Dijadwalkan/Diingatkan/Datang), bukan kolom kontak marketing", () => {
+    const b = blok(html(data()), "hasil");
+    const i = b.indexOf('data-dimensi="Per jenis jadwal"');
+    const potong = b.slice(i, b.indexOf("</table>", i));
+    expect(potong).toContain("Dijadwalkan"); expect(potong).toContain("Diingatkan"); expect(potong).toContain("% datang");
+    expect(potong).not.toContain("Dihubungi"); expect(potong).not.toContain("Menjawab");
+    const j = b.indexOf('data-dimensi="Per jenis follow up"');
+    expect(b.slice(j, b.indexOf("</table>", j))).toContain("Dihubungi");
+  });
   it("klinik tanpa jadwal: pesan kosong", () => {
     const k = hasilMentah({ klinik: { ...hasilMentah().klinik, total: metrikMentah("total", { unik: 0 }), per_jenis: [], per_cabang: [], jadwal: 0 } });
     expect(blok(html(data({ hasil: { sekarang: bacaHasilFollowUp(k)!, sebelum: null } })), "hasil")).toContain("data-kosong-klinik");

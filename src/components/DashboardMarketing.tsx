@@ -156,7 +156,7 @@ function Angka({ label, nilai, sub, selisih, href, id }: { label: string; nilai:
   const isi = (
     <>
       <div style={{ fontSize: 10.5, color: "var(--tm)" }}>{label}</div>
-      <div style={{ display: "flex", gap: 5, alignItems: "baseline" }}><span style={{ fontSize: 18, fontWeight: 800 }}>{nilai}</span>{selisih}</div>
+      <div style={{ display: "flex", gap: 5, alignItems: "baseline" }}><span style={{ fontSize: nilai.length > 12 ? 15 : 18, fontWeight: 800 }}>{nilai}</span>{selisih}</div>
       {sub ? <div style={{ fontSize: 9.5, color: "var(--td)" }}>{sub}</div> : null}
     </>
   );

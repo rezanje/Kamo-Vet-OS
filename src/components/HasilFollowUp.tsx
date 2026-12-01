@@ -38,9 +38,9 @@ function JenisTransaksiBar({ m, uang }: { m: MetrikCorong; uang: boolean }) {
       {ada.map((j) => {
         const x = m.jenisTransaksi[j]!;
         return (
-          <div key={j} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 10.5 }}>
+          <div key={j} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", columnGap: 8, fontSize: 10.5 }}>
             <span>{LABEL_JENIS_TRANSAKSI[j]}</span>
-            <span style={{ fontWeight: 600 }}>{bilangan(x.pelanggan)} pelanggan{uang ? ` · ${rupiahOpsi(x.omzet)}` : ""}</span>
+            <span style={{ fontWeight: 600, marginLeft: "auto" }}>{bilangan(x.pelanggan)} pelanggan{uang ? ` · ${rupiahOpsi(x.omzet)}` : ""}</span>
           </div>
         );
       })}
@@ -48,22 +48,30 @@ function JenisTransaksiBar({ m, uang }: { m: MetrikCorong; uang: boolean }) {
   );
 }
 
-function TabelDimensi({ judul, baris, uang, kolomJenis }: { judul: string; baris: MetrikCorong[]; uang: boolean; kolomJenis?: boolean }) {
+function TabelDimensi({ judul, baris, uang, kolomJenis, klinik }: { judul: string; baris: MetrikCorong[]; uang: boolean; kolomJenis?: boolean; klinik?: boolean }) {
   if (baris.length === 0) return null;
   return (
     <div data-dimensi={judul} style={{ marginTop: 8 }}>
       <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 2 }}>{judul}</div>
       <div style={{ overflowX: "auto" }}>
         <table className="tbl" style={{ width: "100%", minWidth: uang ? 520 : 400 }}>
-          <thead><tr><th style={{ ...th, textAlign: "left" }}>{judul.replace(/^Per /, "")}</th><th style={th}>Dihubungi</th><th style={th}>Menjawab</th><th style={th}>Kembali</th><th style={th}>% kembali</th>{uang && <th style={th}>Omzet</th>}</tr></thead>
+          <thead>
+            <tr>
+              <th style={{ ...th, textAlign: "left" }}>{judul.replace(/^Per /, "")}</th>
+              <th style={th}>{klinik ? "Dijadwalkan" : "Dihubungi"}</th><th style={th}>{klinik ? "Diingatkan" : "Menjawab"}</th>
+              <th style={th}>{klinik ? "Datang" : "Kembali"}</th><th style={th}>{klinik ? "% datang" : "% kembali"}</th>{uang && <th style={th}>Omzet</th>}
+            </tr>
+          </thead>
           <tbody>{baris.map((b) => {
             const t = tahapCorong(b);
+            const k = tahapKlinik(b);
             return (
               <tr key={b.kunci}>
                 <td style={tdNama}>{kolomJenis ? (LABEL_JENIS_FOLLOWUP[b.kunci] ?? b.label) : b.label}</td>
-                <td style={td}>{bilangan(b.unik)}</td><td style={td}>{bilangan(b.menjawab)} ({persenTeks(t.persenMenjawab)})</td>
+                <td style={td}>{bilangan(b.unik)}</td>
+                <td style={td}>{klinik ? `${bilangan(b.diingatkan)} (${persenTeks(k.persenDiingatkan)})` : `${bilangan(b.menjawab)} (${persenTeks(t.persenMenjawab)})`}</td>
                 <td style={td}>{bilangan(b.kembali)}{b.belumMatang > 0 ? <span style={{ fontSize: 9, color: "var(--td)" }}> +{b.belumMatang} belum matang</span> : null}</td>
-                <td style={{ ...td, fontWeight: 700 }}>{persenTeks(t.persenKembali)}</td>{uang && <td style={td}>{rupiahOpsi(b.omzet)}</td>}
+                <td style={{ ...td, fontWeight: 700 }}>{persenTeks(klinik ? k.persenKembali : t.persenKembali)}</td>{uang && <td style={td}>{rupiahOpsi(b.omzet)}</td>}
               </tr>
             );
           })}</tbody>
@@ -99,7 +107,7 @@ function CorongKontak({ h, uang }: { h: HasilFollowUp; uang: boolean }) {
   const bookingTerbaca = h.bookingTabel > 0;
   return (
     <div data-corong="kontak">
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 7 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))", gap: 7 }}>
         <Tahap no={1} id="dihubungi" judul="Dihubungi" nilai={bilangan(k.unik)} sub={`pelanggan unik · ${bilangan(k.kontak)} kontak tercatat`}>
           <Batang r={k.unik > 0 ? 1 : 0} />
         </Tahap>
@@ -150,7 +158,7 @@ function CorongKlinik({ h, uang }: { h: HasilFollowUp; uang: boolean }) {
         <div data-kosong-klinik style={{ fontSize: 11, color: "var(--td)" }}>Tidak ada jadwal follow up klinik dengan tanggal di periode ini.</div>
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 7 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))", gap: 7 }}>
             <Tahap no={1} id="klinik-jadwal" judul="Dijadwalkan" nilai={bilangan(m.unik)} sub={`pelanggan · ${bilangan(h.klinik.jadwal)} jadwal (jadwal batal tidak dihitung)`}><Batang r={1} /></Tahap>
             <Tahap no={2} id="klinik-diingatkan" judul="Sudah diingatkan" nilai={bilangan(m.diingatkan)} sub={`${persenTeks(t.persenDiingatkan)} dijadwalkan · tombol WhatsApp ditekan staf (reminded_at); ${bilangan(m.selesaiManual)} ditandai Selesai manual`}><Batang r={t.persenDiingatkan} /></Tahap>
             <Tahap no={3} id="klinik-datang" judul="Datang kembali (±7 hari)" nilai={bilangan(m.kembali)}
@@ -163,8 +171,8 @@ function CorongKlinik({ h, uang }: { h: HasilFollowUp; uang: boolean }) {
             <b>Pembanding</b>: yang sudah diingatkan, {bilangan(m.kembaliDiingatkan)} dari {bilangan(m.matangDiingatkan)} datang ({persenTeks(t.persenKembaliDiingatkan, 1)}); yang belum diingatkan,{" "}
             {bilangan(m.kembaliBelumDiingatkan)} dari {bilangan(m.matangBelumDiingatkan)} ({persenTeks(t.persenKembaliBelumDiingatkan, 1)}). Korelasi, bukan sebab-akibat: staf memilih siapa yang diingatkan.
           </div>
-          <TabelDimensi judul="Per jenis jadwal" baris={h.klinik.perJenis} uang={uang} />
-          <TabelDimensi judul="Per cabang" baris={h.klinik.perCabang} uang={uang} />
+          <TabelDimensi judul="Per jenis jadwal" baris={h.klinik.perJenis} uang={uang} klinik />
+          <TabelDimensi judul="Per cabang" baris={h.klinik.perCabang} uang={uang} klinik />
         </>
       )}
     </div>
