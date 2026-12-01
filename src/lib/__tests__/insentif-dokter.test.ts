@@ -604,3 +604,25 @@ describe("alias khusus cabang (id cabang + nama sistem -> daftar)", () => {
     expect(i.aliasCabang.get("c")?.size).toBe(1);
   });
 });
+
+describe("alias global batch keempat: Vaksinasi DHPPI", () => {
+  const indeks = bangunIndeksItem();
+  const tujuan = INSENTIF_ITEM_NOMINAL.find((i) => i.item === "Vaccine Eurican 4 (bogor)")!;
+  it("Vaksinasi DHPPI -> Vaccine Eurican 4 (bogor) di semua cabang (alias umum, bukan alias cabang); tetangga tidak ikut", () => {
+    expect(INSENTIF_ALIAS_ITEM.find((a) => normalisasiItem(a.sistem) === "vaksinasi dhppi")?.daftar).toBe("Vaccine Eurican 4 (bogor)");
+    expect(tujuan).toMatchObject({ A: 20300, B: 30450 });
+    expect(indeks.aliasBermasalah).toEqual([]);
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([
+        baris({ id: "1", item: "Vaksinasi DHPPI", qty: 2, cabangId: "cmgg" }),
+        baris({ id: "2", item: "Vaksinasi DHPPI", dokterId: "rah", cabangId: "bogor" }),
+        baris({ id: "3", item: "Vaksinasi DHPPI+L4" }),
+        baris({ id: "4", item: "Vaksinasi Eurican 4" }),
+      ]),
+      karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+    });
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan])).toEqual([["INV-1", 30450, 60900, alasanAlias("Vaccine Eurican 4 (bogor)")]]);
+    expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif])).toEqual([[20300, 20300]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item).sort()).toEqual(["Vaksinasi DHPPI+L4", "Vaksinasi Eurican 4"]);
+  });
+});
