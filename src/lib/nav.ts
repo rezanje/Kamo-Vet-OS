@@ -262,6 +262,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Jadwal Anabul", icon: "ti-calendar-heart", ...A, nw: true, href: "/laporan/jadwal-anabul" },
     { label: "Rekap Absensi", icon: "ti-clock-check", ...A, nw: true, href: "/laporan/absensi" },
     { label: "Rekap Gaji", icon: "ti-moneybag", ...A, nw: true, href: "/laporan/gaji" },
+    // Insentif Dokter (permintaan Mba Anisa, Finance, 1 Des 2026): rincian per dokter, Excel + cetak/PDF. Hanya OWNER/FINANCE (dijaga halaman); path di bawah /laporan/gaji agar memakai sub-menu Rekap Gaji.
+    { label: "Insentif Dokter", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/gaji/insentif-dokter" },
     { label: "Rincian Penjualan", icon: "ti-list-details", ...A, nw: true, href: "/laporan/penjualan-rinci" },
     { label: "Rincian Penjualan per Barang", icon: "ti-package", ...A, nw: true, href: "/laporan/penjualan-barang" },
     { label: "Penjualan per Kasir", icon: "ti-cash-register", ...A, nw: true, href: "/laporan/penjualan-kasir" },

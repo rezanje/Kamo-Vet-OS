@@ -1,0 +1,391 @@
+// Laporan Insentif Dokter — logika murni (tanpa database), dites di __tests__/insentif-dokter.test.ts.
+//
+// Permintaan Mba Anisa (Finance Kamo): menu baru di Laporan untuk klasifikasi insentif dokter dari
+// Insentif_new.xlsx. Hanya RINCIAN (tidak ada rekap per dokter); satu baris total insentif di ujung blok
+// tiap dokter tetap ada karena dipakai penggajian.
+//
+// ATURAN
+//   - Kategori V, X, Y, Z : insentif = persen x OMSET dokter itu PER CABANG. Omset = jumlah netto baris penjualan
+//     yang diatribusikan ke dokter itu (peran "Dokter") di cabang tersebut — baris, atribusi, dan nilai netto yang
+//     sama dengan laporan Penjualan per Tenaga Penjual, jadi angkanya sama dengan laporan itu. Baris kepala item Grup
+//     membawa nilai paket dan baris isinya bernilai nol, jadi tidak ada hitung ganda. Retur/refund bernilai negatif
+//     dan mengurangi omset cabangnya.
+//   - Kategori A dan B    : insentif tetap per item = nominal (kolom A atau B daftar item) x qty untuk tiap baris
+//     bernilai yang diatribusikan ke dokter itu dan namanya ada di daftar. Baris isi paket (netto nol) tidak
+//     mendapat insentif; kepala paket cocok memakai nama Grupnya. Retur/refund (qty negatif) membalik insentif
+//     baris asalnya. Baris yang namanya tidak ada di daftar mendapat 0 dan ditampilkan di kelompok "Tidak ada insentif".
+//   - Dua kelompok baris per dokter (permintaan lanjutan Mba Anisa), supaya insentif yang terlewat mudah dicek:
+//       "Ada insentif"       : baris yang dihitung (A/B: ada di daftar; V/X/Y/Z: semua baris bernilai = basis omset cabang);
+//       "Tidak ada insentif" : baris yang tidak dihitung, masing-masing dengan alasannya (item tidak ada di daftar,
+//                              nilai netto 0 = isi paket/gratis, atau tercatat sebagai Penjual dokumen lama).
+//     Total insentif HANYA dari kelompok "Ada insentif".
+//   - Pembulatan: tiap baris insentif dibulatkan ke rupiah utuh (setengah ke atas); total = jumlah baris yang
+//     tampil, jadi layar, Excel, dan cetak selalu sama.
+
+import {
+  INSENTIF_DOKTER, INSENTIF_ITEM_NOMINAL,
+  type DokterInsentifConfig, type ItemNominalConfig, type KategoriInsentif,
+} from "./insentif-dokter-config";
+import type { AtribusiPenjual, BarisPenjual } from "./laporan-tenaga-penjual";
+import { PosDecimal } from "./pos-money";
+
+export type { KategoriInsentif };
+export const KATEGORI_PERSEN: readonly KategoriInsentif[] = ["V", "X", "Y", "Z"];
+export const KATEGORI_NOMINAL: readonly KategoriInsentif[] = ["A", "B"];
+
+// ── Normalisasi ───────────────────────────────────────────────────────────────
+
+/** Nama dokter: huruf kecil, titik/koma dibuang, spasi dirapatkan ("DRH. ANLISIA " == "drh anlisia"). */
+export const normalisasiNamaDokter = (nama: string): string =>
+  nama.toLocaleLowerCase("id-ID").replace(/[.,]/g, " ").replace(/\s+/g, " ").trim();
+
+/** Nama item: potong spasi tepi, tanpa beda huruf besar/kecil, spasi ganda dirapatkan. */
+export const normalisasiItem = (nama: string): string =>
+  nama.trim().toLocaleLowerCase("id-ID").replace(/\s+/g, " ");
+
+/** Kunci longgar hanya untuk mendeteksi nama yang MIRIP (tanda baca/spasi berbeda); tidak dipakai membayar. */
+export const kunciLonggar = (nama: string): string =>
+  nama.toLocaleLowerCase("id-ID").replace(/[^\p{L}\p{N}]+/gu, "");
+
+// ── Pencocokan dokter dengan karyawan ─────────────────────────────────────────
+
+export type KaryawanRingkas = { id: string; nama: string };
+
+export type HasilPencocokanDokter = {
+  /** employeeId → konfigurasi dokternya. */
+  perKaryawan: Map<string, DokterInsentifConfig>;
+  /** Dokter pada daftar yang tidak ketemu di data karyawan. */
+  tidakCocok: DokterInsentifConfig[];
+  /** Nama dokter yang cocok dengan lebih dari satu karyawan (semuanya ikut dihitung). */
+  ganda: { dokter: DokterInsentifConfig; karyawanIds: string[] }[];
+  /** Nama pada daftar yang sama setelah normalisasi (kesalahan berkas sumber). */
+  kembarDiDaftar: string[];
+};
+
+export function cocokkanDokter(
+  karyawan: readonly KaryawanRingkas[],
+  daftar: readonly DokterInsentifConfig[] = INSENTIF_DOKTER,
+): HasilPencocokanDokter {
+  const perNama = new Map<string, string[]>();
+  for (const k of karyawan) {
+    const kunci = normalisasiNamaDokter(k.nama);
+    perNama.set(kunci, [...(perNama.get(kunci) ?? []), k.id]);
+  }
+  const perKaryawan = new Map<string, DokterInsentifConfig>();
+  const tidakCocok: DokterInsentifConfig[] = [];
+  const ganda: HasilPencocokanDokter["ganda"] = [];
+  const terlihat = new Set<string>();
+  const kembarDiDaftar: string[] = [];
+  for (const dokter of daftar) {
+    const kunci = normalisasiNamaDokter(dokter.nama);
+    if (terlihat.has(kunci)) kembarDiDaftar.push(dokter.nama);
+    terlihat.add(kunci);
+    const ids = perNama.get(kunci) ?? [];
+    if (ids.length === 0) { tidakCocok.push(dokter); continue; }
+    if (ids.length > 1) ganda.push({ dokter, karyawanIds: ids });
+    for (const id of ids) perKaryawan.set(id, dokter);
+  }
+  return { perKaryawan, tidakCocok, ganda, kembarDiDaftar };
+}
+
+// ── Pencocokan item (kategori A dan B) ────────────────────────────────────────
+
+export type IndeksItem = {
+  tepat: Map<string, ItemNominalConfig>;
+  longgar: Map<string, ItemNominalConfig>;
+  /** Nama item pada daftar yang kembar setelah normalisasi. */
+  kembar: string[];
+};
+
+export function bangunIndeksItem(daftar: readonly ItemNominalConfig[] = INSENTIF_ITEM_NOMINAL): IndeksItem {
+  const tepat = new Map<string, ItemNominalConfig>();
+  const longgar = new Map<string, ItemNominalConfig>();
+  const kembar: string[] = [];
+  for (const item of daftar) {
+    const k = normalisasiItem(item.item);
+    if (tepat.has(k)) kembar.push(item.item); else tepat.set(k, item);
+    const l = kunciLonggar(item.item);
+    if (!longgar.has(l)) longgar.set(l, item);
+  }
+  return { tepat, longgar, kembar };
+}
+
+// ── Hasil ─────────────────────────────────────────────────────────────────────
+
+export type StatusBaris = "ada" | "tidak";
+export const LABEL_STATUS: Record<StatusBaris, string> = { ada: "Ada insentif", tidak: "Tidak ada insentif" };
+export type TampilInsentif = "semua" | "ada" | "tidak";
+export const TAMPIL_INSENTIF: readonly TampilInsentif[] = ["semua", "ada", "tidak"];
+export const LABEL_TAMPIL: Record<TampilInsentif, string> = { semua: "Semua", ada: "Ada insentif", tidak: "Tidak ada insentif" };
+export const ALASAN_BASIS_OMSET = "Masuk basis omset cabang";
+export const ALASAN_TIDAK_DI_DAFTAR = "Item tidak ada di daftar nominal insentif";
+export const ALASAN_NILAI_NOL = "Nilai netto Rp 0 (isi paket atau gratis); nilainya ada di baris kepala paket";
+export const ALASAN_PENJUAL_LAMA = "Tercatat sebagai Penjual (dokumen lama), bukan Dokter";
+export const ALASAN_NOMINAL = "Ada di daftar nominal insentif";
+
+export type BarisInsentif = {
+  id: string;
+  tanggal: string;
+  dokumen: string;
+  href: string;
+  cabangId: string | null;
+  cabang: string;
+  pelanggan: string;
+  pasien: string;
+  item: string;
+  qty: number;
+  /** Nilai netto baris (sama dengan laporan Penjualan per Tenaga Penjual). */
+  netto: number;
+  retur: boolean;
+  basis: "Nominal tetap per item" | "Omset cabang" | "—";
+  /** A/B: nominal per qty. V/X/Y/Z: persen (0..1). */
+  tarif: number | null;
+  /** null = tidak dihitung per baris (insentif V/X/Y/Z dihitung per cabang pada baris omset). */
+  insentif: number | null;
+  status: StatusBaris;
+  /** Alasan status (mengapa ada / tidak ada insentif). */
+  alasan: string;
+  /** Nama pada daftar yang mirip (tanda baca/spasi berbeda) — tidak dibayar sampai namanya disamakan. */
+  mirip?: string;
+};
+
+export type BarisOmsetCabang = {
+  cabangId: string | null;
+  cabang: string;
+  omset: number;
+  persen: number;
+  insentif: number;
+  jumlahBaris: number;
+  lines: BarisInsentif[];
+};
+
+export type BlokDokter = {
+  employeeId: string;
+  /** Nama pada data karyawan (dipakai di seluruh layar). */
+  nama: string;
+  /** Nama pada berkas sumber insentif. */
+  namaSumber: string;
+  kategori: KategoriInsentif;
+  persen: number;
+  /** A/B: baris yang namanya ada di daftar, terurut tanggal. Kosong untuk V/X/Y/Z. */
+  baris: BarisInsentif[];
+  /** Semua kategori: baris yang TIDAK mendapat insentif (tidak di daftar, nilai nol, penjual lama), terurut tanggal. */
+  tidakAda: BarisInsentif[];
+  /** V/X/Y/Z: per cabang A-Z, tiap cabang membawa baris transaksinya dan baris omset x persen. */
+  perCabang: BarisOmsetCabang[];
+  /** Total insentif dokter: hanya dari kelompok "Ada insentif" (A/B: jumlah baris; V/X/Y/Z: jumlah per cabang). */
+  total: number;
+};
+
+export type PeringatanInsentif = {
+  /** Dokter pada daftar yang tidak ada di data karyawan. */
+  dokterTidakCocok: DokterInsentifConfig[];
+  /** Dokter pada daftar yang cocok dengan lebih dari satu karyawan. */
+  dokterGanda: { nama: string; jumlah: number }[];
+  /** Karyawan dengan penjualan peran Dokter tetapi tidak punya kategori pada daftar. */
+  tanpaKategori: { employeeId: string; nama: string; baris: number; netto: number }[];
+  /** Item bernilai yang tidak ada di daftar nominal (kategori A/B), terbesar dulu, bila dijumlah lintas dokter. */
+  itemTidakDiDaftar: { item: string; qty: number; netto: number; baris: number; mirip?: string }[];
+  /** Baris retur/refund tanpa qty (refund paket klinik) milik dokter A/B: nominalnya tidak ikut dibalik. */
+  refundPaketTanpaQty: number;
+  namaItemKembarDiDaftar: string[];
+  namaDokterKembarDiDaftar: string[];
+};
+
+export type HasilInsentif = {
+  dokter: BlokDokter[];
+  /** Jumlah total insentif semua dokter pada saringan ini (satu baris penutup, bukan rekap per dokter). */
+  totalSemua: number;
+  peringatan: PeringatanInsentif;
+};
+
+export type MasukanInsentif = {
+  atribusi: readonly AtribusiPenjual[];
+  karyawan: readonly KaryawanRingkas[];
+  /** Saringan dokter (employeeId); kosong = semua dokter berkategori. */
+  dokterId?: string;
+  daftarDokter?: readonly DokterInsentifConfig[];
+  daftarItem?: readonly ItemNominalConfig[];
+};
+
+const bulat = (angka: number | string | InstanceType<typeof PosDecimal>): number => new PosDecimal(angka).toDecimalPlaces(0).toNumber();
+const urutTeks = (a: string, b: string): number => a.localeCompare(b, "id", { sensitivity: "base", numeric: true });
+const nama = (baris: BarisPenjual): string => baris.namaItem ?? baris.item.replace(/^(Retur|Refund) · /, "");
+
+function barisDasar(baris: BarisPenjual): Omit<BarisInsentif, "basis" | "tarif" | "insentif" | "status" | "alasan" | "mirip"> {
+  return {
+    id: baris.id, tanggal: baris.tanggal, dokumen: baris.dokumen, href: baris.href,
+    cabangId: baris.cabangId, cabang: baris.cabang, pelanggan: baris.pelanggan, pasien: baris.pasien,
+    item: baris.item, qty: baris.qty, netto: baris.netto, retur: baris.retur,
+  };
+}
+
+const urutBaris = (a: BarisInsentif, b: BarisInsentif): number =>
+  a.tanggal.localeCompare(b.tanggal) || a.dokumen.localeCompare(b.dokumen) || a.id.localeCompare(b.id);
+
+export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
+  const { atribusi, karyawan } = masukan;
+  const cocok = cocokkanDokter(karyawan, masukan.daftarDokter);
+  const indeks = bangunIndeksItem(masukan.daftarItem);
+  const namaKaryawan = new Map(karyawan.map((k) => [k.id, k.nama]));
+
+  const blok = new Map<string, BlokDokter>();
+  const blokUntuk = (employeeId: string): BlokDokter | null => {
+    const dokter = cocok.perKaryawan.get(employeeId);
+    if (!dokter) return null;
+    let b = blok.get(employeeId);
+    if (!b) {
+      b = {
+        employeeId, nama: namaKaryawan.get(employeeId) ?? dokter.nama, namaSumber: dokter.nama,
+        kategori: dokter.kategori, persen: dokter.persen, baris: [], tidakAda: [], perCabang: [], total: 0,
+      };
+      blok.set(employeeId, b);
+    }
+    return b;
+  };
+
+  const tanpaKategori = new Map<string, { employeeId: string; nama: string; baris: number; netto: number }>();
+  const itemTak = new Map<string, { item: string; qty: number; netto: number; baris: number; mirip?: string }>();
+  let refundPaketTanpaQty = 0;
+  const cabangPerDokter = new Map<string, Map<string, BarisOmsetCabang>>();
+
+  // Dokter yang dipilih di saringan tetap tampil (kosong) walau tidak punya baris.
+  if (masukan.dokterId) blokUntuk(masukan.dokterId);
+
+  for (const { baris, employeeId, peran } of atribusi) {
+    if (!employeeId) continue;
+    if (masukan.dokterId && employeeId !== masukan.dokterId) continue;
+    const dokter = cocok.perKaryawan.get(employeeId);
+    if (peran === "Penjual") {
+      const b = dokter ? blokUntuk(employeeId) : null;
+      if (b) b.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_PENJUAL_LAMA });
+      continue;
+    }
+    if (peran !== "Dokter") continue;
+    if (!dokter) {
+      // Dokter tanpa kategori: hanya dilaporkan bila ada penjualan bernilai.
+      if (baris.netto === 0) continue;
+      const lama = tanpaKategori.get(employeeId) ?? { employeeId, nama: namaKaryawan.get(employeeId) ?? `Karyawan terhapus (ID ${employeeId.slice(-8)})`, baris: 0, netto: 0 };
+      lama.baris += 1; lama.netto += baris.netto;
+      tanpaKategori.set(employeeId, lama);
+      continue;
+    }
+    const b = blokUntuk(employeeId)!;
+    if (baris.netto === 0) {
+      b.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_NILAI_NOL });
+      continue;
+    }
+
+    if (KATEGORI_PERSEN.includes(b.kategori)) {
+      const kunciCabang = baris.cabangId ?? `nama:${baris.cabang}`;
+      const peta = cabangPerDokter.get(employeeId) ?? new Map<string, BarisOmsetCabang>();
+      const c = peta.get(kunciCabang) ?? { cabangId: baris.cabangId, cabang: baris.cabang, omset: 0, persen: b.persen, insentif: 0, jumlahBaris: 0, lines: [] };
+      c.omset += baris.netto;
+      c.jumlahBaris += 1;
+      c.lines.push({ ...barisDasar(baris), basis: "Omset cabang", tarif: b.persen, insentif: null, status: "ada", alasan: ALASAN_BASIS_OMSET });
+      peta.set(kunciCabang, c);
+      cabangPerDokter.set(employeeId, peta);
+      continue;
+    }
+
+    // Kategori A / B: nominal tetap per item.
+    const kunciNama = normalisasiItem(nama(baris));
+    const item = indeks.tepat.get(kunciNama);
+    if (item) {
+      const nominal = b.kategori === "A" ? item.A : item.B;
+      if (baris.retur && baris.qty === 0) refundPaketTanpaQty += 1;
+      b.baris.push({
+        ...barisDasar(baris), basis: "Nominal tetap per item", tarif: nominal,
+        insentif: bulat(new PosDecimal(nominal).times(baris.qty)), status: "ada", alasan: ALASAN_NOMINAL,
+      });
+      continue;
+    }
+    const mirip = indeks.longgar.get(kunciLonggar(nama(baris)));
+    b.tidakAda.push({
+      ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak",
+      alasan: mirip ? `${ALASAN_TIDAK_DI_DAFTAR} (mirip: ${mirip.item}; samakan namanya agar dihitung)` : ALASAN_TIDAK_DI_DAFTAR,
+      ...(mirip ? { mirip: mirip.item } : {}),
+    });
+    const kunciTak = normalisasiItem(nama(baris));
+    const t = itemTak.get(kunciTak) ?? { item: nama(baris).trim(), qty: 0, netto: 0, baris: 0, ...(mirip ? { mirip: mirip.item } : {}) };
+    t.qty += baris.qty; t.netto += baris.netto; t.baris += 1;
+    itemTak.set(kunciTak, t);
+  }
+
+  for (const b of blok.values()) {
+    b.tidakAda.sort(urutBaris);
+    if (KATEGORI_PERSEN.includes(b.kategori)) {
+      b.perCabang = [...(cabangPerDokter.get(b.employeeId)?.values() ?? [])]
+        .map((c) => ({ ...c, insentif: bulat(new PosDecimal(c.omset).times(c.persen)), lines: [...c.lines].sort(urutBaris) }))
+        .sort((x, y) => urutTeks(x.cabang, y.cabang) || (x.cabangId ?? "").localeCompare(y.cabangId ?? ""));
+      b.total = b.perCabang.reduce((j, c) => j + c.insentif, 0);
+    } else {
+      b.baris.sort(urutBaris);
+      b.total = b.baris.reduce((j, r) => j + (r.insentif ?? 0), 0);
+    }
+  }
+
+  const dokter = [...blok.values()]
+    .filter((b) => b.baris.length + b.tidakAda.length + b.perCabang.length > 0 || !!masukan.dokterId)
+    .sort((a, b) => urutTeks(a.nama, b.nama) || a.employeeId.localeCompare(b.employeeId));
+
+  return {
+    dokter,
+    totalSemua: dokter.reduce((j, b) => j + b.total, 0),
+    peringatan: {
+      dokterTidakCocok: cocok.tidakCocok,
+      dokterGanda: cocok.ganda.map((g) => ({ nama: g.dokter.nama, jumlah: g.karyawanIds.length })),
+      tanpaKategori: [...tanpaKategori.values()].sort((a, b) => b.netto - a.netto),
+      itemTidakDiDaftar: [...itemTak.values()].sort((a, b) => b.netto - a.netto || urutTeks(a.item, b.item)),
+      refundPaketTanpaQty,
+      namaItemKembarDiDaftar: indeks.kembar,
+      namaDokterKembarDiDaftar: cocok.kembarDiDaftar,
+    },
+  };
+}
+
+export const labelPersen = (persen: number): string =>
+  `${new PosDecimal(persen).times(100).toDecimalPlaces(2).toNumber().toLocaleString("id-ID", { maximumFractionDigits: 2 })}%`;
+
+// ── Susunan datar untuk Excel (dan tes konsistensi layar = berkas) ─────────────
+
+export const KOLOM_EXCEL_INSENTIF = [
+  "Dokter", "Kategori", "Status insentif", "Alasan", "Tanggal", "Dokumen", "Cabang", "Pelanggan", "Pasien",
+  "Item", "Qty", "Nilai netto", "Nominal per item", "Persen", "Insentif",
+] as const;
+export const KOLOM_ANGKA_EXCEL_INSENTIF = ["Qty", "Nilai netto", "Nominal per item", "Persen", "Insentif"];
+
+type SelExcel = string | number;
+
+const barisExcel = (b: BlokDokter, r: BarisInsentif): SelExcel[] => [
+  b.nama, b.kategori, LABEL_STATUS[r.status], r.alasan, r.tanggal, r.dokumen, r.cabang, r.pelanggan, r.pasien,
+  r.item, r.qty, r.netto,
+  r.basis === "Nominal tetap per item" && r.tarif !== null ? r.tarif : "",
+  r.basis === "Omset cabang" && r.tarif !== null ? r.tarif : "",
+  r.insentif ?? "",
+];
+
+/** Satu sheet "Rincian insentif": kelompok Ada insentif lalu Tidak ada insentif per dokter, total dokter, dan total semua. */
+export function susunBarisExcelInsentif(hasil: HasilInsentif, tampil: TampilInsentif): SelExcel[][] {
+  const keluar: SelExcel[][] = [];
+  const kosong = (n: number): SelExcel[] => Array(n).fill("");
+  for (const b of hasil.dokter) {
+    if (tampil !== "tidak") {
+      for (const r of b.baris) keluar.push(barisExcel(b, r));
+      for (const c of b.perCabang) {
+        for (const r of c.lines) keluar.push(barisExcel(b, r));
+        keluar.push([
+          b.nama, b.kategori, LABEL_STATUS.ada, `Omset cabang x persen (${c.jumlahBaris} baris bernilai)`, "", "", c.cabang, "", "",
+          `OMSET CABANG ${c.cabang}`, "", c.omset, "", c.persen, c.insentif,
+        ]);
+      }
+    }
+    if (tampil !== "ada") for (const r of b.tidakAda) keluar.push(barisExcel(b, r));
+    keluar.push([
+      b.nama, b.kategori, "", "Jumlah dari kelompok Ada insentif saja", "", "", "", "", "",
+      `TOTAL INSENTIF ${b.nama}`, "", "", "", "", b.total,
+    ]);
+  }
+  keluar.push([...kosong(9), "TOTAL INSENTIF SEMUA DOKTER (kelompok Ada insentif)", "", "", "", "", hasil.totalSemua]);
+  return keluar;
+}
