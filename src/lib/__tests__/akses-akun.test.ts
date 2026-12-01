@@ -231,6 +231,7 @@ describe("konsistensi pemakai: pencarian menu dan katalog laporan ikut akses khu
   it("katalog laporan: tanpa modul laporan semua tautan laporan dibatasi", () => {
     const catalog = buildReportCatalog("STAFF", ef);
     expect(catalog.length).toBeGreaterThan(0);
-    expect(catalog.filter(r => r.href)).toEqual([]);
+    // /okr: hak ditentukan database (okr.lihat/okr.kelola) lewat SELALU_BOLEH, bukan modul laporan (halaman menolak akun tanpa hak).
+    expect(catalog.filter(r => r.href && r.href !== "/okr")).toEqual([]);
   });
 });

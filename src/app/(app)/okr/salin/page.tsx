@@ -1,3 +1,4 @@
+import { NumberInput } from "@/components/NumberInput";
 import { createClient } from "@/lib/supabase/server";
 import { coba, muatAkses, muatBulan } from "@/lib/okr-server";
 import { LABEL_UNIT, awalBulan, bulanBerjalan, formatNilai, geserBulan, namaBulan, type UnitOkr } from "@/lib/okr";
@@ -38,15 +39,15 @@ export default async function SalinPage({ searchParams }: { searchParams: Promis
             <section key={o.id} className={`card ${s.obj}`}>
               <label style={{ display: "flex", flexDirection: "row", gap: 6, alignItems: "center", fontWeight: 700 }}><input type="checkbox" name="obj" value={o.id} defaultChecked /> <span>{o.nama} <span className={s.meta}>({LABEL_UNIT[o.unit as UnitOkr] ?? o.unit})</span></span></label>
               <div className={s.grid} style={{ margin: "6px 0" }}>
-                <label>Awal<input name={`start_${o.id}`} className="fi" inputMode="decimal" defaultValue={o.start_value ?? ""} aria-label={`Awal ${o.nama}`} /></label>
-                <label>Target<input name={`target_${o.id}`} className="fi" inputMode="decimal" defaultValue={o.target_value ?? ""} aria-label={`Target ${o.nama}`} /></label>
+                <label>Awal<NumberInput name={`start_${o.id}`} className="fi" step="any"  defaultValue={o.start_value ?? ""} aria-label={`Awal ${o.nama}`} /></label>
+                <label>Target<NumberInput name={`target_${o.id}`} className="fi" step="any"  defaultValue={o.target_value ?? ""} aria-label={`Target ${o.nama}`} /></label>
               </div>
               {(o.krs ?? []).map((k) => (
                 <div key={k.id} style={{ borderTop: ".5px solid var(--bd)", padding: "6px 0" }}>
                   <label style={{ display: "flex", flexDirection: "row", gap: 6, alignItems: "center", fontSize: 12.5 }}><input type="checkbox" name={`kr_${o.id}`} value={k.id} defaultChecked /> {k.nama} <span className={s.meta}>(lalu: {formatNilai(k.start_value, k.satuan)} → {formatNilai(k.target_value, k.satuan)}; {k.tugas ? `${k.tugas.total - k.tugas.selesai} tugas belum selesai` : "tanpa tugas"})</span></label>
                   <div className={s.grid} style={{ marginTop: 4 }}>
-                    <label>Awal<input name={`start_${k.id}`} className="fi" inputMode="decimal" defaultValue={k.start_value ?? ""} aria-label={`Awal ${k.nama}`} /></label>
-                    <label>Target<input name={`target_${k.id}`} className="fi" inputMode="decimal" defaultValue={k.target_value ?? ""} aria-label={`Target ${k.nama}`} /></label>
+                    <label>Awal<NumberInput name={`start_${k.id}`} className="fi" step="any"  defaultValue={k.start_value ?? ""} aria-label={`Awal ${k.nama}`} /></label>
+                    <label>Target<NumberInput name={`target_${k.id}`} className="fi" step="any"  defaultValue={k.target_value ?? ""} aria-label={`Target ${k.nama}`} /></label>
                     <label style={{ display: "flex", flexDirection: "row", gap: 4, alignItems: "center" }}><input type="checkbox" name={`tugas_${k.id}`} value="1" defaultChecked /> salin tugas yang belum selesai</label>
                   </div>
                 </div>

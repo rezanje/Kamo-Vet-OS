@@ -1,3 +1,4 @@
+import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BackLink } from "@/components/BackLink";
@@ -122,8 +123,8 @@ export function FormItem({ tipe, item, bulan, unit, induk, katalog, cabang, pic,
         <label>Satuan<select name="satuan" className="fi" defaultValue={item?.satuan ?? "angka"}>{SATUAN_OKR.map((x) => <option key={x} value={x}>{LABEL_SATUAN[x]}</option>)}</select></label>
         <label>Arah<select name="arah" className="fi" defaultValue={item?.arah ?? "naik"}><option value="naik">Naik lebih baik</option><option value="turun">Turun lebih baik</option></select></label>
         <label>Jenis nilai<select name="jenis" className="fi" defaultValue={item?.jenis ?? "level"}><option value="level">Level (rata-rata, persen, nilai sesaat)</option><option value="kumulatif">Kumulatif (hitungan bulan berjalan)</option></select></label>
-        <label>Nilai awal<input name="start" className="fi" inputMode="decimal" defaultValue={item?.start_value ?? ""} required /></label>
-        <label>Target<input name="target" className="fi" inputMode="decimal" defaultValue={item?.target_value ?? ""} required /></label>
+        <label>Nilai awal<NumberInput name="start" className="fi" step="any"  defaultValue={item?.start_value ?? ""} required /></label>
+        <label>Target<NumberInput name="target" className="fi" step="any"  defaultValue={item?.target_value ?? ""} required /></label>
         <label>PIC (akun)<select name="pic" className="fi" defaultValue={item?.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>
         <label>PIC (teks bebas)<input name="pic_label" className="fi" defaultValue={item?.pic_label ?? ""} maxLength={100} /></label>
       </div>
@@ -137,7 +138,7 @@ export function FormItem({ tipe, item, bulan, unit, induk, katalog, cabang, pic,
               {katalog.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
             </select>
           </label>
-          <label>Ambang/parameter (bila metrik meminta)<input name="param" className="fi" inputMode="decimal" defaultValue={item?.metric_param ?? ""} /></label>
+          <label>Ambang/parameter (bila metrik meminta)<NumberInput name="param" className="fi" step="any"  defaultValue={item?.metric_param ?? ""} /></label>
           <label>Periode dari (kosong = awal bulan)<input name="dari" type="date" className="fi" defaultValue={item?.periode_dari ?? ""} /></label>
           <label>Periode sampai (kosong = akhir bulan/hari ini)<input name="sampai" type="date" className="fi" defaultValue={item?.periode_sampai ?? ""} /></label>
         </div>
@@ -181,7 +182,7 @@ export function FormNilaiManual({ item, kembali, kunci }: { item: ItemOkr; kemba
       <form action={simpanNilaiManual} className={s.saring}>
         <input type="hidden" name="request_key" value={kunci} /><input type="hidden" name="kembali" value={kembali} />
         <input type="hidden" name="tipe" value={item.tipe} /><input type="hidden" name="id" value={item.id} />
-        <label>Nilai<input name="nilai" className="fi" inputMode="decimal" required defaultValue={item.manual_value ?? ""} /></label>
+        <label>Nilai<NumberInput name="nilai" className="fi" step="any"  required defaultValue={item.manual_value ?? ""} /></label>
         <label style={{ flex: "1 1 220px" }}>Catatan{otomatis ? " (wajib saat menimpa nilai otomatis)" : " (opsional)"}<input name="catatan" className="fi" maxLength={500} required={otomatis} /></label>
         <SubmitButton className="btn-acc" icon="ti-device-floppy">Simpan nilai</SubmitButton>
       </form>
@@ -223,7 +224,7 @@ export function BarisTugas({ t, kelola, saya, pic, kembali, kunci }: { t: TugasO
             {kelola && <label>Tenggat<input name="deadline" type="date" className="fi" defaultValue={t.deadline ?? ""} /></label>}
             {kelola && <label>PIC (akun)<select name="pic" className="fi" defaultValue={t.pic_user_id ?? ""}><option value="">— tanpa akun —</option>{pic.map((p) => <option key={p.id} value={p.id}>{p.nama}</option>)}</select></label>}
             {kelola && <label>PIC (teks)<input name="pic_label" className="fi" defaultValue={t.pic_label ?? ""} maxLength={100} /></label>}
-            {kelola && <label>Nilai aktivitas<input name="nilai" className="fi" inputMode="decimal" defaultValue={t.nilai_aktivitas ?? ""} /></label>}
+            {kelola && <label>Nilai aktivitas<NumberInput name="nilai" className="fi" step="any"  defaultValue={t.nilai_aktivitas ?? ""} /></label>}
             <label style={{ gridColumn: "1 / -1" }}>Report<textarea name="report" className="fi" rows={2} defaultValue={t.report ?? ""} maxLength={4000} /></label>
           </div>
           <div><SubmitButton className="btn-acc" icon="ti-device-floppy">Simpan tugas</SubmitButton></div>
