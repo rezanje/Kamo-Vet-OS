@@ -21,10 +21,9 @@ export type PenjualanRingkasan = {
 
 type Mentah = Record<string, unknown>;
 
-/** Tanggal filter dari URL: hanya YYYY-MM-DD yang benar-benar ada di kalender; selain itu dianggap tidak diisi. */
+/** Tanggal filter dari URL: hanya YYYY-MM-DD yang benar-benar ada di kalender (dibaca ulang harus sama persis); selain itu dianggap tidak diisi. */
 export function bacaTanggalFilter(raw: string | string[] | null | undefined): string {
   const t = String(Array.isArray(raw) ? raw[0] : raw ?? "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return "";
   const d = new Date(`${t}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== t ? "" : t;
 }

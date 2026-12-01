@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { g
   // /penjualan memanggil satu fungsi database (penjualan_ringkasan); penyaringan struk belum selesai dibuktikan di uji PostgreSQL native + berkas emas.
   // Tiruan ini hanya meniru bentuk hasilnya dari fixture (struk selesai, dalam periode) supaya halaman diuji menampilkan hasil yang benar.
   rpc: async (name: string, args: { p_dari: string | null; p_sampai: string | null; p_hari_ini: string }) => {
-    if (name !== "penjualan_ringkasan") return { data: null, error: { message: `fungsi tak dikenal ${name}` } };
+    if (name !== "penjualan_ringkasan") return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name} in the schema cache` } };   // fungsi lain belum ada = pembaca lama (seperti sebelum ada rpc di tiruan ini)
     const selesai = fixture.sales.filter(s => !s.voided_at && (s.payment_plan == null || s.payments_finalized_at)
       && (!args.p_dari || String(s.created_at).slice(0, 10) >= args.p_dari) && (!args.p_sampai || String(s.created_at).slice(0, 10) <= args.p_sampai));
     const jumlah = (rows: Record<string, unknown>[]) => rows.reduce((a, s) => a + Number(s.total), 0);

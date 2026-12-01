@@ -8,6 +8,7 @@
 // Selisih yang disengaja (didokumentasikan di migrasi): seri omzet sama diurut nama (dulu urutan id acak) dan daftar "Riwayat penjualan dibatalkan"
 // dibatasi 50 terbaru (+ jumlah seluruhnya).
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,7 +29,7 @@ type Emas = { hari: string; kasus: { nama: string; mentah: Mentah; hasil: Record
 // PENJUALAN_EMAS_BERKAS (opsional, hanya lokal): berkas emas lain dengan bentuk sama, mis. baris hosted hasil unduhan halaman lama (hosted/emas-hosted-*.json).
 const berkas = process.env.PENJUALAN_EMAS_BERKAS;
 const emas: Emas = berkas ? JSON.parse(readFileSync(berkas).toString())
-  : JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/penjualan-ringkasan-emas.json.gz", import.meta.url))).toString());
+  : JSON.parse(gunzipSync(readFileSync(join(process.cwd(), "src/lib/__tests__/fixtures/penjualan-ringkasan-emas.json.gz"))).toString());
 
 type Halaman = (props: { searchParams: Promise<Record<string, string | undefined>> }) => Promise<React.ReactElement>;
 const html = async (Page: Halaman, params: Record<string, string | undefined>) => renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) }));
@@ -76,7 +77,7 @@ describe("halaman baru == halaman lama (berkas emas dari PostgreSQL)", () => {
       it(`${k.nama} ${kunci}`, async () => {
         vi.setSystemTime(new Date(`${hari}T05:00:00Z`));   // 12:00 WIB hari itu
         const params = { dari: dari ?? undefined, sampai: sampai ?? undefined };
-        holder.client = clientFixture({ tables: { sales: k.mentah.sales, sale_items: k.mentah.sale_items, invoices: k.mentah.invoices, invoice_items: k.mentah.invoice_items } }).client;
+        holder.client = clientFixture({ tables: { sales: k.mentah.sales, sale_items: k.mentah.sale_items, invoices: k.mentah.invoices.map((i) => ({ ...i, voided_at: null })), invoice_items: k.mentah.invoice_items } }).client;
         const lama = tampil(await html(PenjualanPageLama as unknown as Halaman, params));
 
         const rpc = vi.fn(async () => ({ data: k.hasil[kunci], error: null }));
@@ -111,8 +112,8 @@ describe("halaman baru == halaman lama (berkas emas dari PostgreSQL)", () => {
     const hasil = emas.kasus.flatMap((k) => Object.values(k.hasil));
     expect(hasil.length).toBeGreaterThanOrEqual(berkas ? 4 : 40);
     if (berkas) return;   // data hosted: bentuk saja
-    expect(hasil.some((h) => (h.batal_jumlah as number) > BATAS_BATAL)).toBe(true);
-    expect(hasil.some((h) => (h.pos as { trx: number }).trx === 0 && (h.klinik as { trx: number }).trx === 0)).toBe(true);
+    expect(hasil.some((h) => Number(h.batal_jumlah) > BATAS_BATAL)).toBe(true);
+    expect(hasil.some((h) => Number((h.pos as { trx: number }).trx) === 0 && Number((h.klinik as { trx: number }).trx) === 0)).toBe(true);
     expect(new Set(hasil.map((h) => JSON.stringify(h))).size).toBeGreaterThan(20);
     const cabang = hasil.flatMap((h) => (h.cabang as { kunci: string }[]).map((c) => c.kunci));
     expect(cabang).toContain("__unknown__");
@@ -138,6 +139,9 @@ describe("halaman baru: kontrak", () => {
     expect(bacaTanggalFilter("2026-02-28")).toBe("2026-02-28");
     expect(bacaTanggalFilter(["2026-03-01", "x"])).toBe("2026-03-01");
     expect(bacaTanggalFilter("2026-13-01")).toBe("");
+    expect(bacaTanggalFilter("+002026-03-01")).toBe("");
+    expect(bacaTanggalFilter("2026-3-1")).toBe("");
+    expect(bacaTanggalFilter(" 2026-03-01 ")).toBe("2026-03-01");
     expect(bacaTanggalFilter(undefined)).toBe("");
   });
 
@@ -163,6 +167,20 @@ describe("halaman baru: kontrak", () => {
     expect(() => bacaPenjualanRingkasan({ ...ok(), cabang: "x" })).toThrow(/cabang/);
     expect(() => bacaPenjualanRingkasan({ ...ok(), pos: { trx: "abc", omzet: 1 } })).toThrow(/pos\.trx/);
     expect(bacaPenjualanRingkasan({ ...ok(), pos: { trx: "3", omzet: "1500.50" } }).pos).toEqual({ trx: 3, omzet: 1500.5 });
+  });
+
+  it("satu pembatalan saja tetap tampil (tanpa catatan batas)", async () => {
+    holder.client = { rpc: async () => ({ data: { ...ok(), batal_jumlah: 1, batal: [{ id: "s1", no_struk: "POS-1", void_reason: "salah input" }] }, error: null }) };
+    const markup = await html(PenjualanPage as unknown as Halaman, {});
+    expect(markup).toContain("Riwayat penjualan dibatalkan");
+    expect(markup).toContain('href="/penjualan/s1"');
+    expect(markup).toContain("salah input");
+    expect(markup).not.toContain("Menampilkan");
+  });
+
+  it("tanpa pembatalan: tidak ada daftar batal", async () => {
+    holder.client = { rpc: async () => ({ data: { ...ok(), batal_jumlah: 0, batal: [] }, error: null }) };
+    expect(await html(PenjualanPage as unknown as Halaman, {})).not.toContain("Riwayat penjualan dibatalkan");
   });
 
   it("filter periode: tautan Reset dan teks periode tampil", async () => {
