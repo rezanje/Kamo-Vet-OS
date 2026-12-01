@@ -263,14 +263,15 @@ begin
     if v_bulan is distinct from new.bulan then raise exception 'OKR_BULAN: bulan Key Result harus sama dengan bulan Objective-nya.' using errcode = '22023'; end if;
   end if;
   if tg_op = 'UPDATE' then
-    if tg_table_name <> 'okr_tugas' and (new.bulan is distinct from old.bulan) then
-      raise exception 'OKR_BULAN: bulan tidak dapat dipindah; salin ke bulan baru.' using errcode = '22023'; end if;
-    if tg_table_name = 'okr_objective' and new.unit is distinct from old.unit then
-      raise exception 'OKR_UNIT: unit Objective tidak dapat diubah.' using errcode = '22023'; end if;
-    if tg_table_name = 'okr_key_result' and new.objective_id is distinct from old.objective_id then
-      raise exception 'OKR_INDUK: Key Result tidak dapat dipindah ke Objective lain.' using errcode = '22023'; end if;
-    if tg_table_name = 'okr_tugas' and new.kr_id is distinct from old.kr_id then
-      raise exception 'OKR_INDUK: tugas tidak dapat dipindah ke Key Result lain.' using errcode = '22023'; end if;
+    if tg_table_name = 'okr_objective' then
+      if new.bulan is distinct from old.bulan then raise exception 'OKR_BULAN: bulan tidak dapat dipindah; salin ke bulan baru.' using errcode = '22023'; end if;
+      if new.unit is distinct from old.unit then raise exception 'OKR_UNIT: unit Objective tidak dapat diubah.' using errcode = '22023'; end if;
+    elsif tg_table_name = 'okr_key_result' then
+      if new.bulan is distinct from old.bulan then raise exception 'OKR_BULAN: bulan tidak dapat dipindah; salin ke bulan baru.' using errcode = '22023'; end if;
+      if new.objective_id is distinct from old.objective_id then raise exception 'OKR_INDUK: Key Result tidak dapat dipindah ke Objective lain.' using errcode = '22023'; end if;
+    else
+      if new.kr_id is distinct from old.kr_id then raise exception 'OKR_INDUK: tugas tidak dapat dipindah ke Key Result lain.' using errcode = '22023'; end if;
+    end if;
     if new.source is distinct from old.source or new.source_id is distinct from old.source_id or new.created_by is distinct from old.created_by
        or new.created_at is distinct from old.created_at or new.request_key is distinct from old.request_key then
       raise exception 'OKR_JEJAK: asal data (sumber, pembuat, kunci permintaan) tidak dapat diubah.' using errcode = '42501';
