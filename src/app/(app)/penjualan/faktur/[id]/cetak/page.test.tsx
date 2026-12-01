@@ -113,6 +113,11 @@ describe("kop faktur penjualan (cabang penerbit faktur)", () => {
     expect(kopTeks(html)).toContain("Jl. A");
   });
 
+  it("pembacaan faktur meminta kolom branch_id (kunci cabang penerbit)", async () => {
+    await render();
+    expect(state.selected.some((c) => c.startsWith("sales_invoices:") && /(^|[:,])branch_id(,|$)/.test(c))).toBe(true);
+  });
+
   it("faktur tanpa branch_id: tidak membaca identitas cabang apa pun, faktur tetap tercetak", async () => {
     state.invoice = { ...state.invoice!, branch_id: null };
     state.identitas = { alamat: "Jl. Tidak Boleh", telepon: "0000", logo_path: null };

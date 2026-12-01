@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   invoice: null as Record<string, unknown> | null,
   identitas: null as Record<string, unknown> | null,
   branchEq: [] as string[],
+  selected: [] as string[],
 }));
 
 vi.mock("@/components/ActivityHistoryLink", () => ({ ActivityHistoryLink: () => null }));
@@ -24,7 +25,7 @@ vi.mock("@/lib/supabase/server", () => ({
       const rows = () => table === "sales_invoices" ? [state.invoice]
         : table === "sales_invoice_items" ? [{ id: "a", nama: "Pasir Lala", qty: 2, harga: 25_000, diskon: 0, satuan: "PCS", hpp: 10_000, order_item_id: null }] : [];
       const q: Record<string, unknown> = {
-        select: () => q,
+        select: (cols: string) => { state.selected.push(`${table}:${cols}`); return q; },
         eq: (c: string, v: unknown) => { if (table === "branches") state.branchEq.push(`${c}=${String(v)}`); return q; },
         in: () => q, order: () => q,
         range: async () => ({ data: rows(), error: null, count: rows().length }),
@@ -39,7 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import Page from "./page";
 
 beforeEach(() => {
-  state.branchEq = [];
+  state.branchEq = []; state.selected = [];
   state.identitas = { alamat: "Jl. Raya Tajur 88, Bogor", telepon: "0251-8340123", logo_path: `cabang-logo/${BR_DC}/1700000000000-ab12cd34.png` };
   state.invoice = {
     id: ID, no_faktur: "FJ.2026.11.00002", order_id: null, branch_id: BR_DC, tanggal: "2026-11-06", jatuh_tempo: "2026-11-20",
@@ -64,6 +65,10 @@ describe("detail faktur penjualan: kop cabang penerbit faktur", () => {
   it("identitas dibaca dari branch_id faktur", async () => {
     await render();
     expect(state.branchEq).toEqual([`id=${BR_DC}`]);
+  });
+  it("pembacaan faktur meminta kolom branch_id", async () => {
+    await render();
+    expect(state.selected.some((c) => c.startsWith("sales_invoices:") && /(^|[:,])branch_id(,|$)/.test(c))).toBe(true);
   });
   it("cabang tanpa identitas: nama cabang + logo bawaan, tanpa baris kontak; halaman tetap memuat angka faktur", async () => {
     state.identitas = { alamat: null, telepon: null, logo_path: null };
