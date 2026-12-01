@@ -655,7 +655,7 @@ begin
     select distinct on (u.src, u.customer_id) u.src, u.customer_id, d.dok_id, d.kanal, d.bagian, d.tgl, d.ts, d.omzet
     from u
     join dk d on d.pemilik = u.customer_id and d.ts > u.ts_min and d.tgl >= u.win_dari and d.tgl <= u.win_sampai
-             and d.visit_id is distinct from u.visit_ex
+             and (u.visit_ex is null or d.visit_id is distinct from u.visit_ex)
     order by u.src, u.customer_id, d.ts, d.dok_id
   ), jd as materialized (
     select * from clinic_private.marketing_jenis_dok((select array_agg(distinct r.dok_id) from ret r))
