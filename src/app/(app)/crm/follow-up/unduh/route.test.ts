@@ -86,6 +86,14 @@ describe("unduh Excel follow up", () => {
       expect(semua).not.toMatch(/0812|6281234567890/); expect(semua).toContain("TIDAK memuat nomor HP");
       expect(semua).toContain("Jumlah Menjawab");
     });
+    it("lembar Keterangan: nilai dari database yang diawali rumus ikut diberi petik", async () => {
+      mock.papan.mockResolvedValue({ hari_ini: "=HYPERLINK(\"x\")", jendela: 30, total: 0, tahap, terlambat: 0, hari_ini_n: 0, ditampilkan: 0, cabang: [], staf: [], baris: [] });
+      const res = await GET(new Request("http://x/crm/follow-up/unduh?tab=pipeline"));
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
+      const sel = book.getWorksheet("Keterangan")!.getRow(2).getCell(2).value;
+      expect(String(sel)).toBe("'=HYPERLINK(\"x\")");
+    });
     it("galat database = 500 dengan pesan aman", async () => {
       mock.papan.mockRejectedValue(new Error("stack rahasia"));
       const res = await GET(new Request("http://x/crm/follow-up/unduh?tab=pipeline"));
