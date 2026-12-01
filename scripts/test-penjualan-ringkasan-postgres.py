@@ -70,6 +70,8 @@ KASUS = [
     ("2026-01-01", "2026-12-31", HARI),
     ("2026-02-01", "2026-02-28", HARI),
     ("2026-02-01", "2026-02-28", "2026-02-08"),    # hari ini = tepat sesudah batas WIB 07 Feb
+    ("2026-03-01", "2026-03-10", "2026-03-20"),    # hari ini jauh sesudah akhir periode: struk/invoice tepat 00:00 WIB 11 Mar TIDAK ikut periode
+    ("2026-03-05", "2026-03-12", "2026-03-20"),    # tepat 00:00 WIB 05 Mar ikut (batas awal inklusif)
     ("2026-01-01", "2026-04-30", "2026-02-01"),    # awal bulan
     (None, None, "2026-01-31"),                    # hari terakhir bulan
 ]
@@ -160,6 +162,10 @@ def kasus_tangan(pg):
     pg.sql("set session_replication_role = replica;")
     struk(1, 9_000_000, "2026-03-10 10:00:00+07", [("Seri Alfa", 3, 1_000_000), ("Seri Bravo", 1, 3_000_000), ("Merk Sama", 1, 500_000), ("merk sama", 1, 400_000), ("Merk Sama ", 1, 300_000)])
     invoice(1, 4_000_000, "2026-03-10 11:00:00+07", [("Merk Sama", 2, 500_000), ("Seri Charlie", 1, 3_000_000)])
+    struk(2, 700, "2026-03-11 00:00:00+07", [("Batas Hari", 1, 700)])        # tepat awal 11 Mar WIB: di luar periode yang berakhir 10 Mar
+    struk(3, 800, "2026-03-05 00:00:00+07", [("Batas Hari", 1, 800)])        # tepat awal 05 Mar WIB: ikut periode yang mulai 05 Mar
+    invoice(2, 600, "2026-03-11 00:00:00+07", [("Batas Hari", 1, 600)])
+    invoice(3, 500, "2026-03-05 00:00:00+07", [("Batas Hari", 1, 500)])
     pg.sql("set session_replication_role = origin;")
 
 
