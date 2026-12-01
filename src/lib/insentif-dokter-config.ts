@@ -13,6 +13,8 @@
 //   1. TABEL ALIAS (INSENTIF_ALIAS_ITEM, di bawah): nama item di SISTEM (yang tercetak di invoice) -> nama item pada
 //      DAFTAR insentif di atas. Pencocokan: alias dulu, lalu nama persis (setelah normalisasi). Nama yang sudah
 //      beralias tidak lagi ditandai "mirip" dan tidak muncul di daftar item yang belum ada di daftar.
+//   1b. TABEL ALIAS PER CABANG (INSENTIF_ALIAS_ITEM_CABANG, paling bawah): sama seperti alias, tetapi hanya untuk dokumen
+//      satu cabang (id cabang + nama sistem). Urutan pencocokan: alias cabang -> alias umum -> nama persis.
 //   2. Nominal tetap tambahan: cukup tambah baris di INSENTIF_ITEM_NOMINAL (lihat blok "Grooming" di ujung daftar).
 //
 // CARA MEMPERBARUI: ubah kategori/persen dokter atau nominal item di berkas ini (satu baris per dokter / item),
@@ -26,6 +28,11 @@ export type DokterInsentifConfig = { nama: string; kategori: KategoriInsentif; p
 export type ItemNominalConfig = { item: string; A: number; B: number };
 /** `sistem` = nama item di sistem/invoice; `daftar` = nama item pada INSENTIF_ITEM_NOMINAL (harus ada di sana). */
 export type AliasItemConfig = { sistem: string; daftar: string };
+/**
+ * Alias KHUSUS satu cabang: sama dengan AliasItemConfig tetapi hanya berlaku untuk dokumen cabang `cabangId`
+ * (branches.id; `cabang` hanya label untuk manusia/pesan, tidak dipakai mencocokkan).
+ */
+export type AliasItemCabangConfig = AliasItemConfig & { cabangId: string; cabang: string };
 
 export const INSENTIF_DOKTER: readonly DokterInsentifConfig[] = [
   { nama: "DRH. ANLISIA RAHMAWATI", kategori: "B", persen: 0.3 },
@@ -374,4 +381,20 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Rawat Inap Anjing 10Kg +", daftar: "Rawat Inap Anjing 10kg+" },
   { sistem: "Promo Vaccine Tricat Bogor", daftar: "Promo Vaccine Tricat (bogor)" },
   { sistem: "Promo Oh Cat (Bogor)", daftar: "Promo OH (cat) Bogor" },
+];
+
+// ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
+// Dipakai bila satu cabang memakai baris daftar yang BERBEDA dari cabang lain untuk nama item sistem yang sama.
+// Hanya dokumen cabang bersangkutan yang terpengaruh; cabang lain tetap memakai alias umum / nama persis. Dicek
+// PALING DULU (mendahului INSENTIF_ALIAS_ITEM dan nama persis). Tambah cabang/pemetaan = tambah baris di sini
+// (tes memastikan `daftar` ada di INSENTIF_ITEM_NOMINAL dan (cabangId, sistem) tidak ganda). Cabang lain TIDAK
+// ikut sampai diminta: jangan menyalin baris ke cabang lain tanpa permintaan Mba Anisa.
+const CABANG_KLINIK_CIMANGGU = "3c9fa638-c99d-4bb7-925b-e28b6bdb4564"; // "Kamo Pets Clinic Cimanggu"
+export const INSENTIF_ALIAS_ITEM_CABANG: readonly AliasItemCabangConfig[] = [
+  // Mba Anisa 1 Des 2026: "khusus untuk klinik cabang Cimanggu, transaksi ini pakai insentif yang ini" (kiri = nama
+  // di sistem, kanan = baris daftar dengan akhiran "CMGG / GRDA"). Sengaja HANYA Cimanggu; Granada (yang juga memakai
+  // daftar CMGG / GRDA) belum diminta.
+  { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Hematologi Hm5", daftar: "Hematologi Hm5 CMGG / GRDA" },
+  { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Kimia Darah Comprehensive Vs2", daftar: "Kimia Darah Comprehensive Vs2 CMGG / GRDA" },
+  { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Kimia Darah Lengkap", daftar: "Kimia Darah Lengkap CMGG / GRDA" },
 ];
