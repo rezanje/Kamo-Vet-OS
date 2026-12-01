@@ -2,11 +2,13 @@
 // fungsi database marketing_followup_ringkas lewat muatKartuMarketing (null = tidak ditampilkan).
 import Link from "next/link";
 import { HALAMAN_FOLLOWUP } from "@/lib/marketing-followup";
+import { tautanFollowUp } from "@/lib/marketing-dashboard";
 import type { KartuMarketing } from "@/lib/marketing-followup-server";
 
 const angka = (n: number) => n.toLocaleString("id-ID");
 
-export function KartuFollowUpDashboard({ data }: { data: KartuMarketing }) {
+/** `cabang`/`hari` (Dashboard Marketing): tautan membawa cabang dan ambang "lama tidak balik" yang sedang dipilih; tanpa keduanya = tautan lama. */
+export function KartuFollowUpDashboard({ data, cabang, hari }: { data: KartuMarketing; cabang?: string; hari?: number }) {
   if (!data) return null;
   if (data.galat !== undefined) {
     return (
@@ -17,9 +19,9 @@ export function KartuFollowUpDashboard({ data }: { data: KartuMarketing }) {
     );
   }
   const butir = [
-    { id: "lama", label: "Lama tidak balik", nilai: data.lama, href: `${HALAMAN_FOLLOWUP}?tab=lama`, ket: "90 hari+" },
-    { id: "grooming", label: "Waktunya grooming", nilai: data.grooming, href: `${HALAMAN_FOLLOWUP}?tab=grooming`, ket: "30 hari+" },
-    { id: "hari_ini", label: "Follow up hari ini", nilai: data.hariIni, href: `${HALAMAN_FOLLOWUP}?tab=hari_ini`, ket: "jadwal klinik" },
+    { id: "lama", label: "Lama tidak balik", nilai: data.lama, href: tautanFollowUp("lama", { hari, cabang }), ket: `${hari ?? 90} hari+` },
+    { id: "grooming", label: "Waktunya grooming", nilai: data.grooming, href: tautanFollowUp("grooming", { cabang }), ket: "30 hari+" },
+    { id: "hari_ini", label: "Follow up hari ini", nilai: data.hariIni, href: tautanFollowUp("hari_ini", { cabang }), ket: "jadwal klinik" },
   ];
   return (
     <div className="card" data-kartu-followup style={{ marginBottom: 13 }}>
@@ -33,7 +35,7 @@ export function KartuFollowUpDashboard({ data }: { data: KartuMarketing }) {
           </Link>
         ))}
       </div>
-      <div style={{ fontSize: 10.5, color: "var(--tm)", marginTop: 6 }}>Yang belum dihubungi. <Link href={HALAMAN_FOLLOWUP}>Buka daftar</Link></div>
+      <div style={{ fontSize: 10.5, color: "var(--tm)", marginTop: 6 }}>Yang belum dihubungi. <Link href={cabang ? `${HALAMAN_FOLLOWUP}?${new URLSearchParams({ tab: "lama", cabang })}` : HALAMAN_FOLLOWUP}>Buka daftar</Link></div>
     </div>
   );
 }
