@@ -80,15 +80,22 @@ class Dev:
         return self.sql(source).splitlines()[-1]
 
 
+class Ketahuan(Exception):
+    pass
+
+
 class Hitung:
     n = 0
     gagal = []
+    berhenti = False
 
     @classmethod
     def ok(cls, cond, pesan, *rinci):
         cls.n += 1
         if not cond:
             cls.gagal.append((pesan, rinci))
+            if cls.berhenti:
+                raise Ketahuan(pesan)
         return bool(cond)
 
     @classmethod
@@ -316,10 +323,10 @@ def jadwal(n, cust, tanggal, buat, jenis="Kontrol", status="Menunggu", diingatka
 def kasus_atribusi(pg):
     """Kasus tangan atribusi. Hari ini = 2026-06-30 (WIB). Kontak 1-2 Mei kecuali dicatat lain."""
     global DORMAN
-    DORMAN = pg.last("""with ev as (select customer_id, created_at t from public.sales where customer_id is not null and voided_at is null and created_at < '2026-03-01 00:00+07'
-        union all select customer_id, created_at from public.visits where customer_id is not null and archived_at is null and created_at < '2026-03-01 00:00+07')
+    DORMAN = pg.last("""with ev as (select customer_id, created_at t from public.sales where customer_id is not null and voided_at is null
+        union all select customer_id, created_at from public.visits where customer_id is not null and archived_at is null)
         select customer_id::text from ev e join public.customers c on c.id = e.customer_id where c.hidden_at is null and c.id <> '""" + CS + """' and c.name like 'Pelanggan Uji %'
-        group by customer_id having max(t) < '2026-03-01 00:00+07' order by max(t), customer_id limit 1;""")
+        group by customer_id having max(t) < '2026-03-01 00:00+07' and (date '2026-05-01' - (max(t) at time zone 'Asia/Jakarta')::date) between 60 and 730 order by max(t) desc, customer_id limit 1;""")
     assert DORMAN, "fixture tanpa pelanggan dorman"
     s = ["set session_replication_role = replica;"]
     # 51: kontak Tertarik lalu DUA transaksi: struk 5 Mei (100, produk) dan invoice klinik 10 Mei (200): hanya pertama (100).
@@ -387,7 +394,7 @@ def kasus_atribusi(pg):
     # 74: jadwal 28 Jun belum matang (28 Jun + 7 > 30 Jun). 75: hanya invoice kunjungan ASAL di dalam jendela (tidak dihitung).
     s += [jadwal(6, 74, "2026-06-28", "2026-06-20 09:30:00+07", "Kontrol", "Terkirim", "2026-06-26 10:00:00+07"),
           invoice(24, 75, CAB_A, "2026-05-12 09:00:00+07", 90, visit_no=2475), baris_invoice(24, 24, 3, "Jasa Konsultasi B", 1, 90),
-          jadwal(7, 75, "2026-05-10", "2026-05-12 08:00:00+07", "Kontrol", "Menunggu", None, visit=2475),
+          jadwal(7, 75, "2026-05-10", "2026-05-11 08:00:00+07", "Kontrol", "Menunggu", None, visit=2475),
           jadwal(8, 76, "2026-05-10", "2026-05-01 09:30:00+07", "Obat habis", "Selesai", None)]
     # 5xx: pelanggan LAMA (riwayat sebelum Mei, paling lama diam) dihubungi 3 Mei, Nomor salah, tidak kembali: ikut kohort, keluar dari populasi pembanding.
     s.append(kontak(20, DORMAN, "2026-05-03 10:00:00+07", "Nomor salah"))
@@ -402,7 +409,7 @@ def kasus_promo(pg):
     # Struk 1: promo A pada 2 baris (potongan 10+20), voucher UJIV10, total 400 (diskon 70: 30 promo + 40 voucher/lain). Dihitung SEKALI untuk promo A.
     s += [struk(101, 81, CAB_A, "2026-05-03 10:00:00+07", 400, voucher="UJIV10", diskon=70),
           baris_struk(101, 101, 5, "Cat Choize Tuna adult", 2, 100, promo=1, potongan=10), baris_struk(101, 102, 5, "Cat Choize Tuna adult", 3, 100, promo=1, potongan=20),
-          baris_struk(101, 103, 8, "Amoxicillin 500", 1, 40)]
+          baris_struk(101, 103, 8, "Amoxicillin 500", 1, 40), baris_struk(101, 109, None, "Hadiah Gratis Uji", 5, 0)]
     # Struk 2: promo A + promo B (nonaktif), kampanye UJIKAMP, final; struk 3: promo A, batal (tidak dihitung); struk 4: promo terhapus (id tidak ada di master) cabang B.
     s += [struk(102, 82, CAB_A, "2026-05-04 10:00:00+07", 150, kampanye="UJIKAMP", diskon=30, final=True),
           baris_struk(102, 104, 5, "Cat Choize Tuna adult", 1, 100, promo=1, potongan=10), baris_struk(102, 105, 8, "Amoxicillin 500", 2, 40, promo=2, potongan=20),
@@ -767,6 +774,7 @@ def uji_klasifikasi(pg):
         ("true", "Persediaan", "Cat Choize Tuna adult", "array['DC PREMIUM','DRY CAT']", "produk"),
         ("true", "Jasa", "Pet Hotel Cat", "array['PET HOTEL']", "lainnya"),
         ("false", "Jasa", "Delivery <5 km", "array['JASA & DELIVERY','DELIVERY']", "lainnya"),
+        ("true", "Persediaan", "Ongkir klinik", "array['DELIVERY']", "lainnya"),
         ("false", "Persediaan", "Dry food", "array['DRY CAT']", "produk"),
         ("false", "Persediaan", "Obat petshop", "array['OBAT & VITAMIN']", "produk"),
         ("true", "null", "Racikan resep", "null", "berobat"),
@@ -778,6 +786,109 @@ def uji_klasifikasi(pg):
         t = "null::text" if tipe == "null" else f"'{tipe}'"
         hasil = pg.last(f"select clinic_private.marketing_jenis_baris({klinik}, {t}, '{nama}', {kat}::text[]);")
         Hitung.sama(hasil, harap, f"jenis '{nama}' (klinik={klinik})")
+
+
+# ------------------------------------------------------------------------------------------------ babak E: mutan
+# (nama, fungsi, [(lama, baru)]) - jangkar harus tepat satu kali di dalam fungsi; mutan tetap SQL yang sah (crash tidak dihitung mati).
+MUTAN = [
+    ("struk batal ikut dokumen", "marketing_dok", [("s.created_at <= v_akhir and s.branch_id = any (p_boleh) and s.voided_at is null", "s.created_at <= v_akhir and s.branch_id = any (p_boleh)")]),
+    ("retur struk tidak dikurangkan", "marketing_dok", [("coalesce(s.total, 0) - coalesce(r.jumlah, 0)", "coalesce(s.total, 0)")]),
+    ("invoice batal ikut dokumen", "marketing_dok", [("where i.voided_at is null and i.created_at <= v_akhir", "where i.created_at <= v_akhir")]),
+    ("grosir batal ikut", "marketing_dok", [("lower(btrim(coalesce(f.status, ''))) <> 'batal'", "true")]),
+    ("grosir diganti koreksi ikut", "marketing_dok", [("where g.replaces_invoice_id = f.id", "where false and g.replaces_invoice_id = f.id")]),
+    ("akun tampungan dihitung pemilik", "marketing_dok", [("case when d.customer_id = any (clinic_private.marketing_tampungan()) then null else d.customer_id end", "d.customer_id")]),
+    ("struk tanpa pagar cabang", "marketing_dok", [("s.created_at <= v_akhir and s.branch_id = any (p_boleh) and", "s.created_at <= v_akhir and")]),
+    ("invoice tanpa cabang dianggap boleh", "marketing_dok", [("(v.branch_id is null and p_null_ok)", "(v.branch_id is null)")]),
+    ("faktur grosir pada hari kontak dihitung", "marketing_dok", [("f.tanggal::timestamp at time zone 'Asia/Jakarta',", "(f.tanggal + 1)::timestamp at time zone 'Asia/Jakarta',")]),
+    ("id tampungan salah", "marketing_tampungan", [("99516b73-4075-4a08-8a10-2c404fe71cac", "99516b73-4075-4a08-8a10-2c404fe71cab")]),
+    ("makanan Post Vaccine dianggap vaksin", "marketing_jenis_baris", [("and (p_item_type is null or p_item_type in ('Jasa', 'Grup') or 'TINDAKAN' = any (coalesce(p_kat, '{}'::text[])))) then 'vaksin'", ") then 'vaksin'")]),
+    ("barang grooming (persediaan) dianggap grooming", "marketing_jenis_baris", [("when (p_item_type is null or p_item_type <> 'Persediaan')\n      and (", "when (")]),
+    ("registrasi grooming dianggap grooming", "marketing_jenis_baris", [("and coalesce(p_nama, '') !~* '(konsultasi|registrasi)'", "")]),
+    ("makanan di klinik dianggap berobat", "marketing_jenis_baris", [("'DRY CAT', 'DRY DOG'", "'DRY DOG'")]),
+    ("jasa petshop dianggap produk", "marketing_jenis_baris", [("case when p_item_type = 'Jasa' then 'lainnya' else 'produk' end", "'produk'")]),
+    ("ongkir dianggap produk", "marketing_jenis_baris", [("or k like '%DELIVERY%'", "")]),
+    ("tidur memakai >= ambang", "marketing_dashboard_pelanggan", [("where v_acuan - p.terakhir > p_tidur", "where v_acuan - p.terakhir >= p_tidur")]),
+    ("baru memakai > awal periode", "marketing_dashboard_pelanggan", [("(p.pertama >= p_dari) as baru", "(p.pertama > p_dari) as baru")]),
+    ("tidur tanpa saringan cabang pertama", "marketing_dashboard_pelanggan", [("where v_acuan - p.terakhir > p_tidur and (p_cabang is null or p.cab_pertama = p_cabang)", "where v_acuan - p.terakhir > p_tidur")]),
+    ("repeat memakai >= 3 hari", "marketing_dashboard_pelanggan", [("(select count(*) from kls where hari_n >= 2)", "(select count(*) from kls where hari_n >= 3)")]),
+    ("periode lalu salah rentang", "marketing_dashboard_pelanggan", [("where d.tgl >= v_prev_dari and d.tgl <= v_prev_sampai", "where d.tgl >= v_prev_dari and d.tgl <= p_dari")]),
+    ("tren selalu harian", "marketing_dashboard_pelanggan", [("v_mingguan := v_len > 31;", "v_mingguan := v_len > 4000;")]),
+    ("tren baru menghitung semua", "marketing_dashboard_pelanggan", [("from kls k where k.baru group by 1", "from kls k group by 1")]),
+    ("omzet pelanggan tanpa penyembunyian", "marketing_dashboard_pelanggan", [("'omzet', case when v_uang then (select coalesce(sum(omzet), 0) from kls) else null end,", "'omzet', (select coalesce(sum(omzet), 0) from kls),")]),
+    ("promo dihitung per baris", "marketing_dashboard_promo", [("count(distinct g.dok_id) as dipakai", "sum(g.baris) as dipakai")]),
+    ("potongan voucher = seluruh diskon dokumen", "marketing_dashboard_promo", [("greatest(0, coalesce(ds.discount, 0) - coalesce(ds.poin_digunakan, 0) - coalesce(ld.jumlah, 0))", "coalesce(ds.discount, 0)")]),
+    ("kampanye tanpa syarat final", "marketing_dashboard_promo", [("where ds.campaign_code is not null and ds.payments_finalized_at is not null", "where ds.campaign_code is not null")]),
+    ("promo kedaluwarsa dianggap aktif", "marketing_dashboard_promo", [("when p.valid_until is not null and p.valid_until < v_hari then 'kadaluarsa'", "when false then 'kadaluarsa'")]),
+    ("invoice batal ikut promo", "marketing_dashboard_promo", [("where i.voided_at is null and i.created_at >= v_mulai and i.created_at <= v_akhir", "where i.created_at >= v_mulai and i.created_at <= v_akhir")]),
+    ("omzet dokumen terbuka untuk semua", "marketing_dashboard_promo", [("'omzet_dokumen', case when v_uang then", "'omzet_dokumen', case when true then")]),
+    ("ongkir ikut peringkat terlaris", "marketing_dashboard_terlaris", [("select * from baris0 b where b.jenis <> 'lainnya'", "select * from baris0 b where true")]),
+    ("barang bernilai nol ikut peringkat", "marketing_dashboard_terlaris", [("having sum(b.nilai) > 0", "having true")]),
+    ("diskon manual tidak menang atas promo", "marketing_dashboard_terlaris", [("case when mm.m > 0 then mm.m else coalesce(si.promo_discount, 0) end", "coalesce(si.promo_discount, 0)")]),
+    ("struk batal ikut terlaris", "marketing_dashboard_terlaris", [("and s.voided_at is null\n      and (s.payment_plan is null or jsonb_typeof(s.payment_plan) = 'null' or s.payments_finalized_at is not null)\n    union all", "and (s.payment_plan is null or jsonb_typeof(s.payment_plan) = 'null' or s.payments_finalized_at is not null)\n    union all")]),
+    ("jadwal Batal ikut corong klinik", "marketing_dashboard_hasil_followup", [("      and f.status <> 'Batal'\n", "")]),
+    ("kontak belum matang dihitung matang", "marketing_dashboard_hasil_followup", [("(u.win_sampai <= v_hari) as matang", "true as matang")]),
+    ("kontak terakhir yang dihitung (bukan pertama)", "marketing_dashboard_hasil_followup", [("from kt k order by k.customer_id, k.created_at, k.id", "from kt k order by k.customer_id, k.created_at desc, k.id")]),
+    ("jendela satu hari lebih panjang", "marketing_dashboard_hasil_followup", [("d.tgl <= u.win_sampai\n", "d.tgl <= u.win_sampai + 1\n")]),
+    ("transaksi sebelum kontak (hari sama) dihitung", "marketing_dashboard_hasil_followup", [("d.ts > u.ts_min and d.tgl >= u.win_dari", "d.tgl >= u.win_dari")]),
+    ("transaksi terakhir (bukan pertama) dihitung", "marketing_dashboard_hasil_followup", [("order by u.src, u.customer_id, d.ts, d.dok_id", "order by u.src, u.customer_id, d.ts desc, d.dok_id")]),
+    ("kontak akun tampungan ikut kohort", "marketing_dashboard_hasil_followup", [("      and l.customer_id <> all (clinic_private.marketing_tampungan())\n  ), koh", "\n  ), koh")]),
+    ("Tidak berminat dianggap tidak menjawab", "marketing_dashboard_hasil_followup", [("(k.hasil in ('Tertarik', 'Nanti', 'Tidak berminat'))", "(k.hasil in ('Tertarik', 'Nanti'))")]),
+    ("kunjungan asal pengingat dianggap kembali", "marketing_dashboard_hasil_followup", [("(u.visit_ex is null or d.visit_id is distinct from u.visit_ex)", "true")]),
+    ("booking ditolak dihitung", "marketing_dashboard_hasil_followup", [("(b.status in ('baru', 'dikonfirmasi') or b.visit_id is not null)", "true")]),
+    ("booking sebelum kontak dihitung", "marketing_dashboard_hasil_followup", [("where u.src = 'kontak' and b.created_at > u.ts_min", "where u.src = 'kontak' and b.created_at > u.ts_min - interval '30 days'")]),
+    ("omzet hasil follow up terbuka untuk semua", "marketing_dashboard_hasil_followup", [("case when v_uang then coalesce(sum(m.omzet_trx) filter (where m.matang and m.kembali), 0) else null end as omzet", "coalesce(sum(m.omzet_trx) filter (where m.matang and m.kembali), 0) as omzet")]),
+    ("kontak cabang lain terlihat", "marketing_dashboard_hasil_followup", [("      and (l.branch_id = any (v_boleh) or (l.branch_id is null and v_null_ok))\n      and (p_cabang is null or l.branch_id = p_cabang)\n      and l.customer_id", "      and (p_cabang is null or l.branch_id = p_cabang)\n      and l.customer_id")]),
+    ("pembanding mengikutkan yang dihubungi", "marketing_dashboard_hasil_followup", [("where x.customer_id = l.customer_id and x.created_at >= v_mulai", "where false and x.customer_id = l.customer_id and x.created_at >= v_mulai")]),
+    ("pembanding tanpa batas dormant", "marketing_dashboard_hasil_followup", [("between 60 and 730", "between 0 and 730")]),
+    ("jadwal klinik: wakil = jadwal terakhir", "marketing_dashboard_hasil_followup", [("from fu f order by f.customer_id, f.tanggal, f.id", "from fu f order by f.customer_id, f.tanggal desc, f.id")]),
+    ("jendela pengingat klinik terlalu lebar", "marketing_dashboard_hasil_followup", [("f.tanggal + 7, f.visit_id", "f.tanggal + 30, f.visit_id")]),
+    ("omzet tidak dibagi sebanding nilai baris", "marketing_dashboard_hasil_followup", [("case when t.tot > 0 then j.nilai / t.tot * r.omzet else r.omzet / t.n end", "j.nilai")]),
+    ("pagar Admin Online dilepas (pelanggan)", "marketing_dashboard_pelanggan", [("  perform admin_online_private.deny_admin_online();\n", "  null;\n")]),
+    ("pagar Admin Online dilepas (hasil follow up)", "marketing_dashboard_hasil_followup", [("  perform admin_online_private.deny_admin_online();\n", "  null;\n")]),
+    ("akses follow up dilepas", "marketing_dashboard_hasil_followup", [("  if not public.marketing_followup_allowed() then", "  if false then")]),
+]
+
+
+def potong_fungsi(teks, nama):
+    awal = teks.index(f"create or replace function public.{nama}(") if f"create or replace function public.{nama}(" in teks else teks.index(f"create or replace function clinic_private.{nama}(")
+    lanjut = teks.find("create or replace function ", awal + 10)
+    return awal, (lanjut if lanjut > 0 else len(teks))
+
+
+def uji_mutan(pg, asli, hanya=None):
+    hidup, crash, mati = [], [], 0
+    Hitung.berhenti = True
+    try:
+        for nama, fungsi, ganti in MUTAN:
+            if hanya and nama not in hanya:
+                continue
+            awal, akhir = potong_fungsi(asli, fungsi)
+            bagian = asli[awal:akhir]
+            for a, b in ganti:
+                assert bagian.count(a) == 1, f"jangkar mutan '{nama}' tidak tepat satu kali di {fungsi}: {bagian.count(a)}"
+                bagian = bagian.replace(a, b)
+            kode = asli[:awal] + bagian + asli[akhir:]
+            try:
+                pg.sql("begin;\n" + kode + "\ncommit;")
+            except RuntimeError as error:
+                crash.append((nama, str(error)[:200]))
+                continue
+            Hitung.gagal = []
+            try:
+                suite_inti(pg)
+                if Hitung.gagal:
+                    mati += 1
+                else:
+                    hidup.append(nama)
+            except Ketahuan:
+                mati += 1
+            except RuntimeError:
+                mati += 1       # fungsi mutan menolak/menggagalkan panggilan yang seharusnya lolos: ketahuan
+    finally:
+        Hitung.berhenti = False
+        pg.sql("begin;\n" + asli + "\ncommit;")      # pulihkan
+        Hitung.gagal = []
+    return mati, hidup, crash
 
 
 def siapkan_data(pg):
@@ -887,6 +998,13 @@ def jalankan(pg, args, laporan, replay):
             print("  GAGAL:", g[0], str(g[1])[:300])
         assert not Hitung.gagal, f"{len(Hitung.gagal)} pernyataan gagal"
         laporan["pernyataan"] = Hitung.n
+    hanya = None
+    mati, hidup, crash = uji_mutan(pg, asli, hanya)
+    print(f"MUTAN: {len(MUTAN)} mutan; mati {mati}; hidup {hidup}; crash {crash}", flush=True)
+    laporan["mutan"] = {"jumlah": len(MUTAN), "mati": mati, "hidup": hidup, "crash": crash}
+    assert not hidup and not crash, f"mutan lolos: {hidup}; crash: {crash}"
+    Gagal = suite_inti(pg)
+    assert not Gagal, "fungsi asli tidak hijau lagi sesudah mutan"
     print("SEMUA PASS", flush=True)
 
 
