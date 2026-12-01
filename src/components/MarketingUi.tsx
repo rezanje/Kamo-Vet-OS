@@ -5,10 +5,12 @@ import { selisihPersen } from "@/lib/marketing-dashboard";
 export function Selisih({ sekarang, sebelum, label }: { sekarang: number | null; sebelum: number | null | undefined; label: string }) {
   const s = selisihPersen(sekarang, sebelum ?? null);
   if (s === null) return null;
-  const naik = s >= 0;
+  const bulat = Math.round(s * 10) / 10;
+  if (bulat === 0) return <span data-selisih="sama" title={`Sama dengan ${label}`} style={{ fontSize: 10, color: "var(--td)", whiteSpace: "nowrap" }}>0%</span>;
+  const naik = bulat > 0;
   return (
     <span data-selisih={naik ? "naik" : "turun"} title={`Dibanding ${label}`} style={{ fontSize: 10, fontWeight: 600, color: naik ? "#15803d" : "#b91c1c", whiteSpace: "nowrap" }}>
-      {naik ? "▲" : "▼"} {Math.abs(Math.round(s * 10) / 10).toLocaleString("id-ID")}%
+      {naik ? "▲" : "▼"} {Math.abs(bulat).toLocaleString("id-ID")}%
     </span>
   );
 }
