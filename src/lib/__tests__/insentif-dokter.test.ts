@@ -68,7 +68,7 @@ describe("pencocokan dokter", () => {
   });
   it("konfigurasi nyata: 29 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
     expect(INSENTIF_DOKTER).toHaveLength(29);
-    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(253);
+    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(254);
     for (const d of INSENTIF_DOKTER) {
       expect(["A", "B", "V", "X", "Y", "Z"]).toContain(d.kategori);
       if (["V", "X", "Y", "Z"].includes(d.kategori)) expect(d.persen).toBeGreaterThan(0);
@@ -1553,5 +1553,40 @@ describe("dokter baru: DRH LUTHFIAH RUSYDA AINI kategori Z (Mba Anisa 2 Des 2026
     expect(b("DRH LUTHFIAH RUSYDA AINI")).toMatchObject({ kategori: "Z", total: 70000 });
     expect(b("DRH LUTHFIAH RUSYDA AINI").perCabang.map((c) => [c.cabang, c.omset, c.insentif])).toEqual([["Panduraya", 1000000, 70000]]);
     expect(b("DRH. LUTHFIYYAH INDAH PERTIWI")).toMatchObject({ kategori: "Z", total: 140000 });
+  });
+});
+
+describe("batch kelima belas: nominal Hematologi Surken, alias Promo Vaccine Pentacat F4 (Mba Anisa 2 Des 2026)", () => {
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.filter((i) => normalisasiItem(i.item) === normalisasiItem(nama));
+  const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
+  const F4 = "Promo Vaccine Pentacat (1-HCPCh + FeLV) F4";
+
+  it("konfigurasi nyata: Hematologi Surken satu entri A 13.283 / B 20.928 (angka persis), bukan alias; alias F4 satu tujuan, alias lama utuh", () => {
+    expect(nominal("Hematologi Surken")).toEqual([expect.objectContaining({ A: 13283, B: 20928 })]);
+    expect(INSENTIF_ALIAS_ITEM.some((a) => normalisasiItem(a.sistem) === normalisasiItem("Hematologi Surken"))).toBe(false);
+    expect(INSENTIF_ALIAS_ITEM.filter((a) => normalisasiItem(a.sistem) === normalisasiItem(F4)).map((a) => a.daftar)).toEqual(["Promo Vaccine Pentacat"]);
+    expect(INSENTIF_ALIAS_ITEM.find((a) => a.sistem === "Promo Vaccine Pentacat (1-HCPCh + FeLV)")?.daftar).toBe("Promo Vaccine Pentacat");
+    expect(nominal("Promo Vaccine Pentacat")).toEqual([expect.objectContaining({ A: 12250, B: 18375 })]);
+    expect(INSENTIF_ALIAS_ITEM_CABANG.some((a) => [normalisasiItem(F4), normalisasiItem("Hematologi Surken")].includes(normalisasiItem(a.sistem)))).toBe(false);
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+    expect(bangunIndeksItem().kembar).toEqual([]);
+  });
+
+  it("A dan B per qty sekali per baris di cabang mana pun; nama dinormalisasi; varian lain tidak ikut", () => {
+    const h = dok([
+      baris({ id: "1", item: "Hematologi Surken", qty: 2, cabangId: "surken" }),
+      baris({ id: "2", item: "  HEMATOLOGI  SURKEN ", cabangId: null, dokterId: "rah" }),
+      baris({ id: "3", item: "Hematologi Bandung" }),
+      baris({ id: "4", item: F4, qty: 2 }),
+      baris({ id: "5", item: "Promo Vaccine Pentacat (1-HCPCh + FeLV)" }),
+      baris({ id: "6", item: "Promo Vaccine Pentacat (1-HCPCh + FeLV) F5" }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan])).toEqual([
+      ["INV-1", 20928, 41856, ALASAN_NOMINAL],
+      ["INV-4", 18375, 36750, alasanAlias("Promo Vaccine Pentacat")],
+      ["INV-5", 18375, 18375, alasanAlias("Promo Vaccine Pentacat")],
+    ]);
+    expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif])).toEqual([[13283, 13283]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Hematologi Bandung", "Promo Vaccine Pentacat (1-HCPCh + FeLV) F5"]);
   });
 });
