@@ -455,6 +455,12 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Vaccine Eurican 4", daftar: "Vaccine Eurican 4 (Bandung)" },
   { sistem: "Vaccine Tricat", daftar: "Vaccine Tricat (bandung)" },
   { sistem: "Aquris Teskit CPV", daftar: "Teskit Aquris" },
+  // Mba Anisa 2 Des 2026, batch ketiga belas (semua cabang; ejaan daftar persis, "(bogor)" kecil):
+  //  - "promo vaccine f3" (nama di sistem; huruf kecil dirapatkan normalisasi) -> "Promo Vaccine F3 (bogor)" (A 5.173,4 / B 7.760,1).
+  //  - "Vaksinasi Rabies DF" -> "Vaccine Rabies DF (bogor)" (A 14.374 / B 21.561). Nama sistem berbeda dari "Vaksinasi Rabies 10Ds DF"
+  //    (-> "Vaccine Rabies 10ds DF (bogor)", batch pertama); daftar punya kedua entri terpisah, jadi tidak bentrok.
+  { sistem: "Promo Vaccine F3", daftar: "Promo Vaccine F3 (bogor)" },
+  { sistem: "Vaksinasi Rabies DF", daftar: "Vaccine Rabies DF (bogor)" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
