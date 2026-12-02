@@ -434,6 +434,13 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   { sistem: "Vaksinasi F3", daftar: "Vaccine F3 (bogor)" },
   { sistem: "Vaksinasi Tricat", daftar: "Vaccine Tricat (bogor)" },
   { sistem: "Vaksinasi Eurican 6", daftar: "Vaccine Eurican 6 (bogor)" },
+  // Mba Anisa 2 Des 2026, batch kesembilan (semua cabang). Kiri = nama persis di sistem, kanan = nama persis di daftar:
+  //  - "Pemerikasan Mikroskopis Emergency" (sistem, salah eja "Pemerikasan") -> "Pemeriksaan Mikroskopis Emergency" (A 9.684,4 / B 14.526,6).
+  //    Ejaan benar "Pemeriksaan Mikroskopis Emergency" sudah cocok persis dengan daftar tanpa alias, jadi tidak ada kunci ganda.
+  //  - "Teskit FPV" -> "Teskit Aquris": entri daftar yang sama dengan "Teskit FIV FeLV" dan "Teskit FIP" (A 10.000 / B 15.000);
+  //    tiap baris terjual tetap dihitung sekali. "Teskit CPV" belum diminta.
+  { sistem: "Pemerikasan Mikroskopis Emergency", daftar: "Pemeriksaan Mikroskopis Emergency" },
+  { sistem: "Teskit FPV", daftar: "Teskit Aquris" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────

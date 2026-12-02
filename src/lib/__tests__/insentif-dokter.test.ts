@@ -708,8 +708,7 @@ describe("batch kelima: nominal Grooming Dog dan 5 alias global", () => {
     expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Obat Racik Kapsul Antigiardia 3", "Obat Racik Sirup Antigiardia"]);
   });
 
-  it("Pemerikasan Mikroskopis Emergency (dan ejaan benar 'Pemeriksaan' yang ada di daftar) tidak ikut alias; kategori X tetap persen", () => {
-    expect(ALIAS_SISTEM("Pemerikasan Mikroskopis Emergency")).toBeUndefined();
+  it("Pemeriksaan Mikroskopis (ejaan benar) cocok persis tanpa alias; kategori X tetap persen; varian Emergency dialiaskan di batch kesembilan", () => {
     const h = hitungInsentifDokter({
       atribusi: atribusiPenjual([
         baris({ id: "1", item: "Pemerikasan Mikroskopis Emergency", netto: 60000 }),
@@ -718,8 +717,11 @@ describe("batch kelima: nominal Grooming Dog dan 5 alias global", () => {
       ]),
       karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
     });
-    expect(blok(h, "anl").baris.map((r) => [r.item, r.tarif, r.alasan])).toEqual([["Pemeriksaan Mikroskopis", 5105.4, ALASAN_NOMINAL]]);
-    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Pemerikasan Mikroskopis Emergency"]);
+    expect(blok(h, "anl").baris.map((r) => [r.item, r.tarif, r.alasan])).toEqual([
+      ["Pemerikasan Mikroskopis Emergency", 14526.6, alasanAlias("Pemeriksaan Mikroskopis Emergency")],
+      ["Pemeriksaan Mikroskopis", 5105.4, ALASAN_NOMINAL],
+    ]);
+    expect(blok(h, "anl").tidakAda).toEqual([]);
     expect(blok(h, "rais").baris).toEqual([]);
     expect(blok(h, "rais").total).toBe(10500);
   });
@@ -901,8 +903,8 @@ describe("batch ketujuh: 3 alias global Vaccine F3, Vaksinasi DHPPI+L4, Teskit F
       karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
     });
     const b = blok(h, "anl");
-    expect(b.baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", 27110.1], ["INV-2", 15000], ["INV-3", 32250]]);
-    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Teskit CPV", "Teskit FPV", "Vaccine Rabies DF"]);
+    expect(b.baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", 27110.1], ["INV-2", 15000], ["INV-3", 32250], ["INV-5", 15000]]);
+    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Teskit CPV", "Vaccine Rabies DF"]); // "Teskit FPV" dapat alias di batch kesembilan
   });
 });
 
@@ -1098,5 +1100,75 @@ describe("isian Penjual (tanpa pelaksana) milik dokter A/B dihitung untuk dokter
     const hasil = hitungInsentifDokter({ atribusi: atribusiPenjual([b("1", { item: "Infus IV", penjualId: "nur" }), b("2", { item: "Infus IV", penjualId: "bee" })]), karyawan: KAR, daftarDokter: A_B_LIST, daftarItem: ITEM, dokterId: "nur" });
     expect(hasil.dokter.map((d) => d.employeeId)).toEqual(["nur"]);
     expect(hasil.totalSemua).toBe(Math.round(13528.32));
+  });
+});
+
+describe("batch kesembilan: alias global Pemerikasan Mikroskopis Emergency dan Teskit FPV", () => {
+  const indeks = bangunIndeksItem();
+  const alias = (nama: string) => INSENTIF_ALIAS_ITEM.filter((a) => normalisasiItem(a.sistem) === normalisasiItem(nama));
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.find((i) => i.item === nama)!;
+  const PASANGAN: [string, string][] = [
+    ["Pemerikasan Mikroskopis Emergency", "Pemeriksaan Mikroskopis Emergency"],
+    ["Teskit FPV", "Teskit Aquris"],
+  ];
+
+  it("arah sistem -> daftar, tepat satu kunci per nama sistem, tujuan persis ada di daftar, nama sistem bukan nama persis di daftar, tanpa alias bermasalah", () => {
+    expect(indeks.aliasBermasalah).toEqual([]);
+    for (const [sistem, daftar] of PASANGAN) {
+      expect(alias(sistem).map((a) => a.daftar)).toEqual([daftar]);
+      expect(INSENTIF_ITEM_NOMINAL.some((i) => i.item === daftar)).toBe(true);
+      expect(indeks.tepat.has(normalisasiItem(sistem))).toBe(false);
+    }
+    expect(nominal("Pemeriksaan Mikroskopis Emergency")).toMatchObject({ A: 9684.4, B: 14526.6 });
+    expect(nominal("Teskit Aquris")).toMatchObject({ A: 10000, B: 15000 });
+  });
+
+  it("dihitung: B kolom B, A kolom A, x qty, di semua cabang, dengan alasan alias", () => {
+    for (const [sistem, daftar] of PASANGAN) {
+      const t = nominal(daftar);
+      const h = hitungInsentifDokter({
+        atribusi: atribusiPenjual([
+          baris({ id: "b", item: sistem, qty: 2, cabangId: "cmgg" }),
+          baris({ id: "a", dokterId: "rah", item: sistem, qty: 3, cabangId: "bogor" }),
+        ]),
+        karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+      });
+      expect(blok(h, "anl").baris[0]).toMatchObject({ tarif: t.B, insentif: Math.round(t.B * 2), status: "ada", alasan: alasanAlias(daftar) });
+      expect(blok(h, "rah").baris[0]).toMatchObject({ tarif: t.A, insentif: Math.round(t.A * 3), status: "ada", alasan: alasanAlias(daftar) });
+      expect(blok(h, "anl").tidakAda).toEqual([]);
+    }
+  });
+
+  it("ejaan benar dan beberapa nama sistem Teskit berbagi satu entri tanpa hitung ganda; Teskit CPV tidak ikut", () => {
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([
+        baris({ id: "1", item: "Pemeriksaan Mikroskopis Emergency" }),
+        baris({ id: "2", item: "Pemerikasan Mikroskopis Emergency" }),
+        baris({ id: "3", item: "Teskit FPV" }),
+        baris({ id: "4", item: "Teskit FIP" }),
+        baris({ id: "5", item: "Teskit FIV FeLV" }),
+        baris({ id: "6", item: "teskit  fpv" }),
+        baris({ id: "7", item: "Teskit CPV" }),
+      ]),
+      karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+    });
+    const b = blok(h, "anl");
+    expect(b.baris.map((r) => [r.dokumen, r.tarif, r.insentif])).toEqual([
+      ["INV-1", 14526.6, 14527], ["INV-2", 14526.6, 14527], ["INV-3", 15000, 15000], ["INV-4", 15000, 15000], ["INV-5", 15000, 15000], ["INV-6", 15000, 15000],
+    ]);
+    expect(b.tidakAda.map((r) => r.item)).toEqual(["Teskit CPV"]);
+  });
+
+  it("baris isian Penjual dokter A/B untuk alias baru juga dihitung dengan penanda; Pasang Kateter Emergency ada di daftar", () => {
+    expect(INSENTIF_ITEM_NOMINAL.find((i) => i.item === "Pasang Kateter Emergency")).toMatchObject({ A: 56355, B: 84532.5 });
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([
+        baris({ id: "1", dokterId: null, penjualId: "rah", item: "Teskit FPV" }),
+        baris({ id: "2", dokterId: null, penjualId: "anl", item: "Pasang Kateter Emergency", netto: 490000 }),
+      ]),
+      karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER,
+    });
+    expect(blok(h, "rah").baris[0]).toMatchObject({ insentif: 10000, status: "ada", dariPenjual: true });
+    expect(blok(h, "anl").baris[0]).toMatchObject({ insentif: 84533, status: "ada", dariPenjual: true });
   });
 });
