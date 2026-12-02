@@ -1264,3 +1264,59 @@ describe("batch kesepuluh: Promo Oh Cat (BDG) dan Hematologi Bandung per cabang 
     expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", 150], ["INV-2", 2]]);
   });
 });
+
+describe("batch kesebelas: Promo Kastrasi (BDG) -> Promo Kastrasi Cat Bandung (Mba Anisa 2 Des 2026)", () => {
+  const CIMANGGU = "3c9fa638-c99d-4bb7-925b-e28b6bdb4564", GARUDA = "82ce32e6-cea7-4237-92cf-3fd30a21e299";
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.find((i) => i.item === nama)!;
+  const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
+
+  it("konfigurasi nyata: satu alias global, tujuan ada di daftar (A 41.559,2 / B 62.338,8), tidak bentrok", () => {
+    expect(nominal("Promo Kastrasi Cat Bandung")).toMatchObject({ A: 41559.2, B: 62338.8 });
+    expect(INSENTIF_ALIAS_ITEM.filter((a) => /kastrasi/i.test(a.sistem) && /bdg|bandung/i.test(a.sistem))).toEqual([
+      { sistem: "Promo Kastrasi (BDG)", daftar: "Promo Kastrasi Cat Bandung" },
+    ]);
+    expect(INSENTIF_ALIAS_ITEM.filter((a) => a.sistem === "Promo Kastrasi Cat (Bogor)")).toEqual([{ sistem: "Promo Kastrasi Cat (Bogor)", daftar: "Promo Kastrasi Cat Bogor" }]);
+    expect(INSENTIF_ALIAS_ITEM_CABANG.filter((a) => /kastrasi/i.test(a.sistem))).toEqual([]);
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+  });
+
+  it("nama sistem dengan DUA spasi ('Promo Kastrasi  (BDG)'), huruf besar/kecil dan spasi tepi: A dan B, semua cabang", () => {
+    const t = nominal("Promo Kastrasi Cat Bandung");
+    const h = dok([
+      baris({ id: "1", item: "Promo Kastrasi  (BDG)", cabangId: GARUDA, qty: 2 }),
+      baris({ id: "2", item: " promo kastrasi (bdg) ", cabangId: CIMANGGU }),
+      baris({ id: "3", item: "Promo Kastrasi  (BDG)", cabangId: null, dokterId: "rah" }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan])).toEqual([
+      ["INV-1", t.B, Math.round(t.B * 2), alasanAlias(t.item)],
+      ["INV-2", t.B, Math.round(t.B), alasanAlias(t.item)],
+    ]);
+    expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif])).toEqual([[t.A, Math.round(t.A)]]);
+    expect(h.peringatan.itemTidakDiDaftar).toEqual([]);
+  });
+
+  it("tidak melebar: Promo Kastrasi Cat (Bogor) tetap ke entri Bogor; 'Kastrasi Cat (Bandung)' dan varian lain tidak dipetakan oleh alias ini", () => {
+    const bogor = nominal("Promo Kastrasi Cat Bogor"), bdg = nominal("Promo Kastrasi Cat Bandung");
+    const h = dok([
+      baris({ id: "1", item: "Promo Kastrasi Cat (Bogor)" }),
+      baris({ id: "2", item: "Promo Kastrasi Cat (BDG)" }),
+      baris({ id: "3", item: "Promo Kastrasi Dog (BDG)" }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", bogor.B]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Promo Kastrasi Cat (BDG)", "Promo Kastrasi Dog (BDG)"]);
+    expect(bdg.B).not.toBe(bogor.B);
+  });
+
+  it("retur membalik insentif, kategori V tetap menurut omset", () => {
+    const t = nominal("Promo Kastrasi Cat Bandung");
+    const r = dok([
+      baris({ id: "1", item: "Promo Kastrasi  (BDG)" }),
+      baris({ id: "2", item: "Retur · Promo Kastrasi  (BDG)", qty: -1, netto: -400000, retur: true, namaItem: "Promo Kastrasi  (BDG)" }),
+    ]);
+    expect(blok(r, "anl").total).toBe(0);
+    expect(blok(r, "anl").baris).toHaveLength(2);
+    const v = dok([baris({ id: "v", item: "Promo Kastrasi  (BDG)", dokterId: "rais", netto: 400000 })]);
+    expect(blok(v, "rais").total).toBe(Math.round(400000 * 0.105));
+    expect(t.A).toBe(41559.2);
+  });
+});

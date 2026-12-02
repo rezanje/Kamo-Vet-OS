@@ -444,6 +444,10 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   // Mba Anisa 2 Des 2026, batch kesepuluh (semua cabang). Kiri = nama persis di sistem, kanan = nama persis di daftar:
   //  - "Promo Oh Cat (BDG)" -> "Promo OH (cat) Bandung" (A 61.739,8 / B 92.609,7). Alias per cabang untuk "Hematologi Bandung": lihat tabel di bawah.
   { sistem: "Promo Oh Cat (BDG)", daftar: "Promo OH (cat) Bandung" },
+  // Mba Anisa 2 Des 2026, batch kesebelas (semua cabang): "Promo Kastrasi  (BDG)" (di sistem ditulis dengan DUA spasi;
+  // normalisasi merapatkannya) -> "Promo Kastrasi Cat Bandung" (A 41.559,2 / B 62.338,8). Nama sistem ini satu-satunya
+  // varian "Promo Kastrasi ... (BDG)" di data Nov 2026. "Promo Kastrasi Cat (Bogor)" tetap ke entri Bogor.
+  { sistem: "Promo Kastrasi (BDG)", daftar: "Promo Kastrasi Cat Bandung" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
