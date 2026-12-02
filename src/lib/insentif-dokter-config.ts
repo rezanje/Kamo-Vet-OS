@@ -441,6 +441,9 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   //    tiap baris terjual tetap dihitung sekali. "Teskit CPV" belum diminta.
   { sistem: "Pemerikasan Mikroskopis Emergency", daftar: "Pemeriksaan Mikroskopis Emergency" },
   { sistem: "Teskit FPV", daftar: "Teskit Aquris" },
+  // Mba Anisa 2 Des 2026, batch kesepuluh (semua cabang). Kiri = nama persis di sistem, kanan = nama persis di daftar:
+  //  - "Promo Oh Cat (BDG)" -> "Promo OH (cat) Bandung" (A 61.739,8 / B 92.609,7). Alias per cabang untuk "Hematologi Bandung": lihat tabel di bawah.
+  { sistem: "Promo Oh Cat (BDG)", daftar: "Promo OH (cat) Bandung" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
@@ -450,11 +453,31 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
 // (tes memastikan `daftar` ada di INSENTIF_ITEM_NOMINAL dan (cabangId, sistem) tidak ganda). Cabang lain TIDAK
 // ikut sampai diminta: jangan menyalin baris ke cabang lain tanpa permintaan Mba Anisa.
 const CABANG_KLINIK_CIMANGGU = "3c9fa638-c99d-4bb7-925b-e28b6bdb4564"; // "Kamo Pets Clinic Cimanggu"
+// Mba Anisa 2 Des 2026: "Hematologi Bandung" (nama di sistem) memakai baris daftar menurut cabang klinik. Id cabang dari tabel branches.
+const CABANG_KLINIK_GARUDA = "82ce32e6-cea7-4237-92cf-3fd30a21e299"; // "Kamo Pets Clinic Garuda"
+const CABANG_KLINIK_GERLONG = "28172b64-82a0-43d9-bd2c-719ff7abeb6b"; // "Kamo Pets Clinic Gerlong"
+const CABANG_KLINIK_TKI = "1f8d0ea4-b9c2-4ce2-bab4-87bb7167d5b9"; // "Kamo Pets Clinic TKI"
+const CABANG_KLINIK_PEJUANG = "407e6b33-77ee-481b-9b54-116edaa6c915"; // "Hpy Pets Clinic Pejuang" (Pelajar Pejuang)
+const CABANG_KLINIK_CIAWI = "78d6e24f-b23c-4356-a425-16060a343db6"; // "Kamo Pets Clinic Ciawi"
+const CABANG_KLINIK_CIOMAS = "983098d6-4904-47ab-8f63-6f2b869d1034"; // "Kamo Pets Clinic Ciomas"
+const CABANG_KLINIK_SURKEN = "2f037bdb-853a-4338-afe9-0e5b11a36a44"; // "Kamo Pets Clinic Surken" (Surya Kencana)
+const CABANG_KLINIK_PANDURAYA = "ac213708-16c4-4a4a-baee-613147e10fbd"; // "Kamo Pets Clinic Panduraya"
 export const INSENTIF_ALIAS_ITEM_CABANG: readonly AliasItemCabangConfig[] = [
   // Mba Anisa 1 Des 2026: "khusus untuk klinik cabang Cimanggu, transaksi ini pakai insentif yang ini" (kiri = nama
-  // di sistem, kanan = baris daftar dengan akhiran "CMGG / GRDA"). Sengaja HANYA Cimanggu; Granada (yang juga memakai
-  // daftar CMGG / GRDA) belum diminta.
+  // di sistem, kanan = baris daftar dengan akhiran "CMGG / GRDA"). Granada (yang juga memakai daftar CMGG / GRDA) belum diminta.
   { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Hematologi Hm5", daftar: "Hematologi Hm5 CMGG / GRDA" },
   { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Kimia Darah Comprehensive Vs2", daftar: "Kimia Darah Comprehensive Vs2 CMGG / GRDA" },
   { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Kimia Darah Lengkap", daftar: "Kimia Darah Lengkap CMGG / GRDA" },
+  // Mba Anisa 2 Des 2026: "Hematologi Bandung" (nama di sistem) -> baris daftar "Hematologi Hm5" (A 18.000 / B 27.000) untuk Garuda, Gerlong,
+  // TKI, Pelajar Pejuang (Hpy Pets Clinic Pejuang), Ciawi, Ciomas, Surya Kencana (Surken) dan Panduraya; khusus Cimanggu -> "Hematologi Hm5 CMGG / GRDA".
+  // Cabang lain (mis. Granada) TIDAK ikut sampai diminta.
+  { cabangId: CABANG_KLINIK_CIMANGGU, cabang: "Kamo Pets Clinic Cimanggu", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5 CMGG / GRDA" },
+  { cabangId: CABANG_KLINIK_GARUDA, cabang: "Kamo Pets Clinic Garuda", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_GERLONG, cabang: "Kamo Pets Clinic Gerlong", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_TKI, cabang: "Kamo Pets Clinic TKI", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_PEJUANG, cabang: "Hpy Pets Clinic Pejuang", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_CIAWI, cabang: "Kamo Pets Clinic Ciawi", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_CIOMAS, cabang: "Kamo Pets Clinic Ciomas", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_SURKEN, cabang: "Kamo Pets Clinic Surken", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
+  { cabangId: CABANG_KLINIK_PANDURAYA, cabang: "Kamo Pets Clinic Panduraya", sistem: "Hematologi Bandung", daftar: "Hematologi Hm5" },
 ];
