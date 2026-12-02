@@ -464,6 +464,13 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   //    (-> "Vaccine Rabies 10ds DF (bogor)", batch pertama); daftar punya kedua entri terpisah, jadi tidak bentrok.
   { sistem: "Promo Vaccine F3", daftar: "Promo Vaccine F3 (bogor)" },
   { sistem: "Vaksinasi Rabies DF", daftar: "Vaccine Rabies DF (bogor)" },
+  // Mba Anisa 2 Des 2026, batch keempat belas (semua cabang; ejaan daftar persis):
+  //  - "Kimia Darah Lengkap" -> "Paket Kimia Darah Comp n Hematologi Hm5" (A 23.000 / B 34.500). Alias PER CABANG Cimanggu
+  //    ("Kimia Darah Lengkap" -> "Kimia Darah Lengkap CMGG / GRDA", tabel bawah) tetap MENANG di Cimanggu; alias global ini hanya untuk cabang lain.
+  //    Baris isi paket netto Rp 0 tetap tidak dapat insentif (aturan nilai nol).
+  //  - "Scaling Gigi Cat" -> "Scalling Gigi Cat" (dua L di daftar; A 86.094,6 / B 129.141,9). "Scalling Gigi Cat 50%" tidak ikut.
+  { sistem: "Kimia Darah Lengkap", daftar: "Paket Kimia Darah Comp n Hematologi Hm5" },
+  { sistem: "Scaling Gigi Cat", daftar: "Scalling Gigi Cat" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
