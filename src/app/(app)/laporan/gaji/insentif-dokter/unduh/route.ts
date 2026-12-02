@@ -4,7 +4,7 @@ import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import { amankanSel } from "@/lib/laporan-kategori-penjualan";
 import {
-  KOLOM_ANGKA_EXCEL_INSENTIF, KOLOM_EXCEL_INSENTIF, LABEL_TAMPIL, susunBarisExcelInsentif,
+  CATATAN_OMSET_VXYZ, KOLOM_ANGKA_EXCEL_INSENTIF, KOLOM_EXCEL_INSENTIF, LABEL_TAMPIL, susunBarisExcelInsentif,
 } from "@/lib/insentif-dokter";
 import { periksaAksesInsentifDokter } from "../akses";
 import { bacaInsentif, type ParamInsentif } from "../data";
@@ -32,7 +32,8 @@ export async function GET(request: Request) {
     ["Tampilkan", LABEL_TAMPIL[d.tampilkan]],
     ["Dokter pada rincian", hasil.dokter.length],
     ["Total insentif semua dokter (kelompok Ada insentif)", hasil.totalSemua],
-    ["Keterangan", "V/X/Y/Z = persen x omset dokter per cabang (netto penjualan peran Dokter, sama dengan laporan Penjualan per Tenaga Penjual). A/B = nominal tetap per item x qty (baris tanpa pelaksana yang hanya punya isian Penjual ikut dihitung untuk dokter A/B itu, ditandai \"Dihitung dari isian Penjual\" pada Alasan; untuk V/X/Y/Z tidak masuk omset). Baris dibulatkan ke rupiah. Total insentif hanya dari kelompok Ada insentif. Kolom Status insentif memuat alasan tiap baris."],
+    ["Catatan omset V/X/Y/Z", CATATAN_OMSET_VXYZ],
+    ["Keterangan", "V/X/Y/Z = persen x omset dokter per cabang (netto penjualan peran Dokter ditambah isian Penjual tanpa pelaksana, ditandai \"Dihitung dari isian Penjual\" pada Alasan). A/B = nominal tetap per item x qty (baris tanpa pelaksana yang hanya punya isian Penjual ikut dihitung untuk dokter A/B itu, ditandai \"Dihitung dari isian Penjual\" pada Alasan). Baris dibulatkan ke rupiah. Total insentif hanya dari kelompok Ada insentif. Kolom Status insentif memuat alasan tiap baris."],
   ];
   const peringatan: (string | number)[][] = [
     ["Jenis", "Keterangan", "Jumlah / nilai"],

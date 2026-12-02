@@ -55,6 +55,7 @@ it("xlsx: metadata saringan, kolom Status insentif + alasan, dua kelompok, total
   expect(filter).toContain("Dari tanggal WIB|2026-11-01");
   expect(filter).toContain("Cabang|Semua cabang yang dapat diakses");
   expect(filter).toContain("Total insentif semua dokter (kelompok Ada insentif)|145585");
+  expect(filter).toContain("Catatan omset V/X/Y/Z|Omset V/X/Y/Z = penjualan sebagai Dokter + isian Penjual (dokumen lama); berbeda dari kolom Dokter di laporan Penjualan per Tenaga Penjual");
   const rincian = isi("Rincian insentif");
   expect(rincian[0]).toContain("Status insentif");
   const status = rincian.slice(1).map((r) => r[2]);
@@ -83,4 +84,15 @@ it("akses ditolak: tanpa sesi 401, bukan OWNER/FINANCE 403", async () => {
   expect((await GET(url())).status).toBe(401);
   state.akses = { ok: false, status: 403, pesan: "hanya OWNER dan FINANCE" };
   expect((await GET(url())).status).toBe(403);
+});
+
+it("xlsx: isian Penjual dokter V/X/Y/Z masuk omset dan ditandai di kolom Alasan", async () => {
+  state.rows = [
+    baris({ id: "4", dokterId: "suci", netto: 1000000 }),
+    baris({ id: "9", dokterId: null, penjualId: "suci", item: "Obat Racik", netto: 50000 }),
+  ];
+  const { isi } = await buka(await GET(url()));
+  const rincian = isi("Rincian insentif");
+  expect(rincian.some((r) => r[3] === "Masuk basis omset cabang · Dihitung dari isian Penjual" && r[11] === 50000)).toBe(true);
+  expect(rincian.some((r) => String(r[9]).startsWith("OMSET CABANG") && r[11] === 1050000 && r[14] === 110250)).toBe(true);
 });

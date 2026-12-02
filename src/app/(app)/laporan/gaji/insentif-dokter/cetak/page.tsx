@@ -1,7 +1,7 @@
 import { PrintButton } from "@/components/PrintButton";
 import { formatPosMoney } from "@/lib/pos-money";
 import { laporanDiminta } from "@/lib/report-gate";
-import { LABEL_TAMPIL } from "@/lib/insentif-dokter";
+import { CATATAN_OMSET_VXYZ, LABEL_TAMPIL } from "@/lib/insentif-dokter";
 import { periksaAksesInsentifDokter } from "../akses";
 import { bacaInsentif, type ParamInsentif } from "../data";
 import { InsentifDetail } from "../InsentifDetail";
@@ -23,6 +23,7 @@ export default async function CetakInsentifDokterPage({ searchParams }: { search
         <div>Dokter: {d.dokterNama}</div>
         <div>Tampilkan: {LABEL_TAMPIL[d.tampilkan]}</div>
         {d.hasil && <div>Total insentif (kelompok Ada insentif): <b>{formatPosMoney(d.hasil.totalSemua)}</b></div>}
+        <div data-catatan-omset-vxyz>Catatan: {CATATAN_OMSET_VXYZ}.</div>
       </div>
       {d.pesanError && <p role="alert" style={{ color: "#b91c1c" }}>{d.pesanError}</p>}
       {d.hasil && <InsentifDetail hasil={d.hasil} tampil={d.tampilkan} tautan={false} />}
