@@ -66,8 +66,8 @@ describe("pencocokan dokter", () => {
     expect(c.ganda).toEqual([{ dokter: DAFTAR_DOKTER[2], karyawanIds: ["rais", "rais2"] }]);
     expect(c.kembarDiDaftar).toEqual(["Drh Anlisia Rahmawati "]);
   });
-  it("konfigurasi nyata: 27 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
-    expect(INSENTIF_DOKTER).toHaveLength(27);
+  it("konfigurasi nyata: 29 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
+    expect(INSENTIF_DOKTER).toHaveLength(29);
     expect(INSENTIF_ITEM_NOMINAL).toHaveLength(253);
     for (const d of INSENTIF_DOKTER) {
       expect(["A", "B", "V", "X", "Y", "Z"]).toContain(d.kategori);
@@ -1504,5 +1504,54 @@ describe("batch keempat belas: Kimia Darah Lengkap, Scaling Gigi Cat (Mba Anisa 
     ]);
     expect(blok(h, "anl").baris.map((r) => r.dokumen)).toEqual(["INV-1"]);
     expect(blok(h, "anl").tidakAda.map((r) => [r.dokumen, r.alasan])).toEqual([["INV-2", ALASAN_NILAI_NOL]]);
+  });
+});
+
+describe("dokter baru: DRH ERINA BIDARI UTOMO kategori Z (Mba Anisa 2 Des 2026)", () => {
+  const erina = { id: "erina", nama: "DRH ERINA BIDARI UTOMO" };
+  const jalan = (rows: BarisPenjual[], karyawan = [...KARYAWAN, erina]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan, daftarDokter: INSENTIF_DOKTER });
+  it("konfigurasi nyata: satu entri Z 7%, tercocok ke karyawan lewat normalisasi nama (huruf/spasi/titik)", () => {
+    expect(INSENTIF_DOKTER.filter((d) => normalisasiNamaDokter(d.nama) === normalisasiNamaDokter("DRH ERINA BIDARI UTOMO"))).toEqual([{ nama: "DRH ERINA BIDARI UTOMO", kategori: "Z", persen: 0.07 }]);
+    const c = cocokkanDokter([erina, { id: "e2", nama: " drh. erina  bidari utomo " }], INSENTIF_DOKTER);
+    expect(c.ganda.map((g) => g.karyawanIds)).toEqual([["erina", "e2"]]);
+    expect(cocokkanDokter([erina], INSENTIF_DOKTER).ganda).toEqual([]);
+  });
+  it("omset per cabang x 7% (peran Dokter); baris Penjual tidak masuk omset; dokter tanpa kategori lain tetap tidak dapat", () => {
+    const h = jalan([
+      baris({ id: "1", dokterId: "erina", item: "Obat X", netto: 1000000, cabangId: "surken", cabang: "Surken" }),
+      baris({ id: "2", dokterId: "erina", item: "Obat Y", netto: 500000, cabangId: "surken", cabang: "Surken" }),
+      baris({ id: "3", dokterId: "erina", item: "Obat Z", netto: 2000000, cabangId: "ciawi", cabang: "Ciawi" }),
+      baris({ id: "4", dokterId: null, penjualId: "erina", item: "Obat P", netto: 9000000, cabangId: "surken", cabang: "Surken" }),
+    ]);
+    const b = h.dokter.find((d) => d.nama === "DRH ERINA BIDARI UTOMO")!;
+    expect(b.kategori).toBe("Z");
+    expect(b.perCabang.map((c) => [c.cabang, c.omset, c.insentif])).toEqual([["Ciawi", 2000000, 140000], ["Surken", 1500000, 105000]]);
+    expect(b.total).toBe(245000);
+  });
+});
+
+describe("dokter baru: DRH LUTHFIAH RUSYDA AINI kategori Z (Mba Anisa 2 Des 2026)", () => {
+  const luthfiah = { id: "luthfiah", nama: "DRH LUTHFIAH RUSYDA AINI" };
+  const luthfiyyah = { id: "luthfiyyah", nama: "DRH. LUTHFIYYAH INDAH PERTIWI" };
+  it("konfigurasi nyata: dua dokter berbeda, masing-masing satu entri Z 7%, tidak saling cocok", () => {
+    const cari = (n: string) => INSENTIF_DOKTER.filter((d) => normalisasiNamaDokter(d.nama) === normalisasiNamaDokter(n));
+    expect(cari("DRH LUTHFIAH RUSYDA AINI")).toEqual([{ nama: "DRH LUTHFIAH RUSYDA AINI", kategori: "Z", persen: 0.07 }]);
+    expect(cari("DRH. LUTHFIYYAH INDAH PERTIWI")).toEqual([{ nama: "DRH LUTHFIYYAH INDAH PERTIWI", kategori: "Z", persen: 0.07 }]);
+    const c = cocokkanDokter([luthfiah, luthfiyyah], INSENTIF_DOKTER);
+    expect(c.ganda).toEqual([]);
+    expect(c.kembarDiDaftar).toEqual([]);
+    expect(c.perKaryawan.get("luthfiah")?.nama).toBe("DRH LUTHFIAH RUSYDA AINI");
+    expect(c.perKaryawan.get("luthfiyyah")?.nama).toBe("DRH LUTHFIYYAH INDAH PERTIWI");
+  });
+  it("omset per cabang x 7% untuk masing-masing; tidak tertukar", () => {
+    const rows = [
+      baris({ id: "1", dokterId: "luthfiah", netto: 1000000, cabangId: "pandu", cabang: "Panduraya" }),
+      baris({ id: "2", dokterId: "luthfiyyah", netto: 2000000, cabangId: "gerlong", cabang: "Gerlong" }),
+    ];
+    const h = hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: [...KARYAWAN, luthfiah, luthfiyyah], daftarDokter: INSENTIF_DOKTER });
+    const b = (n: string) => h.dokter.find((d) => d.nama === n)!;
+    expect(b("DRH LUTHFIAH RUSYDA AINI")).toMatchObject({ kategori: "Z", total: 70000 });
+    expect(b("DRH LUTHFIAH RUSYDA AINI").perCabang.map((c) => [c.cabang, c.omset, c.insentif])).toEqual([["Panduraya", 1000000, 70000]]);
+    expect(b("DRH. LUTHFIYYAH INDAH PERTIWI")).toMatchObject({ kategori: "Z", total: 140000 });
   });
 });

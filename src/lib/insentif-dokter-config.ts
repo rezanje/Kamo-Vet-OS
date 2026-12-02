@@ -62,6 +62,11 @@ export const INSENTIF_DOKTER: readonly DokterInsentifConfig[] = [
   { nama: "DRH RD SRI PRAMESTI HANDAYANI PRAPTA PRATIWI", kategori: "Z", persen: 0.07 },
   { nama: "DRH MARCELINA RENATA ANINDYASWARI", kategori: "Z", persen: 0.07 },
   { nama: "DRH DIAN MAULIA UTAMI", kategori: "Z", persen: 0.07 },
+  // Mba Anisa 2 Des 2026: dokter ke-28, kategori Z (7% omset per cabang). Ejaan = employees.nama (id efd6af83-..., Aktif).
+  { nama: "DRH ERINA BIDARI UTOMO", kategori: "Z", persen: 0.07 },
+  // Mba Anisa 2 Des 2026: dokter ke-29, kategori Z. Ejaan = employees.nama (id e1e52780-..., Aktif, Panduraya). Karyawan BERBEDA dari
+  // "DRH LUTHFIYYAH INDAH PERTIWI" (id 8f43ae65-..., Gerlong), yang tetap Z di atas.
+  { nama: "DRH LUTHFIAH RUSYDA AINI", kategori: "Z", persen: 0.07 },
 ];
 
 export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
