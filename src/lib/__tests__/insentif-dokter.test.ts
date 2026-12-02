@@ -470,11 +470,10 @@ describe("konfigurasi nyata: alias Mba Anisa dan nominal Grooming", () => {
     expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
   });
 
-  it("batch ketiga: varian yang tidak diminta tidak ikut (Rawat Inap Anjing 10Kg + 10 / Intensive 10+, Vaccine Tricat biasa tetap menurut nama persis)", () => {
+  it("batch ketiga: varian yang tidak diminta tidak ikut (Rawat Inap Anjing 10Kg + 10 / Intensive 10+, Injeksi Multi Vitamin TKI; Vaccine Tricat biasa tetap menurut nama persis)", () => {
     expect(ALIAS_SISTEM("Rawat Inap Anjing 10Kg + 10")).toBeUndefined();
     expect(ALIAS_SISTEM("Rawat Inap Anjing Intensive 10+")).toBeUndefined();
     expect(ALIAS_SISTEM("Injeksi Multi Vitamin TKI")).toBeUndefined();
-    expect(ALIAS_SISTEM("Promo Oh Cat (BDG)")).toBeUndefined();
     const h = hitungNyata([
       baris({ id: "1", item: "Rawat Inap Anjing Intensive 10+", netto: 50000 }),
       baris({ id: "2", item: "Injeksi Multi Vitamin TKI", netto: 50000 }),
@@ -506,7 +505,7 @@ describe("alias khusus cabang (id cabang + nama sistem -> daftar)", () => {
 
   it("konfigurasi nyata: tiga pasangan Cimanggu mengarah ke baris CMGG / GRDA yang ada di daftar, nominal sesuai berkas", () => {
     const cm = INSENTIF_ALIAS_ITEM_CABANG.filter((a) => a.cabangId === CMGG);
-    expect(cm.map((a) => [a.sistem, a.daftar])).toEqual([
+    expect(cm.filter((a) => a.sistem !== "Hematologi Bandung").map((a) => [a.sistem, a.daftar])).toEqual([
       ["Hematologi Hm5", "Hematologi Hm5 CMGG / GRDA"],
       ["Kimia Darah Comprehensive Vs2", "Kimia Darah Comprehensive Vs2 CMGG / GRDA"],
       ["Kimia Darah Lengkap", "Kimia Darah Lengkap CMGG / GRDA"],
@@ -515,8 +514,8 @@ describe("alias khusus cabang (id cabang + nama sistem -> daftar)", () => {
     expect(nominal("Kimia Darah Comprehensive Vs2 CMGG / GRDA")).toMatchObject({ A: 41800.6, B: 62700.9 });
     expect(nominal("Kimia Darah Lengkap CMGG / GRDA")).toMatchObject({ A: 45084.4, B: 67626.6 });
     expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
-    // Hanya Cimanggu: tidak ada cabang lain (Granada belum diminta) pada tabel alias cabang.
-    expect([...new Set(INSENTIF_ALIAS_ITEM_CABANG.map((a) => a.cabangId))]).toEqual([CMGG]);
+    // Granada belum diminta: tidak ada di tabel alias cabang (cabang lain: lihat blok "Hematologi Bandung" di bawah).
+    expect(INSENTIF_ALIAS_ITEM_CABANG.some((a) => a.cabangId === GRDA)).toBe(false);
     // (cabang, nama sistem) unik dan tidak ada yang meniru alias umum.
     const kunci = INSENTIF_ALIAS_ITEM_CABANG.map((a) => `${a.cabangId}|${normalisasiItem(a.sistem)}`);
     expect(new Set(kunci).size).toBe(kunci.length);
@@ -1170,5 +1169,98 @@ describe("batch kesembilan: alias global Pemerikasan Mikroskopis Emergency dan T
     });
     expect(blok(h, "rah").baris[0]).toMatchObject({ insentif: 10000, status: "ada", dariPenjual: true });
     expect(blok(h, "anl").baris[0]).toMatchObject({ insentif: 84533, status: "ada", dariPenjual: true });
+  });
+});
+
+describe("batch kesepuluh: Promo Oh Cat (BDG) dan Hematologi Bandung per cabang (Mba Anisa 2 Des 2026)", () => {
+  const ID = {
+    garuda: "82ce32e6-cea7-4237-92cf-3fd30a21e299", gerlong: "28172b64-82a0-43d9-bd2c-719ff7abeb6b", tki: "1f8d0ea4-b9c2-4ce2-bab4-87bb7167d5b9",
+    pejuang: "407e6b33-77ee-481b-9b54-116edaa6c915", cimanggu: "3c9fa638-c99d-4bb7-925b-e28b6bdb4564", ciawi: "78d6e24f-b23c-4356-a425-16060a343db6",
+    ciomas: "983098d6-4904-47ab-8f63-6f2b869d1034", surken: "2f037bdb-853a-4338-afe9-0e5b11a36a44", panduraya: "ac213708-16c4-4a4a-baee-613147e10fbd",
+  };
+  const GRANADA = "73218196-99b8-4e2a-81dc-ecc6851cdbf6";
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.find((i) => i.item === nama)!;
+  const HM5 = nominal("Hematologi Hm5"), HM5C = nominal("Hematologi Hm5 CMGG / GRDA");
+  const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
+  const HB = (id: string, cabangId: string | null, over: Partial<BarisPenjual> = {}) => baris({ id, item: "Hematologi Bandung", cabangId, cabang: "x", ...over });
+
+  it("konfigurasi nyata: nominal daftar dan pasangan per cabang persis seperti permintaan", () => {
+    expect(HM5).toMatchObject({ A: 18000, B: 27000 });
+    expect(HM5C).toMatchObject({ A: 28283.8, B: 42425.7 });
+    expect(nominal("Promo OH (cat) Bandung")).toMatchObject({ A: 61739.8, B: 92609.7 });
+    expect(INSENTIF_ALIAS_ITEM.filter((a) => a.sistem === "Promo Oh Cat (BDG)")).toEqual([{ sistem: "Promo Oh Cat (BDG)", daftar: "Promo OH (cat) Bandung" }]);
+    const hb = INSENTIF_ALIAS_ITEM_CABANG.filter((a) => a.sistem === "Hematologi Bandung");
+    expect(Object.fromEntries(hb.map((a) => [a.cabangId, a.daftar]))).toEqual({
+      [ID.garuda]: "Hematologi Hm5", [ID.gerlong]: "Hematologi Hm5", [ID.tki]: "Hematologi Hm5", [ID.pejuang]: "Hematologi Hm5",
+      [ID.ciawi]: "Hematologi Hm5", [ID.ciomas]: "Hematologi Hm5", [ID.surken]: "Hematologi Hm5", [ID.panduraya]: "Hematologi Hm5",
+      [ID.cimanggu]: "Hematologi Hm5 CMGG / GRDA",
+    });
+    expect(hb).toHaveLength(9);
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+    const kunci = INSENTIF_ALIAS_ITEM_CABANG.map((a) => `${a.cabangId}|${normalisasiItem(a.sistem)}`);
+    expect(new Set(kunci).size).toBe(kunci.length);
+  });
+
+  it("delapan cabang kelompok 2 dan 4 memakai Hematologi Hm5 polos; Cimanggu memakai baris CMGG / GRDA (A dan B)", () => {
+    for (const [nama, id] of Object.entries(ID)) {
+      const polos = nama !== "cimanggu";
+      const h = dok([HB("b", id, { qty: 2 }), HB("a", id, { dokterId: "rah", qty: 3 })]);
+      const t = polos ? HM5 : HM5C;
+      expect(blok(h, "anl").baris.map((r) => [r.tarif, r.insentif]), nama).toEqual([[t.B, Math.round(t.B * 2)]]);
+      expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif]), nama).toEqual([[t.A, Math.round(t.A * 3)]]);
+      expect(blok(h, "anl").baris[0].alasan).toBe(alasanAliasCabang(t.item));
+      expect(h.peringatan.itemTidakDiDaftar, nama).toEqual([]);
+    }
+  });
+
+  it("cabang di luar kelompok (Granada, cabang lain, tanpa id cabang) TIDAK dipetakan: tetap 'tidak di daftar'", () => {
+    const h = dok([HB("g", GRANADA), HB("x", "bogor"), HB("n", null)]);
+    expect(blok(h, "anl").baris).toEqual([]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Hematologi Bandung", "Hematologi Bandung", "Hematologi Bandung"]);
+    expect(h.peringatan.itemTidakDiDaftar).toEqual([expect.objectContaining({ item: "Hematologi Bandung", baris: 3 })]);
+  });
+
+  it("alias Cimanggu lama (nama sistem Hematologi Hm5) tetap jalan; Hematologi Hm5 di cabang kelompok 2 tetap menurut nama persis", () => {
+    const h = dok([baris({ id: "1", item: "Hematologi Hm5", cabangId: ID.cimanggu }), baris({ id: "2", item: "Hematologi Hm5", cabangId: ID.garuda })]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.alasan])).toEqual([
+      ["INV-1", HM5C.B, alasanAliasCabang(HM5C.item)],
+      ["INV-2", HM5.B, ALASAN_NOMINAL],
+    ]);
+  });
+
+  it("Promo Oh Cat (BDG): alias umum di semua cabang ke Promo OH (cat) Bandung; Promo Oh Cat (Bogor) tetap ke entri Bogor; nama dinormalisasi", () => {
+    const t = nominal("Promo OH (cat) Bandung"), bogor = nominal("Promo OH (cat) Bogor");
+    const h = dok([
+      baris({ id: "1", item: "Promo Oh Cat (BDG)", cabangId: ID.garuda, qty: 2 }),
+      baris({ id: "2", item: "  promo oh cat (bdg) ", cabangId: ID.gerlong }),
+      baris({ id: "3", item: "Promo Oh Cat (Bogor)", cabangId: ID.cimanggu }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan])).toEqual([
+      ["INV-1", t.B, Math.round(t.B * 2), alasanAlias(t.item)],
+      ["INV-2", t.B, Math.round(t.B), alasanAlias(t.item)],
+      ["INV-3", bogor.B, Math.round(bogor.B), alasanAlias(bogor.item)], // alias lama ke entri Bogor, tidak berubah
+    ]);
+    expect(h.peringatan.itemTidakDiDaftar).toEqual([]);
+  });
+
+  it("kategori V/X/Y/Z tidak terpengaruh; isi paket (netto 0) tidak dapat insentif, kepala paket dapat; retur membalik", () => {
+    const v = dok([HB("v", ID.garuda, { dokterId: "rais", netto: 225000 })]);
+    expect(blok(v, "rais").total).toBe(Math.round(225000 * 0.105));
+    const p = dok([HB("kepala", ID.tki, { netto: 300000 }), HB("isi", ID.tki, { netto: 0 })]);
+    expect(blok(p, "anl").baris.map((r) => r.item)).toEqual(["Hematologi Bandung"]);
+    expect(blok(p, "anl").tidakAda.map((r) => [r.item, r.alasan])).toEqual([["Hematologi Bandung", ALASAN_NILAI_NOL]]);
+    const r = dok([HB("1", ID.ciawi), HB("2", ID.ciawi, { item: "Retur · Hematologi Bandung", qty: -1, netto: -225000, retur: true, namaItem: "Hematologi Bandung" })]);
+    expect(blok(r, "anl").total).toBe(0);
+    expect(blok(r, "anl").baris).toHaveLength(2);
+  });
+
+  it("alias cabang Hematologi Bandung mendahului alias umum/nama persis bila keduanya ada", () => {
+    const ITEM = [{ item: "Hematologi Hm5", A: 100, B: 150 }, { item: "Hematologi Bandung", A: 1, B: 2 }];
+    const h = hitungInsentifDokter({
+      atribusi: atribusiPenjual([HB("1", ID.garuda), HB("2", "lain")]), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER, daftarItem: ITEM,
+      daftarAlias: [{ sistem: "Hematologi Bandung", daftar: "Hematologi Bandung" }],
+      daftarAliasCabang: INSENTIF_ALIAS_ITEM_CABANG.filter((a) => a.cabangId === ID.garuda),
+    });
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", 150], ["INV-2", 2]]);
   });
 });
