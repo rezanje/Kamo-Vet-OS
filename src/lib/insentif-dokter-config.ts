@@ -430,7 +430,7 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   // kanan = nama persis di daftar; sesuai perintah dipilih (bogor) walau daftar juga punya entri (bandung):
   //  - "Vaksinasi F3" -> "Vaccine F3 (bogor)"; "Vaksinasi Tricat" -> "Vaccine Tricat (bogor)"; "Vaksinasi Eurican 6" -> "Vaccine Eurican 6 (bogor)".
   //  - Nama sistem lain ("Vaccine F3", "Vaccine Eurican 6", "Vaccine DHPPI+L4", "Vaksinasi DHPPI+L4") sudah punya alias sendiri ke entri
-  //    daftar yang sama; tiap baris terjual dihitung sekali. "Vaccine Tricat" (nama polos) dan "Promo Vaccine F3" belum diminta.
+  //    daftar yang sama; tiap baris terjual dihitung sekali. "Promo Vaccine F3" belum diminta ("Vaccine Tricat" polos: lihat batch kedua belas, entri (bandung)).
   { sistem: "Vaksinasi F3", daftar: "Vaccine F3 (bogor)" },
   { sistem: "Vaksinasi Tricat", daftar: "Vaccine Tricat (bogor)" },
   { sistem: "Vaksinasi Eurican 6", daftar: "Vaccine Eurican 6 (bogor)" },
@@ -448,6 +448,13 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   // normalisasi merapatkannya) -> "Promo Kastrasi Cat Bandung" (A 41.559,2 / B 62.338,8). Nama sistem ini satu-satunya
   // varian "Promo Kastrasi ... (BDG)" di data Nov 2026. "Promo Kastrasi Cat (Bogor)" tetap ke entri Bogor.
   { sistem: "Promo Kastrasi (BDG)", daftar: "Promo Kastrasi Cat Bandung" },
+  // Mba Anisa 2 Des 2026, batch kedua belas (semua cabang; ejaan daftar persis, "(Bandung)" dengan B besar pada Eurican 4, "(bandung)" kecil pada Tricat):
+  //  - "Vaccine Eurican 4" -> "Vaccine Eurican 4 (Bandung)" (A 20.300 / B 30.450). Tidak bentrok dengan "Vaccine DHPPI" / "Vaksinasi DHPPI" -> "Vaccine Eurican 4 (bogor)" (nama sistem berbeda).
+  //  - "Vaccine Tricat" -> "Vaccine Tricat (bandung)" (A 19.500 / B 29.250). "Vaksinasi Tricat" tetap ke entri (bogor).
+  //  - "Aquris Teskit CPV" -> "Teskit Aquris" (A 10.000 / B 15.000): entri yang sama dengan Teskit FIV FeLV / FIP / FPV; tiap baris terjual dihitung sekali. "Teskit CPV" (tanpa Aquris) belum diminta.
+  { sistem: "Vaccine Eurican 4", daftar: "Vaccine Eurican 4 (Bandung)" },
+  { sistem: "Vaccine Tricat", daftar: "Vaccine Tricat (bandung)" },
+  { sistem: "Aquris Teskit CPV", daftar: "Teskit Aquris" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
