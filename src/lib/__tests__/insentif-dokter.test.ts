@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { atribusiPenjual, type BarisPenjual } from "../laporan-tenaga-penjual";
+import { atribusiPenjual, rekapTenagaPenjual, type BarisPenjual } from "../laporan-tenaga-penjual";
 import {
-  ALASAN_BASIS_OMSET, ALASAN_NILAI_NOL, ALASAN_NOMINAL, alasanAlias, alasanAliasCabang, ALASAN_PENJUAL_LAMA, ALASAN_TIDAK_DI_DAFTAR,
-  PENANDA_DARI_PENJUAL, PENANDA_DARI_PENJUAL_TIDAK,
+  ALASAN_BASIS_OMSET, ALASAN_NILAI_NOL, ALASAN_NOMINAL, alasanAlias, alasanAliasCabang, ALASAN_TIDAK_DI_DAFTAR,
+  CATATAN_OMSET_VXYZ, PENANDA_DARI_PENJUAL, PENANDA_DARI_PENJUAL_TIDAK,
   bangunIndeksItem, cocokkanDokter, hitungInsentifDokter, kunciLonggar, labelPersen,
   normalisasiItem, normalisasiNamaDokter, susunBarisExcelInsentif,
 } from "../insentif-dokter";
@@ -173,15 +173,16 @@ describe("kategori V/X/Y/Z: persen x omset per cabang", () => {
     expect(rais.tidakAda.map((r) => r.alasan)).toEqual([ALASAN_NILAI_NOL]);
   });
 
-  it("hanya peran Dokter; baris dokter lewat Penjual dokumen lama masuk Tidak ada insentif dengan alasan", () => {
+  it("peran Dokter + isian Penjual (tanpa pelaksana) masuk omset; peran Non-dokter dokter itu tidak", () => {
     const h = hitung([
       baris({ id: "1", dokterId: null, penjualId: "rais", netto: 800000 }),
       baris({ id: "2", dokterId: null, stafId: "rais", netto: 800000 }),
       baris({ id: "3", dokterId: "rais", netto: 100000 }),
     ]);
     const rais = blok(h, "rais");
-    expect(rais.perCabang[0].omset).toBe(100000);
-    expect(rais.tidakAda.map((r) => r.alasan)).toEqual([ALASAN_PENJUAL_LAMA]);
+    expect(rais.perCabang[0]).toMatchObject({ omset: 900000, jumlahBaris: 2, insentif: 94500 });
+    expect(rais.perCabang[0].lines.map((r) => r.alasan).sort()).toEqual([ALASAN_BASIS_OMSET, `${ALASAN_BASIS_OMSET} · ${PENANDA_DARI_PENJUAL}`].sort());
+    expect(rais.tidakAda).toEqual([]);
   });
 });
 
@@ -1082,12 +1083,59 @@ describe("isian Penjual (tanpa pelaksana) milik dokter A/B dihitung untuk dokter
     expect(hasil.peringatan.itemTidakDiDaftar).toMatchObject([{ item: "Item Baru Asing", netto: 200000, baris: 1 }]);
   });
 
-  it("V/X/Y/Z: baris Penjual TIDAK masuk omset (tetap sama dengan peran Dokter laporan penjualan) dan tetap berstatus tidak ada insentif", () => {
-    const tanpaPenjual = h([b("1", { dokterId: "rais", netto: 100000 })]);
-    const denganPenjual = h([b("1", { dokterId: "rais", netto: 100000 }), b("2", { penjualId: "rais", netto: 800000 })]);
-    expect(blk(denganPenjual, "rais").perCabang[0].omset).toBe(100000);
-    expect(blk(denganPenjual, "rais").total).toBe(blk(tanpaPenjual, "rais").total);
-    expect(blk(denganPenjual, "rais").tidakAda.map((r) => r.alasan)).toEqual([ALASAN_PENJUAL_LAMA]);
+  it("V/X/Y/Z: baris Penjual masuk omset cabang dokumennya dengan penanda, persen x omset; contoh Fahmi Y 8,75% Rp 50.000 = 4.375", () => {
+    const DOK = [{ nama: "DRH. MUKHAMMAD FAHMI SOBRI", kategori: "Y", persen: 0.0875 }] as const;
+    const kar = [{ id: "fhm", nama: "DRH. MUKHAMMAD FAHMI SOBRI" }];
+    const hasil = hitungInsentifDokter({ atribusi: atribusiPenjual([b("1626", { dokumen: "INV-202611-1626", item: "Obat Racik Sirup Antimuntah", netto: 50000, bruto: 50000, cabangId: "grd", cabang: "Garuda", penjualId: "fhm" })]), karyawan: kar, daftarDokter: DOK, daftarItem: ITEM });
+    const fhm = hasil.dokter[0];
+    expect(fhm.perCabang).toHaveLength(1);
+    expect(fhm.perCabang[0]).toMatchObject({ cabang: "Garuda", omset: 50000, insentif: 4375, jumlahBaris: 1 });
+    expect(fhm.perCabang[0].lines[0]).toMatchObject({ dokumen: "INV-202611-1626", status: "ada", basis: "Omset cabang", dariPenjual: true, alasan: `${ALASAN_BASIS_OMSET} · ${PENANDA_DARI_PENJUAL}` });
+    expect(fhm.tidakAda).toEqual([]);
+    expect(hasil.totalSemua).toBe(4375);
+    // Excel memuat baris dengan penanda di kolom Alasan
+    expect(susunBarisExcelInsentif(hasil, "semua").some((r) => String(r[3]).includes(PENANDA_DARI_PENJUAL) && r[11] === 50000)).toBe(true);
+  });
+
+  it("V/X/Y/Z: isian Penjual per cabang dokumen, netto 0 tidak masuk omset, retur Penjual mengurangi, pelaksana menang, penjual non-dokter tetap di luar", () => {
+    const hasil = h([
+      b("1", { dokterId: "rais", netto: 100000, cabangId: "a", cabang: "Aaa" }),
+      b("2", { penjualId: "rais", netto: 300000, cabangId: "b", cabang: "Bbb" }),
+      b("3", { penjualId: "rais", netto: 0, bruto: 0, cabangId: "b", cabang: "Bbb" }),
+      b("4", { item: "Retur · Infus IV", namaItem: "Infus IV", penjualId: "rais", netto: -50000, qty: -1, retur: true, cabangId: "b", cabang: "Bbb" }),
+      b("5", { dokterId: "bee", penjualId: "rais", netto: 999000, cabangId: "b", cabang: "Bbb" }),
+      b("6", { penjualId: "elo", netto: 777000, cabangId: "b", cabang: "Bbb" }),
+    ]);
+    const rais = blk(hasil, "rais");
+    expect(rais.perCabang.map((c) => [c.cabang, c.omset, c.jumlahBaris])).toEqual([["Aaa", 100000, 1], ["Bbb", 250000, 2]]);
+    expect(rais.total).toBe(Math.round(100000 * 0.105) + Math.round(250000 * 0.105));
+    expect(rais.tidakAda.map((r) => r.alasan)).toEqual([`${ALASAN_NILAI_NOL} · ${PENANDA_DARI_PENJUAL_TIDAK}`]);
+    expect(hasil.dokter.some((d) => d.employeeId === "elo")).toBe(false);
+  });
+
+  it("catatan omset V/X/Y/Z memuat kalimat yang diminta", () => {
+    expect(CATATAN_OMSET_VXYZ).toBe("Omset V/X/Y/Z = penjualan sebagai Dokter + isian Penjual (dokumen lama); berbeda dari kolom Dokter di laporan Penjualan per Tenaga Penjual");
+  });
+
+  it("identitas: omset V/X/Y/Z per dokter per cabang = penjualan sebagai Dokter (laporan Penjualan per Tenaga Penjual) + baris peran Penjual dokter itu", () => {
+    const rows = [
+      b("1", { dokterId: "rais", netto: 100000, cabangId: "a", cabang: "Aaa" }),
+      b("2", { dokterId: "rais", netto: 0, bruto: 0, cabangId: "a", cabang: "Aaa" }),
+      b("3", { penjualId: "rais", netto: 40000, cabangId: "a", cabang: "Aaa" }),
+      b("4", { penjualId: "rais", netto: 60000, cabangId: "b", cabang: "Bbb" }),
+      b("5", { dokterId: "rais", penjualId: "rais", netto: 500000, cabangId: "b", cabang: "Bbb" }),
+      b("6", { item: "Retur · Infus IV", namaItem: "Infus IV", dokterId: "rais", netto: -20000, qty: -1, retur: true, cabangId: "b", cabang: "Bbb" }),
+      b("7", { stafId: "elo", penjualId: "rais", netto: 900000, cabangId: "b", cabang: "Bbb" }),
+    ];
+    const at = atribusiPenjual(rows);
+    const rekap = (id: string, cabangId: string, peran: "Dokter" | "Penjual") =>
+      rekapTenagaPenjual(at.filter((x) => x.baris.cabangId === cabangId && x.employeeId === id)).orang.find((r) => r.employeeId === id)?.perPeran[peran] ?? 0;
+    const hasil = h(rows);
+    for (const c of blk(hasil, "rais").perCabang) {
+      const id = c.cabangId!;
+      expect(c.omset - (rekap("rais", id, "Dokter") + rekap("rais", id, "Penjual"))).toBe(0);
+    }
+    expect(blk(hasil, "rais").perCabang.map((c) => c.omset)).toEqual([140000, 540000]);
   });
 
   it("penanda tampil di Excel (kolom Alasan) untuk baris yang dihitung", () => {
@@ -1516,7 +1564,7 @@ describe("dokter baru: DRH ERINA BIDARI UTOMO kategori Z (Mba Anisa 2 Des 2026)"
     expect(c.ganda.map((g) => g.karyawanIds)).toEqual([["erina", "e2"]]);
     expect(cocokkanDokter([erina], INSENTIF_DOKTER).ganda).toEqual([]);
   });
-  it("omset per cabang x 7% (peran Dokter); baris Penjual tidak masuk omset; dokter tanpa kategori lain tetap tidak dapat", () => {
+  it("omset per cabang x 7% (peran Dokter + isian Penjual)", () => {
     const h = jalan([
       baris({ id: "1", dokterId: "erina", item: "Obat X", netto: 1000000, cabangId: "surken", cabang: "Surken" }),
       baris({ id: "2", dokterId: "erina", item: "Obat Y", netto: 500000, cabangId: "surken", cabang: "Surken" }),
@@ -1525,8 +1573,8 @@ describe("dokter baru: DRH ERINA BIDARI UTOMO kategori Z (Mba Anisa 2 Des 2026)"
     ]);
     const b = h.dokter.find((d) => d.nama === "DRH ERINA BIDARI UTOMO")!;
     expect(b.kategori).toBe("Z");
-    expect(b.perCabang.map((c) => [c.cabang, c.omset, c.insentif])).toEqual([["Ciawi", 2000000, 140000], ["Surken", 1500000, 105000]]);
-    expect(b.total).toBe(245000);
+    expect(b.perCabang.map((c) => [c.cabang, c.omset, c.insentif])).toEqual([["Ciawi", 2000000, 140000], ["Surken", 10500000, 735000]]);
+    expect(b.total).toBe(875000);
   });
 });
 

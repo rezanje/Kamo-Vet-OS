@@ -7,9 +7,9 @@
 // ATURAN
 //   - Kategori V, X, Y, Z : insentif = persen x OMSET dokter itu PER CABANG. Omset = jumlah netto baris penjualan
 //     yang diatribusikan ke dokter itu (peran "Dokter") di cabang tersebut — baris, atribusi, dan nilai netto yang
-//     sama dengan laporan Penjualan per Tenaga Penjual, jadi angkanya sama dengan laporan itu. Baris kepala item Grup
-//     membawa nilai paket dan baris isinya bernilai nol, jadi tidak ada hitung ganda. Retur/refund bernilai negatif
-//     dan mengurangi omset cabangnya.
+//     sama dengan laporan Penjualan per Tenaga Penjual, DITAMBAH baris tanpa pelaksana yang hanya punya Penjual =
+//     dokter itu (isian Penjual, lihat di bawah). Baris kepala item Grup membawa nilai paket dan baris isinya
+//     bernilai nol, jadi tidak ada hitung ganda. Retur/refund bernilai negatif dan mengurangi omset cabangnya.
 //   - Kategori A dan B    : insentif tetap per item = nominal (kolom A atau B daftar item) x qty untuk tiap baris
 //     bernilai yang diatribusikan ke dokter itu dan namanya ada di daftar. Baris isi paket (netto nol) tidak
 //     mendapat insentif; kepala paket cocok memakai nama Grupnya. Retur/refund (qty negatif) membalik insentif
@@ -17,14 +17,13 @@
 //   - Isian Penjual (permintaan Mba Anisa, Des 2026): baris tanpa pelaksana (service_performers kosong) yang punya
 //     Penjual SKU = dokter berkategori A/B pada daftar dihitung untuk dokter itu seperti baris peran Dokter (nominal x qty;
 //     baris netto 0 tetap tanpa insentif), dengan penanda "Dihitung dari isian Penjual" pada Alasan. Baris yang punya
-//     pelaksana tidak pernah dihitung dua kali (pelaksana menang). Untuk V/X/Y/Z baris Penjual TIDAK masuk omset, karena
-//     omset harus sama dengan kolom peran Dokter laporan Penjualan per Tenaga Penjual. Penjual bukan dokter berkategori
-//     tetap di "Tidak ada insentif".
+//     pelaksana tidak pernah dihitung dua kali (pelaksana menang). Untuk V/X/Y/Z baris Penjual (netto bukan nol) MASUK
+//     omset cabang dokumennya dengan penanda yang sama, jadi omset V/X/Y/Z = penjualan sebagai Dokter + isian Penjual
+//     (berbeda dari kolom Dokter laporan Penjualan per Tenaga Penjual). Penjual bukan dokter berkategori tetap di luar.
 //   - Dua kelompok baris per dokter (permintaan lanjutan Mba Anisa), supaya insentif yang terlewat mudah dicek:
 //       "Ada insentif"       : baris yang dihitung (A/B: ada di daftar; V/X/Y/Z: semua baris bernilai = basis omset cabang);
 //       "Tidak ada insentif" : baris yang tidak dihitung, masing-masing dengan alasannya (item tidak ada di daftar,
-//                              nilai netto 0 = isi paket/gratis, atau tercatat sebagai Penjual dokumen lama
-//                              pada dokter V/X/Y/Z).
+//                              nilai netto 0 = isi paket/gratis).
 //     Total insentif HANYA dari kelompok "Ada insentif".
 //   - Pembulatan: tiap baris insentif dibulatkan ke rupiah utuh (setengah ke atas); total = jumlah baris yang
 //     tampil, jadi layar, Excel, dan cetak selalu sama.
@@ -159,8 +158,10 @@ export const LABEL_TAMPIL: Record<TampilInsentif, string> = { semua: "Semua", ad
 export const ALASAN_BASIS_OMSET = "Masuk basis omset cabang";
 export const ALASAN_TIDAK_DI_DAFTAR = "Item tidak ada di daftar nominal insentif";
 export const ALASAN_NILAI_NOL = "Nilai netto Rp 0 (isi paket atau gratis); nilainya ada di baris kepala paket";
-export const ALASAN_PENJUAL_LAMA = "Tercatat sebagai Penjual (dokumen lama), bukan Dokter";
-/** Penanda baris A/B yang dibayar karena dokter tercatat sebagai Penjual (tanpa pelaksana) pada baris itu. */
+/** Catatan di layar, Excel (sheet Filter), dan cetak: omset V/X/Y/Z tidak sama dengan kolom Dokter laporan penjual. */
+export const CATATAN_OMSET_VXYZ =
+  "Omset V/X/Y/Z = penjualan sebagai Dokter + isian Penjual (dokumen lama); berbeda dari kolom Dokter di laporan Penjualan per Tenaga Penjual";
+/** Penanda baris (A/B dan V/X/Y/Z) yang dibayar karena dokter tercatat sebagai Penjual (tanpa pelaksana) pada baris itu. */
 export const PENANDA_DARI_PENJUAL = "Dihitung dari isian Penjual";
 /** Sama, tetapi untuk baris dari isian Penjual yang tetap tidak dibayar (tidak di daftar / netto nol). */
 export const PENANDA_DARI_PENJUAL_TIDAK = "Tercatat dari isian Penjual";
@@ -308,18 +309,13 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
     if (!employeeId) continue;
     if (masukan.dokterId && employeeId !== masukan.dokterId) continue;
     const dokter = cocok.perKaryawan.get(employeeId);
-    // Isian Penjual (tanpa pelaksana, dokumen lama): dokter berkategori A/B tetap mendapat nominal per item seperti
-    // peran Dokter (performers selalu menang: atribusiPenjual hanya memberi peran Penjual bila tidak ada pelaksana).
-    // Kategori V/X/Y/Z TIDAK ikut: omsetnya mengikuti kolom peran Dokter laporan Penjualan per Tenaga Penjual,
-    // jadi baris Penjual tidak masuk basis omset (angka tetap sama dengan laporan itu).
+    // Isian Penjual (tanpa pelaksana, dokumen lama): dokter berkategori A/B mendapat nominal per item dan dokter
+    // V/X/Y/Z menambah omset cabang dokumennya, seperti peran Dokter (performers selalu menang: atribusiPenjual hanya
+    // memberi peran Penjual bila tidak ada pelaksana, jadi tidak ada hitung ganda). Penjual yang bukan dokter pada
+    // daftar tetap di luar.
     let dariPenjual = false;
     if (peran === "Penjual") {
-      const bp = dokter ? blokUntuk(employeeId) : null;
-      if (!bp) continue;
-      if (!KATEGORI_NOMINAL.includes(bp.kategori)) {
-        bp.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_PENJUAL_LAMA });
-        continue;
-      }
+      if (!dokter) continue;
       dariPenjual = true;
     } else if (peran !== "Dokter") continue;
     const tanda = (alasan: string, dihitung: boolean): { alasan: string; dariPenjual?: true } =>
@@ -344,7 +340,7 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
       const c = peta.get(kunciCabang) ?? { cabangId: baris.cabangId, cabang: baris.cabang, omset: 0, persen: b.persen, insentif: 0, jumlahBaris: 0, lines: [] };
       c.omset += baris.netto;
       c.jumlahBaris += 1;
-      c.lines.push({ ...barisDasar(baris), basis: "Omset cabang", tarif: b.persen, insentif: null, status: "ada", alasan: ALASAN_BASIS_OMSET });
+      c.lines.push({ ...barisDasar(baris), basis: "Omset cabang", tarif: b.persen, insentif: null, status: "ada", ...tanda(ALASAN_BASIS_OMSET, true) });
       peta.set(kunciCabang, c);
       cabangPerDokter.set(employeeId, peta);
       continue;

@@ -1,7 +1,7 @@
 import { LaporanPage, KartuAngka } from "@/components/LaporanPage";
 import { formatPosMoney } from "@/lib/pos-money";
 import { laporanDiminta } from "@/lib/report-gate";
-import { LABEL_TAMPIL, TAMPIL_INSENTIF } from "@/lib/insentif-dokter";
+import { CATATAN_OMSET_VXYZ, LABEL_TAMPIL, TAMPIL_INSENTIF } from "@/lib/insentif-dokter";
 import { periksaAksesInsentifDokter } from "./akses";
 import { bacaInsentif, type ParamInsentif } from "./data";
 import { InsentifDetail } from "./InsentifDetail";
@@ -75,10 +75,11 @@ export default async function InsentifDokterPage({ searchParams }: { searchParam
       {d.pesanError && <div className="crm-sec" role="alert" style={{ marginBottom: 12, color: "#b91c1c", fontSize: 12 }}>{d.pesanError}</div>}
       {d.hasil && <InsentifDetail hasil={d.hasil} tampil={d.tampilkan} />}
 
+      <div data-catatan-omset-vxyz role="note" style={{ fontSize: 11, color: "var(--tm)", marginTop: 8, fontWeight: 600 }}>{CATATAN_OMSET_VXYZ}.</div>
       <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 8, lineHeight: 1.6 }}>
-        Kategori V/X/Y/Z: insentif = persen × omset dokter di tiap cabang (jumlah netto penjualan peran Dokter, sama dengan laporan Penjualan per
-        Tenaga Penjual; kepala paket membawa nilai paket, isinya bernilai nol). Kategori A/B: nominal tetap per item × qty untuk item yang namanya
-        ada di daftar (tanpa beda huruf besar/kecil dan spasi); isi paket bernilai nol tidak mendapat insentif. Baris tanpa pelaksana yang hanya punya isian Penjual dihitung untuk dokter A/B itu dan diberi penanda &quot;Dihitung dari isian Penjual&quot; (untuk V/X/Y/Z tidak masuk omset, sama dengan kolom peran Dokter laporan Penjualan per Tenaga Penjual). Retur dan refund mengurangi omset /
+        Kategori V/X/Y/Z: insentif = persen × omset dokter di tiap cabang (jumlah netto penjualan peran Dokter ditambah baris tanpa pelaksana yang hanya
+        punya isian Penjual dokter itu, diberi penanda &quot;Dihitung dari isian Penjual&quot;; kepala paket membawa nilai paket, isinya bernilai nol). Kategori A/B: nominal tetap per item × qty untuk item yang namanya
+        ada di daftar (tanpa beda huruf besar/kecil dan spasi); isi paket bernilai nol tidak mendapat insentif. Baris tanpa pelaksana yang hanya punya isian Penjual dihitung untuk dokter A/B itu dan diberi penanda &quot;Dihitung dari isian Penjual&quot; (untuk V/X/Y/Z masuk omset cabang dokumennya). Retur dan refund mengurangi omset /
         membalik insentif baris asalnya. Tagihan klinik dihitung sejak tanggal terbit (akrual). Tiap baris dibulatkan ke rupiah. Total insentif hanya
         dari kelompok &quot;Ada insentif&quot;. Kategori dan nominal berasal dari Insentif_new.xlsx; perubahannya lewat pembaruan aplikasi.
       </div>

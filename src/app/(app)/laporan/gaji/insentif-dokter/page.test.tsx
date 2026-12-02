@@ -114,3 +114,22 @@ it("cetak/PDF memuat metadata saringan, kedua kelompok, dan total yang sama deng
   expect(html).toContain("Rp 145.585");
   expect(html).toContain("@page");
 });
+
+const CATATAN = "Omset V/X/Y/Z = penjualan sebagai Dokter + isian Penjual (dokumen lama); berbeda dari kolom Dokter di laporan Penjualan per Tenaga Penjual";
+
+it("V/X/Y/Z: isian Penjual masuk omset dengan penanda, layar dan cetak memuat catatan omset", async () => {
+  state.rows = [
+    baris({ id: "4", dokterId: "suci", netto: 1000000 }),
+    baris({ id: "9", dokterId: null, penjualId: "suci", item: "Obat Racik", netto: 50000 }),
+  ];
+  const layar = await render();
+  expect(layar).toContain("Dihitung dari isian Penjual");
+  expect(layar).toContain("Rp 1.050.000"); // omset = Dokter + Penjual
+  expect(layar).toContain("Rp 110.250"); // 10,5% x 1.050.000
+  expect(layar).not.toContain("dokumen lama), bukan Dokter");
+  expect(layar).toContain(CATATAN);
+  const cetak = await render({ tampilkan: "semua" }, CetakPage as unknown as typeof Page);
+  expect(cetak).toContain("Dihitung dari isian Penjual");
+  expect(cetak).toContain(CATATAN);
+  expect(cetak).toContain("Rp 110.250");
+});
