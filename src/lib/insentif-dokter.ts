@@ -14,10 +14,17 @@
 //     bernilai yang diatribusikan ke dokter itu dan namanya ada di daftar. Baris isi paket (netto nol) tidak
 //     mendapat insentif; kepala paket cocok memakai nama Grupnya. Retur/refund (qty negatif) membalik insentif
 //     baris asalnya. Baris yang namanya tidak ada di daftar mendapat 0 dan ditampilkan di kelompok "Tidak ada insentif".
+//   - Isian Penjual (permintaan Mba Anisa, Des 2026): baris tanpa pelaksana (service_performers kosong) yang punya
+//     Penjual SKU = dokter berkategori A/B pada daftar dihitung untuk dokter itu seperti baris peran Dokter (nominal x qty;
+//     baris netto 0 tetap tanpa insentif), dengan penanda "Dihitung dari isian Penjual" pada Alasan. Baris yang punya
+//     pelaksana tidak pernah dihitung dua kali (pelaksana menang). Untuk V/X/Y/Z baris Penjual TIDAK masuk omset, karena
+//     omset harus sama dengan kolom peran Dokter laporan Penjualan per Tenaga Penjual. Penjual bukan dokter berkategori
+//     tetap di "Tidak ada insentif".
 //   - Dua kelompok baris per dokter (permintaan lanjutan Mba Anisa), supaya insentif yang terlewat mudah dicek:
 //       "Ada insentif"       : baris yang dihitung (A/B: ada di daftar; V/X/Y/Z: semua baris bernilai = basis omset cabang);
 //       "Tidak ada insentif" : baris yang tidak dihitung, masing-masing dengan alasannya (item tidak ada di daftar,
-//                              nilai netto 0 = isi paket/gratis, atau tercatat sebagai Penjual dokumen lama).
+//                              nilai netto 0 = isi paket/gratis, atau tercatat sebagai Penjual dokumen lama
+//                              pada dokter V/X/Y/Z).
 //     Total insentif HANYA dari kelompok "Ada insentif".
 //   - Pembulatan: tiap baris insentif dibulatkan ke rupiah utuh (setengah ke atas); total = jumlah baris yang
 //     tampil, jadi layar, Excel, dan cetak selalu sama.
@@ -153,6 +160,10 @@ export const ALASAN_BASIS_OMSET = "Masuk basis omset cabang";
 export const ALASAN_TIDAK_DI_DAFTAR = "Item tidak ada di daftar nominal insentif";
 export const ALASAN_NILAI_NOL = "Nilai netto Rp 0 (isi paket atau gratis); nilainya ada di baris kepala paket";
 export const ALASAN_PENJUAL_LAMA = "Tercatat sebagai Penjual (dokumen lama), bukan Dokter";
+/** Penanda baris A/B yang dibayar karena dokter tercatat sebagai Penjual (tanpa pelaksana) pada baris itu. */
+export const PENANDA_DARI_PENJUAL = "Dihitung dari isian Penjual";
+/** Sama, tetapi untuk baris dari isian Penjual yang tetap tidak dibayar (tidak di daftar / netto nol). */
+export const PENANDA_DARI_PENJUAL_TIDAK = "Tercatat dari isian Penjual";
 export const ALASAN_NOMINAL = "Ada di daftar nominal insentif";
 export const alasanAlias = (namaDaftar: string): string => `${ALASAN_NOMINAL} (alias; nama di daftar: ${namaDaftar})`;
 export const alasanAliasCabang = (namaDaftar: string): string => `${ALASAN_NOMINAL} (alias khusus cabang; nama di daftar: ${namaDaftar})`;
@@ -181,6 +192,8 @@ export type BarisInsentif = {
   alasan: string;
   /** Nama pada daftar yang mirip (tanda baca/spasi berbeda) — tidak dibayar sampai namanya disamakan. */
   mirip?: string;
+  /** Baris ini dinisbahkan ke dokter lewat isian Penjual (tanpa pelaksana); alasan memuat penandanya. */
+  dariPenjual?: true;
 };
 
 export type BarisOmsetCabang = {
@@ -295,12 +308,22 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
     if (!employeeId) continue;
     if (masukan.dokterId && employeeId !== masukan.dokterId) continue;
     const dokter = cocok.perKaryawan.get(employeeId);
+    // Isian Penjual (tanpa pelaksana, dokumen lama): dokter berkategori A/B tetap mendapat nominal per item seperti
+    // peran Dokter (performers selalu menang: atribusiPenjual hanya memberi peran Penjual bila tidak ada pelaksana).
+    // Kategori V/X/Y/Z TIDAK ikut: omsetnya mengikuti kolom peran Dokter laporan Penjualan per Tenaga Penjual,
+    // jadi baris Penjual tidak masuk basis omset (angka tetap sama dengan laporan itu).
+    let dariPenjual = false;
     if (peran === "Penjual") {
-      const b = dokter ? blokUntuk(employeeId) : null;
-      if (b) b.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_PENJUAL_LAMA });
-      continue;
-    }
-    if (peran !== "Dokter") continue;
+      const bp = dokter ? blokUntuk(employeeId) : null;
+      if (!bp) continue;
+      if (!KATEGORI_NOMINAL.includes(bp.kategori)) {
+        bp.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_PENJUAL_LAMA });
+        continue;
+      }
+      dariPenjual = true;
+    } else if (peran !== "Dokter") continue;
+    const tanda = (alasan: string, dihitung: boolean): { alasan: string; dariPenjual?: true } =>
+      dariPenjual ? { alasan: `${alasan} · ${dihitung ? PENANDA_DARI_PENJUAL : PENANDA_DARI_PENJUAL_TIDAK}`, dariPenjual: true } : { alasan };
     if (!dokter) {
       // Dokter tanpa kategori: hanya dilaporkan bila ada penjualan bernilai.
       if (baris.netto === 0) continue;
@@ -311,7 +334,7 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
     }
     const b = blokUntuk(employeeId)!;
     if (baris.netto === 0) {
-      b.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", alasan: ALASAN_NILAI_NOL });
+      b.tidakAda.push({ ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak", ...tanda(ALASAN_NILAI_NOL, false) });
       continue;
     }
 
@@ -339,14 +362,15 @@ export function hitungInsentifDokter(masukan: MasukanInsentif): HasilInsentif {
       if (baris.retur && baris.qty === 0) refundPaketTanpaQty += 1;
       b.baris.push({
         ...barisDasar(baris), basis: "Nominal tetap per item", tarif: nominal,
-        insentif: bulat(new PosDecimal(nominal).times(baris.qty)), status: "ada", alasan: lewatAliasCabang ? alasanAliasCabang(lewatAliasCabang.item) : lewatAlias ? alasanAlias(lewatAlias.item) : ALASAN_NOMINAL,
+        insentif: bulat(new PosDecimal(nominal).times(baris.qty)), status: "ada",
+        ...tanda(lewatAliasCabang ? alasanAliasCabang(lewatAliasCabang.item) : lewatAlias ? alasanAlias(lewatAlias.item) : ALASAN_NOMINAL, true),
       });
       continue;
     }
     const mirip = indeks.longgar.get(kunciLonggar(nama(baris)));
     b.tidakAda.push({
       ...barisDasar(baris), basis: "—", tarif: null, insentif: 0, status: "tidak",
-      alasan: mirip ? `${ALASAN_TIDAK_DI_DAFTAR} (mirip: ${mirip.item}; samakan namanya agar dihitung)` : ALASAN_TIDAK_DI_DAFTAR,
+      ...tanda(mirip ? `${ALASAN_TIDAK_DI_DAFTAR} (mirip: ${mirip.item}; samakan namanya agar dihitung)` : ALASAN_TIDAK_DI_DAFTAR, false),
       ...(mirip ? { mirip: mirip.item } : {}),
     });
     const kunciTak = normalisasiItem(nama(baris));
