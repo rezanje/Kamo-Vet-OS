@@ -339,6 +339,10 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   // Tambahan Mba Anisa 2 Des 2026: nominal tetap per qty "Wellness - Vaksin Pertama" A 13.952 / B 20.928 (nama persis di sistem Nov 2026,
   // bukan alias; belum ada di daftar sebelumnya). "Wellness - Parasit Care <4kg" (baris lain) dan varian lain (mis. "Vaksin Kedua") tidak ikut.
   { item: "Wellness - Vaksin Pertama", A: 13952.0, B: 20928.0 },
+  // Tambahan Mba Anisa 2 Des 2026: nominal tetap per qty "Hematologi Surken" A 13.283 / B 20.928 (nama persis di sistem Nov 2026,
+  // belum ada di daftar; bukan alias). Angka PERSIS seperti ditulis Mba Anisa: A/B bukan rasio 1,5 seperti item lain
+  // (13.283 x 1,5 = 19.924,5; mungkin typo untuk 13.952), menunggu konfirmasi; tidak diubah sendiri.
+  { item: "Hematologi Surken", A: 13283.0, B: 20928.0 },
 ];
 
 // ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
@@ -476,6 +480,9 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   //  - "Scaling Gigi Cat" -> "Scalling Gigi Cat" (dua L di daftar; A 86.094,6 / B 129.141,9). "Scalling Gigi Cat 50%" tidak ikut.
   { sistem: "Kimia Darah Lengkap", daftar: "Paket Kimia Darah Comp n Hematologi Hm5" },
   { sistem: "Scaling Gigi Cat", daftar: "Scalling Gigi Cat" },
+  // Mba Anisa 2 Des 2026, batch kelima belas (semua cabang): "Promo Vaccine Pentacat (1-HCPCh + FeLV) F4" (item master kode 100904F4; ejaan persis) ->
+  // "Promo Vaccine Pentacat" (A 12.250 / B 18.375). Alias lama tanpa akhiran F4 ("... FeLV)") tetap ke entri yang sama, tidak diubah.
+  { sistem: "Promo Vaccine Pentacat (1-HCPCh + FeLV) F4", daftar: "Promo Vaccine Pentacat" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
