@@ -68,7 +68,7 @@ describe("pencocokan dokter", () => {
   });
   it("konfigurasi nyata: 27 dokter, kategori sah, persen V/X/Y/Z > 0, nama item unik", () => {
     expect(INSENTIF_DOKTER).toHaveLength(27);
-    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(252);
+    expect(INSENTIF_ITEM_NOMINAL).toHaveLength(253);
     for (const d of INSENTIF_DOKTER) {
       expect(["A", "B", "V", "X", "Y", "Z"]).toContain(d.kategori);
       if (["V", "X", "Y", "Z"].includes(d.kategori)) expect(d.persen).toBeGreaterThan(0);
@@ -1418,5 +1418,34 @@ describe("batch ketiga belas: Promo Vaccine F3, Vaksinasi Rabies DF (Mba Anisa 2
     ]);
     expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", nominal("Vaccine Rabies 10ds DF (bogor)").B], ["INV-2", nominal("Vaccine Rabies DF (bogor)").B]]);
     expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Vaccine Rabies DF"]);
+  });
+});
+
+describe("nominal tetap baru: Wellness - Vaksin Pertama (Mba Anisa 2 Des 2026)", () => {
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.filter((i) => normalisasiItem(i.item) === normalisasiItem(nama));
+  const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
+
+  it("konfigurasi nyata: satu entri, A 13.952 / B 20.928, bukan alias, Parasit Care tidak berubah", () => {
+    expect(nominal("Wellness - Vaksin Pertama")).toEqual([expect.objectContaining({ A: 13952, B: 20928 })]);
+    expect(INSENTIF_ALIAS_ITEM.some((a) => normalisasiItem(a.sistem) === normalisasiItem("Wellness - Vaksin Pertama"))).toBe(false);
+    expect(nominal("Wellness - Parasit Care <4kg")).toEqual([expect.objectContaining({ A: 24804.2, B: 37206.3 })]);
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+  });
+
+  it("A dan B per qty sekali per baris; nama dinormalisasi; retur membalik; varian lain tidak ikut", () => {
+    const h = dok([
+      baris({ id: "1", item: "Wellness - Vaksin Pertama", qty: 2, cabangId: "garuda" }),
+      baris({ id: "2", item: "  WELLNESS - VAKSIN PERTAMA ", cabangId: null, dokterId: "rah" }),
+      baris({ id: "3", item: "Wellness - Vaksin Kedua" }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif])).toEqual([["INV-1", 20928, 41856]]);
+    expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif])).toEqual([[13952, 13952]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Wellness - Vaksin Kedua"]);
+    const r = dok([
+      baris({ id: "1", item: "Wellness - Vaksin Pertama", netto: 290000 }),
+      baris({ id: "2", item: "Retur · Wellness - Vaksin Pertama", qty: -1, netto: -290000, retur: true, namaItem: "Wellness - Vaksin Pertama" }),
+    ]);
+    expect(blok(r, "anl").baris).toHaveLength(2);
+    expect(blok(r, "anl").total).toBe(0);
   });
 });
