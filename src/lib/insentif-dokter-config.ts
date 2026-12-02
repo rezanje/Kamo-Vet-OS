@@ -331,6 +331,9 @@ export const INSENTIF_ITEM_NOMINAL: readonly ItemNominalConfig[] = [
   // "Grooming VET Lengkap + CU Surken" (dijual Nov 2026; item lain dari "Grooming VET Lengkap + CU", bukan alias).
   // "Grooming Kucing Lengkap" tetap belum diminta.
   { item: "Grooming VET Lengkap + CU Surken", A: 5000.0, B: 5000.0 },
+  // Tambahan Mba Anisa 2 Des 2026: nominal tetap per qty "Wellness - Vaksin Pertama" A 13.952 / B 20.928 (nama persis di sistem Nov 2026,
+  // bukan alias; belum ada di daftar sebelumnya). "Wellness - Parasit Care <4kg" (baris lain) dan varian lain (mis. "Vaksin Kedua") tidak ikut.
+  { item: "Wellness - Vaksin Pertama", A: 13952.0, B: 20928.0 },
 ];
 
 // ── Tabel alias: nama item SISTEM -> nama item pada daftar di atas ────────────────────────────────────────────────
