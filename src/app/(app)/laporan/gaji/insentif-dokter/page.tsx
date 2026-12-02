@@ -78,7 +78,7 @@ export default async function InsentifDokterPage({ searchParams }: { searchParam
       <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 8, lineHeight: 1.6 }}>
         Kategori V/X/Y/Z: insentif = persen × omset dokter di tiap cabang (jumlah netto penjualan peran Dokter, sama dengan laporan Penjualan per
         Tenaga Penjual; kepala paket membawa nilai paket, isinya bernilai nol). Kategori A/B: nominal tetap per item × qty untuk item yang namanya
-        ada di daftar (tanpa beda huruf besar/kecil dan spasi); isi paket bernilai nol tidak mendapat insentif. Retur dan refund mengurangi omset /
+        ada di daftar (tanpa beda huruf besar/kecil dan spasi); isi paket bernilai nol tidak mendapat insentif. Baris tanpa pelaksana yang hanya punya isian Penjual dihitung untuk dokter A/B itu dan diberi penanda &quot;Dihitung dari isian Penjual&quot; (untuk V/X/Y/Z tidak masuk omset, sama dengan kolom peran Dokter laporan Penjualan per Tenaga Penjual). Retur dan refund mengurangi omset /
         membalik insentif baris asalnya. Tagihan klinik dihitung sejak tanggal terbit (akrual). Tiap baris dibulatkan ke rupiah. Total insentif hanya
         dari kelompok &quot;Ada insentif&quot;. Kategori dan nominal berasal dari Insentif_new.xlsx; perubahannya lewat pembaruan aplikasi.
       </div>

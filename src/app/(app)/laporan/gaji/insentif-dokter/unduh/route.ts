@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     ["Tampilkan", LABEL_TAMPIL[d.tampilkan]],
     ["Dokter pada rincian", hasil.dokter.length],
     ["Total insentif semua dokter (kelompok Ada insentif)", hasil.totalSemua],
-    ["Keterangan", "V/X/Y/Z = persen x omset dokter per cabang (netto penjualan peran Dokter, sama dengan laporan Penjualan per Tenaga Penjual). A/B = nominal tetap per item x qty. Baris dibulatkan ke rupiah. Total insentif hanya dari kelompok Ada insentif. Kolom Status insentif memuat alasan tiap baris."],
+    ["Keterangan", "V/X/Y/Z = persen x omset dokter per cabang (netto penjualan peran Dokter, sama dengan laporan Penjualan per Tenaga Penjual). A/B = nominal tetap per item x qty (baris tanpa pelaksana yang hanya punya isian Penjual ikut dihitung untuk dokter A/B itu, ditandai \"Dihitung dari isian Penjual\" pada Alasan; untuk V/X/Y/Z tidak masuk omset). Baris dibulatkan ke rupiah. Total insentif hanya dari kelompok Ada insentif. Kolom Status insentif memuat alasan tiap baris."],
   ];
   const peringatan: (string | number)[][] = [
     ["Jenis", "Keterangan", "Jumlah / nilai"],
