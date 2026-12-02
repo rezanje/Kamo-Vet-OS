@@ -992,14 +992,13 @@ describe("batch kedelapan: nominal Grooming VET Lengkap + CU Surken + 3 alias gl
     expect(b.baris).toHaveLength(6); // satu baris terjual = satu baris insentif
   });
 
-  it("selisih huruf besar/kecil dan spasi ganda tidak membedakan; tetangga (Promo Vaccine F3, Vaksinasi Tricat Bandung, Vaksinasi Eurican 4) tidak ikut", () => {
+  it("selisih huruf besar/kecil dan spasi ganda tidak membedakan; tetangga (Vaksinasi Tricat Bandung, Vaksinasi Eurican 4) tidak ikut", () => {
     const h = hitungInsentifDokter({
       atribusi: atribusiPenjual([
         baris({ id: "1", item: "vaksinasi  f3" }),
         baris({ id: "2", item: "VAKSINASI TRICAT" }),
         baris({ id: "3", item: "vaksinasi eurican  6" }),
         baris({ id: "4", item: "Vaccine Tricat" }),
-        baris({ id: "5", item: "Promo Vaccine F3" }),
         baris({ id: "6", item: "Vaksinasi Tricat Bandung" }),
         baris({ id: "7", item: "Vaksinasi Eurican 4" }),
       ]),
@@ -1007,7 +1006,7 @@ describe("batch kedelapan: nominal Grooming VET Lengkap + CU Surken + 3 alias gl
     });
     const b = blok(h, "anl");
     expect(b.baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", 27110.1], ["INV-2", 29250], ["INV-3", 32250], ["INV-4", 29250]]); // INV-4 'Vaccine Tricat' polos: alias batch kedua belas (entri (bandung)), bukan (bogor)
-    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Promo Vaccine F3", "Vaksinasi Eurican 4", "Vaksinasi Tricat Bandung"]);
+    expect(b.tidakAda.map((r) => r.item).sort()).toEqual(["Vaksinasi Eurican 4", "Vaksinasi Tricat Bandung"]); // "Promo Vaccine F3" sejak batch ketiga belas beralias ke (bogor)
   });
 });
 
@@ -1376,5 +1375,48 @@ describe("batch kedua belas: Vaccine Eurican 4, Vaccine Tricat, Aquris Teskit CP
     const satu = dok([baris({ id: "1", item: "Aquris Teskit CPV", netto: 150000 })]);
     expect(blok(satu, "anl").baris).toHaveLength(1);
     expect(blok(satu, "anl").total).toBe(15000);
+  });
+});
+
+describe("batch ketiga belas: Promo Vaccine F3, Vaksinasi Rabies DF (Mba Anisa 2 Des 2026)", () => {
+  const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.find((i) => i.item === nama)!;
+  const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
+  const PASANGAN = [
+    ["promo vaccine f3", "Promo Vaccine F3 (bogor)", 5173.4, 7760.1],
+    ["Vaksinasi Rabies DF", "Vaccine Rabies DF (bogor)", 14374, 21561],
+  ] as const;
+
+  it("konfigurasi nyata: satu alias global per nama sistem, ejaan daftar persis, tidak bentrok dengan alias lama", () => {
+    for (const [sistem, daftar, A, B] of PASANGAN) {
+      expect(nominal(daftar)).toMatchObject({ A, B });
+      const cocok = INSENTIF_ALIAS_ITEM.filter((a) => normalisasiItem(a.sistem) === normalisasiItem(sistem));
+      expect(cocok.map((a) => a.daftar), sistem).toEqual([daftar]);
+    }
+    expect(INSENTIF_ALIAS_ITEM.find((a) => a.sistem === "Vaksinasi Rabies 10Ds DF")?.daftar).toBe("Vaccine Rabies 10ds DF (bogor)");
+    expect(INSENTIF_ALIAS_ITEM.find((a) => a.sistem === "Promo Vaccine Rabies 10ds DF")?.daftar).toBe("Promo Vaccine Rabies 10ds DF (bogor)");
+    expect(INSENTIF_ALIAS_ITEM_CABANG.filter((a) => PASANGAN.some(([s]) => normalisasiItem(s) === normalisasiItem(a.sistem)))).toEqual([]);
+    expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
+  });
+
+  it("A dan B dihitung sekali per baris di cabang mana pun; nama dinormalisasi; qty mengalikan", () => {
+    for (const [sistem, daftar, A, B] of PASANGAN) {
+      const h = dok([
+        baris({ id: "1", item: sistem, qty: 2, cabangId: "garuda" }),
+        baris({ id: "2", item: `  ${sistem.toUpperCase()} `, cabangId: null, dokterId: "rah" }),
+      ]);
+      expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan]), sistem).toEqual([["INV-1", B, Math.round(B * 2), alasanAlias(daftar)]]);
+      expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif]), sistem).toEqual([[A, Math.round(A)]]);
+      expect(h.peringatan.itemTidakDiDaftar, sistem).toEqual([]);
+    }
+  });
+
+  it("tidak melebar: Vaksinasi Rabies 10Ds DF tetap ke entri 10ds, Vaccine Rabies DF polos menurut nama persis", () => {
+    const h = dok([
+      baris({ id: "1", item: "Vaksinasi Rabies 10Ds DF" }),
+      baris({ id: "2", item: "Vaksinasi Rabies DF" }),
+      baris({ id: "3", item: "Vaccine Rabies DF" }),
+    ]);
+    expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif])).toEqual([["INV-1", nominal("Vaccine Rabies 10ds DF (bogor)").B], ["INV-2", nominal("Vaccine Rabies DF (bogor)").B]]);
+    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Vaccine Rabies DF"]);
   });
 });
