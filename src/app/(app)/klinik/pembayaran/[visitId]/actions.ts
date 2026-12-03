@@ -21,7 +21,7 @@ import { bacaRombongan } from "@/lib/rombongan-server";
 import { barisTagihanVisit, hitungPotonganKlinik, bagiPotongan, hargaNetto, nilaiBaris, type RincianPromoKlinik } from "@/lib/tagihan-klinik";
 import { catatRincianPromoKlinik } from "@/lib/rincian-promo-klinik";
 import { alokasiPromoPerBaris } from "@/lib/promo-baris-klinik";
-import { bacaPotonganKodeLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
+import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
 import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { clinicServicePerformerInput, parseClinicPostingError, type ClinicInvoiceLineInput, type ClinicPostInvoiceParams } from "@/lib/klinik-posting";
 import { normalizeKode, pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/voucher";
@@ -499,8 +499,6 @@ export async function bayarVisit(formData: FormData) {
   // Rincian promo per barang untuk struk (Reza 8 Nov) — tampilan saja, uangnya sudah
   // tersimpan di diskon invoice. Gagal dicatat = struk memakai tampilan lama.
   await catatRincianPromoKlinik(supabase, posted.invoiceId, "rincianPromo" in potongan ? potongan.rincianPromo : undefined);
-  // Grooming loyalti: catat dokumen ke buku besar (idempoten; gagal = disinkron otomatis nanti, tidak menggagalkan transaksi).
-  if (paidStatus === "Lunas") await catatLoyalti(supabase, "klinik", posted.invoiceId);
   waktu.tandai("posting");
 
   // Paid creation and checkout commit atomically in the posting RPC. Do not
@@ -820,8 +818,6 @@ export async function bayarRombongan(formData: FormData) {
     // porsi hewan yang gagal tidak boleh ikut memotong saldo pelanggan. Dicatat per
     // nota (ref = nomor invoice) supaya refund invoice itu ikut menyesuaikan poinnya.
     await catatRincianPromoKlinik(supabase, posted.invoiceId, s.rincianPromo);
-    // Grooming loyalti: dicatat per nota (idempoten; buku besar juga terisi di dalam transaksi bayar oleh pemicu database).
-    await catatLoyalti(supabase, "klinik", posted.invoiceId);
     notaPoin.push({ ref: posted.invoiceNo, dipakai: Math.floor(poinPerPet[idx] / RUPIAH_PER_POIN), total });
     jumlahLunas++;
   }

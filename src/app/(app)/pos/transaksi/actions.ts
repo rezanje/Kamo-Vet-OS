@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PESAN_PELANGGAN_DISEMBUNYIKAN, pelangganDisembunyikan } from "@/lib/pelanggan-server";
 import { hariIniWIB } from "@/lib/tanggal";
-import { bacaPotonganKodeLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
+import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
 import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { cekPeriode } from "@/lib/jurnal-guard";
@@ -489,8 +489,6 @@ export async function checkoutSale(formData: FormData) {
   }
 
   if (customerId) await recomputeCustomerTier(supabase, customerId);
-  // Grooming loyalti: catat struk ke buku besar (idempoten; gagal = disinkron otomatis, tidak menggagalkan struk).
-  if (customerId) await catatLoyalti(supabase, "petshop", sale.id);
 
   // Progres quest staf (termasuk customer baru Q01) — best effort, tidak mem-block
   // pembayaran; yang gagal diulang otomatis pada checkout berikutnya.

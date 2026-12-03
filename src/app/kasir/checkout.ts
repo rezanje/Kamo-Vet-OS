@@ -18,7 +18,7 @@ import { loadPromoAktif } from "@/lib/promo-hitung";
 import { buildPromoSelection, composedToLine, composeHppSafe, composeSyaratHasilCart, loadSyaratHasilKasir, pesanPromoSyaratHasil, type ShClaimMeta } from "@/lib/promo-syarat-hasil-checkout";
 import { simpanBernomor } from "@/lib/simpan-bernomor";
 import { kasirManualDiscountUsed, manualDiscountAllowed, PESAN_DISKON_MANUAL_DITOLAK } from "@/lib/manual-discount";
-import { bacaPotonganKodeLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
+import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
 import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
@@ -690,8 +690,6 @@ export async function checkoutKasir(formData: FormData) {
 
   // Saldo/ledger poin disimpan atomik oleh finalizer; golongan mengikuti penjualan selesai.
   if (customerId) await recomputeCustomerTier(supabase, customerId);
-  // Grooming loyalti: catat struk ke buku besar (idempoten; gagal = disinkron otomatis, tidak menggagalkan struk). Selalu dicoba: struk tanpa gratis juga menambah stempel.
-  if (customerId) await catatLoyalti(supabase, "petshop", sale.id);
 
   // Addendum §8: progres quest staff (best-effort, tidak mem-block checkout).
   if (user?.id) {

@@ -6,8 +6,6 @@ import { parseKodeLoyalti, type KodeLoyalti, type StatusKartu } from "./grooming
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
 
-export type SumberLoyalti = "klinik" | "petshop";
-
 export type BarisKodeLoyalti = {
   item_id: string | null; qty: number; harga: number;
   /** klinik: diskon persen baris */ diskon_persen?: number | null;
@@ -22,6 +20,8 @@ export async function bacaPotonganKodeLoyalti(
   input: { kode: string | null | undefined; customerId: string | null | undefined; branchId: string | null | undefined; rows: readonly BarisKodeLoyalti[] },
 ): Promise<KodeLoyalti | null> {
   if (!input.kode || !input.customerId || !input.branchId) return null;
+  // Hanya kode berawalan LYL-/LYLV- (kode kampanye / kode voucher mentah loyalti) yang bertanya ke database: kode biasa = nol panggilan tambahan (perilaku lama persis, flag hidup atau mati).
+  if (!/^LYLV?-/i.test(String(input.kode).trim())) return null;
   const asal: number[] = [];   // urutan di daftar terkirim -> indeks di input.rows
   const lines = input.rows.slice(0, 200).flatMap((r, i) => {
     if (!r.item_id || !(Number(r.qty) > 0) || !(Number(r.harga) > 0)) return [];
@@ -41,21 +41,6 @@ export async function bacaPotonganKodeLoyalti(
   } catch (e) {
     console.error("[loyalti] potongan galat:", e instanceof Error ? e.message : e);
     return null;
-  }
-}
-
-/** Catat dokumen yang baru disimpan (idempoten; dicoba dua kali). Buku besar juga terisi di dalam transaksi bayar oleh pemicu database; ini hanya jaring pengaman. */
-export async function catatLoyalti(supabase: AnyClient, sumber: SumberLoyalti, dokumenId: string | null | undefined): Promise<void> {
-  if (!dokumenId) return;
-  for (let percobaan = 0; percobaan < 2; percobaan++) {
-    try {
-      const { error } = await supabase.rpc("loyalti_grooming_catat", { p_sumber: sumber, p_dokumen: dokumenId });
-      if (!error) return;
-      if (error.code === "PGRST202") return;
-      console.error("[loyalti] catat gagal:", error.message ?? error);
-    } catch (e) {
-      console.error("[loyalti] catat galat:", e instanceof Error ? e.message : e);
-    }
   }
 }
 

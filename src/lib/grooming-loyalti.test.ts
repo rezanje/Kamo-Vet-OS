@@ -4,7 +4,7 @@ import { batasiVoucherLoyalti, chipLoyalti, parseKodeLoyalti, type StatusKartu }
 const kartu = (over: Partial<StatusKartu> = {}): StatusKartu => ({ aktif: true, ambang: 6, stempel: 2, bebas: 2, menujuVoucher: 3, berhak: false, kartuBerakhir: "2027-04-30", voucher: [], ...over });
 
 describe("parseKodeLoyalti (gagal aman: bukan kode loyalti = tidak membatasi)", () => {
-  it.each([null, undefined, 5, "x", [], {}, { loyalti: false }, { loyalti: "true" }, { loyalti: true }, { loyalti: true, kode: "" }])("jawaban %j = null", (raw) => {
+  it.each([null, undefined, 5, "x", [], {}, { loyalti: false }, { loyalti: "true" }, { loyalti: true }, { loyalti: true, kode: "" }, { loyalti: false, kode: "LYL-AAAA-BBBB", potongan: 5 }, { loyalti: "true", kode: "LYL-AAAA-BBBB", potongan: 5 }, { loyalti: 1, kode: "LYL-AAAA-BBBB", potongan: 5 }])("jawaban %j = null", (raw) => {
     expect(parseKodeLoyalti(raw)).toBeNull();
   });
   it("membaca jawaban sah dan membulatkan potongan 2 desimal; potongan negatif / NaN menjadi 0", () => {

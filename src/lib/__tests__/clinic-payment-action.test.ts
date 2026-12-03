@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Versi keranjang yang dibaca server untuk pembayaran rombongan (bukan dari layar).
 const keranjang=vi.hoisted(()=>({order:[] as string[],error:null as {code?:string;message:string}|null}));
 const state=vi.hoisted(()=>({version:null as 1|null,savedSalesperson:"groomer" as string|null,existing:false,retry:false,customer:false,balance:100,stockError:false,transportError:false,activeReadError:false,postReadError:false,checkoutError:false,lostResponse:false,paidExisting:false,inpatientOpen:false,correctionPending:false,shift:"open" as "open"|"none"|"throw",pajakThrow:false,periodeError:false,failTable:"",errorTable:"",tierAfterPoints:-1,visitWrites:[] as unknown[],pointWrites:[] as {delta:number}[],calls:[] as {name:string;params:Record<string,unknown>}[],wrapper:true,wrapperError:null as {code:string;message:string}|null,attempted:[] as string[],wrapped:[] as {name:string;params:Record<string,unknown>}[]}));
-const loyalti=vi.hoisted(()=>({catat:[] as string[],kode:null as null|{kode:string;customerId:string|null;potongan:number;baris:number|null},tanya:[] as unknown[]}));
-vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaPotonganKodeLoyalti: async (_c: unknown, i: unknown) => { loyalti.tanya.push(i); return loyalti.kode; }, catatLoyalti: async (_c: unknown, _s: string, id: string) => { loyalti.catat.push(id); } }));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("next/navigation",()=>({redirect:(url:string)=>{throw new Error(`REDIRECT:${url}`);}}));
 vi.mock("@/lib/clinic-payment",async()=>await import("../clinic-payment"));
@@ -406,14 +404,5 @@ describe("metode bayar yang tidak dikenal database ditolak SEBELUM RPC, dengan p
   const galat=await bayarRombongan(f).then(()=>"",e=>decodeURIComponent((e as Error).message));
   expect(galat).toContain("Metode pembayaran");
   expect(state.calls.filter(c=>c.name.startsWith("clinic_post"))).toEqual([]);expect(state.attempted).toEqual([]);
- });
-
- it("grooming loyalti V1: bayar lunas mencatat dokumen ke buku besar; tanpa kode voucher TIDAK memanggil database potongan (perilaku lama persis)",async()=>{
-  loyalti.catat=[];loyalti.tanya=[];loyalti.kode=null;state.customer=true;
-  const data=form("groomer");data.set("paid_status","Lunas");
-  await expect(bayarVisit(data)).resolves.toMatchObject({saved:true});
-  expect(loyalti.catat.length).toBe(1);expect(loyalti.tanya.length).toBe(0);
-  const p=state.calls[0].params as {p_lines:{promo_discount?:number}[]};
-  expect(p.p_lines[0].promo_discount ?? 0).toBe(0);
  });
 });

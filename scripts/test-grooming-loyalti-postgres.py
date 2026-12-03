@@ -144,12 +144,10 @@ def run_green(c, a):
     try: c.apply('cand', cand_text()); twice = False
     except RuntimeError: twice = True
     check('pemasangan kedua gagal tertutup (tidak diam-diam terpasang ulang)', twice)
-    for sig in ('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)', 'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)', 'public.guard_sale_manual_discount()'):
-        c.clone('drift')
-        c.raw("do $d$ declare d text; begin select pg_get_functiondef('%s'::regprocedure) into d; execute replace(d, 'declare ', 'declare  '); end $d$;" % sig, 'drift')
-        try: c.apply('drift', cand_text()); why = 'terpasang (SALAH)'
-        except RuntimeError as e: why = str(e)
-        check('DRIFT: %s berubah di hosted -> migrasi GAGAL tertutup (LG_JANGKAR, md5)' % sig.split('(')[0], 'LG_JANGKAR' in why and 'md5' in why, why[:200])
+    txt = cand_text().lower()
+    for fn in ('discount_explained_cap', 'assert_manual_discount', 'guard_sale_manual_discount'):
+        check('V1: migrasi TIDAK menyentuh %s (tidak ada create/replace/alter/drop atas fungsi itu; tanpa tambalan, tanpa gerbang md5)' % fn,
+              not re.search(r'(create\s+(or\s+replace\s+)?function|alter\s+function|drop\s+function)\s+[a-z_.]*\b' + fn + r'\b', txt) and 'lg_jangkar' not in txt)
     rc, out, err = c.raw("select (select count(*) from public.loyalti_grooming_event)||' '||(select count(*) from public.loyalti_grooming_audit)||' '||(select count(*) from public.loyalti_grooming_setting)||' '||(select enabled::text from public.promo_release_flags where flag='loyalti_grooming')", 'cand')
     check('pemasangan meninggalkan tabel data KOSONG, 1 baris pengaturan, flag MATI (suite di-rollback)', out.strip() == '0 0 1 false', out)
 
