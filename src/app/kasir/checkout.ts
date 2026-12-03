@@ -18,6 +18,8 @@ import { loadPromoAktif } from "@/lib/promo-hitung";
 import { buildPromoSelection, composedToLine, composeHppSafe, composeSyaratHasilCart, loadSyaratHasilKasir, pesanPromoSyaratHasil, type ShClaimMeta } from "@/lib/promo-syarat-hasil-checkout";
 import { simpanBernomor } from "@/lib/simpan-bernomor";
 import { kasirManualDiscountUsed, manualDiscountAllowed, PESAN_DISKON_MANUAL_DITOLAK } from "@/lib/manual-discount";
+import { gratisPerBaris } from "@/lib/grooming-loyalti";
+import { bacaRencanaLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { hargaTingkat } from "@/lib/harga-tingkat";
@@ -411,6 +413,17 @@ export async function checkoutKasir(formData: FormData) {
     const baris = rows[h.lineIndex];
     if (baris) baris.promo_discount = h.potongan;
   }
+  // GROOMING LOYALTI (Andri 3 Des 2026): jatah gratis dari DATABASE; baris gratis dibukukan sebagai potongan promo baris (promo_discount), bukan diskon ketikan.
+  // Tanpa tanggal mundur. Baris yang sudah kena promo/diskon lain tidak pernah dipilih (tidak ditumpuk). Gagal baca / flag mati = tidak ada gratis.
+  if (customerId && !mundur) {
+    const promoIds = new Map(potonganPromo.map((h) => [h.lineIndex, h.promoId]));
+    const barisLoyalti = rows.map((r, i) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: lineDiscount(r), promo_ids: promoIds.has(i) ? [promoIds.get(i) as string] : [] }));
+    const rencana = await bacaRencanaLoyalti(supabase, { customerId, branchId, rows: barisLoyalti });
+    const gratis = gratisPerBaris(rencana, barisLoyalti);
+    gratis.forEach((nilai, i) => {
+      if (nilai > 0 && rows[i] && lineDiscount(rows[i]) === 0) { rows[i].promo_discount = nilai; }
+    });
+  }
   // Ringkasan promo untuk struk (audit/tampilan saja; uangnya ada di baris). Hanya bila promo syarat-hasil benar-benar dipakai
   // atau kasir memilih "tanpa promo" - selain itu kolom ini tidak ditulis sama sekali.
   const promoHeader = composed && (composed.strategy === "syarat_hasil" || promoMode !== "auto" || hppDropped.length > 0)
@@ -683,6 +696,8 @@ export async function checkoutKasir(formData: FormData) {
 
   // Saldo/ledger poin disimpan atomik oleh finalizer; golongan mengikuti penjualan selesai.
   if (customerId) await recomputeCustomerTier(supabase, customerId);
+  // Grooming loyalti: catat struk ke buku besar (idempoten; gagal = disinkron otomatis, tidak menggagalkan struk). Selalu dicoba: struk tanpa gratis juga menambah stempel.
+  if (customerId) await catatLoyalti(supabase, "petshop", sale.id);
 
   // Addendum §8: progres quest staff (best-effort, tidak mem-block checkout).
   if (user?.id) {

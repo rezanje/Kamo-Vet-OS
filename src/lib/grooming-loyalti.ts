@@ -21,11 +21,13 @@ export type RencanaLoyalti = {
   tertunda: number;
   periodeTidakDihitung: boolean;
   gratis: GratisLoyalti[];
+  /** baris yang dihitung sebagai grooming (ref = urutan baris yang dikirim, qty = jumlah hewan) */
+  barisTerhitung: { ref: string; qty: number }[];
 };
 
 export const LOYALTI_NONAKTIF: RencanaLoyalti = {
   aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null,
-  terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [],
+  terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [], barisTerhitung: [],
 };
 
 const MAKS_BARIS = 200;
@@ -50,10 +52,18 @@ export function parseRencana(raw: unknown): RencanaLoyalti {
       gratis.push({ ref, ord: angka(x.ord), itemId: teks(x.item_id), nilai });
     }
   }
+  const barisTerhitung: { ref: string; qty: number }[] = [];
+  if (Array.isArray(r.baris_terhitung)) {
+    for (const b of r.baris_terhitung) {
+      if (!b || typeof b !== "object") continue;
+      const x = b as Record<string, unknown>; const ref = teks(x.ref); const qty = Math.floor(angka(x.qty));
+      if (ref !== null && qty > 0) barisTerhitung.push({ ref, qty });
+    }
+  }
   return {
     aktif: true, ambang: angka(r.ambang), stempel: angka(r.stempel), ke: angka(r.ke), berhak: r.berhak === true,
     kartuMulai: teks(r.kartu_mulai), kartuBerakhir: teks(r.kartu_berakhir), terhitung: angka(r.terhitung_di_pembayaran),
-    jatah: angka(r.jatah_gratis), tertunda: angka(r.dipesan_tertunda), periodeTidakDihitung: r.dalam_periode_tidak_dihitung === true, gratis,
+    jatah: angka(r.jatah_gratis), tertunda: angka(r.dipesan_tertunda), periodeTidakDihitung: r.dalam_periode_tidak_dihitung === true, gratis, barisTerhitung,
   };
 }
 
@@ -85,6 +95,16 @@ export function gratisPerBaris(rencana: RencanaLoyalti, rows: readonly BarisLoya
     hasil[idx] = Math.min(bulatSen(hasil[idx] + g.nilai), nilaiBaris);
   }
   return hasil;
+}
+
+/** Banyak hewan terhitung pada baris indeks [awal, awal+panjang) dari keranjang yang dikirim (ref = indeks). */
+export function terhitungDiRentang(rencana: RencanaLoyalti, awal: number, panjang: number): number {
+  let n = 0;
+  for (const b of rencana.barisTerhitung) {
+    const i = Number(b.ref);
+    if (Number.isInteger(i) && i >= awal && i < awal + panjang) n += b.qty;
+  }
+  return n;
 }
 
 export function totalGratis(per: readonly number[]): number { return bulatSen(per.reduce((a, b) => a + b, 0)); }

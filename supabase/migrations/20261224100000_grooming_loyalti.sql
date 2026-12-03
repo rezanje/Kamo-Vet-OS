@@ -224,7 +224,8 @@ begin
            where x.item_id = any (st.item_gratis) and x.diskon <= 0.005 and x.price > 0 order by x.price, x.ord limit v_k) g;
   return jsonb_build_object('aktif', true, 'ambang', st.ambang, 'stempel', v_s, 'ke', least(v_s + 1, st.ambang), 'berhak', v_s >= st.ambang - 1,
     'kartu_mulai', v_mulai, 'kartu_berakhir', case when v_mulai is null then null else v_mulai + st.kedaluwarsa_hari end,
-    'terhitung_di_pembayaran', v_m, 'jatah_gratis', v_f, 'dipesan_tertunda', v_pend, 'dalam_periode_tidak_dihitung', v_periode, 'gratis', v_gr);
+    'terhitung_di_pembayaran', v_m, 'jatah_gratis', v_f, 'dipesan_tertunda', v_pend, 'dalam_periode_tidak_dihitung', v_periode, 'gratis', v_gr,
+    'baris_terhitung', (select coalesce(jsonb_agg(jsonb_build_object('ref', x.ref, 'qty', x.qty) order by x.ord), '[]'::jsonb) from jsonb_to_recordset(v_l) as x(ord integer, ref text, item_id uuid, qty integer, price numeric, diskon numeric)));
 end $$;
 
 -- Batas ATAS diskon yang dapat dibenarkan jatah loyalti (dipakai penjaga diskon klinik dan petshop). VOLATILE: menyinkron buku besar pemilik lebih dulu di dalam transaksi posting
