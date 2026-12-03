@@ -275,7 +275,7 @@ returns setof public.loyalti_grooming_event language sql stable security definer
      and clinic_private.lg_sah(e) $$;
 
 -- KOLAM stempel pemilik (simulasi atas event sah, berurutan menurut waktu): stempel pertama membuka kartu; lewat kedaluwarsa_hari semua stempel hangus;
--- 'tebus' mengeluarkan stempel yang terikat pada voucher itu (impor lama tanpa voucher: N-1 stempel tertua). terikat = terikat pada voucher aktif yang belum ditebus.
+-- 'tebus' mengeluarkan stempel yang terikat pada voucher itu (impor lama tanpa voucher: N-1 stempel tertua). terikat = terikat (ikatan aktif) pada voucher yang belum ditebus.
 create function clinic_private.lg_kolam(p_customer uuid, p_on date)
 returns table(n integer, event_id uuid, tanggal date, terikat boolean) language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -298,8 +298,7 @@ begin
   if cardinality(tgl) > 0 and p_on > tgl[1] + st.kedaluwarsa_hari then ids := '{}'; tgl := '{}'; end if;
   return query
     select a.o::integer, a.i, a.d,
-           exists (select 1 from public.loyalti_grooming_voucher_stempel s join public.loyalti_grooming_voucher lv on lv.id = s.voucher_id
-                    where s.event_id = a.i and s.aktif and lv.status = 'aktif')
+           exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.event_id = a.i and s.aktif)
       from unnest(ids, tgl) with ordinality as a(i, d, o) order by a.o;
 end $$;
 
