@@ -52,6 +52,11 @@ describe("gratisPerBaris", () => {
     const r = parseRencana(aktif({ gratis: [{ ref: "p2-0", nilai: 70000 }] }));
     expect(gratisPerBaris(r, rows, "p2-")).toEqual([70000, 0]); expect(gratisPerBaris(r, rows, "p1-")).toEqual([0, 0]);
   });
+  it("rencana tidak aktif yang berisi baris gratis tetap tidak memberi apa pun", () => {
+    const r = { ...parseRencana(aktif()), aktif: false };
+    expect(r.gratis.length).toBe(1);
+    expect(gratisPerBaris(r, rows)).toEqual([0, 0]);
+  });
   it("totalGratis menjumlah dengan pembulatan sen", () => { expect(totalGratis([0.1, 0.2, 60000])).toBe(60000.3); });
 });
 
@@ -59,6 +64,8 @@ describe("terhitungDiRentang", () => {
   it("menghitung hewan terhitung per irisan baris", () => {
     const r = parseRencana(aktif({ baris_terhitung: [{ ref: "0", qty: 1 }, { ref: "1", qty: 2 }, { ref: "3", qty: 1 }, { ref: "x", qty: 5 }] }));
     expect(terhitungDiRentang(r, 0, 2)).toBe(3); expect(terhitungDiRentang(r, 2, 2)).toBe(1); expect(terhitungDiRentang(r, 4, 3)).toBe(0);
+    // batas atas eksklusif: ref 3 bukan bagian dari irisan [1, 3)
+    expect(terhitungDiRentang(r, 1, 2)).toBe(2);
   });
 });
 

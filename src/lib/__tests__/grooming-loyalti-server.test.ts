@@ -21,6 +21,12 @@ describe("bacaRencanaLoyalti: semua kegagalan = tidak ada gratis", () => {
     expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
   });
+  it("galat RPC yang disertai data pun tidak pernah menghasilkan rencana aktif", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await bacaRencanaLoyalti(klien(async () => ({ data: { aktif: true, gratis: [{ ref: "0", nilai: 60000 }] }, error: { code: "XX", message: "putus" } })), { customerId: "c", branchId: "b", rows });
+    expect(r.aktif).toBe(false); expect(r.gratis).toEqual([]);
+    spy.mockRestore();
+  });
   it("mengirim baris yang sudah dibersihkan dan membaca jawaban sah", async () => {
     const c = klien(async () => ({ data: { aktif: true, ambang: 6, stempel: 5, ke: 6, berhak: true, gratis: [{ ref: "0", nilai: 60000 }] }, error: null }));
     const r = await bacaRencanaLoyalti(c, { customerId: "c", branchId: "b", rows: [...rows, { item_id: null, qty: 1, harga: 5 }] });
