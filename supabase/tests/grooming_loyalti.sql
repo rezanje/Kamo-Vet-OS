@@ -892,9 +892,11 @@ begin
   -- ── m10: nilai minimum per stempel ──
   update public.loyalti_grooming_setting set nilai_min_stempel = 0;
   perform pg_temp.ok('S20 M-3 berlapis: flag hidup + sakelar hidup tetapi minimum 0 => lg_aktif FALSE (program tidak berlaku; stempel receh tidak bisa ditimbun walau status tersimpan salah)', not clinic_private.lg_aktif());
+  perform pg_temp.ok('S20c (dasar mutan setara M25): saat minimum 0 rencana mengembalikan aktif=false SEBELUM menghitung baris apa pun, jadi syarat net > 0 di rencana selalu tertutup oleh per-unit >= minimum (> 0)', (pg_temp.rencana(pg_temp.c(1300), '2026-11-05', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000))) ->> 'aktif')::boolean is false);
   update public.loyalti_grooming_setting set nilai_min_stempel = 1;
   perform pg_temp.ok('S20b minimum 1 (> 0) + sakelar + flag hidup => lg_aktif TRUE', clinic_private.lg_aktif());
-  perform pg_temp.ok('S21 m10: nilai negatif ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', -1), 'kunci-lg2-0001')$f$, 'LG_MINIMUM'));
+  perform pg_temp.ok('S21 m10: nilai negatif ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', -1), 'kunci-lg2-0001')$f$, 'LG_MINIMUM: '));
+  perform pg_temp.ok('S21b m10 (review 3): nilai di atas 100 juta ditolak dengan LG_MINIMUM (bukan LG_MINIMUM_WAJIB)', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 100000001), 'kunci-lg3-9001')$f$, 'LG_MINIMUM: '));
   perform pg_temp.ok('S22 m10: STAFF tidak boleh mengubah minimum', pg_temp.err(st, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 10), 'kunci-lg2-0002')$f$, 'LG_AKSES'));
   v := pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 55000), 'kunci-lg2-0003') -> 'setting' ->> 'nilai_min_stempel')$f$);
   perform pg_temp.ok('S23 m10: Owner menyetel minimum 55000 (tercatat di audit)', v::numeric = 55000 and (select sesudah ->> 'nilai_min_stempel' from public.loyalti_grooming_audit where request_key = 'kunci-lg2-0003') = '55000.00', v);
@@ -913,6 +915,7 @@ begin
   perform pg_temp.ok('S29b M-3: pengaturan akhir: tidak aktif, minimum 0 (dikembalikan untuk uji berikutnya)', (select not aktif and nilai_min_stempel = 0 from public.loyalti_grooming_setting));
   update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
   perform pg_temp.ok('S50 M-3: rencana tidak menghitung baris qty 0,5 (stempel hanya untuk unit utuh)', (pg_temp.rencana(c4, '2026-11-05', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 0.5, 'price', 60000))) ->> 'terhitung_di_pembayaran')::int = 0);
+  perform pg_temp.ok('S50b rencana: baris bernilai nol setelah diskon (price 60000, diskon 60000) tidak dihitung sebagai stempel', (pg_temp.rencana(c4, '2026-11-05', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000, 'diskon', 60000))) ->> 'terhitung_di_pembayaran')::int = 0);
   -- S51 (mutan M39 tidak lagi dianggap setara): panggilan bagian 'category' tidak boleh menyinkron / menulis buku besar
   i := pg_temp.k1(pg_temp.c(1300), '2026-11-02');
   bf := (select count(*) from public.loyalti_grooming_event);

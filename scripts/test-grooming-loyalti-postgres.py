@@ -299,7 +299,10 @@ M = [
 
 
 # Mutan setara (tidak mengubah hasil yang dapat diamati): dicatat dengan alasan, bukan disembunyikan.
-EQUIVALENT = {}  # putaran 3: tidak ada mutan setara; semua dibunuh (M39 oleh S51, M69/M70 dihapus karena syaratnya dibuang dan dibuktikan S52, M85 oleh uji balapan)
+# putaran 3: satu mutan setara. M25 (syarat 'net > 0.005' di lg_rencana_core dibuang): lg_rencana_core keluar dengan aktif=false bila lg_aktif() salah, dan lg_aktif() mensyaratkan nilai_min_stempel > 0;
+# filter berikutnya mensyaratkan nilai per-unit >= nilai_min_stempel (> 0), sehingga baris net 0 sudah tertutup (S20c membuktikan jaring pengaman; S50b menguji baris net 0). Tidak ada keadaan yang dapat dicapai yang membedakannya.
+# Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
+EQUIVALENT = {'M25': 'redundan terhadap minimum > 0 yang wajib (lihat S20c/S50b)'}
 RACE_MUTANTS = {'M100', 'M106'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
