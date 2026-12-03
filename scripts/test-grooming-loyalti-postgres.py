@@ -303,7 +303,7 @@ M += [
   select coalesce(jsonb_agg(jsonb_build_object('ord', q.ord""", 1),
     ('M23 normalisasi: promo dikecualikan dari id promo keranjang diabaikan', r"""or coalesce(p_pids && st.promo_kecuali, false)""", r"""or false""", 1),
     ('M23b normalisasi: promo_id petshop dalam daftar kecuali diabaikan', r"""v_kec := (p_pid is not null and p_pid = any (st.promo_kecuali))""", r"""v_kec := (false and p_pid = any (st.promo_kecuali))""", 1),
-    ('M24 penggolong: item dihitung tidak disaring', r"""where (l.value ->> 'item')::uuid = any (st.item_hitung)) y) z""", r"""where true) y) z""", 1),
+    ('M24c penggolong: item dihitung tidak disaring', r"""where (l.value ->> 'item')::uuid = any (st.item_hitung)) y) z""", r"""where true) y) z""", 1),
     ('M24b rencana: item dihitung tidak disaring di keranjang', r"""where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)
                              and coalesce""", r"""where true
                              and coalesce""", 1),
