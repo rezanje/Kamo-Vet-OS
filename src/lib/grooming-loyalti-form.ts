@@ -4,17 +4,20 @@ const TGL = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Pesan database (LG_*) -> kalimat untuk pemilik. */
 export function pesanSimpan(raw: string | undefined): string {
-  const m = (raw ?? "").replace(/^.*?LG_[A-Z]+:\s*/, "");
+  const m = (raw ?? "").replace(/^.*?LG_[A-Z_]+:\s*/, "");
   if (/LG_AKSES/.test(raw ?? "")) return "Hanya Owner, Admin, atau Admin Umum yang boleh mengubah pengaturan ini.";
   return m && m !== raw ? m : "Gagal menyimpan pengaturan grooming loyalti. Muat ulang halaman lalu coba lagi.";
 }
 
-/** Nilai minimum per stempel (Rp, 0 = tidak dipakai). Kosong = 0. Angka tidak valid / negatif = pesan. */
+/** Pesan bila program diaktifkan tanpa nilai minimum per stempel (M-3, review 3): database juga menolak (LG_MINIMUM_WAJIB). */
+export const MINIMUM_WAJIB = "Nilai minimum per stempel (Rp) wajib lebih dari 0 agar program boleh aktif. Isi angka, misalnya setengah dari harga grooming termurah.";
+
+/** Nilai minimum per stempel (Rp; 0 hanya boleh bila program dimatikan). Kosong = 0. Angka tidak valid / negatif = pesan. */
 export function bacaMinimum(raw: FormDataEntryValue | null): number | string {
   const s = String(raw ?? "").trim().replace(/[.\s]/g, "").replace(",", ".");
   if (s === "") return 0;
   const n = Number(s);
-  if (!Number.isFinite(n) || n < 0 || n > 100000000) return "Nilai minimum per stempel harus angka 0 sampai 100.000.000 (0 = tidak dipakai).";
+  if (!Number.isFinite(n) || n < 0 || n > 100000000) return "Nilai minimum per stempel harus angka 0 sampai 100.000.000.";
   return Math.round(n * 100) / 100;
 }
 

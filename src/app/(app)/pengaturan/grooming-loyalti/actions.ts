@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { bacaDaftar, bacaMinimum, bacaPeriode, pesanSimpan } from "@/lib/grooming-loyalti-form";
+import { bacaDaftar, bacaMinimum, MINIMUM_WAJIB, bacaPeriode, pesanSimpan } from "@/lib/grooming-loyalti-form";
 
 const BASE = "/pengaturan/grooming-loyalti";
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,6 +27,7 @@ export async function simpanGroomingLoyalti(formData: FormData) {
   if (itemGratis.some((x) => !itemHitung.includes(x))) gagal("Item yang digratiskan juga harus ada di daftar item yang dihitung.");
   const aktif = formData.get("aktif") === "on";
   if (aktif && (itemHitung.length === 0 || itemGratis.length === 0)) gagal("Untuk mengaktifkan program, pilih minimal satu item yang dihitung dan satu item yang digratiskan.");
+  if (aktif && !(minimum > 0)) gagal(MINIMUM_WAJIB);
   const { error } = await supabase.rpc("loyalti_grooming_simpan", {
     p_data: { aktif, ambang, kedaluwarsa_hari: hari, tanggal_mulai: mulai, item_hitung: itemHitung, item_gratis: itemGratis, promo_kecuali: promoKecuali, periode_kecuali: periode, nilai_min_stempel: minimum },
     p_request_key: kunci,

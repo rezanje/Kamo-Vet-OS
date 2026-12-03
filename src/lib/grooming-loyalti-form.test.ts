@@ -30,6 +30,7 @@ describe("bacaPeriode", () => {
 describe("pesanSimpan", () => {
   it("mengambil kalimat setelah kode LG_", () => { expect(pesanSimpan("LG_AMBANG: ambang harus 2 sampai 100")).toBe("ambang harus 2 sampai 100"); });
   it("akses ditolak = kalimat peran", () => { expect(pesanSimpan("LG_AKSES: x")).toContain("Owner"); });
+  it("kode galat dengan garis bawah (LG_MINIMUM_WAJIB) juga dipotong", () => { expect(pesanSimpan("LG_MINIMUM_WAJIB: nilai minimum wajib")).toBe("nilai minimum wajib"); });
   it("galat tak dikenal = pesan umum tanpa membocorkan galat mentah", () => { expect(pesanSimpan("duplicate key value violates")).toContain("Gagal menyimpan"); expect(pesanSimpan(undefined)).toContain("Gagal menyimpan"); });
 });
 

@@ -19,6 +19,7 @@ MIGRATIONS = ROOT / 'supabase/migrations'
 CAND = sorted(p.name for p in MIGRATIONS.glob('*_grooming_loyalti.sql'))[0]
 SUITE = ROOT / 'supabase/tests/grooming_loyalti.sql'
 E2E = ROOT / 'supabase/tests/grooming_loyalti_e2e.sql'
+FLAGOFF = ROOT / 'supabase/tests/grooming_loyalti_flagoff.sql'
 RESULTS = []
 SCRATCH = Path('/opt/data/cache/scratch')
 
@@ -63,6 +64,10 @@ class Cluster:
 
 
 CAND_OVERRIDE = []
+TAG = ['']  # --tag: akhiran nama basis data klon supaya dua runner mutasi dapat berjalan paralel pada klaster yang sama
+
+
+def nm(x): return x + TAG[0]
 
 
 def cand_text(): return Path(CAND_OVERRIDE[0]).read_text() if CAND_OVERRIDE else (MIGRATIONS / CAND).read_text()
@@ -300,10 +305,10 @@ RACE_MUTANTS = {'M100', 'M106'}  # hanya uji balapan (python, dua sesi) yang dap
 
 def run_mutations(c, a):
     only = set(a.only.split(',')) if a.only else None
-    base = cand_text(); c.clone('mtpl'); c.clone('ctrl'); c.apply('ctrl', base)
-    ok, passes, fails, why = c.suite('ctrl')
+    base = cand_text(); c.clone(nm('mtpl')); c.clone(nm('ctrl')); c.apply(nm('ctrl'), base)
+    ok, passes, fails, why = c.suite(nm('ctrl'))
     check('KONTROL (tanpa mutasi) 0 gagal, %d lulus' % len(passes), ok and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
-    ok, p2, fails, why = c.suite('ctrl', E2E.read_text())
+    ok, p2, fails, why = c.suite(nm('ctrl'), E2E.read_text())
     check('KONTROL e2e 0 gagal, %d lulus' % len(p2), ok and len(p2) >= MIN_E2E, why or '; '.join(fails[:3]))
     rc_ = race_core(c, base)
     check('KONTROL balapan (tanpa mutasi): %d dari %d lulus' % (sum(1 for x in rc_ if x[1]), len(rc_)), all(x[1] for x in rc_), '; '.join(x[0] for x in rc_ if not x[1]))
@@ -318,17 +323,17 @@ def run_mutations(c, a):
             if bad: killed += 1; detail.append((name, 'balapan: ' + bad[0][0][:60])); print('KILLED', name, '| balapan:', bad[0][0][:80], flush=True)
             else: survived.append(name); print('SURVIVED', name, flush=True)
             continue
-        c.clone('mv')
+        c.clone(nm('mv'))
         how = None
         try:
-            c.apply('mv', text)
+            c.apply(nm('mv'), text)
         except RuntimeError as e:
             how = 'gagal terpasang (pemeriksaan pasang): ' + str(e)[:90].replace('\n', ' ')
         if how is None:
-            ok, passes, fails, why = c.suite('mv')
+            ok, passes, fails, why = c.suite(nm('mv'))
             if not ok: how = 'suite: %d gagal %s' % (len(fails), (fails[0].split('\t')[1][:70] if fails else why[:70]))
             else:
-                ok, passes, fails, why = c.suite('mv', E2E.read_text())
+                ok, passes, fails, why = c.suite(nm('mv'), E2E.read_text())
                 if not ok: how = 'e2e: %d gagal %s' % (len(fails), (fails[0].split('\t')[1][:70] if fails else why[:70]))
         if how:
             killed += 1; detail.append((name, how)); print('KILLED', name, '|', how, flush=True)
@@ -382,25 +387,25 @@ def race_core(c, text):
     out_l = []
     e2e = E2E.read_text()
     prefix = e2e[:e2e.index('do $e1$')].replace('begin;\n', '', 1)
-    c.clone('rtpl')
-    try: c.apply('rtpl', text)
+    c.clone(nm('rtpl'))
+    try: c.apply(nm('rtpl'), text)
     except RuntimeError as ex: return [('RACE persiapan (gagal terpasang)', False, str(ex)[:200])]
-    rc, out, err = c.raw(prefix + RACE_EXTRA, 'rtpl')
+    rc, out, err = c.raw(prefix + RACE_EXTRA, nm('rtpl'))
     out_l.append(('RACE persiapan data (klaster, kandidat, fixture committed)', rc == 0, (err or out)[-300:]))
     if rc: return out_l
-    sale = c.raw("select v from public.rv_race where k='sale'", 'rtpl')[1].strip(); cust = c.raw("select v from public.rv_race where k='cust'", 'rtpl')[1].strip()
+    sale = c.raw("select v from public.rv_race where k='sale'", nm('rtpl'))[1].strip(); cust = c.raw("select v from public.rv_race where k='cust'", nm('rtpl'))[1].strip()
     P = ("begin;\n" + CLAIMS + "\nselect 'P customers lock', points from public.customers where id='%s' for update;\nselect 'P sleep', pg_sleep(3);\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % (cust, sale))
     S = ("begin;\n" + CLAIMS + "\nselect 'S status', public.loyalti_grooming_status('%s')->>'stempel';\ncommit;\n" % cust)
-    c.clone('rs1', 'rtpl'); o1, o2 = _two(c, 'rs1', P, S, 1.0)
+    c.clone(nm('rs1'), nm('rtpl')); o1, o2 = _two(c, nm('rs1'), P, S, 1.0)
     out_l.append(('RACE-A petshop (kunci pelanggan) lalu sinkron: TANPA deadlock', 'deadlock' not in (o1 + o2).lower() and 'P finalize' in o1 and 'S status' in o2, (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     S2 = ("begin;\n" + CLAIMS + "\nselect 'S status', public.loyalti_grooming_status('%s')->>'stempel';\nselect 'S sleep', pg_sleep(3);\ncommit;\n" % cust)
     P2 = ("begin;\n" + CLAIMS + "\nselect 'P customers lock', points from public.customers where id='%s' for update;\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % (cust, sale))
-    c.clone('rs2', 'rtpl'); o1, o2 = _two(c, 'rs2', S2, P2, 1.0)
+    c.clone(nm('rs2'), nm('rtpl')); o1, o2 = _two(c, nm('rs2'), S2, P2, 1.0)
     out_l.append(('RACE-B sinkron (kunci loyalti) lalu petshop: TANPA deadlock', 'deadlock' not in (o1 + o2).lower() and 'S status' in o1 and 'P finalize' in o2, (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     FA = "begin;\n" + CLAIMS + "\n" + _post_free(602, 6, 'race-fa') + "\nselect 'A hold', pg_sleep(3);\ncommit;\n"
     FB = "begin;\n" + CLAIMS + "\n" + _post_free(602, 7, 'race-fb') + "\ncommit;\n"
-    c.clone('rs3', 'rtpl'); o1, o2 = _two(c, 'rs3', FA, FB, 1.0)
-    n = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", 'rs3')[1].strip()
+    c.clone(nm('rs3'), nm('rtpl')); o1, o2 = _two(c, nm('rs3'), FA, FB, 1.0)
+    n = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", nm('rs3'))[1].strip()
     out_l.append(('RACE-C dua kasir klinik gratis bersamaan untuk pemilik yang sama: yang kedua DITOLAK, tepat 1 invoice gratis (%s)' % n, n == '1' and 'Diskon melebihi' in o2 and 'deadlock' not in (o1 + o2).lower(), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
@@ -409,6 +414,29 @@ def run_race(c, a):
     """M-4 (review 3): (A,B) kunci terbalik petshop (baris pelanggan FOR UPDATE -> kunci loyalti) vs sinkron (kunci loyalti -> tulis event) pada KEDUA urutan: tanpa deadlock;
        (C) dua kasir klinik membayar gratis untuk pemilik yang sama bersamaan: yang kedua menunggu lalu ditolak, tepat satu invoice gratis."""
     for name, ok, detail in race_core(c, cand_text()): check(name, ok, detail)
+
+
+def run_flagoff(c, a):
+    """Flag/sakelar MATI = perilaku lama persis: matriks posting (K*, E*, ... pada klinik/diskon) dijalankan pada rantai TANPA kandidat (basis) dan pada kandidat dalam 4 keadaan
+    (bawaan; flag hidup + sakelar mati; flag + sakelar hidup tetapi daftar kosong; flag mati + sakelar hidup + daftar penuh). Keluaran (setelah menormalkan uuid/stempel waktu) harus IDENTIK dengan basis."""
+    norm = lambda t: re.sub(r'[0-9a-f]{8}-[0-9a-f-]{27}', '', re.sub(r'psql:[^ ]*:[0-9]+: ', '', t))
+    c.clone('fo_base')
+    rc, base, err = c.raw(FLAGOFF.read_text(), 'fo_base')
+    base = norm(base); ncase = len([l for l in base.splitlines() if l.startswith(('PASS', 'FAIL'))])
+    check('FLAGOFF matriks basis (tanpa kandidat) berjalan: %d kasus' % ncase, rc == 0 and ncase >= 15, (err or '')[-200:])
+    variants = {
+        'bawaan (flag mati, sakelar mati)': '',
+        'flag hidup, sakelar mati': "update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';",
+        'flag + sakelar hidup, daftar item kosong': "update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming'; update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = 1000;",
+        'flag mati, sakelar hidup, daftar item penuh': "update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = 1000, item_hitung = (select array_agg(id) from public.items), item_gratis = (select array_agg(id) from public.items);",
+    }
+    for nama, pre in variants.items():
+        c.clone('fo_v'); c.apply('fo_v', cand_text())
+        if pre: c.raw(pre, 'fo_v')
+        rc, out, err = c.raw(FLAGOFF.read_text(), 'fo_v')
+        o = norm(out); same = o == base
+        diff = '' if same else '; '.join(x for x, y in zip(o.splitlines(), base.splitlines()) if x != y)[:240]
+        check('FLAGOFF kandidat [%s]: keluaran %d kasus IDENTIK dengan basis' % (nama, ncase), rc == 0 and same, diff or (err or '')[-200:])
 
 
 def run_serve(a):
@@ -435,15 +463,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pg-bin', default=os.environ.get('KAMO_PG_BIN', '/opt/data/kamo-pg-harness/bin'))
     ap.add_argument('--json'); ap.add_argument('--baseline', action='store_true'); ap.add_argument('--mutations', action='store_true')
-    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
+    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--flagoff', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--tag', default=''); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
     a = ap.parse_args()
     if a.cand_file: CAND_OVERRIDE.append(a.cand_file)
+    TAG[0] = a.tag
     if a.serve: return run_serve(a)
     extra = {}
     def go(c):
         if a.baseline: run_baseline(c, a)
         elif a.digest: run_digest(c, a)
         elif a.race: run_race(c, a)
+        elif a.flagoff: run_flagoff(c, a)
         elif a.mutations:
             d, s = run_mutations(c, a); extra['mutants'] = d; extra['survived'] = s
         else: run_green(c, a)

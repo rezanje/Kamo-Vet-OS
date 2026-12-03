@@ -64,9 +64,9 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
           <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.tanggal_mulai} required /></div>
         </div>
         <div className="fg" style={{ marginBottom: 8 }}>
-          <label className="flab" htmlFor="minstempel">Nilai minimum per stempel (Rp; 0 = tidak dipakai)</label>
+          <label className="flab" htmlFor="minstempel">Nilai minimum per stempel (Rp; WAJIB lebih dari 0 agar program aktif)</label>
           <NumberInput id="minstempel" className="fi" type="number" name="nilai_min_stempel" min={0} max={100000000} defaultValue={Number(s.nilai_min_stempel ?? 0)} />
-          <div style={{ fontSize: 11, color: "var(--td)" }}>Grooming yang nilainya (setelah potongan) di bawah angka ini tidak menambah stempel. Berguna agar item murah tidak dipakai menumpuk stempel.</div>
+          <div style={{ fontSize: 11, color: "var(--td)" }}>Grooming yang nilai per hewannya (setelah potongan) di bawah angka ini tidak menambah stempel, dan qty di bawah 1 tidak pernah menjadi stempel. Wajib diisi supaya stempel tidak bisa ditimbun lewat transaksi bernilai receh.</div>
         </div>
         <div style={{ fontSize: 11, color: "var(--td)", margin: "4px 0 12px" }}>Grooming sebelum tanggal mulai tidak dihitung dari riwayat sistem. Kartu yang masa berlakunya lewat hangus; kartu baru dibuka pada grooming berikutnya.</div>
 
