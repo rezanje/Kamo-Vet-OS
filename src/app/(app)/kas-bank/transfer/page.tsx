@@ -119,6 +119,11 @@ export default async function TransferPage({
       </section>}
       {mayCorrect && (koreksi || batal) && (!selected || selected.voided_at) && <div role="alert" className="p2ban">Catatan tidak tersedia atau sudah berubah/dibatalkan. Periksa hasil sebelumnya atau pilih catatan aktif.</div>}
       {boleh && rekening.length >= 2 && !koreksi && !batal && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+          <Link href="/kas-bank/transfer/impor" className="btn-def"><i className="ti ti-file-import" /> Impor transfer dari Excel/CSV</Link>
+        </div>
+      )}
+      {boleh && rekening.length >= 2 && !koreksi && !batal && (
         <div className="crm-sec" style={{marginBottom:14}}><TransferForm userId={user?.id ?? ""} rekening={opsi} branches={branches ?? []}/></div>
       )}
 
