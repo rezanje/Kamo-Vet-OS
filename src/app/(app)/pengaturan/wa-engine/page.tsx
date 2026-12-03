@@ -5,6 +5,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { bolehKelolaMaster } from "@/lib/master-guard";
 import { WA_TRIGGERS } from "@/lib/wa-engine";
 import { jalankanWaManual, simpanWaSettings } from "./actions";
+import { WaTagihanPanel } from "./WaTagihanPanel";
+import { statusPengirimWa } from "@/lib/wa-provider";
 
 export default async function WaEnginePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -18,6 +20,7 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
   ]);
   const s = (settings ?? { is_enabled: false }) as Record<string, boolean>;
   const labelTrigger = new Map(WA_TRIGGERS);
+  const pengirim = statusPengirimWa();
 
   return (
     <>
@@ -27,12 +30,18 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
         <div><div style={{ fontSize: 20, fontWeight: 800, color: "var(--sb)", lineHeight: 1.1 }}>WA ENGINE</div><div style={{ fontSize: 11.5, color: "var(--tm)" }}>Pengingat otomatis pelanggan, berjalan setiap hari</div></div>
       </div>
 
+      {/* Tab Blast tagihan (29 Nov 2026) memakai rute yang sama supaya tidak menambah menu/hak akses baru. */}
+      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+        <Link href="/pengaturan/wa-engine" className={sp.tab === "tagihan" ? "btn-def" : "btn-acc"}>Pengingat pelanggan</Link>
+        <Link href="/pengaturan/wa-engine?tab=tagihan" className={sp.tab === "tagihan" ? "btn-acc" : "btn-def"}>Blast tagihan</Link>
+      </div>
+      {sp.tab === "tagihan" ? <WaTagihanPanel sp={sp} /> : <>
       {sp.error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}><i className="ti ti-alert-circle" /> {sp.error}</div>}
       {sp.success === "settings" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengaturan WA tersimpan.</div>}
       {sp.success === "run" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pemeriksaan selesai: {sp.sent ?? 0} terkirim, {sp.failed ?? 0} gagal, {sp.created ?? 0} pesan baru.</div>}
 
       <div className="crm-sec">
-        <p role="status">{process.env.FONNTE_TOKEN ? "Koneksi pengiriman sudah dikonfigurasi. Penerimaan pesan tetap perlu diuji pada nomor yang disetujui." : "Pengiriman belum siap: akun WhatsApp pengirim perlu dihubungkan oleh admin."}</p>
+        <p role="status">{pengirim.utamaSiap ? `Pengirim ${pengirim.provider === "openwa" ? "OpenWA" : "Fonnte"} sudah dikonfigurasi. Penerimaan pesan tetap perlu diuji pada nomor yang disetujui.` : "Pengiriman belum siap: akun WhatsApp pengirim perlu dihubungkan oleh admin."}</p>
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#2563eb", marginBottom: 12 }}>TRIGGER RETENSI</div>
         <form action={simpanWaSettings}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 14 }}>
@@ -57,6 +66,7 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
           {(logs ?? []).length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--td)", padding: 18, fontSize: 11 }}>Belum ada riwayat pengiriman.</td></tr>}
         </tbody></table></div>
       </div>
+      </>}
     </>
   );
 }
