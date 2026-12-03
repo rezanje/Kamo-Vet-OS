@@ -634,10 +634,10 @@ declare cx uuid := pg_temp.c(100); cn uuid := pg_temp.c(101); i uuid; n integer;
 begin
   for n in 1..5 loop i := pg_temp.k1(cx, '2026-11-0' || n); end loop;
   perform pg_temp.sync(cx);
-  lines := jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000));
+  lines := jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000, 'lg_booked', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000));
   cap := clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 150000, 0, lines);
   base := clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cn, null, null, 150000, 0, lines);
-  perform pg_temp.ok('L01 pemilik berhak: batas diskon naik tepat sebesar baris gratis termurah (50000)', cap - base = 50000, cap::text || ' vs ' || base::text);
+  perform pg_temp.ok('L01 pemilik berhak: batas diskon naik tepat sebesar baris gratis termurah (50000) yang dibukukan GRATIS PENUH pada barisnya (lg_booked)', cap - base = 50000, cap::text || ' vs ' || base::text);
   perform pg_temp.ok('L02 pemilik tidak berhak: batas = batas lama', base = 0, base::text);
   perform pg_temp.ok('L03 bagian golongan (category) tidak ditambah', clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 150000, 0, lines, 'category') = 0);
   perform pg_temp.ok('L04 customer null: batas lama', clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', null, null, null, 150000, 0, lines) = 0);
@@ -655,8 +655,27 @@ begin
   insert into public.visits(id, branch_id, customer_id, pet_id, created_at) values ('d1000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000004', cn, (select id from public.pets where customer_id = cn limit 1), now());
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000, 'promo_discount', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
+  perform pg_temp.ok('L08 STAFF: diskon 50000 pada pemilik berhak, DIBUKUKAN sebagai baris gratis penuh pada baris termurah (promo_discount) LOLOS penjaga klinik', res not like 'ERR:%', res);
+  -- B1 (review 2): kasus lama yang SALAH diterima oleh L08 asli: diskon header 50000 TANPA baris gratis
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
      jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
-  perform pg_temp.ok('L08 STAFF: diskon 50000 pada pemilik berhak (baris termurah) LOLOS penjaga klinik', res not like 'ERR:%', res);
+  perform pg_temp.ok('L08a B1: STAFF, pemilik berhak, diskon header 50000 TANPA promo_discount baris ditolak (jatah tidak bisa dipakai sebagai diskon ketikan)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000, 'promo_discount', 50000))));
+  perform pg_temp.ok('L08b B1: nilai sama (50000) dibukukan pada baris Rp100000 (bukan termurah, sebagian) ditolak', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 25000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000, 'promo_discount', 25000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
+  perform pg_temp.ok('L08c B1: gratis SEBAGIAN (25000 dari 50000) pada baris termurah ditolak (akan tercatat stempel, bukan gratis)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 100000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000, 'promo_discount', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
+  perform pg_temp.ok('L08d B1: baris gratis 50000 tetapi diskon header 100000 ditolak (kelebihan 50000 tidak dibukukan pada baris gratis)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000, 'promo_discount', 'abc'), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
+  perform pg_temp.ok('L08e B1: promo_discount non-numerik dibaca 0 (tidak mengkredit, tidak mengubah jenis galat)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000, 'promo_discount', 100000))));
+  perform pg_temp.ok('L08f B1: baris gratis penuh dibukukan pada baris Rp100000 (di luar rencana), baris termurah tidak dibukukan: kredit 0 (kredit mengikuti BARIS rencana, bukan sembarang baris)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
   res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
      jsonb_build_object('discount', 100000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
   perform pg_temp.ok('L09 STAFF: diskon 100000 (baris yang lebih mahal) DITOLAK karena melebihi jatah sistem', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
@@ -676,9 +695,11 @@ begin
   perform pg_temp.ok('L12 sebelum penjaga dipanggil: belum ada event pemilik ini', (select count(*) from public.loyalti_grooming_event where customer_id = cx) = 0);
   lines := jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000));
   cap := clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 60000, 0, lines);
-  perform pg_temp.ok('L13 penjaga batas diskon menyinkron sendiri: 5 stempel tercatat, batas ikut jatah (cap 60000 - 30000 promo 50% pada item itu = ada tambahan 60000)', (select count(*) from public.loyalti_grooming_event where customer_id = cx and jenis = 'stempel') = 5 and cap = 30000 + 60000, cap::text);
+  perform pg_temp.ok('L13 penjaga batas diskon menyinkron sendiri: 5 stempel tercatat; tanpa baris gratis dibukukan batas = batas promo lama 30000 (kredit 0)', (select count(*) from public.loyalti_grooming_event where customer_id = cx and jenis = 'stempel') = 5 and cap = 30000, cap::text);
+  cap := clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 60000, 0, jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000, 'lg_booked', 60000)));
+  perform pg_temp.ok('L13b B1: baris gratis penuh dibukukan 60000 pada item yang sudah punya promo 50% (30000): kredit hanya TAMBAHAN 30000 (tanpa hitung ganda) => batas 60000, bukan 90000', cap = 60000, cap::text);
   -- tagihan tertunda (Belum Lunas) berisi gratis memesan jatah di rencana
-  pend := pg_temp.dk(cx, pg_temp.w('2026-11-10'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)), 'Belum Lunas');
+  pend := pg_temp.dk(cx, now() - interval '1 hour', jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)), 'Belum Lunas');
   perform pg_temp.ok('L14 tagihan gratis belum lunas memesan jatah: rencana 0 gratis, dipesan_tertunda 1', pg_temp.ng(pg_temp.rencana(cx, '2026-11-11', lines)) = 0 and (pg_temp.rencana(cx, '2026-11-11', lines) ->> 'dipesan_tertunda')::int = 1);
   perform pg_temp.rep(format($r$update public.invoices set voided_at = now() where id = %L$r$, pend));
   perform pg_temp.ok('L15 tagihan tertunda di-void: jatah kembali', pg_temp.ng(pg_temp.rencana(cx, '2026-11-11', lines)) = 1);
@@ -707,6 +728,33 @@ begin
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
   perform pg_temp.ok('M02 petshop STAFF: struk gratis pada pemilik TIDAK berhak ditolak', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  -- B1 (review 2): baris petshop dengan promo_id (bukan baris gratis loyalti) tidak boleh mengkredit jatah
+  perform pg_temp.rep($r$update public.items set default_discount = 0 where id = 'e0000000-0000-0000-0000-000000000001'$r$);
+  perform set_config('session_replication_role', 'replica', true);
+  s := gen_random_uuid();
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount, promo_id) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 60000, 'f0000000-0000-0000-0000-000000000002');
+  perform set_config('session_replication_role', 'origin', true);
+  res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
+  perform pg_temp.ok('M03 B1: petshop STAFF: baris dengan promo_id dan promo_discount 60000 (bukan baris gratis loyalti; promo master hanya 30000) ditolak', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  -- diskon bawaan barang (persen) + promo_discount penuh: jalur lain (klaim bawaan) tidak boleh mengkredit jatah
+  perform pg_temp.rep($r$update public.items set default_discount = 10 where id = 'e0000000-0000-0000-0000-000000000001'$r$);
+  perform set_config('session_replication_role', 'replica', true);
+  s := gen_random_uuid();
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount, item_discount_type, item_discount_value) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 60000, 'percent', 10);
+  perform set_config('session_replication_role', 'origin', true);
+  res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
+  perform pg_temp.ok('M04 B1: petshop STAFF: baris dengan diskon bawaan barang 10% + promo_discount 60000 tidak mengkredit jatah (ditolak)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  perform pg_temp.rep($r$update public.items set default_discount = 0 where id = 'e0000000-0000-0000-0000-000000000001'$r$);
+  -- header-saja pada petshop (tanpa promo_discount baris)
+  perform set_config('session_replication_role', 'replica', true);
+  s := gen_random_uuid();
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 0);
+  perform set_config('session_replication_role', 'origin', true);
+  res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
+  perform pg_temp.ok('M05 B1: petshop STAFF: diskon header 60000 TANPA baris gratis ditolak (pemilik berhak tetapi tidak dibukukan sebagai baris gratis)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
 end $t12$;
 
 -- ═════════════ 13. Flag mati = tidak ada perubahan (sesudah semua data) ═════════════
@@ -735,7 +783,7 @@ begin
      and (select count(*) from pg_policy where polrelid in ('public.loyalti_grooming_setting'::regclass, 'public.loyalti_grooming_event'::regclass, 'public.loyalti_grooming_audit'::regclass) and polpermissive) = 0);
   perform pg_temp.ok('O02 semua fungsi lg_* / loyalti_* SECURITY DEFINER dengan search_path kosong (kecuali pemicu jejak & pembantu murni)', not exists (
      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where ((n.nspname = 'clinic_private' and p.proname like 'lg\_%') or (n.nspname = 'public' and p.proname like 'loyalti\_grooming%'))
-        and p.proname not in ('lg_tamp', 'lg_hari_ini') and (not p.prosecdef or not ('search_path=""' = any (coalesce(p.proconfig, '{}'))))), 'ada fungsi tanpa definer/search_path');
+        and p.proname not in ('lg_tamp', 'lg_hari_ini', 'lg_tertunda_jam') and (not p.prosecdef or not ('search_path=""' = any (coalesce(p.proconfig, '{}'))))), 'ada fungsi tanpa definer/search_path');
   perform pg_temp.ok('O03 pemicu jejak punya search_path kosong', not exists (select 1 from pg_proc p where p.proname in ('guard_loyalti_grooming_event', 'guard_loyalti_grooming_audit') and not ('search_path=""' = any (coalesce(p.proconfig, '{}')))));
   perform pg_temp.ok('O04 satu-satunya fungsi lama yang berubah memuat jangkar lg_cap tepat sekali', (select (length(prosrc) - length(replace(prosrc, 'lg_cap', ''))) / 6 from pg_proc where oid = 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure) = 1);
   perform pg_temp.ok('O05 fungsi lama discount_explained_cap tetap SECURITY DEFINER + search_path kosong', (select prosecdef and 'search_path=""' = any (coalesce(proconfig, '{}')) from pg_proc where oid = 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure));
@@ -755,6 +803,106 @@ begin
   perform pg_temp.rep($r$update public.loyalti_grooming_event set batal_at = now(), batal_alasan = 'uji' where kunci_impor = 'imq-1'$r$);
   perform pg_temp.ok('O12 baris impor yang dibatalkan tidak dihitung lagi (dibatalkan, bukan dihapus): 2 stempel, baris tetap ada', (select count(*) from public.loyalti_grooming_event where kunci_impor = 'imq-1') = 1 and (select stempel from clinic_private.lg_kartu(pg_temp.c(131), '2025-12-20')) = 2);
 end $t14$;
+
+-- ═════════════ 15. Putaran review 2: M3 bukti promo terlambat, m2 status, m3/m4 laporan, m5 masa pesanan, m10 minimum ═════════════
+do $t15$
+#variable_conflict use_column
+declare ow uuid := 'a0000000-0000-0000-0000-000000000001'; fin uuid := 'a0000000-0000-0000-0000-000000000004'; st uuid := 'a0000000-0000-0000-0000-000000000005'; sc uuid := 'a0000000-0000-0000-0000-00000000000a';
+        c1 uuid := pg_temp.c(200); c2 uuid := pg_temp.c(201); c3 uuid := pg_temp.c(210); c4 uuid := pg_temp.c(220); c5 uuid := pg_temp.c(230); i uuid; n integer; r jsonb; v text; pend uuid; kec uuid[]; bf bigint; af bigint;
+begin
+  update public.loyalti_grooming_setting set aktif = true;
+  update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
+  -- promo uji: B1G1 50% (daftar dikecualikan) dan promo 100% pada item gratis GB-K, keduanya berlaku Nov-Des dan menempel pada barangnya
+  perform pg_temp.rep($r$insert into public.promos(id, name, promo_type, is_active, discount_type, discount_value, valid_from, valid_until) values
+    ('f0000000-0000-0000-0000-000000000003', 'B1G1 uji master', 'diskon_produk', true, 'percent', 50, '2026-11-01', '2026-12-31'),
+    ('f0000000-0000-0000-0000-000000000004', 'Gratis 100 uji', 'diskon_produk', true, 'percent', 100, '2026-11-01', '2026-12-31') on conflict do nothing$r$);
+  perform pg_temp.rep($r$insert into public.promo_items(promo_id, item_id) values ('f0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000001'), ('f0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000004') on conflict do nothing$r$);
+  select promo_kecuali into kec from public.loyalti_grooming_setting;
+  update public.loyalti_grooming_setting set promo_kecuali = kec || array['f0000000-0000-0000-0000-000000000003'::uuid];
+  -- ── M3: bukti promo TIDAK tertulis (penulisan invoice_promo_lines gagal): klasifikasi memakai promo master pada tanggal dokumen ──
+  for n in 1..5 loop i := pg_temp.k1(c1, '2026-11-0' || n); end loop;
+  i := pg_temp.dk(c1, pg_temp.w('2026-11-10'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 30000)));   -- 50% B1G1, TANPA baris invoice_promo_lines
+  perform pg_temp.sync(c1);
+  perform pg_temp.ok('S01 M3: B1G1 50% tanpa catatan bukti: tetap dikecualikan lewat promo master (promo_dikecualikan), BUKAN stempel ke-6', (select count(*) from public.loyalti_grooming_event where dokumen_id = i and alasan = 'promo_dikecualikan' and jenis = 'abaikan') = 1
+     and (select count(*) from public.loyalti_grooming_event where dokumen_id = i and jenis = 'stempel') = 0 and pg_temp.s(c1, '2026-11-10') = 5, (select string_agg(jenis || ':' || coalesce(alasan, '-'), ',') from public.loyalti_grooming_event where dokumen_id = i));
+  i := pg_temp.dk(c1, pg_temp.w('2026-11-11'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000004', 'harga', 50000, 'pd', 50000)));       -- promo 100% master, TANPA bukti
+  perform pg_temp.sync(c1);
+  perform pg_temp.ok('S02 M3: baris Rp0 yang dibenarkan promo master 100% tanpa catatan bukti BUKAN gratis loyalti (tidak memakai stempel)', (select count(*) from public.loyalti_grooming_event where dokumen_id = i and jenis = 'gratis') = 0
+     and (select count(*) from public.loyalti_grooming_event where dokumen_id = i and alasan = 'gratis_lain') = 1 and pg_temp.s(c1, '2026-11-11') = 5, (select string_agg(jenis || ':' || coalesce(alasan, '-'), ',') from public.loyalti_grooming_event where dokumen_id = i));
+  i := pg_temp.dk(c1, pg_temp.w('2026-11-12'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)));      -- gratis loyalti sungguhan (100% > cap master 50%)
+  perform pg_temp.sync(c1);
+  perform pg_temp.ok('S03 M3 kontrol: baris Rp0 yang TIDAK dibenarkan promo master tetap dicatat GRATIS loyalti (kartu 5 -> 0)', (select count(*) from public.loyalti_grooming_event where dokumen_id = i and jenis = 'gratis') = 1 and pg_temp.s(c1, '2026-11-12') = 0);
+  perform pg_temp.ok('S03b M3: fungsi lg_promo_cap dengan daftar promo menyaring promo lain (B1G1 saja = 30000 pada 60000; semua promo = 30000 karena 50% terbesar)', clinic_private.lg_promo_cap('b0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000001', 1, 60000, '2026-11-10', array['f0000000-0000-0000-0000-000000000003'::uuid]) = 30000
+     and clinic_private.lg_promo_cap('b0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000001', 1, 60000, '2026-11-10', array['f0000000-0000-0000-0000-000000000002'::uuid, 'f0000000-0000-0000-0000-000000000003'::uuid]) = 30000
+     and clinic_private.lg_promo_cap('b0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000001', 1, 60000, '2026-10-20', null) = 0);
+  update public.loyalti_grooming_setting set promo_kecuali = kec;
+  i := pg_temp.dk(pg_temp.c(202), pg_temp.w('2026-11-10'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 30000)));
+  perform pg_temp.sync(pg_temp.c(202));
+  perform pg_temp.ok('S04 M3: potongan 50% yang dibenarkan promo master yang BUKAN di daftar dikecualikan tetap STEMPEL (bukti tidak ada, promo kecuali tidak menempel)', (select count(*) from public.loyalti_grooming_event where dokumen_id = i and jenis = 'stempel') = 1 and (select count(*) from public.loyalti_grooming_event where dokumen_id = i and alasan = 'promo_dikecualikan') = 0);
+
+  -- ── m5: pesanan tertunda kedaluwarsa ──
+  for n in 1..5 loop i := pg_temp.k1(c3, '2026-11-0' || n); end loop;
+  perform pg_temp.sync(c3);
+  pend := pg_temp.dk(c3, now() - interval '30 hours', jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)), 'Belum Lunas');
+  r := pg_temp.rencana(c3, clinic_private.lg_hari_ini(), jsonb_build_array(pg_temp.gk('1', 60000)));
+  perform pg_temp.ok('S10 m5: tagihan gratis belum lunas berumur 30 jam melepas pesanan (jatah kembali, dipesan_tertunda 0)', pg_temp.ng(r) = 1 and (r ->> 'dipesan_tertunda')::int = 0, r::text);
+  perform pg_temp.rep(format($r$update public.invoices set created_at = now() - interval '23 hours' where id = %L$r$, pend));
+  r := pg_temp.rencana(c3, clinic_private.lg_hari_ini(), jsonb_build_array(pg_temp.gk('1', 60000)));
+  perform pg_temp.ok('S11 m5: berumur 23 jam masih memesan jatah (dipesan_tertunda 1, 0 gratis)', pg_temp.ng(r) = 0 and (r ->> 'dipesan_tertunda')::int = 1, r::text);
+  perform pg_temp.ok('S12 m5: masa pesanan = 24 jam (konstanta terdokumentasi)', clinic_private.lg_tertunda_jam() = 24);
+
+  -- ── m10: nilai minimum per stempel ──
+  perform pg_temp.ok('S20 m10: bawaan 0 (tidak dipakai)', (select nilai_min_stempel from public.loyalti_grooming_setting) = 0);
+  perform pg_temp.ok('S21 m10: nilai negatif ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', -1), 'kunci-lg2-0001')$f$, 'LG_MINIMUM'));
+  perform pg_temp.ok('S22 m10: STAFF tidak boleh mengubah minimum', pg_temp.err(st, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 10), 'kunci-lg2-0002')$f$, 'LG_AKSES'));
+  v := pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 55000), 'kunci-lg2-0003') -> 'setting' ->> 'nilai_min_stempel')$f$);
+  perform pg_temp.ok('S23 m10: Owner menyetel minimum 55000 (tercatat di audit)', v::numeric = 55000 and (select sesudah ->> 'nilai_min_stempel' from public.loyalti_grooming_audit where request_key = 'kunci-lg2-0003') = '55000.00', v);
+  i := pg_temp.dk(c4, pg_temp.w('2026-11-02'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000004', 'harga', 50000), jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000)));
+  perform pg_temp.sync(c4);
+  perform pg_temp.ok('S24 m10: baris Rp50000 (di bawah minimum 55000) TIDAK menjadi stempel (abaikan di_bawah_minimum); baris Rp60000 menjadi stempel', (select count(*) from public.loyalti_grooming_event where customer_id = c4 and jenis = 'stempel') = 1
+     and (select count(*) from public.loyalti_grooming_event where customer_id = c4 and alasan = 'di_bawah_minimum') = 1, (select string_agg(jenis || ':' || coalesce(alasan, '-'), ',') from public.loyalti_grooming_event where customer_id = c4));
+  r := pg_temp.rencana(c4, '2026-11-05', jsonb_build_array(pg_temp.gk('4', 50000), pg_temp.gk('1', 60000)));
+  perform pg_temp.ok('S25 m10: rencana hanya menghitung baris di atas minimum (terhitung 1)', (r ->> 'terhitung_di_pembayaran')::int = 1, r::text);
+  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+
+  -- ── m2: status per peran ──
+  i := pg_temp.k1(c5, '2026-11-03');
+  i := pg_temp.dp(c5, pg_temp.w('2026-11-04'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000)));
+  perform pg_temp.sync(c5);
+  insert into public.loyalti_grooming_event(customer_id, sumber, tanggal, waktu, jenis, kunci_impor) values (c5, 'impor', '2026-10-30', pg_temp.w('2026-10-30'), 'stempel', 'lg2-imp-1');
+  perform pg_temp.ok('S30 m2: Owner melihat seluruh riwayat (3 baris termasuk impor)', jsonb_array_length(pg_temp.j(ow, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) -> 'riwayat') = 3);
+  perform pg_temp.ok('S31 m2: kasir yang hanya boleh membuka P1 hanya melihat riwayat P1 (1 baris, tanpa klinik dan tanpa impor)', jsonb_array_length(pg_temp.j(sc, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) -> 'riwayat') = 1
+     and (pg_temp.j(sc, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) -> 'riwayat' -> 0 ->> 'cabang') = 'Petshop Satu');
+  perform pg_temp.ok('S32 m2: jumlah stempel (hak pemilik) sama untuk semua peran', (pg_temp.j(sc, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) ->> 'stempel') = (pg_temp.j(ow, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) ->> 'stempel')
+     and (pg_temp.j(sc, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) ->> 'stempel')::int = 3);
+  perform pg_temp.ok('S33 m2: kasir dua cabang (K1+P1) melihat 2 baris, tetap tanpa baris impor', jsonb_array_length(pg_temp.j(st, format($f$select public.loyalti_grooming_status(%L)::text$f$, c5)) -> 'riwayat') = 2);
+  -- ── m4: baris tanpa cabang (impor) disembunyikan dari Finance terbatas cabang ──
+  perform pg_temp.rep($r$insert into public.role_capabilities(role, all_branches, create_accounts) values ('FINANCE', false, false) on conflict (role) do update set all_branches = false$r$);
+  insert into public.user_branches(user_id, branch_id) values (fin, 'b0000000-0000-0000-0000-000000000004') on conflict do nothing;
+  perform pg_temp.ok('S34 m4: Finance terbatas cabang tidak melihat baris "(impor/tanpa cabang)" di laporan', not exists (select 1 from jsonb_array_elements(pg_temp.j(fin, $f$select public.loyalti_grooming_laporan('2026-10-01', '2026-10-31')::text$f$) -> 'per_bulan') x where x ->> 'cabang' like '(impor%'));
+  perform pg_temp.ok('S35 m4: Owner tetap melihat baris impor di laporan', exists (select 1 from jsonb_array_elements(pg_temp.j(ow, $f$select public.loyalti_grooming_laporan('2026-10-01', '2026-10-31')::text$f$) -> 'per_bulan') x where x ->> 'cabang' like '(impor%'));
+  perform pg_temp.rep($r$delete from public.role_capabilities where role = 'FINANCE'$r$);
+  -- ── m3: laporan hanya membaca; tanpa batas 300; sinkron eksplisit ──
+  perform pg_temp.ok('S40 m3: laporan STABLE (tidak boleh menulis)', (select provolatile from pg_proc where oid = 'public.loyalti_grooming_laporan(date,date,uuid)'::regprocedure) = 's');
+  for n in 1..310 loop i := pg_temp.k1(pg_temp.c(1000 + n), '2026-11-15'); end loop;
+  select count(*) into bf from public.loyalti_grooming_event;
+  r := pg_temp.j(ow, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$f$);
+  select count(*) into af from public.loyalti_grooming_event;
+  perform pg_temp.ok('S41 m3: membuka laporan TIDAK menulis buku besar (jumlah event sama)', bf = af, bf || ' vs ' || af);
+  perform pg_temp.ok('S42 m3: laporan menyebut dokumen belum tercatat TANPA batas 300 (>= 310)', (r ->> 'belum_tercatat')::int >= 310, (r ->> 'belum_tercatat'));
+  perform pg_temp.ok('S43 m3: sinkron massal ditolak untuk STAFF', pg_temp.err(st, $f$select public.loyalti_grooming_sinkron_massal(100)$f$, 'LG_AKSES'));
+  perform pg_temp.ok('S44 m3: batas per panggilan divalidasi (0 dan 501 ditolak)', pg_temp.err(ow, $f$select public.loyalti_grooming_sinkron_massal(0)$f$, 'LG_BATAS') and pg_temp.err(ow, $f$select public.loyalti_grooming_sinkron_massal(501)$f$, 'LG_BATAS'));
+  r := pg_temp.j(ow, $f$select public.loyalti_grooming_sinkron_massal(100)::text$f$);
+  perform pg_temp.ok('S45 m3: sinkron massal memproses paling banyak 100 pemilik per panggilan dan melaporkan sisa', (r ->> 'pemilik_diproses')::int = 100 and (r ->> 'pemilik_tersisa')::int >= 210, r::text);
+  r := pg_temp.j(ow, $f$select public.loyalti_grooming_sinkron_massal(500)::text$f$);
+  perform pg_temp.ok('S46 m3: panggilan berikutnya menuntaskan sisa; laporan lalu menyebut 0 belum tercatat dan memuat >= 310 stempel baru', (r ->> 'pemilik_tersisa')::int = 0
+     and (pg_temp.j(ow, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$f$) ->> 'belum_tercatat')::int = 0
+     and (select count(*) from public.loyalti_grooming_event where tanggal = '2026-11-15' and jenis = 'stempel') >= 310, r::text);
+  update public.promo_release_flags set enabled = false where flag = 'loyalti_grooming';
+  select count(*) into bf from public.loyalti_grooming_event;
+  perform pg_temp.ok('S47 m3: flag mati: sinkron massal = {aktif:false} dan tidak menulis', pg_temp.j(ow, $f$select public.loyalti_grooming_sinkron_massal(100)::text$f$) = '{"aktif": false}'::jsonb and (select count(*) from public.loyalti_grooming_event) = bf);
+  update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
+end $t15$;
 
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
 rollback;

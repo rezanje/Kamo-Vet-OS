@@ -2,6 +2,7 @@
 -- Apply as ONE transaction (file ini sengaja tanpa begin/commit sendiri). Semua objek baru kecuali: (a) satu CHECK constraint (promo_release_flags_flag_check) diperlebar satu nilai,
 -- (b) satu fungsi lama ditambal berjangkar (clinic_private.discount_explained_cap: ditambah batas gratis loyalti), (c) satu baris flag (loyalti_grooming, MATI) dan satu baris pengaturan (MATI, daftar item KOSONG).
 -- Tidak ada pengisian data lama. Rilis ini TIDAK mengimpor apa pun.
+-- PUTARAN REVIEW 2: batas gratis kini terikat pada BARIS gratis (lg_booked) pada tiga penjaga diskon, bukan sekadar nilai diskon nota; klasifikasi tidak lagi bergantung pada bukti promo yang ditulis terlambat.
 --
 -- ATURAN (lihat DESIGN.md): stempel = satu grooming (satu hewan) pada dokumen lunas yang tidak batal; kartu dibuka stempel pertama dan hangus setelah kedaluwarsa_hari;
 -- jumlah gratis dalam satu pembayaran F = floor((S+m)/N) (S stempel di kartu, m grooming terhitung di pembayaran itu); yang gratis = F baris termurah dari daftar item gratis tanpa promo lain;
@@ -52,6 +53,7 @@ create table public.loyalti_grooming_setting (
   item_gratis uuid[] not null default '{}',
   promo_kecuali uuid[] not null default '{}',
   periode_kecuali jsonb not null default '[]'::jsonb check (jsonb_typeof(periode_kecuali) = 'array'),
+  nilai_min_stempel numeric(15, 2) not null default 0 check (nilai_min_stempel >= 0 and nilai_min_stempel <= 100000000),
   updated_at timestamptz not null default now(),
   updated_by uuid
 );
@@ -145,6 +147,29 @@ create function clinic_private.lg_dalam_periode(p_tanggal date) returns boolean 
   select coalesce((select bool_or(p_tanggal between (e.value ->> 'dari')::date and (e.value ->> 'sampai')::date)
                    from public.loyalti_grooming_setting s, jsonb_array_elements(s.periode_kecuali) e where s.id = 1), false) $$;
 
+-- Masa pesanan tertunda (tagihan klinik BELUM lunas yang sudah memuat baris gratis memesan jatah): lewat batas ini pesanan lepas (m5).
+-- Dipakai juga oleh laporan sebagai tanda anomali bila tagihan lama itu akhirnya dilunasi sebagai gratis kedua.
+create function clinic_private.lg_tertunda_jam() returns integer language sql immutable set search_path = '' as $$ select 24 $$;
+
+-- Apakah pengguna punya akses ke SEMUA cabang (logika sama dengan public.user_can_access_branch, tanpa header cabang operasional).
+create function clinic_private.lg_semua_cabang() returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select p.role = 'OWNER' or coalesce(c.all_branches, p.role in ('ADMIN', 'ADMIN_UMUM', 'FINANCE'))
+                     from public.profiles p left join public.role_capabilities c on c.role = p.role where p.id = auth.uid() and p.is_active), false) $$;
+
+-- Potongan yang DIBENARKAN promo master pada satu baris (salinan promo_line_cap + penyaring daftar promo opsional). Dipakai klasifikasi tanpa bergantung pada
+-- bukti promo (invoice_promo_lines) yang ditulis aplikasi SESUDAH posting.
+create function clinic_private.lg_promo_cap(p_branch uuid, p_item uuid, p_qty numeric, p_price numeric, p_on date, p_only uuid[] default null) returns numeric
+language sql stable security definer set search_path = '' as $$
+ select coalesce(max(least(p_qty * p_price, case
+   when p.discount_type = 'percent' then p_qty * p_price * coalesce(p.discount_value, 0) / 100
+   when p.discount_type = 'nominal' and p.rule ->> 'discount_mode' = 'package_total' then coalesce(p.discount_value, 0) * ceil(p_qty / greatest(coalesce(p.min_qty, 1), 1))
+   when p.discount_type = 'nominal' then p_qty * least(coalesce(p.discount_value, 0), p_price)
+   else 0 end)), 0)
+ from public.promos p join public.promo_items pi on pi.promo_id = p.id
+ where pi.item_id = p_item and p.is_active and (p_only is null or p.id = any (p_only))
+   and (p.valid_from is null or p.valid_from <= p_on) and (p.valid_until is null or p.valid_until >= p_on)
+   and (p.branch_ids is null or cardinality(p.branch_ids) = 0 or p_branch = any (p.branch_ids)) $$;
+
 -- Apakah event masih sah: belum dibatalkan dan dokumen asalnya masih lunas/tidak batal/tidak di-refund pada baris itu.
 create function clinic_private.lg_sah(e public.loyalti_grooming_event) returns boolean language sql stable security definer set search_path = '' as $$
   select e.batal_at is null and case e.sumber
@@ -203,6 +228,7 @@ begin
       from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)
      where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)
        and coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) * coalesce(nullif(t.val ->> 'price', '')::numeric, 0) - coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) > 0.005
+       and (coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) * coalesce(nullif(t.val ->> 'price', '')::numeric, 0) - coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0)) / greatest(coalesce(nullif(t.val ->> 'qty', '')::numeric, 1), 1) >= st.nilai_min_stempel
        and not exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(t.val -> 'promo_ids') = 'array' then t.val -> 'promo_ids' else '[]'::jsonb end) pi
                         where pi.value::uuid = any (st.promo_kecuali));
   end if;
@@ -214,7 +240,8 @@ begin
    where v.customer_id = p_customer and i.voided_at is null and i.paid_status <> 'Lunas' and ii.item_id = any (st.item_gratis) and ii.harga > 0
      and ii.qty * ii.harga * (1 - coalesce(ii.diskon_persen, 0) / 100.0) - coalesce(ii.promo_discount, 0) <= 0.005
      and not exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = i.id and pl.item_id = ii.item_id)
-     and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai;
+     and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
+     and i.created_at > now() - make_interval(hours => clinic_private.lg_tertunda_jam());
   v_f := greatest(0, v_f - v_pend);
   select count(*)::integer into v_ncand from jsonb_to_recordset(v_l) as x(ord integer, ref text, item_id uuid, qty integer, price numeric, diskon numeric)
    where x.item_id = any (st.item_gratis) and x.diskon <= 0.005 and x.price > 0;
@@ -230,16 +257,29 @@ end $$;
 
 -- Batas ATAS diskon yang dapat dibenarkan jatah loyalti (dipakai penjaga diskon klinik dan petshop). VOLATILE: menyinkron buku besar pemilik lebih dulu di dalam transaksi posting
 -- (kunci per pemilik dipegang sampai transaksi posting selesai, jadi dua kasir yang membayar pemilik yang sama bergantian: yang kedua melihat hasil yang pertama).
+-- B1 (review 2): kredit HANYA untuk baris yang masuk rencana gratis DAN yang benar-benar dibukukan GRATIS PENUH pada barisnya (lg_booked >= nilai baris; kiriman penjaga diskon:
+-- promo_discount baris tanpa promo/klaim/diskon baris lain). Kredit = nilai rencana baris dikurangi yang SUDAH dibenarkan promo master pada baris itu (tanpa hitung ganda). Diskon header tanpa baris
+-- gratis, gratis sebagian, atau gratis pada baris di luar rencana (bukan termurah) mendapat kredit 0, sehingga penjaga menolak diskon ketikan yang menyamar sebagai jatah loyalti.
 create function clinic_private.lg_cap(p_branch uuid, p_customer uuid, p_lines jsonb, p_on date) returns numeric
 language plpgsql volatile security definer set search_path = '' as $$
-declare v numeric;
+declare v numeric; v_plan jsonb;
 begin
   if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;
+  -- kunci per pemilik DIAMBIL PERTAMA (urutan sama di jalur klinik dan petshop: kunci pemilik sebelum baca/tulis buku besar apa pun)
+  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));
   perform clinic_private.lg_sinkron(p_customer);
-  select coalesce(sum((g ->> 'nilai')::numeric), 0) into v
-    from jsonb_array_elements(coalesce(clinic_private.lg_rencana_core(p_customer, p_on,
-         (select coalesce(jsonb_agg(jsonb_build_object('item_id', nullif(x.value ->> 'item_id', ''), 'qty', coalesce(nullif(x.value ->> 'qty', ''), '1'), 'price', coalesce(nullif(x.value ->> 'price', ''), '0'))), '[]'::jsonb)
-            from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) x)) -> 'gratis', '[]'::jsonb)) g;
+  v_plan := clinic_private.lg_rencana_core(p_customer, p_on,
+    (select coalesce(jsonb_agg(jsonb_build_object('ref', t.ord::text, 'item_id', nullif(t.val ->> 'item_id', ''), 'qty', coalesce(nullif(t.val ->> 'qty', ''), '1'), 'price', coalesce(nullif(t.val ->> 'price', ''), '0')) order by t.ord), '[]'::jsonb)
+       from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)));
+  select coalesce(sum(case when b.nilai > 0 and b.booked >= b.nilai - 0.005
+                           then greatest(0, (g.value ->> 'nilai')::numeric - least((g.value ->> 'nilai')::numeric, b.dasar)) else 0 end), 0) into v
+    from jsonb_array_elements(coalesce(v_plan -> 'gratis', '[]'::jsonb)) g
+    join (select t.ord,
+                 coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) * coalesce(nullif(t.val ->> 'price', '')::numeric, 0) as nilai,
+                 case when t.val ->> 'lg_booked' ~ '^[0-9]+(\.[0-9]+)?$' then (t.val ->> 'lg_booked')::numeric else 0 end as booked,
+                 case when t.val ->> 'claim' ~ '^[0-9]+(\.[0-9]+)?$' then (t.val ->> 'claim')::numeric
+                      else clinic_private.promo_line_cap(p_branch, nullif(t.val ->> 'item_id', '')::uuid, coalesce(nullif(t.val ->> 'qty', '')::numeric, 1), coalesce(nullif(t.val ->> 'price', '')::numeric, 0), p_on) end as dasar
+            from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)) b on b.ord::text = g.value ->> 'ref';
   return v;
 end $$;
 
@@ -254,8 +294,13 @@ begin
   if p_sumber = 'klinik' then
     select coalesce(jsonb_agg(jsonb_build_object('baris', ii.id, 'item', ii.item_id, 'qty', ii.qty, 'harga', ii.harga,
         'net', ii.qty * ii.harga * (1 - coalesce(ii.diskon_persen, 0) / 100.0) - coalesce(ii.promo_discount, 0),
-        'bukti', exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id),
+        -- M3 (review 2): bukti promo = catatan invoice_promo_lines (ditulis aplikasi SESUDAH posting, bisa gagal) ATAU potongan baris yang sudah dibenarkan promo master pada tanggal dokumen
+        -- (jadi bukti yang terlambat/gagal tidak membuat promo biasa terbaca sebagai gratis loyalti, dan promo B1G1 yang dikecualikan tidak terlewat).
+        'bukti', exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id)
+                 or (coalesce(ii.promo_discount, 0) > 0.005 and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl) >= ii.promo_discount - 0.005),
         'kecuali', exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id and pl.promo_id = any (st.promo_kecuali))
+                 or (coalesce(ii.promo_discount, 0) > 0.005 and cardinality(st.promo_kecuali) > 0
+                     and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl, st.promo_kecuali) >= ii.promo_discount - 0.005)
       ) order by ii.created_at, ii.id), '[]'::jsonb) into v_lines
       from public.invoice_items ii where ii.invoice_id = p_dok and ii.item_id = any (st.item_hitung)
        and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'klinik' and e.baris_id = ii.id);
@@ -275,11 +320,11 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('ord', q.ord, 'baris', q.baris, 'item', q.item, 'unit', q.unit, 'harga', q.harga, 'kelas', q.kelas, 'alasan', q.alasan) order by q.ord, q.unit), '[]'::jsonb) into v_units
     from (select l.ord, (l.value ->> 'baris')::uuid as baris, (l.value ->> 'item')::uuid as item, u.unit, (l.value ->> 'harga')::numeric as harga,
             case when v_periode then 'abaikan' when (l.value ->> 'kecuali')::boolean then 'abaikan'
-                 when (l.value ->> 'net')::numeric > 0.005 then 'stempel'
+                 when (l.value ->> 'net')::numeric > 0.005 then case when (l.value ->> 'net')::numeric / greatest(coalesce((l.value ->> 'qty')::numeric, 1), 1) >= st.nilai_min_stempel then 'stempel' else 'abaikan' end
                  when (l.value ->> 'item')::uuid = any (st.item_gratis) and not (l.value ->> 'bukti')::boolean and (l.value ->> 'harga')::numeric > 0 then 'klaim'
                  else 'abaikan' end as kelas,
             case when v_periode then 'periode' when (l.value ->> 'kecuali')::boolean then 'promo_dikecualikan'
-                 when (l.value ->> 'net')::numeric > 0.005 then null
+                 when (l.value ->> 'net')::numeric > 0.005 then case when (l.value ->> 'net')::numeric / greatest(coalesce((l.value ->> 'qty')::numeric, 1), 1) >= st.nilai_min_stempel then null else 'di_bawah_minimum' end
                  when (l.value ->> 'item')::uuid = any (st.item_gratis) and not (l.value ->> 'bukti')::boolean and (l.value ->> 'harga')::numeric > 0 then null
                  else 'gratis_lain' end as alasan
             from jsonb_array_elements(v_lines) with ordinality as l(value, ord)
@@ -336,6 +381,7 @@ begin
 end $$;
 
 revoke all on function clinic_private.lg_tamp(), clinic_private.lg_hari_ini(), clinic_private.lg_aktif(), clinic_private.lg_peran(), clinic_private.lg_dalam_periode(date),
+  clinic_private.lg_tertunda_jam(), clinic_private.lg_semua_cabang(), clinic_private.lg_promo_cap(uuid, uuid, numeric, numeric, date, uuid[]),
   clinic_private.lg_sah(public.loyalti_grooming_event), clinic_private.lg_events_sah(uuid, timestamptz), clinic_private.lg_kartu(uuid, date, timestamptz),
   clinic_private.lg_rencana_core(uuid, date, jsonb, timestamptz), clinic_private.lg_cap(uuid, uuid, jsonb, date),
   clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;
@@ -383,16 +429,21 @@ end $$;
 -- 4c. Status kartu satu pemilik (chip kasir/klinik dan kartu pelanggan).
 create function public.loyalti_grooming_status(p_customer uuid) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
-declare st public.loyalti_grooming_setting; k record; v_riwayat jsonb;
+declare st public.loyalti_grooming_setting; k record; v_riwayat jsonb; v_penuh boolean;
 begin
   perform admin_online_private.deny_admin_online();
   if auth.uid() is null or clinic_private.lg_peran() is null then raise exception 'LG_AKSES: perlu login akun aktif' using errcode = '42501'; end if;
   if not clinic_private.lg_aktif() or p_customer is null or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;
+  -- m2 (review 2): jumlah stempel berlaku untuk semua cabang (hak pemilik), tetapi RIWAYAT per baris (cabang, barang) hanya untuk Owner/Admin/Admin Umum/Finance;
+  -- peran lain (kasir) hanya melihat riwayat cabang yang boleh mereka buka (baris impor tanpa cabang tidak ditampilkan).
+  v_penuh := clinic_private.lg_peran() in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE');
   perform clinic_private.lg_sinkron(p_customer);
   select * into st from public.loyalti_grooming_setting where id = 1;
   select * into k from clinic_private.lg_kartu(p_customer, clinic_private.lg_hari_ini());
   select coalesce(jsonb_agg(jsonb_build_object('tanggal', r.tanggal, 'jenis', r.jenis, 'sumber', r.sumber, 'cabang', b.name, 'item', it.name, 'nilai_gratis', r.nilai_gratis) order by r.waktu desc), '[]'::jsonb) into v_riwayat
-    from (select x.* from clinic_private.lg_events_sah(p_customer) x order by x.waktu desc, x.id desc limit 12) r
+    from (select x.* from clinic_private.lg_events_sah(p_customer) x
+           where v_penuh or (x.branch_id is not null and public.user_can_access_branch(x.branch_id))
+           order by x.waktu desc, x.id desc limit 12) r
     left join public.branches b on b.id = r.branch_id left join public.items it on it.id = r.item_id;
   return jsonb_build_object('aktif', true, 'ambang', st.ambang, 'stempel', k.stempel, 'ke', least(k.stempel + 1, st.ambang), 'berhak', k.stempel >= st.ambang - 1,
     'kartu_mulai', k.mulai, 'kartu_berakhir', case when k.mulai is null then null else k.mulai + st.kedaluwarsa_hari end, 'gratis_diterima', k.gratis_total, 'riwayat', v_riwayat);
@@ -420,7 +471,7 @@ begin
   select * into st from public.loyalti_grooming_setting where id = 1;
   v_flag := public.promo_release_enabled('loyalti_grooming');
   return jsonb_build_object('flag_rilis', v_flag, 'aktif', st.aktif, 'berlaku', v_flag and st.aktif, 'ambang', st.ambang, 'kedaluwarsa_hari', st.kedaluwarsa_hari, 'tanggal_mulai', st.tanggal_mulai,
-    'periode_kecuali', st.periode_kecuali, 'updated_at', st.updated_at,
+    'periode_kecuali', st.periode_kecuali, 'nilai_min_stempel', st.nilai_min_stempel, 'updated_at', st.updated_at,
     'item_hitung', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kode', i.code, 'nama', i.name, 'harga', i.sell_price) order by i.name), '[]'::jsonb) from public.items i where i.id = any (st.item_hitung)),
     'item_gratis', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kode', i.code, 'nama', i.name, 'harga', i.sell_price) order by i.name), '[]'::jsonb) from public.items i where i.id = any (st.item_gratis)),
     'promo_kecuali', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nama', p.name, 'dari', p.valid_from, 'sampai', p.valid_until, 'aktif', p.is_active) order by p.name), '[]'::jsonb) from public.promos p where p.id = any (st.promo_kecuali)),
@@ -434,7 +485,7 @@ end $$;
 
 create function public.loyalti_grooming_simpan(p_data jsonb, p_request_key text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
-declare st public.loyalti_grooming_setting; v_old jsonb; v_new jsonb; k text; v_prev jsonb; v_hit uuid[]; v_gr uuid[]; v_pk uuid[]; v_per jsonb; e jsonb; v_n integer; v_aktif boolean; v_amb integer; v_hari integer; v_mulai date;
+declare st public.loyalti_grooming_setting; v_old jsonb; v_new jsonb; k text; v_prev jsonb; v_hit uuid[]; v_gr uuid[]; v_pk uuid[]; v_per jsonb; e jsonb; v_n integer; v_aktif boolean; v_amb integer; v_hari integer; v_mulai date; v_min numeric;
 begin
   perform admin_online_private.deny_admin_online();
   if auth.uid() is null or not public.is_promo_manager() then raise exception 'LG_AKSES: pengaturan grooming loyalti hanya untuk Owner, Admin, Admin Umum' using errcode = '42501'; end if;
@@ -444,7 +495,7 @@ begin
   select a.sesudah into v_prev from public.loyalti_grooming_audit a where a.request_key = p_request_key;
   if found then return jsonb_build_object('ulang', true, 'setting', v_prev); end if;
   for k in select jsonb_object_keys(p_data) loop
-    if k not in ('aktif', 'ambang', 'kedaluwarsa_hari', 'tanggal_mulai', 'item_hitung', 'item_gratis', 'promo_kecuali', 'periode_kecuali') then
+    if k not in ('aktif', 'ambang', 'kedaluwarsa_hari', 'tanggal_mulai', 'item_hitung', 'item_gratis', 'promo_kecuali', 'periode_kecuali', 'nilai_min_stempel') then
       raise exception 'LG_KUNCI: kolom "%" tidak dikenal', k using errcode = 'P0001';
     end if;
   end loop;
@@ -455,6 +506,7 @@ begin
     v_amb := case when p_data ? 'ambang' then (p_data ->> 'ambang')::integer else st.ambang end;
     v_hari := case when p_data ? 'kedaluwarsa_hari' then (p_data ->> 'kedaluwarsa_hari')::integer else st.kedaluwarsa_hari end;
     v_mulai := case when p_data ? 'tanggal_mulai' then (p_data ->> 'tanggal_mulai')::date else st.tanggal_mulai end;
+    v_min := case when p_data ? 'nilai_min_stempel' then (p_data ->> 'nilai_min_stempel')::numeric else st.nilai_min_stempel end;
   exception when others then
     raise exception 'LG_DATA: nilai pengaturan tidak valid (%)', sqlerrm using errcode = 'P0001';
   end;
@@ -462,6 +514,7 @@ begin
   if v_hari is null or v_hari not between 30 and 3650 then raise exception 'LG_HARI: masa kartu harus 30 sampai 3650 hari' using errcode = 'P0001'; end if;
   if v_mulai is null or v_mulai > clinic_private.lg_hari_ini() + 1 then raise exception 'LG_MULAI: tanggal mulai tidak boleh di masa depan' using errcode = 'P0001'; end if;
   if v_aktif is null then raise exception 'LG_DATA: sakelar aktif tidak valid' using errcode = 'P0001'; end if;
+  if v_min is null or v_min < 0 or v_min > 100000000 then raise exception 'LG_MINIMUM: nilai minimum per stempel harus 0 sampai 100000000 (0 = tidak dipakai)' using errcode = 'P0001'; end if;
   v_hit := case when p_data ? 'item_hitung' then coalesce((select array_agg(distinct x::uuid) from jsonb_array_elements_text(p_data -> 'item_hitung') x), '{}') else st.item_hitung end;
   v_gr := case when p_data ? 'item_gratis' then coalesce((select array_agg(distinct x::uuid) from jsonb_array_elements_text(p_data -> 'item_gratis') x), '{}') else st.item_gratis end;
   v_pk := case when p_data ? 'promo_kecuali' then coalesce((select array_agg(distinct x::uuid) from jsonb_array_elements_text(p_data -> 'promo_kecuali') x), '{}') else st.promo_kecuali end;
@@ -483,38 +536,41 @@ begin
     if (e ->> 'sampai')::date < (e ->> 'dari')::date or (e ->> 'sampai')::date - (e ->> 'dari')::date > 400 then raise exception 'LG_PERIODE: tiap periode harus dari <= sampai dan maksimal 400 hari' using errcode = 'P0001'; end if;
   end loop;
   update public.loyalti_grooming_setting set aktif = v_aktif, ambang = v_amb, kedaluwarsa_hari = v_hari, tanggal_mulai = v_mulai,
-         item_hitung = v_hit, item_gratis = v_gr, promo_kecuali = v_pk, periode_kecuali = v_per, updated_at = now(), updated_by = auth.uid() where id = 1;
+         item_hitung = v_hit, item_gratis = v_gr, promo_kecuali = v_pk, periode_kecuali = v_per, nilai_min_stempel = round(v_min, 2), updated_at = now(), updated_by = auth.uid() where id = 1;
   select to_jsonb(s) - 'updated_at' - 'updated_by' into v_new from public.loyalti_grooming_setting s where s.id = 1;
   insert into public.loyalti_grooming_audit(actor, aksi, request_key, sebelum, sesudah) values (auth.uid(), 'simpan', p_request_key, v_old, v_new);
   return jsonb_build_object('ulang', false, 'setting', v_new);
 end $$;
 
 -- 4e. Laporan (Owner, Admin, Admin Umum, Finance; per cabang yang boleh dibuka). Tanpa nomor HP.
+-- m3 (review 2): laporan HANYA MEMBACA (tidak lagi menyinkron / menulis buku besar saat dibuka dan tidak ada batas 300 pemilik yang diam-diam mengurangi hitungan).
+-- Dokumen lunas yang belum tercatat dilaporkan sebagai 'belum_tercatat' (hitungan per dokumen, tanpa batas), dan dicatat lewat tombol Sinkronkan (loyalti_grooming_sinkron_massal).
+-- m4: baris tanpa cabang (impor) hanya dilihat peran dengan akses SEMUA cabang.
 create function public.loyalti_grooming_laporan(p_dari date, p_sampai date, p_cabang uuid default null) returns jsonb
-language plpgsql volatile security definer set search_path = '' as $$
-declare v_role text; c record; v_per jsonb; v_det jsonb; v_belum integer;
+language plpgsql stable security definer set search_path = '' as $$
+declare v_role text; v_per jsonb; v_det jsonb; v_belum integer := 0; v_semua boolean;
 begin
   perform admin_online_private.deny_admin_online();
   v_role := clinic_private.lg_peran();
   if auth.uid() is null or v_role is null or v_role not in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE') then raise exception 'LG_AKSES: laporan grooming loyalti hanya untuk Owner, Admin, Admin Umum, Finance' using errcode = '42501'; end if;
   if p_dari is null or p_sampai is null or p_sampai < p_dari or p_sampai - p_dari > 800 then raise exception 'LG_TANGGAL: rentang tanggal tidak valid (maks 800 hari)' using errcode = 'P0001'; end if;
   if p_cabang is not null and not public.user_can_access_branch(p_cabang) then raise exception 'LG_AKSES: tidak boleh membuka cabang ini' using errcode = '42501'; end if;
+  v_semua := clinic_private.lg_semua_cabang();
   if clinic_private.lg_aktif() then
-    for c in select x.cid from (
-        select distinct v.customer_id cid from public.invoices i join public.visits v on v.id = i.visit_id, public.loyalti_grooming_setting st
-         where st.id = 1 and v.customer_id is not null and i.voided_at is null and i.paid_status = 'Lunas'
+    select count(*)::integer into v_belum from (
+        select i.id from public.invoices i join public.visits v on v.id = i.visit_id, public.loyalti_grooming_setting st
+         where st.id = 1 and v.customer_id is not null and v.customer_id <> clinic_private.lg_tamp() and i.voided_at is null and i.paid_status = 'Lunas'
            and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= greatest(st.tanggal_mulai, p_dari - 1)
+           and (p_cabang is null or v.branch_id = p_cabang) and public.user_can_access_branch(v.branch_id)
            and exists (select 1 from public.invoice_items ii where ii.invoice_id = i.id and ii.item_id = any (st.item_hitung)
                         and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'klinik' and e.baris_id = ii.id))
-        union
-        select distinct s.customer_id from public.sales s, public.loyalti_grooming_setting st
-         where st.id = 1 and s.customer_id is not null and s.voided_at is null and s.payments_finalized_at is not null
+        union all
+        select s.id from public.sales s, public.loyalti_grooming_setting st
+         where st.id = 1 and s.customer_id is not null and s.customer_id <> clinic_private.lg_tamp() and s.voided_at is null and s.payments_finalized_at is not null
            and (s.created_at at time zone 'Asia/Jakarta')::date >= greatest(st.tanggal_mulai, p_dari - 1)
+           and (p_cabang is null or s.branch_id = p_cabang) and public.user_can_access_branch(s.branch_id)
            and exists (select 1 from public.sale_items si where si.sale_id = s.id and si.item_id = any (st.item_hitung)
-                        and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'petshop' and e.baris_id = si.id))
-        limit 300) x loop
-      perform clinic_private.lg_sinkron(c.cid);
-    end loop;
+                        and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'petshop' and e.baris_id = si.id))) d;
   end if;
   select coalesce(jsonb_agg(r order by r.bulan, r.cabang), '[]'::jsonb) into v_per from (
     select to_char(e.tanggal, 'YYYY-MM') as bulan, coalesce(b.name, '(impor/tanpa cabang)') as cabang,
@@ -522,36 +578,110 @@ begin
            count(*) filter (where e.alasan = 'gratis_tidak_sah') as tidak_sah, count(*) filter (where e.alasan = 'promo_dikecualikan') as promo_dikecualikan, count(*) filter (where e.alasan = 'periode') as periode_tidak_dihitung
       from public.loyalti_grooming_event e left join public.branches b on b.id = e.branch_id
      where e.tanggal between p_dari and p_sampai and clinic_private.lg_sah(e)
-       and (p_cabang is null or e.branch_id = p_cabang) and (e.branch_id is null or public.user_can_access_branch(e.branch_id))
+       and (p_cabang is null or e.branch_id = p_cabang) and (case when e.branch_id is null then v_semua else public.user_can_access_branch(e.branch_id) end)
      group by 1, 2) r;
   select coalesce(jsonb_agg(d order by d.tanggal, d.cabang), '[]'::jsonb) into v_det from (
     select e.tanggal, coalesce(b.name, '(impor/tanpa cabang)') as cabang, c2.name as pemilik, it.name as item, e.nilai_gratis, e.sumber
       from public.loyalti_grooming_event e left join public.branches b on b.id = e.branch_id left join public.customers c2 on c2.id = e.customer_id left join public.items it on it.id = e.item_id
      where e.jenis = 'gratis' and e.tanggal between p_dari and p_sampai and clinic_private.lg_sah(e)
-       and (p_cabang is null or e.branch_id = p_cabang) and (e.branch_id is null or public.user_can_access_branch(e.branch_id))
+       and (p_cabang is null or e.branch_id = p_cabang) and (case when e.branch_id is null then v_semua else public.user_can_access_branch(e.branch_id) end)
      order by e.tanggal, e.id limit 2000) d;
-  return jsonb_build_object('aktif', clinic_private.lg_aktif(), 'per_bulan', v_per, 'gratis_rinci', v_det);
+  return jsonb_build_object('aktif', clinic_private.lg_aktif(), 'per_bulan', v_per, 'gratis_rinci', v_det, 'belum_tercatat', v_belum);
+end $$;
+
+-- Tombol Sinkronkan (Owner/Admin/Admin Umum/Finance): mencatat dokumen lunas yang belum tercatat, sebanyak p_maks pemilik per panggilan (berulang sampai 0). Eksplisit, bukan efek samping membuka laporan.
+create function public.loyalti_grooming_sinkron_massal(p_maks integer default 100) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v_role text; c record; v_n integer := 0; v_sisa integer;
+begin
+  perform admin_online_private.deny_admin_online();
+  v_role := clinic_private.lg_peran();
+  if auth.uid() is null or v_role is null or v_role not in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE') then raise exception 'LG_AKSES: sinkron grooming loyalti hanya untuk Owner, Admin, Admin Umum, Finance' using errcode = '42501'; end if;
+  if p_maks is null or p_maks < 1 or p_maks > 500 then raise exception 'LG_BATAS: jumlah pemilik per panggilan harus 1 sampai 500' using errcode = 'P0001'; end if;
+  if not clinic_private.lg_aktif() then return jsonb_build_object('aktif', false); end if;
+  for c in select x.cid from (
+      select distinct v.customer_id cid from public.invoices i join public.visits v on v.id = i.visit_id, public.loyalti_grooming_setting st
+       where st.id = 1 and v.customer_id is not null and v.customer_id <> clinic_private.lg_tamp() and i.voided_at is null and i.paid_status = 'Lunas' and public.user_can_access_branch(v.branch_id)
+         and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
+         and exists (select 1 from public.invoice_items ii where ii.invoice_id = i.id and ii.item_id = any (st.item_hitung)
+                      and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'klinik' and e.baris_id = ii.id))
+      union
+      select distinct s.customer_id from public.sales s, public.loyalti_grooming_setting st
+       where st.id = 1 and s.customer_id is not null and s.customer_id <> clinic_private.lg_tamp() and s.voided_at is null and s.payments_finalized_at is not null and public.user_can_access_branch(s.branch_id)
+         and (s.created_at at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
+         and exists (select 1 from public.sale_items si where si.sale_id = s.id and si.item_id = any (st.item_hitung)
+                      and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'petshop' and e.baris_id = si.id))) x
+     order by 1 limit p_maks loop
+    perform clinic_private.lg_sinkron(c.cid);
+    v_n := v_n + 1;
+  end loop;
+  select count(*)::integer into v_sisa from (
+      select distinct v.customer_id from public.invoices i join public.visits v on v.id = i.visit_id, public.loyalti_grooming_setting st
+       where st.id = 1 and v.customer_id is not null and v.customer_id <> clinic_private.lg_tamp() and i.voided_at is null and i.paid_status = 'Lunas' and public.user_can_access_branch(v.branch_id)
+         and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
+         and exists (select 1 from public.invoice_items ii where ii.invoice_id = i.id and ii.item_id = any (st.item_hitung)
+                      and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'klinik' and e.baris_id = ii.id))
+      union
+      select distinct s.customer_id from public.sales s, public.loyalti_grooming_setting st
+       where st.id = 1 and s.customer_id is not null and s.customer_id <> clinic_private.lg_tamp() and s.voided_at is null and s.payments_finalized_at is not null and public.user_can_access_branch(s.branch_id)
+         and (s.created_at at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
+         and exists (select 1 from public.sale_items si where si.sale_id = s.id and si.item_id = any (st.item_hitung)
+                      and not exists (select 1 from public.loyalti_grooming_event e where e.sumber = 'petshop' and e.baris_id = si.id))) z;
+  return jsonb_build_object('aktif', true, 'pemilik_diproses', v_n, 'pemilik_tersisa', v_sisa);
 end $$;
 
 revoke all on function public.loyalti_grooming_rencana(uuid, uuid, date, jsonb), public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid),
-  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info() from public, anon, service_role;
+  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer) from public, anon, service_role;
 grant execute on function public.loyalti_grooming_rencana(uuid, uuid, date, jsonb), public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_info(),
-  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) to authenticated;
+  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_sinkron_massal(integer) to authenticated;
 
 -- ───────────────────────── 5. Tambalan berjangkar: batas diskon yang bisa dibenarkan ikut memuat jatah gratis loyalti ─────────────────────────
+-- Tiga fungsi lama ditambal, masing-masing: gerbang md5 definisi hosted (3 Des 2026, tidak ada drift) + jangkar muncul TEPAT sekali, gagal tertutup bila berubah.
+--  (a) discount_explained_cap: menambah batas gratis loyalti (lg_cap) pada bagian promo.
+--  (b) assert_manual_discount (klinik): tiap baris membawa 'lg_booked' = promo_discount baris (angka yang DIBUKUKAN pada baris).
+--  (c) guard_sale_manual_discount (petshop): tiap baris membawa 'lg_booked' = promo_discount baris yang BUKAN promo/klaim/diskon baris (baris gratis loyalti).
 do $patch$
-declare definition text; old_body text; body text; hits integer; sig regprocedure := 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure;
-        anchor text := E' v_cat:=ceil(p_subtotal*coalesce(v_pct,0)/100);\n';
-        replacement text := E' v_cat:=ceil(p_subtotal*coalesce(v_pct,0)/100);\n -- LOYALTI_GROOMING: jatah gratis sistem (batas atas dari buku besar; 0 bila flag/sakelar mati).\n if p_part<>''category'' and p_customer is not null then v_promo:=v_promo+clinic_private.lg_cap(p_branch,p_customer,p_lines,d); end if;\n';
-        hdr text := E'\n STABLE SECURITY DEFINER\n';
+declare definition text; old_body text; body text; hits integer; sig regprocedure; anchor text; replacement text; hdr text; md5_exp text;
 begin
+  -- (a) discount_explained_cap
+  sig := 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure;
+  anchor := E' v_cat:=ceil(p_subtotal*coalesce(v_pct,0)/100);\n';
+  replacement := E' v_cat:=ceil(p_subtotal*coalesce(v_pct,0)/100);\n -- LOYALTI_GROOMING: jatah gratis sistem (batas atas dari buku besar; 0 bila flag/sakelar mati).\n if p_part<>''category'' and p_customer is not null then v_promo:=v_promo+clinic_private.lg_cap(p_branch,p_customer,p_lines,d); end if;\n';
+  hdr := E'\n STABLE SECURITY DEFINER\n';
+  md5_exp := '6bc5c6658bf61edc485052f1d4dd4ecd';
   select pg_get_functiondef(sig), prosrc into definition, old_body from pg_proc where oid = sig;
+  if md5(definition) <> md5_exp then raise exception 'LG_JANGKAR: definisi discount_explained_cap berubah (md5 %, diharapkan %)', md5(definition), md5_exp; end if;
   hits := (length(old_body) - length(replace(old_body, anchor, ''))) / length(anchor);
   if hits <> 1 then raise exception 'LG_JANGKAR: jangkar discount_explained_cap berubah (% hit, diharapkan 1)', hits; end if;
   if (length(definition) - length(replace(definition, hdr, ''))) / length(hdr) <> 1 then raise exception 'LG_JANGKAR: kepala discount_explained_cap berubah (bukan STABLE SECURITY DEFINER)'; end if;
   body := replace(old_body, anchor, replacement);
   -- VOLATILE: penjaga kini menulis buku besar (sinkron) di dalam transaksi posting
   execute replace(replace(definition, old_body, body), hdr, E'\n VOLATILE SECURITY DEFINER\n');
+
+  -- (b) assert_manual_discount (klinik)
+  sig := 'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)'::regprocedure;
+  anchor := $a$,'kind',x.value->>'kind') /* PROMO_PAKET_GRATIS */$a$;
+  replacement := $a$,'kind',x.value->>'kind','lg_booked',case when x.value->>'promo_discount' ~ '^[0-9]+(\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */$a$;
+  md5_exp := '8dd8be70cb0755c30c49453746b57f16';
+  select pg_get_functiondef(sig), prosrc into definition, old_body from pg_proc where oid = sig;
+  if md5(definition) <> md5_exp then raise exception 'LG_JANGKAR: definisi assert_manual_discount berubah (md5 %, diharapkan %)', md5(definition), md5_exp; end if;
+  hits := (length(old_body) - length(replace(old_body, anchor, ''))) / length(anchor);
+  if hits <> 1 then raise exception 'LG_JANGKAR: jangkar assert_manual_discount berubah (% hit, diharapkan 1)', hits; end if;
+  body := replace(old_body, anchor, replacement);
+  execute replace(definition, old_body, body);
+
+  -- (c) guard_sale_manual_discount (petshop)
+  sig := 'public.guard_sale_manual_discount()'::regprocedure;
+  anchor := $a$when coalesce(l.item_discount_value,0)>0 then ceil(l.qty*l.harga*l.item_discount_value/100) else null end)),'[]'::jsonb),count(*)$a$;
+  replacement := $a$when coalesce(l.item_discount_value,0)>0 then ceil(l.qty*l.harga*l.item_discount_value/100) else null end,
+         'lg_booked',case when l.promo_id is null and l.promo_claim_id is null and not coalesce(l.quantity_pool_claim,false) and coalesce(l.item_discount_value,0)=0 then least(coalesce(l.promo_discount,0),l.qty*l.harga) else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */$a$;
+  md5_exp := '6f8a924cc2f885a4104449faa914858c';
+  select pg_get_functiondef(sig), prosrc into definition, old_body from pg_proc where oid = sig;
+  if md5(definition) <> md5_exp then raise exception 'LG_JANGKAR: definisi guard_sale_manual_discount berubah (md5 %, diharapkan %)', md5(definition), md5_exp; end if;
+  hits := (length(old_body) - length(replace(old_body, anchor, ''))) / length(anchor);
+  if hits <> 1 then raise exception 'LG_JANGKAR: jangkar guard_sale_manual_discount berubah (% hit, diharapkan 1)', hits; end if;
+  body := replace(old_body, anchor, replacement);
+  execute replace(definition, old_body, body);
 end $patch$;
 
 -- ───────────────────────── 6. Pemeriksaan pemasangan ─────────────────────────
@@ -564,18 +694,20 @@ begin
        or has_table_privilege('authenticated', 'public.' || t, 'insert') or has_table_privilege('service_role', 'public.' || t, 'select') then
       raise exception 'LG_CHECK: klien masih punya hak langsung atas %', t; end if;
   end loop;
-  foreach f in array array['clinic_private.lg_aktif()', 'clinic_private.lg_sinkron(uuid)', 'clinic_private.lg_cap(uuid,uuid,jsonb,date)', 'clinic_private.lg_kartu(uuid,date,timestamptz)', 'clinic_private.lg_proses_dok(text,uuid,uuid,uuid,uuid,timestamptz)'] loop
+  foreach f in array array['clinic_private.lg_aktif()', 'clinic_private.lg_sinkron(uuid)', 'clinic_private.lg_cap(uuid,uuid,jsonb,date)', 'clinic_private.lg_kartu(uuid,date,timestamptz)', 'clinic_private.lg_proses_dok(text,uuid,uuid,uuid,uuid,timestamptz)', 'clinic_private.lg_promo_cap(uuid,uuid,numeric,numeric,date,uuid[])', 'clinic_private.lg_semua_cabang()'] loop
     if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: fungsi internal % dapat dipanggil klien', f; end if;
   end loop;
-  foreach f in array array['public.loyalti_grooming_rencana(uuid,uuid,date,jsonb)', 'public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_baca_setting()', 'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()'] loop
+  foreach f in array array['public.loyalti_grooming_rencana(uuid,uuid,date,jsonb)', 'public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_baca_setting()', 'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()', 'public.loyalti_grooming_sinkron_massal(integer)'] loop
     if has_function_privilege('anon', f::regprocedure, 'execute') or not has_function_privilege('authenticated', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: hak fungsi publik % salah', f; end if;
     if position('deny_admin_online' in pg_get_functiondef(f::regprocedure)) = 0 then raise exception 'LG_CHECK: % tanpa penjaga admin online', f; end if;
   end loop;
   if position('lg_cap' in pg_get_functiondef('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure)) = 0 then raise exception 'LG_CHECK: tambalan batas diskon belum terpasang'; end if;
+  if position('LG_BOOKED' in pg_get_functiondef('clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)'::regprocedure)) = 0 then raise exception 'LG_CHECK: tambalan lg_booked penjaga klinik belum terpasang'; end if;
+  if position('LG_BOOKED' in pg_get_functiondef('public.guard_sale_manual_discount()'::regprocedure)) = 0 then raise exception 'LG_CHECK: tambalan lg_booked penjaga petshop belum terpasang'; end if;
   if (select enabled from public.promo_release_flags where flag = 'loyalti_grooming') is distinct from false then raise exception 'LG_CHECK: flag loyalti_grooming harus MATI saat pasang'; end if;
-  if (select count(*) from public.loyalti_grooming_setting) <> 1 or exists (select 1 from public.loyalti_grooming_setting s where s.aktif or cardinality(s.item_hitung) + cardinality(s.item_gratis) + cardinality(s.promo_kecuali) > 0 or s.ambang <> 6 or s.kedaluwarsa_hari <> 180) then
+  if (select count(*) from public.loyalti_grooming_setting) <> 1 or exists (select 1 from public.loyalti_grooming_setting s where s.aktif or cardinality(s.item_hitung) + cardinality(s.item_gratis) + cardinality(s.promo_kecuali) > 0 or s.ambang <> 6 or s.kedaluwarsa_hari <> 180 or s.nilai_min_stempel <> 0) then
     raise exception 'LG_CHECK: pengaturan awal salah (harus MATI, ambang 6, 180 hari, daftar kosong)'; end if;
   if exists (select 1 from public.loyalti_grooming_event) or exists (select 1 from public.loyalti_grooming_audit) then raise exception 'LG_CHECK: tabel data harus kosong saat pasang'; end if;
 end $check$;

@@ -63,6 +63,56 @@ begin return pg_temp.try(format('select pg_temp.post(%s,%s,%L,%s,%s,%L::jsonb)',
 create function pg_temp.lunas(p_inv uuid) returns void language plpgsql as $$
 begin perform set_config('session_replication_role', 'replica', true); update public.invoices set paid_status = 'Lunas', paid_at = clock_timestamp() where id = p_inv; perform set_config('session_replication_role', 'origin', true); end $$;
 
+-- ═════════════ Putaran review 2 (B1): batas gratis terikat pada BARIS gratis, bukan sekadar nilai diskon nota ═════════════
+-- Pemilik W (klinik) dan U (petshop): masing-masing 5 stempel lunas. Peran STAFF (tanpa izin diskon manual) mencoba menyamarkan diskon ketikan sebagai "gratis loyalti".
+insert into customers(id, name, phone) values ('fc550000-0000-4000-8000-000000000005', 'LG pemilik W', '080000000915'), ('fc550000-0000-4000-8000-000000000006', 'LG pemilik U', '080000000916');
+insert into pets(id, customer_id, name) values ('fc560000-0000-4000-8000-000000000005', 'fc550000-0000-4000-8000-000000000005', 'W1'), ('fc560000-0000-4000-8000-000000000006', 'fc550000-0000-4000-8000-000000000006', 'U1');
+insert into visits(id, branch_id, customer_id, pet_id)
+ select ('fc570000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid, 'fc200000-0000-4000-8000-000000000001', 'fc550000-0000-4000-8000-000000000005', 'fc560000-0000-4000-8000-000000000005' from generate_series(63, 80) n;
+insert into medical_records(id, visit_id) select ('fc580000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid, ('fc570000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid from generate_series(63, 80) n;
+insert into customers(id, name, phone) values ('fc550000-0000-4000-8000-000000000007', 'LG pemilik T', '080000000917');
+insert into pets(id, customer_id, name) values ('fc560000-0000-4000-8000-000000000007', 'fc550000-0000-4000-8000-000000000007', 'T1');
+insert into visits(id, branch_id, customer_id, pet_id)
+ select ('fc570000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid, 'fc200000-0000-4000-8000-000000000001', 'fc550000-0000-4000-8000-000000000007', 'fc560000-0000-4000-8000-000000000007' from generate_series(81, 90) n;
+insert into medical_records(id, visit_id) select ('fc580000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid, ('fc570000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid from generate_series(81, 90) n;
+-- tagihan klinik DIBUAT LANGSUNG LUNAS (paid_status Lunas + Tunai, tanpa langkah 'tandai lunas')
+create function pg_temp.inv_l(uid int, subtotal numeric, discount numeric) returns jsonb language sql as $$
+ select jsonb_build_object('tanggal', current_date::text, 'subtotal', subtotal, 'discount', discount, 'tax', 0, 'total', subtotal - discount, 'dp_amount', 0, 'dp_date', null,
+   'paid_status', 'Lunas', 'metode_bayar', 'Tunai', 'shift_id', 'fc600000-0000-4000-8000-00000000000' || uid, 'voucher_code', null, 'salesperson_id', null) $$;
+create function pg_temp.post_l(uid int, v int, key text, subtotal numeric, discount numeric, lines jsonb) returns uuid language plpgsql as $$
+begin perform pg_temp.as_('fc100000-0000-4000-8000-00000000000' || uid); return clinic_post_invoice(pg_temp.visit(v), key, pg_temp.inv_l(uid, subtotal, discount), lines); end $$;
+create function pg_temp.try_post_l(uid int, v int, key text, subtotal numeric, discount numeric, lines jsonb) returns text language plpgsql as $$
+begin return pg_temp.try(format('select pg_temp.post_l(%s,%s,%L,%s,%s,%L::jsonb)', uid, v, key, subtotal, discount, lines::text)); end $$;
+-- petshop: cabang, gudang, kas, shift (mengikuti pola supabase/tests/diskon_manual_izin.sql)
+insert into branches(id, code, name, type) values ('fc200000-0000-4000-8000-000000000002', 'LGP', 'LG petshop', 'PETSHOP');
+insert into user_branches(user_id, branch_id) select u::uuid, 'fc200000-0000-4000-8000-000000000002'::uuid from (values ('fc100000-0000-4000-8000-000000000001'), ('fc100000-0000-4000-8000-000000000002')) a(u);
+insert into warehouses(id, branch_id, code, name, type) values ('fc300000-0000-4000-8000-000000000002', 'fc200000-0000-4000-8000-000000000002', 'LGWH', 'LG gudang', 'RETAIL');
+insert into cash_accounts(id, nama, jenis, coa_code) values ('fc500000-0000-4000-8000-000000000001', 'LG kas', 'Kas', '1111') on conflict (id) do nothing;
+insert into payment_account_map(metode, branch_id, cash_account_id) values ('Tunai', 'fc200000-0000-4000-8000-000000000002', 'fc500000-0000-4000-8000-000000000001') on conflict do nothing;
+insert into cashier_shifts(id, branch_id, opened_by, shift_type, opening_balance) values
+ ('fc600000-0000-4000-8000-000000000003', 'fc200000-0000-4000-8000-000000000002', 'fc100000-0000-4000-8000-000000000002', 'petshop', 0),
+ ('fc600000-0000-4000-8000-000000000004', 'fc200000-0000-4000-8000-000000000002', 'fc100000-0000-4000-8000-000000000001', 'petshop', 0);
+-- struk petshop nyata lewat finalize_pos_sale. p_lines: [{item,qty,harga,pd}] (pd = promo_discount baris tanpa promo_id = baris gratis loyalti); disc = sales.discount
+create function pg_temp.sale2(p_ref text, p_uid int, p_cust uuid, p_lines jsonb, p_disc numeric) returns uuid language plpgsql as $$
+declare doc uuid; sub numeric; tot numeric; l jsonb; u text := 'fc100000-0000-4000-8000-00000000000' || p_uid; sh uuid := ('fc600000-0000-4000-8000-00000000000' || (case p_uid when 2 then 3 else 4 end))::uuid;
+begin
+  perform pg_temp.as_(u);
+  select sum((x ->> 'qty')::numeric * (x ->> 'harga')::numeric) into sub from jsonb_array_elements(p_lines) x;
+  tot := sub - p_disc;
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', p_cust, p_ref, sub, p_disc, 0, 0, tot, 'Tunai', tot, 0, 0, 0, u::uuid, sh, case when tot = 0 then '[]'::jsonb else jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', tot)) end, 'k:' || p_ref, repeat('b', 64)) returning id into doc;
+  for l in select value from jsonb_array_elements(p_lines) loop
+    insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount)
+      values (doc, (l ->> 'item')::uuid, 'baris', (l ->> 'qty')::numeric, (l ->> 'harga')::numeric, 'jasa', 1, 0, coalesce((l ->> 'pd')::numeric, 0));
+  end loop;
+  perform finalize_pos_sale(doc);
+  return doc;
+end $$;
+create function pg_temp.try_sale(p_ref text, p_uid int, p_cust uuid, p_lines jsonb, p_disc numeric) returns text language plpgsql as $$
+begin return pg_temp.try(format('select pg_temp.sale2(%L,%s,%L,%L::jsonb,%s)', p_ref, p_uid, p_cust, p_lines::text, p_disc)); end $$;
+create function pg_temp.sl(p_item int, p_harga numeric, p_pd numeric default 0) returns jsonb language sql as $$
+  select jsonb_build_object('item', ('fc400000-0000-4000-8000-0000000000' || lpad(p_item::text, 2, '0')), 'qty', 1, 'harga', p_harga, 'pd', p_pd) $$;
+
 do $e1$
 #variable_conflict use_column
 declare i uuid; r text; n integer; ix uuid; v_j numeric; v_disc numeric; v_cnt integer; rr jsonb;
@@ -155,6 +205,85 @@ begin
   perform pg_temp.ok('E22 V: setelah dilunasi, tagihan itu tercatat 1 gratis sah', (rr ->> 'gratis')::int = 1 and (rr ->> 'tidak_sah')::int = 0, rr::text);
   perform pg_temp.ok('E23 penjaga: fungsi batas diskon kini VOLATILE (menulis buku besar di transaksi posting)', (select provolatile from pg_proc where oid = 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure) = 'v');
 end $e1$;
+
+
+do $e2$
+#variable_conflict use_column
+declare cw uuid := 'fc550000-0000-4000-8000-000000000005'; cu uuid := 'fc550000-0000-4000-8000-000000000006'; i uuid; r text; n integer; rr jsonb; k0 integer; ninv integer; d uuid;
+begin
+  -- ── KLINIK ── W: 5 grooming lunas
+  for n in 1..5 loop
+    i := pg_temp.post(2, 62 + n, 'lg-w-' || n, 60000, 0, jsonb_build_array(pg_temp.line(1, 60000)));
+    perform pg_temp.lunas(i);
+  end loop;
+  select count(*) into ninv from invoices where visit_id in (select id from visits where customer_id = cw);
+  -- penyerang: STAFF, diskon header 60000, TANPA promo_discount pada baris mana pun
+  r := pg_temp.try_post(2, 68, 'atk-w-hdr1', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000)));
+  perform pg_temp.ok('R01 KLINIK STAFF: diskon header = harga grooming termurah TANPA baris gratis ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_post(2, 69, 'atk-w-hdr2', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000)));
+  perform pg_temp.ok('R02 KLINIK STAFF: percobaan kedua (kunci lain) juga ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_post(2, 70, 'atk-w-hdr3', 160000, 60000, jsonb_build_array(pg_temp.line(1, 60000), pg_temp.line(3, 100000)));
+  perform pg_temp.ok('R03 KLINIK STAFF: nota campuran (grooming 60k + anjing 100k), diskon header 60000 tanpa baris gratis ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  -- diskon dicatat pada baris yang BUKAN termurah (nilai sama dengan jatah termurah, sebagian dari baris Rp100000)
+  r := pg_temp.try_post(2, 71, 'atk-w-mahal', 160000, 60000, jsonb_build_array(pg_temp.line(1, 60000), pg_temp.line(3, 100000, 60000)));
+  perform pg_temp.ok('R04 KLINIK STAFF: promo_discount 60000 pada baris Rp100000 (bukan termurah, hanya sebagian) ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  -- sebagian pada baris termurah (30000 dari 60000): akan dicatat sebagai STEMPEL bukan gratis -> kartu tidak berkurang -> bocor; harus ditolak
+  r := pg_temp.try_post(2, 72, 'atk-w-sebagian', 60000, 30000, jsonb_build_array(pg_temp.line(1, 60000, 30000)));
+  perform pg_temp.ok('R05 KLINIK STAFF: gratis SEBAGIAN (30000 dari 60000) pada baris termurah ditolak (hanya baris yang penuh gratis dikreditkan)', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  -- diskon header lebih besar dari yang dibukukan pada baris gratis
+  r := pg_temp.try_post(2, 73, 'atk-w-lebih', 60000, 120000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.ok('R06 KLINIK STAFF: baris gratis 60000 tetapi diskon header 120000 ditolak', r like 'ERR:%', r);
+  perform pg_temp.ok('R07 KLINIK: semua percobaan ditolak membuat 0 invoice baru dan kartu W tetap 5 (tidak naik 5->6->7)', (select count(*) from invoices where visit_id in (select id from visits where customer_id = cw)) = ninv
+     and ((select public.loyalti_grooming_status(cw)) ->> 'stempel')::int = 5 and (select count(*) from public.loyalti_grooming_event where customer_id = cw and jenis = 'gratis') = 0, ninv::text);
+  -- jalur sah: baris gratis penuh pada baris termurah diterima, lalu dibukukan sebagai gratis (kartu 0)
+  i := pg_temp.post(2, 74, 'lg-w-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.ok('R08 KLINIK STAFF: baris gratis penuh (promo_discount 60000 = diskon header) pada jatah sah DITERIMA', i is not null and (select discount from invoices where id = i) = 60000);
+  perform pg_temp.lunas(i);
+  rr := (select public.loyalti_grooming_catat('klinik', i));
+  perform pg_temp.ok('R09 KLINIK: gratis dicatat 1, tidak sah 0, kartu W kembali 0', (rr ->> 'gratis')::int = 1 and (rr ->> 'tidak_sah')::int = 0 and ((select public.loyalti_grooming_status(cw)) ->> 'stempel')::int = 0, rr::text);
+  r := pg_temp.try_post(2, 75, 'atk-w-lagi1', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000)));
+  perform pg_temp.ok('R10 KLINIK STAFF setelah gratis terpakai: diskon header-saja ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_post(2, 76, 'atk-w-lagi2', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.ok('R11 KLINIK STAFF setelah gratis terpakai: baris gratis kedua juga ditolak (tidak ada hak)', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  -- Owner (izin diskon manual): jalur tidak berubah
+  i := pg_temp.post(1, 77, 'lg-w-owner', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000)));
+  perform pg_temp.ok('R12 KLINIK Owner: diskon header-saja 60000 tetap diterima (jalur Owner/Admin tidak berubah)', i is not null and (select discount from invoices where id = i) = 60000);
+
+  -- ── PETSHOP (finalize_pos_sale nyata) ── U: 5 struk grooming petshop lunas
+  for n in 1..5 loop d := pg_temp.sale2('lg-u-' || n, 2, cu, jsonb_build_array(pg_temp.sl(1, 60000)), 0); end loop;
+  perform pg_temp.ok('R20 PETSHOP STAFF: 5 struk tanpa diskon lewat finalize_pos_sale (jalur lama tetap jalan)', (select count(*) from sales where customer_id = cu and payments_finalized_at is not null) = 5);
+  r := pg_temp.try_sale('atk-u-hdr', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000)), 60000);
+  perform pg_temp.ok('R21 PETSHOP STAFF: diskon header 60000 TANPA promo_discount baris ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_sale('atk-u-hdr2', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000)), 60000);
+  perform pg_temp.ok('R22 PETSHOP STAFF: percobaan kedua juga ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_sale('atk-u-mahal', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000), pg_temp.sl(3, 100000, 100000)), 100000);
+  perform pg_temp.ok('R23 PETSHOP STAFF: baris gratis penuh pada baris Rp100000 (bukan termurah) ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  r := pg_temp.try_sale('atk-u-seb', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000, 30000)), 30000);
+  perform pg_temp.ok('R24 PETSHOP STAFF: gratis sebagian (30000 dari 60000) ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  perform clinic_private.lg_sinkron(cu);
+  perform pg_temp.ok('R25 PETSHOP: semua penolakan tidak menyisakan struk final baru dan kartu U tetap 5', (select count(*) from sales where customer_id = cu and payments_finalized_at is not null) = 5
+     and (select stempel from clinic_private.lg_kartu(cu, clinic_private.lg_hari_ini())) = 5 and (select count(*) from public.loyalti_grooming_event where customer_id = cu and jenis = 'gratis') = 0);
+  d := pg_temp.sale2('lg-u-free', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000, 60000)), 60000);
+  perform pg_temp.ok('R26 PETSHOP STAFF: baris gratis penuh (promo_discount 60000, tanpa promo_id) pada jatah sah DITERIMA lewat finalize_pos_sale', d is not null and (select payments_finalized_at is not null from sales where id = d));
+  rr := (select public.loyalti_grooming_catat('petshop', d));
+  perform pg_temp.ok('R27 PETSHOP: gratis dicatat 1, kartu U kembali 0', (rr ->> 'gratis')::int = 1 and (select stempel from clinic_private.lg_kartu(cu, clinic_private.lg_hari_ini())) = 0, rr::text);
+  r := pg_temp.try_sale('atk-u-lagi', 2, cu, jsonb_build_array(pg_temp.sl(1, 60000, 60000)), 60000);
+  perform pg_temp.ok('R28 PETSHOP STAFF setelah gratis terpakai: gratis kedua ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  d := pg_temp.sale2('lg-u-owner', 1, cu, jsonb_build_array(pg_temp.sl(1, 60000)), 60000);
+  perform pg_temp.ok('R29 PETSHOP Owner: diskon header-saja 60000 tetap diterima (jalur Owner tidak berubah)', d is not null and (select discount from sales where id = d) = 60000);
+
+  -- ── KLINIK dibuat langsung Lunas (jalur yang dipakai kasir klinik sehari-hari) ── T: 5 grooming dibuat Lunas, lalu ke-6
+  for n in 1..5 loop i := pg_temp.post_l(2, 80 + n, 'lg-t-' || n, 60000, 0, jsonb_build_array(pg_temp.line(1, 60000))); end loop;
+  perform pg_temp.ok('R30 KLINIK STAFF: 5 tagihan dibuat langsung Lunas (tanpa tandai lunas manual)', (select count(*) from invoices where paid_status = 'Lunas' and visit_id in (select id from visits where customer_id = 'fc550000-0000-4000-8000-000000000007')) = 5);
+  r := pg_temp.try_post_l(2, 86, 'atk-t-hdr', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000)));
+  perform pg_temp.ok('R31 KLINIK STAFF (dibuat Lunas): diskon header-saja ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  i := pg_temp.post_l(2, 86, 'lg-t-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  rr := (select public.loyalti_grooming_catat('klinik', i));
+  perform pg_temp.ok('R32 KLINIK STAFF (dibuat Lunas): baris gratis penuh diterima, status Lunas, dicatat 1 gratis, kartu 0', i is not null and (select paid_status from invoices where id = i) = 'Lunas' and (rr ->> 'gratis')::int = 1
+     and ((select public.loyalti_grooming_status('fc550000-0000-4000-8000-000000000007')) ->> 'stempel')::int = 0, rr::text);
+  r := pg_temp.try_post_l(2, 87, 'atk-t-lagi', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.ok('R33 KLINIK STAFF (dibuat Lunas): gratis kedua tepat setelahnya ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+end $e2$;
 
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
 rollback;
