@@ -433,6 +433,41 @@ def run_race(c, a):
     for name, ok, detail in race_core(c, cand_text()): check(name, ok, detail)
 
 
+# ------------------------------------------------------------------------------------------------ attacks (review 4): waktu nyata + transaksi terpisah
+REVIEW4 = ROOT / 'supabase/tests/review4'
+OLD_HEAD = 'e4f6e3bd87a803662816b4e482c09a6f4277b3a1'   # kepala PR sebelum putaran 4 (review ke-3 menyatakan TIDAK AMAN)
+
+
+def attack_core(c, text):
+    """Jalankan tiap skrip serangan review ke-3 (X1b waktu nyata, X2, X2b, X3) pada klon dari teks migrasi 'text'. Kembalikan [(nama, lulus, rincian)]: lulus = tidak ada FAIL dan ada baris ringkasan Z."""
+    e2e = E2E.read_text()
+    prefix = e2e[:e2e.index('do $e1$')].replace('nilai_min_stempel = 1,', 'nilai_min_stempel = 10000,', 1)
+    out = []
+    c.clone(nm('atpl'))
+    try: c.apply(nm('atpl'), text)
+    except RuntimeError as ex: return [('ATTACK persiapan (gagal terpasang)', False, str(ex)[:200])]
+    for f in sorted(REVIEW4.glob('*.sql')):
+        db = nm('atk')
+        c.clone(db, nm('atpl'))
+        rc, o, err = c.raw(prefix + f.read_text(), db)
+        lines = [l for l in o.splitlines() if l.startswith(('PASS\t', 'FAIL\t'))]
+        fails = [l for l in lines if l.startswith('FAIL')]
+        z = [l for l in lines if '-Z' in l.split('\t')[1]]
+        out.append(('ATTACK %s: %d lulus, %d gagal, ringkasan %s' % (f.name, len(lines) - len(fails), len(fails), 'ada' if z else 'TIDAK ADA'), rc == 0 and not fails and bool(z), ('; '.join(x[:160] for x in fails[:2]) or (err or '')[-200:])))
+    return out
+
+
+def run_attacks(c, a):
+    for name, ok, detail in attack_core(c, cand_text()): check(name, ok, detail)
+
+
+def run_red4(c, a):
+    """RED: pada migrasi LAMA (kepala review ke-3) setiap skrip serangan GAGAL (ada FAIL pada ringkasan)."""
+    old = subprocess.run(['git', '-C', str(ROOT), 'show', '%s:supabase/migrations/%s' % (OLD_HEAD, CAND)], capture_output=True, text=True, check=True).stdout
+    for name, ok, detail in attack_core(c, old):
+        check('RED(lama) ' + name.split(':')[0] + ': serangan BERHASIL pada migrasi lama (ada FAIL): ' + ('ya' if not ok else 'TIDAK (seharusnya gagal)'), not ok, detail)
+
+
 def run_flagoff(c, a):
     """Flag/sakelar MATI = perilaku lama persis: matriks posting (K*, E*, ... pada klinik/diskon) dijalankan pada rantai TANPA kandidat (basis) dan pada kandidat dalam 4 keadaan
     (bawaan; flag hidup + sakelar mati; flag + sakelar hidup tetapi daftar kosong; flag mati + sakelar hidup + daftar penuh). Keluaran (setelah menormalkan uuid/stempel waktu) harus IDENTIK dengan basis."""
@@ -480,7 +515,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pg-bin', default=os.environ.get('KAMO_PG_BIN', '/opt/data/kamo-pg-harness/bin'))
     ap.add_argument('--json'); ap.add_argument('--baseline', action='store_true'); ap.add_argument('--mutations', action='store_true')
-    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--flagoff', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--tag', default=''); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
+    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--attacks', action='store_true'); ap.add_argument('--red4', action='store_true'); ap.add_argument('--flagoff', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--tag', default=''); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
     a = ap.parse_args()
     if a.cand_file: CAND_OVERRIDE.append(a.cand_file)
     TAG[0] = a.tag
@@ -490,6 +525,8 @@ def main():
         if a.baseline: run_baseline(c, a)
         elif a.digest: run_digest(c, a)
         elif a.race: run_race(c, a)
+        elif a.attacks: run_attacks(c, a)
+        elif a.red4: run_red4(c, a)
         elif a.flagoff: run_flagoff(c, a)
         elif a.mutations:
             d, s = run_mutations(c, a); extra['mutants'] = d; extra['survived'] = s

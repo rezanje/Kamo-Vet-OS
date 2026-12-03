@@ -653,5 +653,306 @@ begin
   update public.loyalti_grooming_setting set nilai_min_stempel = 1;
 end $r3g$;
 
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- PUTARAN 4 (review ke-3: B-A, B-B, B-C; akar masalah = izin dihitung dari kartu saat otorisasi, buku besar ditulis belakangan dengan aturan/waktu lain).
+-- Semua pada role STAFF nyata. Pembantu 'komit' meniru COMMIT: trigger kendala DITUNDA dijalankan (set constraints all immediate) di dalam sub-blok yang sama dengan posting,
+-- jadi galat saat komit membatalkan posting seperti transaksi sungguhan. Versi dengan waktu nyata + transaksi terpisah: supabase/tests/review4/*.sql (dijalankan runner --attacks).
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+create function pg_temp.rep(p_sql text) returns void language plpgsql as $$
+begin perform set_config('session_replication_role', 'replica', true); execute p_sql; perform set_config('session_replication_role', 'origin', true); end $$;
+-- rencana seperti aplikasi: tanda tangan baru (dengan cabang) bila ada, kalau tidak tanda tangan lama (agar uji RED pada migrasi lama gagal pada ASERSI, bukan karena fungsi tidak ada)
+create function pg_temp.rc(p_c uuid, p_on date, p_lines jsonb, p_branch uuid) returns jsonb language plpgsql as $$
+declare r jsonb;
+begin
+  if to_regprocedure('clinic_private.lg_rencana_core(uuid,date,jsonb,timestamptz,uuid)') is not null then execute 'select clinic_private.lg_rencana_core($1,$2,$3,null,$4)' into r using p_c, p_on, p_lines, p_branch;
+  else execute 'select clinic_private.lg_rencana_core($1,$2,$3)' into r using p_c, p_on, p_lines; end if;
+  return r;
+end $$;
+create function pg_temp.komit() returns void language plpgsql as $$ begin execute 'set constraints all immediate'; execute 'set constraints all deferred'; end $$;
+create function pg_temp.try2(p_sql text) returns text language plpgsql as $$
+begin
+  begin execute p_sql; execute 'set constraints all immediate'; execute 'set constraints all deferred';
+  exception when others then return 'ERR:' || sqlstate || ':' || sqlerrm; end;
+  return 'ok';
+end $$;
+-- klinik dibuat langsung Lunas (kasir sehari-hari) + komit
+create function pg_temp.tpk(uid int, c int, k int, key text, sub numeric, disc numeric, lines jsonb) returns text language plpgsql as $$
+begin return pg_temp.try2(format('select pg_temp.pp(%s,%s,%s,%L,%s,%s,%L::jsonb,true)', uid, c, k, key, sub, disc, lines::text)); end $$;
+-- petshop (finalize_pos_sale) + komit
+create function pg_temp.tsk(p_ref text, p_uid int, p_cust uuid, p_lines jsonb, p_disc numeric) returns text language plpgsql as $$
+begin return pg_temp.try2(format('select pg_temp.sale3(%L,%s,%L,%L::jsonb,%s)', p_ref, p_uid, p_cust, p_lines::text, p_disc)); end $$;
+-- struk petshop DRAFT (belum final): dibuat dulu, dibayar (finalisasi) belakangan
+create function pg_temp.draft(p_ref text, p_uid int, p_cust uuid, p_lines jsonb, p_disc numeric) returns uuid language plpgsql as $$
+declare doc uuid; sub numeric; tot numeric; l jsonb; u text := 'fc100000-0000-4000-8000-00000000000' || p_uid; sh uuid := case p_uid when 2 then 'fc600000-0000-4000-8000-000000000003' when 1 then 'fc600000-0000-4000-8000-000000000004' else ('fc600000-0000-4000-8000-0000000000a' || p_uid) end::uuid;
+begin
+  perform pg_temp.as_(u);
+  select sum((x ->> 'qty')::numeric * (x ->> 'harga')::numeric) into sub from jsonb_array_elements(p_lines) x;
+  tot := sub - p_disc;
+  set local role authenticated;
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', p_cust, p_ref, sub, p_disc, 0, 0, tot, 'Tunai', tot, 0, 0, 0, u::uuid, sh, case when tot = 0 then '[]'::jsonb else jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', tot)) end, 'k:' || p_ref, repeat('b', 64)) returning id into doc;
+  for l in select value from jsonb_array_elements(p_lines) loop
+    insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount)
+      values (doc, nullif(l ->> 'item', '')::uuid, 'baris', (l ->> 'qty')::numeric, (l ->> 'harga')::numeric, 'jasa', 1, 0, coalesce((l ->> 'pd')::numeric, 0));
+  end loop;
+  reset role;
+  return doc;
+end $$;
+create function pg_temp.fin2(p_uid int, p_doc uuid) returns text language plpgsql as $$
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-00000000000' || p_uid);
+  begin set local role authenticated; perform finalize_pos_sale(p_doc); reset role; perform pg_temp.komit(); return 'ok';
+  exception when others then reset role; return 'ERR:' || sqlstate || ':' || left(sqlerrm, 160); end;
+end $$;
+create function pg_temp.g5k(c int, n int default 5) returns void language plpgsql as $$
+declare k int; r text; begin for k in 1..n loop r := pg_temp.tpk(2, c, k, 'g5k-' || c || '-' || k, 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000))); if r <> 'ok' then raise exception 'g5k gagal: %', r; end if; end loop; end $$;
+create function pg_temp.g5pk(c int, n int default 5) returns void language plpgsql as $$
+declare k int; r text; begin for k in 1..n loop r := pg_temp.tsk('g5pk-' || c || '-' || k, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000)), 0); if r <> 'ok' then raise exception 'g5pk gagal: %', r; end if; end loop; end $$;
+create function pg_temp.tidak_sah(c int) returns integer language sql as $$ select count(*)::int from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) and alasan = 'gratis_tidak_sah' $$;
+create function pg_temp.nevent(c int) returns integer language sql as $$ select count(*)::int from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) $$;
+
+-- ── B-A (review X1): struk petshop DIBUAT dulu (waktu buat lebih awal), dibayar belakangan: tiga struk gratis tidak boleh lolos karena urutan waktu buat ──
+do $r4a$
+#variable_conflict use_column
+declare c int; d uuid[]; k int; r text; nok int; txt text;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1, tanggal_mulai = current_date - 30;
+  c := 1901; perform pg_temp.cust(c); d := '{}'; nok := 0;
+  for k in 1..3 loop d := d || pg_temp.draft('r4a-d' || k, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000)), 60000); end loop;
+  perform pg_temp.rep(format($q$update public.sales set created_at = created_at - interval '3 hours' where id = any(%L::uuid[])$q$, d));
+  perform pg_temp.g5pk(c);
+  for k in 1..3 loop r := pg_temp.fin2(2, d[k]); if r = 'ok' then nok := nok + 1; end if; end loop;
+  perform pg_temp.sync(c);
+  txt := 'lolos=' || nok || ' gratis=' || pg_temp.ev(c, 'gratis') || ' tidak_sah=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c);
+  perform pg_temp.ok('R4-A1 B-A: dari 3 draft gratis (dibuat SEBELUM 5 stempel, dibayar sesudahnya) TEPAT 1 lolos, 0 gratis tidak sah, kartu terpakai (0) | ' || txt, nok = 1 and pg_temp.ev(c, 'gratis') = 1 and pg_temp.tidak_sah(c) = 0 and pg_temp.kartu(c) = 0, txt);
+  -- urutan terbalik: draft kedua dibayar dulu, lalu yang pertama
+  c := 1902; perform pg_temp.cust(c); d := '{}'; nok := 0;
+  for k in 1..2 loop d := d || pg_temp.draft('r4a2-d' || k, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000)), 60000); end loop;
+  perform pg_temp.rep(format($q$update public.sales set created_at = created_at - interval '3 hours' where id = any(%L::uuid[])$q$, d));
+  perform pg_temp.g5pk(c);
+  for k in reverse 2..1 loop r := pg_temp.fin2(2, d[k]); if r = 'ok' then nok := nok + 1; end if; end loop;
+  perform pg_temp.sync(c);
+  txt := 'lolos=' || nok || ' gratis=' || pg_temp.ev(c, 'gratis') || ' tidak_sah=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c);
+  perform pg_temp.ok('R4-A2 B-A urutan terbalik (dibayar D2 lalu D1): tepat 1 lolos, 0 tidak sah | ' || txt, nok = 1 and pg_temp.ev(c, 'gratis') = 1 and pg_temp.tidak_sah(c) = 0, txt);
+  -- dua struk dibuat sebelum pembayaran apa pun, dibayar bergantian dengan struk biasa: kartu selalu dibaca saat BAYAR
+  c := 1903; perform pg_temp.cust(c); d := '{}'; nok := 0;
+  for k in 1..2 loop d := d || pg_temp.draft('r4a3-d' || k, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000)), 60000); end loop;
+  perform pg_temp.rep(format($q$update public.sales set created_at = created_at - interval '3 hours' where id = any(%L::uuid[])$q$, d));
+  perform pg_temp.g5pk(c, 4);
+  r := pg_temp.fin2(2, d[1]);
+  perform pg_temp.ok('R4-A3a B-A: baru 4 stempel: finalisasi gratis ditolak (kartu dibaca saat bayar)', r like 'ERR:%' and r ~ 'Diskon melebihi', left(r, 120));
+  perform pg_temp.g5pk(c + 100, 0);
+  r := pg_temp.tsk('r4a3-k5', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000)), 0);
+  r := pg_temp.fin2(2, d[2]);
+  perform pg_temp.sync(c);
+  perform pg_temp.ok('R4-A3b B-A: stempel ke-5 dibayar, lalu draft kedua dibayar: lolos tepat 1 gratis, kartu 0', r = 'ok' and pg_temp.ev(c, 'gratis') = 1 and pg_temp.kartu(c) = 0 and pg_temp.tidak_sah(c) = 0, left(r, 100) || ' kartu=' || pg_temp.kartu(c));
+  r := pg_temp.fin2(2, d[1]);
+  perform pg_temp.ok('R4-A3c B-A: draft pertama (dibuat paling awal) dibayar sesudahnya: ditolak (hak sudah terpakai)', r like 'ERR:%' and r ~ 'Diskon melebihi', left(r, 120));
+end $r4a$;
+
+-- ── B-A klinik: tagihan dibuat dulu, DILUNASI belakangan: waktu buku besar = saat dibayar (monoton), bukan saat dibuat ──
+do $r4b$
+#variable_conflict use_column
+declare c int := 1904; ix uuid; iy uuid; wx timestamptz; wy timestamptz;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  perform pg_temp.cust(c);
+  ix := pg_temp.pp(2, c, 1, 'r4b-x', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), false);   -- belum lunas, dibuat lebih dulu
+  perform pg_temp.rep(format($q$update public.invoices set created_at = created_at - interval '2 hours' where id = %L$q$, ix));
+  iy := pg_temp.pp(2, c, 2, 'r4b-y', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), true);    -- dibuat dan dibayar sekarang
+  perform pg_temp.komit();
+  update public.invoices set paid_status = 'Lunas' where id = ix;                                  -- dilunasi belakangan (paid_at kosong: waktu kasar = created_at lama)
+  perform pg_temp.komit();
+  select max(waktu) into wx from public.loyalti_grooming_event where dokumen_id = ix;
+  select max(waktu) into wy from public.loyalti_grooming_event where dokumen_id = iy;
+  perform pg_temp.ok('R4-B1 B-A klinik: tagihan dilunasi BELAKANGAN dicatat saat komit (tanpa sinkron/catat) dengan waktu >= tagihan yang dibayar lebih dulu (monoton)', wx is not null and wy is not null and wx >= wy, wx::text || ' vs ' || wy::text);
+end $r4b$;
+
+-- ── B-B (review X3): pemilik kunjungan dipindah sesudah posting gratis sebelum sinkron ──
+do $r4c$
+#variable_conflict use_column
+declare c int; d int; r text; e text; n int; i uuid; txt text;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  c := 1905; d := 1906; perform pg_temp.cust(c); perform pg_temp.cust(d); perform pg_temp.g5k(c);
+  r := pg_temp.tpk(2, c, 6, 'r4c-free1', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-C1 B-B: STAFF posting gratis ke-1 diterima', r = 'ok', left(r, 120));
+  perform pg_temp.ok('R4-C2 sinkron DI DALAM transaksi: buku besar sudah memuat 1 gratis dan kartu 0 TANPA memanggil sinkron/catat', pg_temp.ev(c, 'gratis') = 1 and pg_temp.kartu(c) = 0, 'gratis=' || pg_temp.ev(c, 'gratis') || ' kartu=' || pg_temp.kartu(c));
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
+  begin set local role authenticated; update public.visits set customer_id = pg_temp.cid(d) where id = pg_temp.vz(c, 6); e := 'dipindah'; exception when others then e := 'ERR:' || sqlstate || ':' || left(sqlerrm, 120); end;
+  reset role;
+  perform pg_temp.ok('R4-C3 B-B: STAFF memindahkan pemilik kunjungan yang tagihannya sudah tercatat DITOLAK (LG_PEMILIK_TERKUNCI)', e like 'ERR:42501:LG_PEMILIK_TERKUNCI%', e);
+  r := pg_temp.tpk(2, c, 7, 'r4c-free2', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-C4 B-B: gratis berikutnya untuk pemilik asli ditolak (kartu 0)', r like 'ERR:%' and r ~ 'Diskon melebihi', left(r, 100));
+  perform pg_temp.ok('R4-C5 pemilik tujuan tidak mendapat apa pun (0 event)', pg_temp.nevent(d) = 0, 'n=' || pg_temp.nevent(d));
+  -- jendela 'pindah sebelum tercatat': tagihan lunas yang BELUM tercatat (ditanam lewat jalur replika: trigger tidak jalan)
+  c := 1907; d := 1908; perform pg_temp.cust(c); perform pg_temp.cust(d);
+  i := pg_temp.pp(2, c, 1, 'r4c-un', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), false);
+  perform pg_temp.lunas(i);
+  perform pg_temp.ok('R4-C6 prasyarat: tagihan lunas belum tercatat (0 event)', pg_temp.nevent(c) = 0);
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
+  begin set local role authenticated; update public.visits set customer_id = pg_temp.cid(d) where id = pg_temp.vz(c, 1); e := 'dipindah'; exception when others then e := 'ERR:' || sqlstate || ':' || left(sqlerrm, 120); end;
+  reset role;
+  perform pg_temp.ok('R4-C7 B-B: memindahkan pemilik tagihan lunas yang belum tercatat: pemilik LAMA disinkron lebih dulu (dalam pernyataan itu), lalu pindah DITOLAK; pemilik kunjungan tidak berubah', e like 'ERR:42501:LG_PEMILIK_TERKUNCI%' and (select customer_id from public.visits where id = pg_temp.vz(c, 1)) = pg_temp.cid(c) and pg_temp.nevent(d) = 0, e);
+  perform clinic_private.lg_sinkron(pg_temp.cid(c));
+  perform pg_temp.ok('R4-C7b B-B: sinkron berikutnya mencatat tagihan itu atas nama pemilik ASLI (1 stempel), bukan pemilik tujuan', pg_temp.nevent(c) = 1 and pg_temp.nevent(d) = 0, 'c=' || pg_temp.nevent(c) || ' d=' || pg_temp.nevent(d));
+  -- kontrol: kunjungan tanpa tagihan tercatat boleh dipindah (tidak ada alur sah yang rusak)
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
+  begin set local role authenticated; update public.visits set customer_id = pg_temp.cid(d) where id = pg_temp.vz(c, 20); get diagnostics n = row_count; e := 'rows=' || n; exception when others then e := 'ERR:' || sqlstate || ':' || left(sqlerrm, 120); end;
+  reset role;
+  perform pg_temp.ok('R4-C8 kontrol: kunjungan tanpa tagihan tercatat tetap bisa dipindah pemiliknya', e = 'rows=1', e);
+end $r4c$;
+
+-- ── B-C (review X2/X2b): rencana/penjaga menghitung baris yang buku besar TIDAK hitung ──
+select pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+insert into public.promos(id, name, promo_type, is_active, discount_type, discount_value, valid_from, valid_until) values
+ ('fe000000-0000-4000-8000-000000000001', 'R4 promo 50 persen grooming standar', 'diskon_produk', true, 'percent', 50, current_date - 10, current_date + 30),
+ ('fe000000-0000-4000-8000-000000000002', 'R4 promo 100 persen grooming anjing', 'diskon_produk', true, 'percent', 100, current_date - 10, current_date + 30);
+insert into public.promo_items(promo_id, item_id) values ('fe000000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000001'), ('fe000000-0000-4000-8000-000000000002', 'fc400000-0000-4000-8000-000000000003');
+do $r4d$
+#variable_conflict use_column
+declare c int; k int; r text; nok int; txt text; plan jsonb;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  update public.loyalti_grooming_setting set nilai_min_stempel = 50000;
+  -- X2: B = grooming standar 60000 dengan promo master 50% (dibayar 30000 < minimum 50000: BUKAN stempel); A = grooming basic 50000 digratiskan
+  c := 1910; perform pg_temp.cust(c); nok := 0;
+  for k in 1..4 loop r := pg_temp.tpk(2, c, k, 'r4d-s' || k, 100000, 0, jsonb_build_array(pg_temp.ln(3, 100000))); end loop;
+  perform pg_temp.ok('R4-D0 prasyarat: 4 stempel', pg_temp.kartu(c) = 4, 'kartu=' || pg_temp.kartu(c));
+  for k in 5..9 loop
+    r := pg_temp.tpk(2, c, k, 'r4d-m' || k, 110000, 80000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 50000), pg_temp.ln(1, 60000, 1, 30000)));
+    if r = 'ok' then nok := nok + 1; end if;
+  end loop;
+  perform pg_temp.sync(c);
+  txt := 'lolos=' || nok || ' gratis=' || pg_temp.ev(c, 'gratis') || ' tidak_sah=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c);
+  perform pg_temp.ok('R4-D1 B-C (X2): nota campuran A gratis + B promo-50% di bawah minimum: 0 lolos (B bukan stempel, jatah belum cukup), kartu tetap 4 | ' || txt, nok = 0 and pg_temp.tidak_sah(c) = 0 and pg_temp.ev(c, 'gratis') = 0 and pg_temp.kartu(c) = 4, txt);
+  -- X2b: B = grooming anjing 100000 dengan promo master 100% (Rp0 karena promo master: bukan stempel)
+  c := 1911; perform pg_temp.cust(c); nok := 0;
+  for k in 1..4 loop r := pg_temp.tpk(2, c, k, 'r4d2-s' || k, 100000, 0, jsonb_build_array(pg_temp.ln(1, 100000))); end loop;
+  for k in 5..9 loop
+    r := pg_temp.tpk(2, c, k, 'r4d2-m' || k, 150000, 150000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 50000), pg_temp.ln(3, 100000, 1, 100000)));
+    if r = 'ok' then nok := nok + 1; end if;
+  end loop;
+  perform pg_temp.sync(c);
+  txt := 'lolos=' || nok || ' gratis=' || pg_temp.ev(c, 'gratis') || ' tidak_sah=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c);
+  perform pg_temp.ok('R4-D2 B-C (X2b): nota campuran A gratis + B Rp0 karena promo master 100%: 0 lolos, kartu tetap 4 | ' || txt, nok = 0 and pg_temp.tidak_sah(c) = 0 and pg_temp.kartu(c) = 4, txt);
+  -- kontrol positif: A gratis + B grooming standar dibayar penuh (60000 >= minimum): B stempel ke-5 -> A gratis sah
+  c := 1912; perform pg_temp.cust(c);
+  for k in 1..4 loop r := pg_temp.tpk(2, c, k, 'r4d3-s' || k, 100000, 0, jsonb_build_array(pg_temp.ln(3, 100000))); end loop;
+  plan := pg_temp.rc(pg_temp.cid(c), current_date, jsonb_build_array(jsonb_build_object('ref', 'A', 'item_id', 'fc400000-0000-4000-8000-000000000002', 'qty', 1, 'price', 50000, 'diskon', 0), jsonb_build_object('ref', 'B', 'item_id', 'fc400000-0000-4000-8000-000000000001', 'qty', 1, 'price', 60000, 'diskon', 0)), 'fc200000-0000-4000-8000-000000000001');
+  perform pg_temp.ok('R4-D3a kontrol: rencana (keranjang A 50000 + B 60000 tanpa potongan, 4 stempel) menetapkan A (termurah) gratis', jsonb_array_length(plan -> 'gratis') = 1 and plan -> 'gratis' -> 0 ->> 'ref' = 'A', plan::text);
+  r := pg_temp.tpk(2, c, 5, 'r4d3-m', 110000, 50000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 50000), pg_temp.ln(1, 60000, 1, 30000 * 0)));
+  perform pg_temp.ok('R4-D3b kontrol: A gratis + B dibayar penuh DITERIMA; tercatat 1 gratis + 1 stempel, 0 tidak sah, kartu 0', r = 'ok' and pg_temp.ev(c, 'gratis') = 1 and pg_temp.tidak_sah(c) = 0 and pg_temp.kartu(c) = 0, left(r, 100) || ' gratis=' || pg_temp.ev(c, 'gratis') || ' kartu=' || pg_temp.kartu(c));
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
+end $r4d$;
+
+-- ── Penjaga di dalam transaksi: gratis tidak sah membatalkan transaksi untuk peran tanpa izin diskon manual; Owner tetap bebas; flag mati = tidak berubah ──
+do $r4e$
+#variable_conflict use_column
+declare c int; r text; n0 int;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
+  -- poin pelanggan 100000 membenarkan diskon header (jalan lama), tetapi baris grooming digratiskan tanpa jatah kartu
+  c := 1913; perform pg_temp.cust(c); update public.customers set points = 100000 where id = pg_temp.cid(c);
+  r := pg_temp.tpk(2, c, 1, 'r4e-staff', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E1 STAFF: gratis tanpa jatah yang lolos penjaga lama (poin) DIBATALKAN saat komit (LG_GRATIS_TIDAK_SAH), tidak ada tagihan tersimpan', r like 'ERR:42501:LG_GRATIS_TIDAK_SAH%'
+     and (select count(*) from public.invoices where visit_id = pg_temp.vz(c, 1)) = 0 and pg_temp.nevent(c) = 0, left(r, 140));
+  r := pg_temp.tpk(1, c, 2, 'r4e-owner', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E2 OWNER (izin diskon manual): jalur yang sama diterima; dicatat gratis_tidak_sah (anomali terlihat di laporan)', r = 'ok' and pg_temp.tidak_sah(c) = 1, left(r, 100) || ' ts=' || pg_temp.tidak_sah(c));
+  -- jaring pengaman: gratis_tidak_sah tetap memakai stempel kartu (kartu tidak pernah dibiarkan tak terpakai)
+  c := 1914; perform pg_temp.cust(c); perform pg_temp.g5k(c, 3);
+  r := pg_temp.tpk(1, c, 4, 'r4e-sn', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E3 jaring pengaman: Owner menggratiskan dengan hanya 3 stempel: tercatat tidak sah DAN kartu terpakai (0, bukan 3)', r = 'ok' and pg_temp.tidak_sah(c) = 1 and pg_temp.kartu(c) = 0, left(r, 100) || ' ts=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c));
+  -- flag MATI: STAFF dengan skenario E1 diterima seperti dulu, tidak ada event, tidak ada galat
+  update public.promo_release_flags set enabled = false where flag = 'loyalti_grooming';
+  c := 1915; perform pg_temp.cust(c); update public.customers set points = 100000 where id = pg_temp.cid(c);
+  r := pg_temp.tpk(2, c, 1, 'r4e-off', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E4 flag MATI: STAFF skenario E1 diterima (perilaku lama), buku besar TIDAK ditulis', r = 'ok' and pg_temp.nevent(c) = 0, left(r, 100) || ' n=' || pg_temp.nevent(c));
+  c := 1916; perform pg_temp.cust(c);
+  r := pg_temp.tsk('r4e-off-p', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000)), 0);
+  perform pg_temp.ok('R4-E5 flag MATI: struk petshop biasa diterima, buku besar TIDAK ditulis', r = 'ok' and pg_temp.nevent(c) = 0, left(r, 100));
+  update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
+  -- petshop: sinkron di dalam transaksi juga untuk struk gratis
+  c := 1917; perform pg_temp.cust(c); perform pg_temp.g5pk(c);
+  r := pg_temp.tsk('r4e-p-free', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000)), 60000);
+  perform pg_temp.ok('R4-E6 petshop: struk gratis sah dicatat saat komit (1 gratis, kartu 0) tanpa sinkron/catat', r = 'ok' and pg_temp.ev(c, 'gratis') = 1 and pg_temp.kartu(c) = 0, left(r, 100));
+end $r4e$;
+
+-- ── Sifat acak: rencana yang diizinkan == hasil buku besar; tidak ada gratis tidak sah bagi STAFF; kartu tidak pernah melebihi hak; waktu buku besar monoton ──
+-- Urutan acak (benih tetap) buat/bayar/gratis/void pada 3 pemilik lewat klinik dan petshop. Permintaan gratis dihitung seperti aplikasi (sinkron lalu rencana) dan dikirim persis menurut rencana;
+-- permintaan gratis PAKSA (baris gratis tanpa rencana) harus diterima tepat bila rencana untuk dokumen itu tidak kosong.
+create function pg_temp.fa(p_kind text, c int, k int, ui jsonb, key text, p_force boolean) returns jsonb language plpgsql as $$
+declare plan jsonb; pn int; refs text[]; lines jsonb := '[]'; ln1 jsonb := '[]'; sub numeric := 0; disc numeric := 0; j int; price numeric; item int; ref text; sb int; t0 timestamptz; r text; gnew int; tsnew int; stnew int;
+begin
+  perform clinic_private.lg_sinkron(pg_temp.cid(c));
+  plan := pg_temp.rc(pg_temp.cid(c), current_date, ui, (case when p_kind = 'p' then 'fc200000-0000-4000-8000-000000000002' else 'fc200000-0000-4000-8000-000000000001' end)::uuid);
+  pn := jsonb_array_length(plan -> 'gratis');
+  refs := case when p_force then array['1'] else array(select g ->> 'ref' from jsonb_array_elements(plan -> 'gratis') g) end;
+  sb := pg_temp.kartu(c); t0 := clock_timestamp();
+  for j in 1..jsonb_array_length(ui) loop
+    price := (ui -> (j - 1) ->> 'price')::numeric; item := right(ui -> (j - 1) ->> 'item_id', 2)::int; ref := j::text; sub := sub + price;
+    if ref = any (refs) then disc := disc + price; lines := lines || jsonb_build_array(pg_temp.ln(item, price, 1, price)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price, price));
+    else lines := lines || jsonb_build_array(pg_temp.ln(item, price)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price)); end if;
+  end loop;
+  r := case when p_kind = 'p' then pg_temp.tsk(key, 2, pg_temp.cid(c), ln1, disc) else pg_temp.tpk(2, c, k, key, sub, disc, lines) end;
+  select count(*) filter (where jenis = 'gratis'), count(*) filter (where alasan = 'gratis_tidak_sah'), count(*) filter (where jenis = 'stempel') into gnew, tsnew, stnew
+    from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) and created_at >= t0;
+  return jsonb_build_object('r', r, 'pn', pn, 'sb', sb, 'g', gnew, 'ts', tsnew, 'st', stnew);
+end $$;
+do $r4f$
+#variable_conflict use_column
+declare cs int[] := array[1921, 1922, 1923]; vk int[] := array[0, 0, 0]; vi int; c int; step int; op int; item int; price numeric; r text; a jsonb; ui jsonb; j int; nl int; doc uuid; mono int;
+        fails text := ''; nfree int := 0; nforced int := 0; nforced_ok int := 0; nreg int := 0; nvoid int := 0; npsh int := 0; prices numeric[] := array[60000, 50000, 100000]; kind text;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); perform pg_temp.komit();
+  update public.loyalti_grooming_setting set nilai_min_stempel = 20000;
+  perform setseed(0.4242);
+  for vi in 1..3 loop perform pg_temp.cust(cs[vi]); end loop;
+  for step in 1..70 loop
+    vi := 1 + floor(random() * 3)::int; c := cs[vi]; op := floor(random() * 9)::int;
+    if op <= 1 and vk[vi] < 24 then      -- klinik biasa (kadang di bawah minimum Rp20000)
+      item := 1 + floor(random() * 3)::int; price := case when random() < 0.2 then 5000 else prices[item] end;
+      r := pg_temp.tpk(2, c, vk[vi] + 1, 'f-' || step, price, 0, jsonb_build_array(pg_temp.ln(item, price)));
+      if r = 'ok' then vk[vi] := vk[vi] + 1; nreg := nreg + 1; else fails := fails || ' [step ' || step || ' reguler klinik ditolak: ' || left(r, 60) || ']'; end if;
+    elsif op = 2 then    -- petshop biasa
+      item := 1 + floor(random() * 3)::int; price := case when random() < 0.2 then 5000 else prices[item] end;
+      r := pg_temp.tsk('f-p-' || step, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(item, price)), 0);
+      if r = 'ok' then nreg := nreg + 1; npsh := npsh + 1; else fails := fails || ' [step ' || step || ' reguler petshop ditolak: ' || left(r, 60) || ']'; end if;
+    elsif op in (3, 4, 5, 6) and vk[vi] < 24 then   -- permintaan gratis menurut rencana (3,4 klinik; 5 petshop) atau gratis PAKSA satu baris (6)
+      kind := case when op = 5 then 'p' else 'k' end;
+      nl := case when op = 6 then 1 else 1 + floor(random() * 3)::int end; ui := '[]'::jsonb;
+      for j in 1..nl loop
+        item := case when op = 6 then 2 else 1 + floor(random() * 3)::int end; price := case when op = 6 then 50000 when random() < 0.25 then 5000 else prices[item] end;
+        ui := ui || jsonb_build_array(jsonb_build_object('ref', j::text, 'item_id', 'fc400000-0000-4000-8000-0000000000' || lpad(item::text, 2, '0'), 'qty', 1, 'price', price, 'diskon', 0));
+      end loop;
+      a := pg_temp.fa(kind, c, vk[vi] + 1, ui, 'fa-' || step, op = 6);
+      if (a ->> 'r') = 'ok' and kind = 'k' then vk[vi] := vk[vi] + 1; end if;
+      if op <> 6 then
+        if (a ->> 'r') <> 'ok' then fails := fails || ' [step ' || step || ' rencana ' || (a ->> 'pn') || ' gratis ditolak: ' || left(a ->> 'r', 90) || ']';
+        else
+          if (a ->> 'g')::int <> (a ->> 'pn')::int then fails := fails || ' [step ' || step || ' rencana ' || (a ->> 'pn') || ' != buku besar ' || (a ->> 'g') || ']'; end if;
+          if (a ->> 'ts')::int <> 0 then fails := fails || ' [step ' || step || ' gratis_tidak_sah]'; end if;
+          if (a ->> 'pn')::int > 0 then nfree := nfree + 1; if (a ->> 'sb')::int + (a ->> 'st')::int + (a ->> 'g')::int < 6 * (a ->> 'g')::int then fails := fails || ' [step ' || step || ' gratis melebihi hak kartu]'; end if; end if;
+        end if;
+      else
+        nforced := nforced + 1;
+        if ((a ->> 'r') = 'ok') <> ((a ->> 'pn')::int > 0) then fails := fails || ' [step ' || step || ' gratis PAKSA: diterima=' || ((a ->> 'r') = 'ok') || ' rencana=' || (a ->> 'pn') || ']'; end if;
+        if (a ->> 'r') = 'ok' then nforced_ok := nforced_ok + 1; if (a ->> 'g')::int <> 1 or (a ->> 'ts')::int <> 0 then fails := fails || ' [step ' || step || ' gratis paksa diterima tetapi buku besar tidak mencatat 1 gratis sah]'; end if;
+        elsif (a ->> 'g')::int + (a ->> 'ts')::int + (a ->> 'st')::int <> 0 then fails := fails || ' [step ' || step || ' gratis paksa ditolak tetapi mengubah buku besar]'; end if;
+      end if;
+    elsif op = 7 then    -- void satu tagihan klinik lunas acak
+      select i.id into doc from public.invoices i join public.visits v on v.id = i.visit_id where v.customer_id = pg_temp.cid(c) and i.voided_at is null and i.paid_status = 'Lunas' order by random() limit 1;
+      if doc is not null then perform pg_temp.rep(format($q$update public.invoices set voided_at = now() where id = %L$q$, doc)); nvoid := nvoid + 1; end if;
+    end if;
+    if exists (select 1 from public.loyalti_grooming_event where alasan = 'gratis_tidak_sah' and customer_id in (pg_temp.cid(cs[1]), pg_temp.cid(cs[2]), pg_temp.cid(cs[3]))) then fails := fails || ' [step ' || step || ' ADA gratis_tidak_sah untuk STAFF]'; exit; end if;
+  end loop;
+  select count(*) into mono from (select e.waktu, lag(e.waktu) over (partition by e.customer_id order by e.created_at, e.id) as w0 from public.loyalti_grooming_event e where e.customer_id in (pg_temp.cid(cs[1]), pg_temp.cid(cs[2]), pg_temp.cid(cs[3]))) x where x.w0 is not null and x.waktu < x.w0;
+  if mono > 0 then fails := fails || ' [waktu tidak monoton: ' || mono || ']'; end if;
+  perform pg_temp.ok('R4-F sifat acak (70 langkah): reguler=' || nreg || ' (petshop ' || npsh || ') gratis-menurut-rencana=' || nfree || ' gratis-paksa=' || nforced || ' (diterima ' || nforced_ok || ') void=' || nvoid || ' | rencana == buku besar, 0 gratis_tidak_sah, hak kartu cukup, waktu monoton', fails = '' and nfree >= 3 and nforced >= 2, fails || ' nfree=' || nfree || ' nforced=' || nforced);
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
+end $r4f$;
+
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
 rollback;
