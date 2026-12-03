@@ -682,6 +682,9 @@ begin
   res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
      jsonb_build_object('discount', 25000, 'subtotal', 200000, 'paid_status', 'Lunas'), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 2, 'price', 50000, 'promo_discount', 25000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
   perform pg_temp.ok('L08m M-5: qty 2 dengan setengah unit dibukukan (25000) ditolak (bukan satu unit gratis penuh)', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
+  res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
+     jsonb_build_object('discount', 50000, 'subtotal', 150000, 'paid_status', 'Lunas'), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000, 'promo_discount', 50000))));
+  perform pg_temp.ok('L08n B1 (kredit terikat pada BARIS rencana): promo_discount 50000 dibukukan pada baris NON-grooming (bukan baris gratis rencana), baris grooming sendiri tidak gratis: ditolak', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
   -- B1 (review 2): kasus lama yang SALAH diterima oleh L08 asli: diskon header 50000 TANPA baris gratis
   res := pg_temp.qs(st, format($f$select clinic_private.assert_manual_discount(null, %L, %L::jsonb, %L::jsonb)::text$f$, v,
      jsonb_build_object('discount', 50000, 'subtotal', 150000), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000004', 'qty', 1, 'price', 50000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'price', 100000))));
