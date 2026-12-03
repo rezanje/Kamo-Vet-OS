@@ -6,6 +6,7 @@ import { roleActionRefusal, roleRpcFailure } from "@/lib/role-action-access";
 import { hariIniWIB } from "@/lib/tanggal";
 import {
   bacaBerkasTransfer, buatHasilTransferXlsx, hashBerkas, headerTransfer, kunciPermintaan, MAKS_BYTE_TRANSFER, periksaBaris,
+  type CabangImpor,
 } from "@/lib/transfer-impor";
 import { muatRekeningImpor, PERAN_IMPOR_TRANSFER } from "./data";
 import type { BarisHasilPosting, BarisPratinjau, HasilImporTransfer, PratinjauImporTransfer } from "./types";
@@ -51,19 +52,21 @@ async function siapkan(form: FormData) {
   const hariIni = hariIniWIB();
   const [lock, cabang, coa] = await Promise.all([
     supabase.from("accounting_locks").select("closed_until").eq("id", true).maybeSingle(),
-    supabase.from("branches").select("id, is_active"),
+    supabase.from("branches").select("id, name, is_active"),
     supabase.from("coa_accounts").select("code, is_active, is_header, type, normal_balance").in("code", [...new Set([...rekening.map((r) => r.coa_code), "740010", "182010"])]),
   ]);
   if (lock.error || !lock.data) throw new Error("Pengaturan periode akuntansi belum dapat dibaca. Tidak ada yang diproses.");
   if (cabang.error || coa.error) throw new Error("Data cabang/akun belum dapat dibaca. Coba lagi.");
-  const cabangAktif = new Map(((cabang.data ?? []) as { id: string; is_active: boolean }[]).map((b) => [b.id, b.is_active]));
+  const semuaCabang = (cabang.data ?? []) as CabangImpor[];
+  const cabangAktif = new Map(semuaCabang.map((b) => [b.id, b.is_active]));
   const coaRows = ((coa.data ?? []) as CoaRow[]).filter((a) => a.is_active && !a.is_header);
   const coaAset = new Set(coaRows.filter((a) => a.type === "ASET" && a.normal_balance === "D").map((a) => a.code));
   const coaBiaya = coaRows.some((a) => a.code === "740010" && a.type === "BEBAN");
   const coaAntarCabang = coaRows.some((a) => a.code === "182010" && a.type === "ASET");
 
   // Akses cabang: pemeriksaan yang sama dengan RPC posting (user_can_access_branch), dilakukan di muka agar tidak gagal di tengah.
-  const akses = new Map(await paralel([...new Set(rekening.map((r) => r.branch_id))], async (b) => {
+  // Cabang rekening dan cabang yang bisa dipilih di kolom Cabang Asal/Tujuan (rekening tanpa cabang boleh dicatat ke cabang mana pun).
+  const akses = new Map(await paralel([...new Set<string | null>([null, ...rekening.map((r) => r.branch_id), ...semuaCabang.filter((b) => b.is_active).map((b) => b.id)])], async (b) => {
     const { data, error } = await supabase.rpc("user_can_access_branch", { b });
     return [b, !error && data === true] as const;
   }));
@@ -75,7 +78,7 @@ async function siapkan(form: FormData) {
   const ditutupSampai = (lock.data.closed_until as string | null) ?? null;
 
   // Pemeriksaan pertama hanya untuk tahu tanggal yang terbaca (DD/MM/YYYY, serial Excel…) lalu cek duplikat terhadap transfer aktif.
-  const awal = periksaBaris(baca.rows, { rekening, hariIni, ditutupSampai, sudahAda: [], cabangBoleh });
+  const awal = periksaBaris(baca.rows, { rekening, cabang: semuaCabang, hariIni, ditutupSampai, sudahAda: [], cabangBoleh });
   const tanggal = [...new Set(awal.map((r) => r.tanggal).filter((t): t is string => !!t))];
   let sudahAda: { no_transfer: string; tanggal: string; from_account_id: string; to_account_id: string; jumlah: number }[] = [];
   if (tanggal.length) {
@@ -84,7 +87,7 @@ async function siapkan(form: FormData) {
     if (error) throw new Error("Transfer yang sudah ada belum dapat dibaca untuk cek duplikat. Coba lagi.");
     sudahAda = (data ?? []) as typeof sudahAda;
   }
-  const periksa = periksaBaris(baca.rows, { rekening, hariIni, ditutupSampai, sudahAda, cabangBoleh });
+  const periksa = periksaBaris(baca.rows, { rekening, cabang: semuaCabang, hariIni, ditutupSampai, sudahAda, cabangBoleh });
 
   for (const r of periksa) {
     for (const [kode, label] of [[r.asalKode, "asal"], [r.tujuanKode, "tujuan"]] as const) {
@@ -186,7 +189,7 @@ export async function postingImporTransfer(form: FormData): Promise<HasilImporTr
     const xlsx = await buatHasilTransferXlsx(hasil.map((h) => {
       const b = perBaris.get(h.baris)!;
       return {
-        baris: h.baris, tanggal: b.tanggal, asal: b.asalNama, tujuan: b.tujuanNama, nominal: b.nominal, biaya: b.biaya, keterangan: b.keterangan,
+        baris: h.baris, tanggal: b.tanggal, cabangAsal: b.asalCabangNama, asal: b.asalNama, cabangTujuan: b.tujuanCabangNama, tujuan: b.tujuanNama, nominal: b.nominal, biaya: b.biaya, keterangan: b.keterangan,
         status: h.status === "posted" ? "Terposting" : h.status === "sudah" ? "Sudah ada" : h.status === "gagal" ? "Gagal" : "Belum diproses", no_transfer: h.noTransfer, pesan: h.pesan,
       };
     }));

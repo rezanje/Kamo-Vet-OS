@@ -26,8 +26,8 @@ export default async function ImporTransferPage() {
     <section className="crm-sec">
       <h2>Impor transfer antar rekening dari Excel/CSV</h2>
       <ol style={{ fontSize: 12, lineHeight: 1.7, margin: "0 0 10px 18px" }}>
-        <li>Unduh format <a href="/kas-bank/transfer/impor/template">{NAMA_TEMPLATE_XLSX}</a> (berisi sheet Daftar rekening untuk disalin) atau <a href="/kas-bank/transfer/impor/template?format=csv">{NAMA_TEMPLATE_CSV}</a>. Kolom: Tanggal, Rekening Asal, Rekening Tujuan, Nominal, Keterangan, Nomor Referensi (opsional), Biaya Admin (opsional).</li>
-        <li>Isi satu baris per transfer (maksimal {MAKS_BARIS_TRANSFER} baris). Rekening boleh ditulis dengan kode akun atau nama persis seperti di daftar di bawah.</li>
+        <li>Unduh format <a href="/kas-bank/transfer/impor/template">{NAMA_TEMPLATE_XLSX}</a> (sudah berisi dropdown cabang dan rekening dari sheet Daftar rekening/Daftar cabang) atau <a href="/kas-bank/transfer/impor/template?format=csv">{NAMA_TEMPLATE_CSV}</a>. Kolom: Tanggal, Cabang Asal, Rekening Asal, Cabang Tujuan, Rekening Tujuan, Nominal, Keterangan, Nomor Referensi (opsional), Biaya Admin (opsional).</li>
+        <li>Isi satu baris per transfer (maksimal {MAKS_BARIS_TRANSFER} baris); di Excel cukup memilih dari dropdown. Cabang Asal/Tujuan terisi otomatis dari rekening; pilih cabang sendiri bila rekeningnya tidak terikat cabang (bank/Pusat), atau kosongkan. Rekening milik satu cabang hanya cocok dengan cabang itu. Di CSV, rekening boleh ditulis dengan kode akun atau nama persis seperti di daftar di bawah.</li>
         <li>Unggah lalu <strong>Periksa berkas</strong>. Tidak ada yang tersimpan pada langkah ini; setiap baris diperiksa dan diberi status OK atau masalahnya.</li>
         <li>Bila semua baris OK, tekan <strong>Posting</strong>. Transfer dicatat lewat jalur resmi yang sama dengan formulir Transfer Bank (jurnal, nomor TF, kunci periode, cabang).</li>
       </ol>

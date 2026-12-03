@@ -47,7 +47,7 @@ function install(over: Partial<Fake> = {}): Fake {
     from: (table: string) => {
       if (table === "profiles") return chain(() => ({ data: { role: f.role, is_active: f.active }, error: null }));
       if (table === "cash_accounts") return chain(() => ({ data: REK, error: null }));
-      if (table === "branches") return chain(() => ({ data: [{ id: "br1", name: "Ciomas", is_active: true }], error: null }));
+      if (table === "branches") return chain(() => ({ data: [{ id: "br1", name: "Ciomas", is_active: true }, { id: "br2", name: "Ciawi", is_active: true }, { id: "br3", name: "VET RE", is_active: false }], error: null }));
       if (table === "accounting_locks") return chain(() => ({ data: { closed_until: f.closed }, error: null }));
       if (table === "coa_accounts") return chain(() => ({ data: [
         ...REK.map((r) => ({ code: r.coa_code, is_active: true, is_header: false, type: "ASET", normal_balance: "D" })),
@@ -208,5 +208,78 @@ describe("postingImporTransfer", () => {
     const d = new FormData();
     d.set("file", new File([new Uint8Array(await book.xlsx.writeBuffer())], "t.xlsx"));
     expect(await periksaImporTransfer(d)).toMatchObject({ ok: true, jumlahOk: 1, totalOk: 1000000 });
+  });
+});
+
+describe("kolom Cabang Asal / Cabang Tujuan di impor", () => {
+  const H9 = "Tanggal;Cabang Asal;Rekening Asal;Cabang Tujuan;Rekening Tujuan;Nominal;Keterangan\n";
+  const cabang = (rows: string, extra: Record<string, string> = {}) => form(H9 + rows, extra);
+  const header = (f: Fake, i: number) => (f.rpc.mock.calls.filter(([n]) => n === "mutate_cash_transfer").map(([, a]) => a)[i].p_header as Row);
+
+  it("preview shows both branches per row and marks inter-branch rows (shared bank accounts booked to chosen branches)", async () => {
+    install();
+    const r = await periksaImporTransfer(cabang("2026-12-01;Ciomas;Bank BCA Toko;Ciawi;Bank BCA Gudang;1000000;a\n2026-12-02;;Kas Toko CMS;;Bank BCA Toko;5000;b\n"));
+    expect(r).toMatchObject({ ok: true, jumlahOk: 2, jumlahError: 0 });
+    if (!r.ok) return;
+    expect(r.rows[0]).toMatchObject({ asalCabangId: "br1", asalCabangNama: "Ciomas", tujuanCabangId: "br2", tujuanCabangNama: "Ciawi", antarCabang: true });
+    expect(r.rows[1]).toMatchObject({ asalCabangId: "br1", asalCabangNama: "Ciomas", tujuanCabangId: null, tujuanCabangNama: "Pusat / tanpa cabang", antarCabang: true });
+  });
+  it("posts each side's branch to mutate_cash_transfer (branch_id = asal, to_branch_id = tujuan)", async () => {
+    const f = install();
+    const r = await postingImporTransfer(cabang("2026-12-01;Ciomas;Bank BCA Toko;Ciawi;Bank BCA Gudang;1000000;a\n2026-12-02;Ciawi;Bank BCA Gudang;Ciawi;Bank BCA Toko;5000;b\n2026-12-02;;Kas Toko CMS;;Bank BCA Toko;7000;c\n", KONF));
+    expect(r).toMatchObject({ ok: true, lengkap: true, jumlahPosted: 3 });
+    expect(header(f, 0)).toMatchObject({ from_account_id: "a", to_account_id: "b", branch_id: "br1", to_branch_id: "br2" });
+    expect(header(f, 1)).toMatchObject({ branch_id: "br2", to_branch_id: "br2" });
+    expect(header(f, 2)).toMatchObject({ branch_id: "br1", to_branch_id: null });
+  });
+  it("a branch that does not match a branch-tied account stops everything with a clear reason, no RPC call", async () => {
+    const f = install();
+    const bad = cabang("2026-12-01;Ciawi;Kas Toko CMS;;Bank BCA Toko;1000;a\n2026-12-01;;Bank BCA Toko;Ciomas;Kas Toko CMS;1000;b\n2026-12-01;Pusat;Kas Toko CMS;;Bank BCA Toko;1000;c\n");
+    const prev = await periksaImporTransfer(bad);
+    expect(prev).toMatchObject({ ok: true, jumlahError: 2, jumlahOk: 1, bisaPosting: false });
+    if (prev.ok) {
+      expect(prev.rows[0].errors[0]).toContain('Cabang asal "Ciawi" tidak sesuai: rekening "Kas Toko CMS" milik cabang Ciomas');
+      expect(prev.rows[2].errors[0]).toContain("tidak sesuai");
+    }
+    expect(await postingImporTransfer(cabang("2026-12-01;Ciawi;Kas Toko CMS;;Bank BCA Toko;1000;a\n", KONF))).toMatchObject({ ok: false });
+    expect(await postingImporTransfer((() => { const d = bad; d.set("konfirmasi", "1"); return d; })())).toMatchObject({ ok: false, error: expect.stringContaining("Tidak ada yang diposting") });
+    expect(f.rpc.mock.calls.some(([n]) => n === "mutate_cash_transfer")).toBe(false);
+  });
+  it("rejects unknown/inactive branches and applies the access guard to a chosen branch", async () => {
+    install();
+    const r = await periksaImporTransfer(cabang("2026-12-01;Bandung;Bank BCA Toko;;Bank BCA Gudang;1;a\n2026-12-01;;Bank BCA Toko;VET RE;Bank BCA Gudang;1;b\n"));
+    expect(r).toMatchObject({ ok: true, jumlahError: 2 });
+    if (r.ok) { expect(r.rows[0].errors[0]).toContain("tidak ditemukan"); expect(r.rows[1].errors[0]).toContain("tidak aktif"); }
+    const f = install();
+    f.rpc.mockImplementation(async (name: string, args: Row) => name === "user_can_access_branch" ? { data: args.b !== "br2", error: null } : { data: null, error: null });
+    const g = await periksaImporTransfer(cabang("2026-12-01;;Bank BCA Toko;Ciawi;Bank BCA Gudang;1;a\n"));
+    expect(g.ok && g.rows[0].errors.join(" ")).toContain("belum punya akses");
+  });
+  it("an old file without branch columns still previews and posts with branches inferred from the accounts", async () => {
+    const f = install();
+    const r = await postingImporTransfer(form(OK3, KONF));
+    expect(r).toMatchObject({ ok: true, lengkap: true });
+    expect(header(f, 2)).toMatchObject({ branch_id: "br1", to_branch_id: null });
+    expect(header(f, 0)).toMatchObject({ branch_id: null, to_branch_id: null });
+  });
+  it("the result xlsx lists Cabang Asal and Cabang Tujuan next to each account", async () => {
+    install();
+    const r = await postingImporTransfer(cabang("2026-12-01;Ciomas;Bank BCA Toko;Ciawi;Bank BCA Gudang;1000000;a\n", KONF));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const book = new ExcelJS.Workbook(); await book.xlsx.load(Buffer.from(r.xlsxBase64, "base64") as never);
+    const sheet = book.getWorksheet("Hasil impor")!;
+    expect(sheet.getRow(1).values).toEqual([undefined, "Baris", "Tanggal", "Cabang Asal", "Rekening Asal", "Cabang Tujuan", "Rekening Tujuan", "Nominal", "Biaya Admin", "Keterangan", "Status", "Nomor Transfer", "Pesan"]);
+    expect(sheet.getRow(2).values).toEqual([undefined, 2, "2026-12-01", "Ciomas", "Bank BCA Toko (1740260461)", "Ciawi", "Bank BCA Gudang (4270242486)", 1000000, 0, "a", "Terposting", "TF.2026.12.00001", "Terposting."]);
+  });
+  it("re-uploading the same branch file is idempotent (keys include the chosen branches)", async () => {
+    const f = install();
+    const file = "2026-12-01;Ciomas;Bank BCA Toko;Ciawi;Bank BCA Gudang;1000000;a\n";
+    await postingImporTransfer(cabang(file, KONF));
+    expect(f.seq).toBe(1);
+    expect(await periksaImporTransfer(cabang(file))).toMatchObject({ ok: true, jumlahSudah: 1, jumlahOk: 0 });
+    // mismatch with a different branch in the file is a different request, never a replay of the first
+    const other = await periksaImporTransfer(cabang("2026-12-01;Ciawi;Bank BCA Toko;Ciawi;Bank BCA Gudang;1000000;a\n"));
+    expect(other).toMatchObject({ ok: true, jumlahSudah: 0, jumlahOk: 1 });
   });
 });

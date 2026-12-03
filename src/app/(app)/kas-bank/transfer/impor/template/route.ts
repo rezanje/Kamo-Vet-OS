@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { buatTemplateTransferCsv, buatTemplateTransferXlsx, NAMA_TEMPLATE_CSV, NAMA_TEMPLATE_XLSX } from "@/lib/transfer-impor";
-import { muatRekeningImpor, PERAN_IMPOR_TRANSFER } from "../data";
+import { muatCabangImpor, muatRekeningImpor, PERAN_IMPOR_TRANSFER } from "../data";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,7 +18,8 @@ export async function GET(request: Request) {
   let body: BodyInit;
   if (csv) body = buatTemplateTransferCsv();
   else {
-    try { body = await buatTemplateTransferXlsx(await muatRekeningImpor(db)) as unknown as BodyInit; }
+    try { const [rekening, cabang] = await Promise.all([muatRekeningImpor(db), muatCabangImpor(db)]);
+      body = await buatTemplateTransferXlsx(rekening, cabang) as unknown as BodyInit; }
     catch { return NextResponse.json({ error: "Daftar rekening belum dapat dimuat. Coba lagi." }, { status: 500 }); }
   }
   return new NextResponse(body, {

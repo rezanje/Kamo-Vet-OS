@@ -1,3 +1,5 @@
+import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,8 +10,8 @@ import { GET } from "@/app/(app)/kas-bank/transfer/impor/template/route";
 import ImporTransferPage from "@/app/(app)/kas-bank/transfer/impor/page";
 
 function db(user: boolean, role: string, active = true) {
-  const q = (data: unknown) => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order"]) c[m] = () => c; c.maybeSingle = async () => ({ data, error: null }); c.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "a", nama: "Bank BCA Toko (1)", jenis: "Bank", coa_code: "120001", no_rekening: null, branch_id: null, is_active: true }], error: null }).then(r); return c; };
-  holder.db = { auth: { getUser: async () => ({ data: { user: user ? { id: "u" } : null } }) }, from: (t: string) => q(t === "profiles" ? { role, is_active: active } : null) };
+  const q = (data: unknown, rows: unknown[] = [{ id: "a", nama: "Bank BCA Toko (1)", jenis: "Bank", coa_code: "120001", no_rekening: null, branch_id: null, is_active: true }]) => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order"]) c[m] = () => c; c.maybeSingle = async () => ({ data, error: null }); c.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(r); return c; };
+  holder.db = { auth: { getUser: async () => ({ data: { user: user ? { id: "u" } : null } }) }, from: (t: string) => t === "branches" ? q(null, [{ id: "br1", name: "Kamo Petshop Ciomas", is_active: true }]) : q(t === "profiles" ? { role, is_active: active } : null) };
 }
 const req = (q = "") => new Request(`http://localhost/kas-bank/transfer/impor/template${q}`);
 beforeEach(() => vi.clearAllMocks());
@@ -25,11 +27,24 @@ describe("template route", () => {
       expect(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString()).toBe("PK");
     }
   });
+  it("the xlsx template has the separate branch columns, dropdowns and the branch list", async () => {
+    db(true, "FINANCE");
+    const book = new ExcelJS.Workbook();
+    const bytes = new Uint8Array(await (await GET(req())).arrayBuffer());
+    await book.xlsx.load(Buffer.from(bytes) as never);
+    const sheet = book.getWorksheet("Transfer")!;
+    expect(sheet.getRow(1).values).toEqual([undefined, "Tanggal", "Cabang Asal", "Rekening Asal", "Cabang Tujuan", "Rekening Tujuan", "Nominal", "Keterangan", "Nomor Referensi", "Biaya Admin"]);
+    const zip = await JSZip.loadAsync(bytes);
+    const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+    for (const sqref of ["B2:B201", "C2:C201", "D2:D201", "E2:E201"]) expect(xml).toMatch(new RegExp(`<dataValidation type="list"[^>]*sqref="${sqref}"`));
+    expect(book.getWorksheet("Daftar cabang")!.getColumn(1).values.slice(2)).toEqual(["Pusat / tanpa cabang", "Kamo Petshop Ciomas"]);
+    expect(book.getWorksheet("Daftar rekening")!.getCell("E2").value).toBe("Bank BCA Toko (1) [120001] - Pusat / tanpa cabang");
+  });
   it("serves the csv template", async () => {
     db(true, "FINANCE");
     const res = await GET(req("?format=csv"));
     expect(res.headers.get("content-type")).toContain("text/csv");
-    expect(await res.text()).toContain("Tanggal;Rekening Asal;Rekening Tujuan;Nominal");
+    expect(await res.text()).toContain("Tanggal;Cabang Asal;Rekening Asal;Cabang Tujuan;Rekening Tujuan;Nominal");
   });
   it("401 without a session, 403 for other roles or inactive users", async () => {
     db(false, "OWNER"); expect((await GET(req())).status).toBe(401);

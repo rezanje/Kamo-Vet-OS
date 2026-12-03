@@ -100,13 +100,15 @@ export function ImporTransferForm() {
         {pratinjau.jumlahPeringatan} baris punya peringatan kemungkinan duplikat (lihat kolom Status). Peringatan tidak memblokir, tetapi periksa dulu sebelum memposting.
       </div>}
 
-      <div style={{ overflowX: "auto" }}><table className="tbl" style={{ minWidth: 960 }}>
-        <thead><tr><th>Baris</th><th>Tanggal</th><th>Asal</th><th>Tujuan</th><th style={{ textAlign: "right" }}>Nominal</th><th style={{ textAlign: "right" }}>Biaya admin</th><th>Keterangan</th><th>Status</th></tr></thead>
+      <div style={{ overflowX: "auto" }}><table className="tbl" style={{ minWidth: 1180 }}>
+        <thead><tr><th>Baris</th><th>Tanggal</th><th>Cabang asal</th><th>Rekening asal</th><th>Cabang tujuan</th><th>Rekening tujuan</th><th style={{ textAlign: "right" }}>Nominal</th><th style={{ textAlign: "right" }}>Biaya admin</th><th>Keterangan</th><th>Status</th></tr></thead>
         <tbody>{pratinjau.rows.map((r) => <tr key={r.baris} style={r.status === "error" ? { background: "#fef2f2" } : undefined}>
           <td style={{ fontSize: 11 }}>{r.baris}</td>
           <td style={{ fontSize: 11 }}>{r.tanggal ?? "—"}</td>
+          <td style={{ fontSize: 11 }}>{r.asalCabangNama}</td>
           <td style={{ fontSize: 11 }}>{r.asalNama}{r.asalKode && <div style={{ color: "var(--td)", fontSize: 10 }}>{r.asalKode}</div>}</td>
-          <td style={{ fontSize: 11 }}>{r.tujuanNama}{r.tujuanKode && <div style={{ color: "var(--td)", fontSize: 10 }}>{r.tujuanKode}</div>}{r.antarCabang && <div style={{ color: "var(--tm)", fontSize: 10 }}>Antar cabang</div>}</td>
+          <td style={{ fontSize: 11 }}>{r.tujuanCabangNama}{r.antarCabang && <div style={{ color: "var(--tm)", fontSize: 10 }}>Antar cabang</div>}</td>
+          <td style={{ fontSize: 11 }}>{r.tujuanNama}{r.tujuanKode && <div style={{ color: "var(--td)", fontSize: 10 }}>{r.tujuanKode}</div>}</td>
           <td style={{ fontSize: 11, textAlign: "right" }}>{rp(r.nominal)}</td>
           <td style={{ fontSize: 11, textAlign: "right" }}>{r.biaya > 0 ? rp(r.biaya) : "—"}</td>
           <td style={{ fontSize: 11 }}>{[r.keterangan, r.referensi && `(Ref: ${r.referensi})`].filter(Boolean).join(" ")}</td>
@@ -118,7 +120,7 @@ export function ImporTransferForm() {
             {r.notes.map((n) => <div key={n} style={{ color: "var(--tm)", fontSize: 10.5 }}>{n}</div>)}
           </td>
         </tr>)}</tbody>
-        <tfoot><tr><th colSpan={4}>Total siap diposting</th><th style={{ textAlign: "right" }}>{rp(pratinjau.totalOk)}</th><th colSpan={3}>{pratinjau.jumlahOk} transfer</th></tr></tfoot>
+        <tfoot><tr><th colSpan={6}>Total siap diposting</th><th style={{ textAlign: "right" }}>{rp(pratinjau.totalOk)}</th><th colSpan={3}>{pratinjau.jumlahOk} transfer</th></tr></tfoot>
       </table></div>
 
       {pratinjau.bisaPosting ? <div style={{ display: "grid", gap: 8, maxWidth: 720 }}>

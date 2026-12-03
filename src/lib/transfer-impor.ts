@@ -15,21 +15,30 @@ export const NAMA_TEMPLATE_XLSX = "Format-Impor-Transfer-Kas-Bank-VetOS.xlsx";
 export const NAMA_TEMPLATE_CSV = "Format-Impor-Transfer-Kas-Bank-VetOS.csv";
 export const SHEET_TRANSFER = "Transfer";
 export const SHEET_REKENING = "Daftar rekening";
-export const KOLOM_TRANSFER = ["Tanggal", "Rekening Asal", "Rekening Tujuan", "Nominal", "Keterangan", "Nomor Referensi", "Biaya Admin"] as const;
+export const SHEET_CABANG = "Daftar cabang";
+export const KOLOM_TRANSFER = ["Tanggal", "Cabang Asal", "Rekening Asal", "Cabang Tujuan", "Rekening Tujuan", "Nominal", "Keterangan", "Nomor Referensi", "Biaya Admin"] as const;
+/** Teks untuk rekening/transfer yang tidak terikat cabang (Pusat). Kolom cabang kosong = ikut cabang rekening. */
+export const TEKS_PUSAT = "Pusat / tanpa cabang";
+/** Baris data yang disiapkan (rumus cabang + dropdown) di template; sama dengan batas impor. */
+export const BARIS_TEMPLATE = MAKS_BARIS_TRANSFER;
 const MAKS_NILAI = 1_000_000_000_000;
+
+export type CabangImpor = { id: string; name: string; is_active: boolean };
 
 export type RekeningImpor = {
   id: string; nama: string; coa_code: string; jenis?: string | null; no_rekening?: string | null;
   branch_id: string | null; cabang?: string | null; is_active: boolean;
 };
 
-type Kunci = "tanggal" | "asal" | "tujuan" | "nominal" | "keterangan" | "referensi" | "biaya";
+type Kunci = "tanggal" | "cabangAsal" | "asal" | "cabangTujuan" | "tujuan" | "nominal" | "keterangan" | "referensi" | "biaya";
 const LABEL: Record<Kunci, string> = {
-  tanggal: "Tanggal", asal: "Rekening Asal", tujuan: "Rekening Tujuan", nominal: "Nominal",
+  tanggal: "Tanggal", cabangAsal: "Cabang Asal", asal: "Rekening Asal", cabangTujuan: "Cabang Tujuan", tujuan: "Rekening Tujuan", nominal: "Nominal",
   keterangan: "Keterangan", referensi: "Nomor Referensi", biaya: "Biaya Admin",
 };
 const ALIAS: Record<string, Kunci> = {
   tanggal: "tanggal", tgl: "tanggal", tanggaltransfer: "tanggal",
+  cabangasal: "cabangAsal", cabangsumber: "cabangAsal", daricabang: "cabangAsal",
+  cabangtujuan: "cabangTujuan", kecabang: "cabangTujuan",
   rekeningasal: "asal", asal: "asal", dari: "asal", darirekening: "asal", rekeningsumber: "asal", sumber: "asal",
   rekeningtujuan: "tujuan", tujuan: "tujuan", ke: "tujuan", kerekening: "tujuan",
   nominal: "nominal", jumlah: "nominal", nilai: "nominal",
@@ -42,7 +51,7 @@ const normalJudul = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "
 
 /** Baris mentah dari berkas: nilai sel apa adanya (teks, angka, atau tanggal Excel). */
 export type BarisMentah = {
-  baris: number; tanggal: unknown; asal: string; tujuan: string; nominal: unknown; keterangan: string; referensi: string; biaya: unknown;
+  baris: number; tanggal: unknown; cabangAsal: string; asal: string; cabangTujuan: string; tujuan: string; nominal: unknown; keterangan: string; referensi: string; biaya: unknown;
   /** Sel yang berisi error Excel (#N/A, #REF!…): ditolak, bukan dianggap kosong. */
   selError: string[];
 };
@@ -80,7 +89,8 @@ function susunBaris(isi: (kolom: number) => { nilai: unknown; error: string | nu
     return nilai;
   };
   return {
-    baris: nomor, tanggal: ambil("tanggal"), asal: teks(ambil("asal")), tujuan: teks(ambil("tujuan")),
+    baris: nomor, tanggal: ambil("tanggal"), cabangAsal: teks(ambil("cabangAsal")), asal: teks(ambil("asal")),
+    cabangTujuan: teks(ambil("cabangTujuan")), tujuan: teks(ambil("tujuan")),
     nominal: ambil("nominal"), keterangan: teks(ambil("keterangan")), referensi: teks(ambil("referensi")), biaya: ambil("biaya"), selError,
   };
 }
@@ -91,7 +101,7 @@ function petaKolom(judul: string[]): { peta: Map<Kunci, number>; hilang: Kunci[]
   return { peta, hilang: WAJIB.filter((k) => !peta.has(k)) };
 }
 
-const barisKosong = (b: BarisMentah) => kosong(b.tanggal) && !b.asal && !b.tujuan && kosong(b.nominal) && !b.keterangan && !b.referensi && kosong(b.biaya) && !b.selError.length;
+const barisKosong = (b: BarisMentah) => kosong(b.tanggal) && !b.cabangAsal && !b.asal && !b.cabangTujuan && !b.tujuan && kosong(b.nominal) && !b.keterangan && !b.referensi && kosong(b.biaya) && !b.selError.length;
 
 function kumpulkan(semua: BarisMentah[]): HasilBacaBerkas {
   const rows = semua.filter((b) => !barisKosong(b));
@@ -227,7 +237,10 @@ export function cocokkanRekening(teksMasuk: string, daftar: RekeningImpor[]): Co
   const q = norm(teksMasuk);
   if (!q) return { error: "Rekening kosong." };
   const qAngka = q.replace(/\s/g, "");
-  const tier1 = daftar.filter((r) => r.coa_code.trim().toLowerCase() === q || norm(r.nama) === q);
+  // Pilihan dropdown template berbentuk "Nama rekening [kode] - Cabang": kodenya yang dipakai.
+  const kodeLabel = /\[([^\]]+)\]/.exec(teksMasuk)?.[1]?.trim().toLowerCase();
+  const tierLabel = kodeLabel ? daftar.filter((r) => r.coa_code.trim().toLowerCase() === kodeLabel) : [];
+  const tier1 = tierLabel.length ? tierLabel : daftar.filter((r) => r.coa_code.trim().toLowerCase() === q || norm(r.nama) === q);
   const tier2 = daftar.filter((r) => tanpaKurung(r.nama) === q || isiKurung(r.nama) === qAngka || (r.no_rekening && r.no_rekening.replace(/\s/g, "").toLowerCase() === qAngka));
   const pakai = tier1.length ? tier1 : tier2;
   if (!pakai.length) return { error: `Rekening "${teksMasuk.trim()}" tidak ditemukan. Salin nama atau kode dari sheet "${SHEET_REKENING}".` };
@@ -237,10 +250,32 @@ export function cocokkanRekening(teksMasuk: string, daftar: RekeningImpor[]): Co
   return { rekening: r };
 }
 
+/** Teks pilihan rekening di dropdown template: "Nama rekening [kode] - Cabang". */
+export const labelRekening = (r: RekeningImpor) => `${r.nama} [${r.coa_code}] - ${r.cabang ?? TEKS_PUSAT}`;
+
+// ───────────────────────── Cabang ─────────────────────────
+
+const PUSAT = new Set(["pusat", "pusat / tanpa cabang", "tanpa cabang", "pusat/tanpa cabang", "-"]);
+/** id = null berarti Pusat / tanpa cabang. */
+export type CocokCabang = { id: string | null; nama: string } | { error: string };
+
+/** Cocokkan nama cabang persis (huruf besar/kecil dan spasi ganda diabaikan). "Pusat" / "tanpa cabang" = tanpa cabang. */
+export function cocokkanCabang(teksMasuk: string, daftar: CabangImpor[]): CocokCabang {
+  const q = norm(teksMasuk);
+  if (PUSAT.has(q)) return { id: null, nama: TEKS_PUSAT };
+  const hit = daftar.filter((c) => norm(c.name) === q);
+  if (!hit.length) return { error: `Cabang "${teksMasuk.trim()}" tidak ditemukan. Pilih dari dropdown atau sheet "${SHEET_CABANG}".` };
+  if (hit.length > 1) return { error: `Cabang "${teksMasuk.trim()}" ambigu (${hit.length} cabang bernama sama).` };
+  if (!hit[0].is_active) return { error: `Cabang "${hit[0].name}" tidak aktif.` };
+  return { id: hit[0].id, nama: hit[0].name };
+}
+
 // ───────────────────────── Pemeriksaan baris ─────────────────────────
 
 export type KonteksPemeriksaan = {
   rekening: RekeningImpor[];
+  /** Semua cabang (untuk membaca kolom Cabang Asal/Tujuan). */
+  cabang: CabangImpor[];
   hariIni: string;                     // YYYY-MM-DD WIB
   ditutupSampai: string | null;        // accounting_locks.closed_until
   /** Transfer aktif yang sudah ada (belum dibatalkan) untuk peringatan duplikat. */
@@ -251,8 +286,10 @@ export type KonteksPemeriksaan = {
 
 export type BarisPeriksa = {
   baris: number;
-  tanggal: string | null; asalId: string | null; asalNama: string; asalKode: string; asalCabangId: string | null;
-  tujuanId: string | null; tujuanNama: string; tujuanKode: string; tujuanCabangId: string | null;
+  tanggal: string | null; asalId: string | null; asalNama: string; asalKode: string; asalCabangId: string | null; asalCabangNama: string;
+  tujuanId: string | null; tujuanNama: string; tujuanKode: string; tujuanCabangId: string | null; tujuanCabangNama: string;
+  /** Cabang diisi di berkas dan berbeda dari cabang bawaan rekening (rekening tanpa cabang): ikut kunci idempotensi. */
+  cabangDipilih: boolean;
   nominal: number | null; biaya: number; keterangan: string | null; referensi: string | null;
   antarCabang: boolean;
   errors: string[]; warnings: string[]; notes: string[];
@@ -294,15 +331,32 @@ export function periksaBaris(rows: BarisMentah[], ctx: KonteksPemeriksaan): Bari
     if ((keteranganGabung(keterangan, referensi) ?? "").length > 1000) errors.push("Keterangan + referensi maksimal 1.000 karakter.");
     const a = "rekening" in asal ? asal.rekening : null;
     const t = "rekening" in tujuan ? tujuan.rekening : null;
-    for (const [rek, label] of [[a, "asal"], [t, "tujuan"]] as const) {
+    // Cabang tiap sisi: kosong = cabang rekening (rekening tanpa cabang = Pusat), sama dengan formulir transfer.
+    // Terisi = harus cocok dengan cabang rekening; rekening tanpa cabang (bank/marketplace/pusat) boleh dicatat ke cabang mana pun.
+    const sisi = (rek: RekeningImpor | null, teksCabang: string, label: "asal" | "tujuan") => {
+      const bawaan = rek?.branch_id ?? null;
+      if (!teksCabang.trim()) return { id: bawaan, nama: bawaan ? (rek?.cabang ?? namaCabang(bawaan)) : TEKS_PUSAT, dipilih: false };
+      const c = cocokkanCabang(teksCabang, ctx.cabang);
+      if ("error" in c) { errors.push(`Cabang ${label}: ${c.error}`); return { id: bawaan, nama: teksCabang.trim(), dipilih: false }; }
+      if (rek && bawaan !== null && c.id !== bawaan) {
+        errors.push(`Cabang ${label} "${c.nama}" tidak sesuai: rekening "${rek.nama}" milik cabang ${rek.cabang ?? namaCabang(bawaan)}. Kosongkan kolom cabang atau pilih rekening cabang tersebut.`);
+        return { id: bawaan, nama: c.nama, dipilih: false };
+      }
+      return { id: c.id, nama: c.nama, dipilih: c.id !== bawaan };
+    };
+    const namaCabang = (id: string) => ctx.cabang.find((c) => c.id === id)?.name ?? "cabang rekening";
+    const sa = sisi(a, m.cabangAsal, "asal");
+    const st = sisi(t, m.cabangTujuan, "tujuan");
+    for (const [rek, cab, label] of [[a, sa, "asal"], [t, st, "tujuan"]] as const) {
       if (!rek) continue;
-      const alasan = ctx.cabangBoleh(rek.branch_id);
+      const alasan = ctx.cabangBoleh(cab.id);
       if (alasan) errors.push(`Rekening ${label} "${rek.nama}": ${alasan}`);
     }
     return {
-      baris: m.baris, tanggal, asalId: a?.id ?? null, asalNama: a?.nama ?? m.asal, asalKode: a?.coa_code ?? "", asalCabangId: a?.branch_id ?? null,
-      tujuanId: t?.id ?? null, tujuanNama: t?.nama ?? m.tujuan, tujuanKode: t?.coa_code ?? "", tujuanCabangId: t?.branch_id ?? null,
-      nominal, biaya, keterangan, referensi, antarCabang: !!a && !!t && a.branch_id !== t.branch_id, errors, warnings, notes,
+      baris: m.baris, tanggal, asalId: a?.id ?? null, asalNama: a?.nama ?? m.asal, asalKode: a?.coa_code ?? "", asalCabangId: sa.id, asalCabangNama: sa.nama,
+      tujuanId: t?.id ?? null, tujuanNama: t?.nama ?? m.tujuan, tujuanKode: t?.coa_code ?? "", tujuanCabangId: st.id, tujuanCabangNama: st.nama,
+      cabangDipilih: sa.dipilih || st.dipilih,
+      nominal, biaya, keterangan, referensi, antarCabang: !!a && !!t && sa.id !== st.id, errors, warnings, notes,
     };
   });
 
@@ -328,7 +382,9 @@ export function periksaBaris(rows: BarisMentah[], ctx: KonteksPemeriksaan): Bari
 
 /** Isi baris yang ikut menentukan kunci: baris yang sama persis dari berkas yang sama selalu menghasilkan kunci yang sama. */
 export function isiKunci(r: BarisPeriksa) {
-  return JSON.stringify([r.tanggal, r.asalId, r.tujuanId, r.nominal, r.biaya, keteranganGabung(r.keterangan, r.referensi)]);
+  const dasar = [r.tanggal, r.asalId, r.tujuanId, r.nominal, r.biaya, keteranganGabung(r.keterangan, r.referensi)];
+  // Cabang ikut kunci hanya bila dipilih sendiri di berkas; berkas lama (cabang ikut rekening) tetap menghasilkan kunci yang sama.
+  return JSON.stringify(r.cabangDipilih ? [...dasar, r.asalCabangId, r.tujuanCabangId] : dasar);
 }
 
 /** Kunci permintaan RPC: hash berkas + nomor baris + hash isi baris (≤120 karakter, per pemakai di sisi database). */
@@ -351,31 +407,90 @@ const gayaJudul = (sheet: ExcelJS.Worksheet) => {
   sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "17365D" } };
 };
 
-export async function buatTemplateTransferXlsx(rekening: RekeningImpor[]): Promise<Uint8Array> {
+/** Kolom template (1-based): A Tanggal, B Cabang Asal, C Rekening Asal, D Cabang Tujuan, E Rekening Tujuan, F Nominal, G Keterangan, H Referensi, I Biaya. */
+const URUT_REKENING = (a: RekeningImpor, b: RekeningImpor) =>
+  (a.cabang ?? "").localeCompare(b.cabang ?? "", "id") || a.nama.localeCompare(b.nama, "id");
+
+export async function buatTemplateTransferXlsx(rekening: RekeningImpor[], cabang?: CabangImpor[]): Promise<Uint8Array> {
+  const aktif = rekening.filter((x) => x.is_active).sort(URUT_REKENING);
+  const namaCabang = (cabang ? cabang.filter((c) => c.is_active).map((c) => c.name) : [...new Set(aktif.map((r) => r.cabang).filter((n): n is string => !!n))])
+    .sort((a, b) => a.localeCompare(b, "id"));
   const book = new ExcelJS.Workbook();
   book.creator = "VetOS";
+  book.calcProperties.fullCalcOnLoad = true;
   const sheet = book.addWorksheet(SHEET_TRANSFER, { views: [{ state: "frozen", ySplit: 1 }] });
-  sheet.columns = KOLOM_TRANSFER.map((header, i) => ({ header, width: [14, 34, 34, 18, 36, 20, 14][i] }));
+  sheet.columns = KOLOM_TRANSFER.map((header, i) => ({ header, width: [14, 28, 44, 28, 44, 18, 36, 20, 14][i] }));
   gayaJudul(sheet);
   sheet.getColumn(1).numFmt = "dd/mm/yyyy";
-  for (const col of [2, 3, 5, 6]) sheet.getColumn(col).numFmt = "@";
-  for (const col of [4, 7]) sheet.getColumn(col).numFmt = "#,##0.00";
+  for (const col of [3, 5, 7, 8]) sheet.getColumn(col).numFmt = "@";
+  for (const col of [6, 9]) sheet.getColumn(col).numFmt = "#,##0.00";
+
   const daftar = book.addWorksheet(SHEET_REKENING, { views: [{ state: "frozen", ySplit: 1 }] });
-  daftar.columns = [{ header: "Kode", width: 10 }, { header: "Nama rekening (salin persis)", width: 40 }, { header: "Jenis", width: 8 }, { header: "Cabang", width: 30 }];
+  daftar.columns = [
+    { header: "Kode", width: 10 }, { header: "Nama rekening", width: 40 }, { header: "Jenis", width: 8 }, { header: "Cabang", width: 30 },
+    { header: "Pilihan di dropdown (Rekening Asal/Tujuan)", width: 64 },
+  ];
   gayaJudul(daftar);
-  for (const r of rekening.filter((x) => x.is_active)) daftar.addRow([r.coa_code, r.nama, r.jenis ?? "", r.cabang ?? "Pusat / tanpa cabang"]);
+  for (const r of aktif) daftar.addRow([r.coa_code, r.nama, r.jenis ?? "", r.cabang ?? TEKS_PUSAT, labelRekening(r)]);
+  const akhirRek = Math.max(2, aktif.length + 1);
+
+  const cab = book.addWorksheet(SHEET_CABANG, { views: [{ state: "frozen", ySplit: 1 }] });
+  cab.columns = [{ header: "Cabang (pilihan Cabang Asal/Tujuan)", width: 40 }];
+  gayaJudul(cab);
+  for (const n of [TEKS_PUSAT, ...namaCabang]) cab.addRow([n]);
+  const akhirCab = namaCabang.length + 2;
+
+  // Cabang terisi otomatis dari rekening yang dipilih (rumus); boleh ditimpa dengan pilihan dropdown, mis. rekening bank Pusat
+  // yang dicatat ke cabang tertentu. Kosong = ikut cabang rekening.
+  const barisAkhir = BARIS_TEMPLATE + 1;
+  for (let r = 2; r <= barisAkhir; r += 1) {
+    for (const [kolomCab, kolomRek] of [["B", "C"], ["D", "E"]] as const) {
+      const sel = sheet.getCell(`${kolomCab}${r}`);
+      sel.value = {
+        formula: `IF(${kolomRek}${r}="","",IFERROR(INDEX('${SHEET_REKENING}'!$D$2:$D$${akhirRek},MATCH(${kolomRek}${r},'${SHEET_REKENING}'!$E$2:$E$${akhirRek},0)),""))`,
+      } as ExcelJS.CellFormulaValue;
+      sel.font = { color: { argb: "FF6B7280" } };
+    }
+  }
+  // exceljs mendukung aturan per rentang (sqref="B2:B201") tetapi tipenya tidak mengeksposnya; isi XML diperiksa di tes.
+  const dataValidations = (sheet as unknown as { dataValidations: { add: (alamat: string, model: ExcelJS.DataValidation) => void } }).dataValidations;
+  const dvList = (rentang: string, alamat: string, judul: string) => dataValidations.add(alamat, {
+    type: "list", allowBlank: true, formulae: [rentang], showErrorMessage: true, errorStyle: "stop", errorTitle: judul,
+    error: `Pilih dari daftar (klik panah di sel). Nama/kode lain ditolak.`, showInputMessage: true, promptTitle: judul, prompt: "Pilih dari daftar.",
+  });
+  const rentangCab = `'${SHEET_CABANG}'!$A$2:$A$${akhirCab}`;
+  const rentangRek = `'${SHEET_REKENING}'!$E$2:$E$${akhirRek}`;
+  dvList(rentangCab, `B2:B${barisAkhir}`, "Cabang Asal");
+  dvList(rentangRek, `C2:C${barisAkhir}`, "Rekening Asal");
+  dvList(rentangCab, `D2:D${barisAkhir}`, "Cabang Tujuan");
+  dvList(rentangRek, `E2:E${barisAkhir}`, "Rekening Tujuan");
+  dataValidations.add(`A2:A${barisAkhir}`, {
+    type: "date", operator: "greaterThan", allowBlank: true, formulae: [new Date(Date.UTC(2000, 0, 1))], showErrorMessage: true, errorStyle: "stop",
+    errorTitle: "Tanggal", error: "Isi tanggal yang valid, mis. 03/12/2026 atau 2026-12-03.", showInputMessage: true, promptTitle: "Tanggal", prompt: "Contoh: 03/12/2026",
+  });
+  dataValidations.add(`F2:F${barisAkhir}`, {
+    type: "decimal", operator: "greaterThan", allowBlank: true, formulae: [0], showErrorMessage: true, errorStyle: "stop",
+    errorTitle: "Nominal", error: "Isi angka lebih dari 0 (tanpa Rp), maksimal 2 angka di belakang koma.", showInputMessage: true, promptTitle: "Nominal", prompt: "Angka rupiah, lebih dari 0.",
+  });
+  dataValidations.add(`I2:I${barisAkhir}`, {
+    type: "decimal", operator: "greaterThanOrEqual", allowBlank: true, formulae: [0], showErrorMessage: true, errorStyle: "stop",
+    errorTitle: "Biaya Admin", error: "Isi angka 0 atau lebih, atau kosongkan.",
+  });
+
   const guide = book.addWorksheet("Petunjuk");
   guide.columns = [{ width: 22 }, { width: 100 }];
   [
-    ["Satu baris", `Satu transfer antar rekening kas/bank. Maksimal ${MAKS_BARIS_TRANSFER} baris per berkas. Sheet "${SHEET_TRANSFER}" tidak berisi contoh; baris apa pun di bawah judul akan diproses.`],
-    ["Tanggal", "YYYY-MM-DD (2026-12-03) atau DD/MM/YYYY (03/12/2026), atau sel tanggal Excel. Tidak boleh di masa depan dan tidak boleh di periode akuntansi yang sudah ditutup."],
-    ["Rekening Asal/Tujuan", `Kode akun (mis. 120001) atau nama rekening seperti di sheet "${SHEET_REKENING}". Huruf besar/kecil diabaikan. Nama tanpa nomor rekening (mis. "Bank BCA Toko") boleh bila hanya cocok dengan satu rekening. Rekening tidak aktif, tidak dikenal, atau ambigu ditolak.`],
-    ["Nominal", "Rupiah, lebih dari 0, maksimal 2 angka di belakang koma. Boleh 1.234.567,89 atau 1234567.89 atau 1500000. Titik/koma tunggal diikuti tepat 3 angka dibaca pemisah ribuan (1.500 = 1500). Pratinjau menampilkan angka yang terbaca.", ],
+    ["Satu baris", `Satu transfer antar rekening kas/bank. Maksimal ${MAKS_BARIS_TRANSFER} baris per berkas. Sheet "${SHEET_TRANSFER}" sudah menyediakan ${BARIS_TEMPLATE} baris kosong berisi dropdown; baris apa pun yang terisi di bawah judul akan diproses.`],
+    ["Dropdown", `Kolom Cabang Asal, Rekening Asal, Cabang Tujuan, Rekening Tujuan, Tanggal, Nominal dan Biaya Admin sudah diberi pilihan/aturan Excel: klik sel lalu panah untuk memilih, tidak perlu mengetik nama. Pilihannya diambil dari sheet "${SHEET_REKENING}" dan "${SHEET_CABANG}" (daftar saat format diunduh).`],
+    ["Tanggal", "Tanggal Excel biasa (mis. 03/12/2026) atau teks YYYY-MM-DD. Tidak boleh di masa depan dan tidak boleh di periode akuntansi yang sudah ditutup."],
+    ["Cabang Asal / Tujuan", "Cabang masing-masing sisi transfer, di samping kolom rekeningnya. Kolom cabang terisi otomatis dari rekening yang dipilih (rumus, tulisan abu-abu). Rekening milik satu cabang (mis. Kas Toko CMGG) hanya boleh dipasangkan dengan cabang itu. Rekening tanpa cabang (bank, marketplace, kas pusat) boleh dicatat ke cabang mana pun: pilih cabangnya di dropdown (menimpa rumus), atau biarkan = Pusat / tanpa cabang. Cabang asal berbeda dari cabang tujuan = transfer antar cabang."],
+    ["Rekening Asal/Tujuan", `Pilih dari dropdown (bentuk: Nama rekening [kode] - Cabang). Untuk berkas CSV atau ketikan manual: kode akun (mis. 120001) atau nama rekening seperti di sheet "${SHEET_REKENING}". Rekening tidak aktif, tidak dikenal, atau ambigu ditolak.`],
+    ["Nominal", "Rupiah, lebih dari 0, maksimal 2 angka di belakang koma. Di Excel isi sebagai angka. Di CSV boleh 1.234.567,89 atau 1234567.89 atau 1500000; titik/koma tunggal diikuti tepat 3 angka dibaca pemisah ribuan (1.500 = 1500). Pratinjau menampilkan angka yang terbaca."],
     ["Keterangan", "Opsional, maksimal 1.000 karakter bersama nomor referensi."],
     ["Nomor Referensi", "Opsional, mis. nomor bukti bank. Ditambahkan di akhir keterangan sebagai (Ref: ...)."],
     ["Biaya Admin", "Opsional. Dipotong dari rekening asal dan dicatat sebagai beban administrasi bank, sama seperti formulir transfer."],
-    ["Cabang", "Mengikuti cabang masing-masing rekening, sama seperti formulir transfer. Antar cabang tercatat di cabang asal dan cabang tujuan."],
-    ["Pratinjau", "Berkas diperiksa dulu tanpa menyimpan apa pun. Transfer baru diposting setelah semua baris OK dan Anda menekan Posting."],
+    ["Berkas lama", "Berkas tanpa kolom Cabang Asal/Cabang Tujuan tetap bisa diunggah: cabang diambil dari cabang masing-masing rekening, seperti sebelumnya."],
+    ["Pratinjau", "Berkas diperiksa dulu tanpa menyimpan apa pun. Transfer baru diposting setelah semua baris OK dan Anda menekan Posting. Pratinjau menampilkan cabang asal dan cabang tujuan tiap baris."],
     ["Nomor transfer", "Nomor TF dibuat sistem saat posting dan ditampilkan di hasil impor."],
     ["Berkas yang sama", "Mengunggah berkas yang sama lagi tidak memposting ulang baris yang sudah terposting."],
   ].forEach(([a, b]) => guide.addRow([a, b]));
@@ -388,15 +503,18 @@ export function buatTemplateTransferCsv(): string {
   return "\uFEFF" + KOLOM_TRANSFER.join(";") + "\r\n";
 }
 
-export type HasilBarisXlsx = { baris: number; tanggal: string | null; asal: string; tujuan: string; nominal: number | null; biaya: number; keterangan: string | null; status: string; no_transfer: string | null; pesan: string };
+export type HasilBarisXlsx = {
+  baris: number; tanggal: string | null; cabangAsal: string; asal: string; cabangTujuan: string; tujuan: string; nominal: number | null; biaya: number;
+  keterangan: string | null; status: string; no_transfer: string | null; pesan: string;
+};
 export async function buatHasilTransferXlsx(rows: HasilBarisXlsx[]): Promise<Uint8Array> {
   const book = new ExcelJS.Workbook();
   book.creator = "VetOS";
   const sheet = book.addWorksheet("Hasil impor", { views: [{ state: "frozen", ySplit: 1 }] });
-  sheet.columns = ["Baris", "Tanggal", "Rekening Asal", "Rekening Tujuan", "Nominal", "Biaya Admin", "Keterangan", "Status", "Nomor Transfer", "Pesan"]
-    .map((header, i) => ({ header, width: [7, 12, 32, 32, 16, 12, 34, 16, 18, 60][i] }));
+  sheet.columns = ["Baris", "Tanggal", "Cabang Asal", "Rekening Asal", "Cabang Tujuan", "Rekening Tujuan", "Nominal", "Biaya Admin", "Keterangan", "Status", "Nomor Transfer", "Pesan"]
+    .map((header, i) => ({ header, width: [7, 12, 26, 32, 26, 32, 16, 12, 34, 16, 18, 60][i] }));
   gayaJudul(sheet);
-  sheet.getColumn(5).numFmt = "#,##0.00"; sheet.getColumn(6).numFmt = "#,##0.00";
-  for (const r of rows) sheet.addRow([r.baris, r.tanggal ?? "", r.asal, r.tujuan, r.nominal, r.biaya, r.keterangan ?? "", r.status, r.no_transfer ?? "", r.pesan]);
+  sheet.getColumn(7).numFmt = "#,##0.00"; sheet.getColumn(8).numFmt = "#,##0.00";
+  for (const r of rows) sheet.addRow([r.baris, r.tanggal ?? "", r.cabangAsal, r.asal, r.cabangTujuan, r.tujuan, r.nominal, r.biaya, r.keterangan ?? "", r.status, r.no_transfer ?? "", r.pesan]);
   return new Uint8Array(await book.xlsx.writeBuffer());
 }
