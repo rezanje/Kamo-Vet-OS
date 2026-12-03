@@ -315,8 +315,7 @@ begin
                                  coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) as diskon,
                                  coalesce(array(select pi.value::uuid from jsonb_array_elements_text(case when jsonb_typeof(t.val -> 'promo_ids') = 'array' then t.val -> 'promo_ids' else '[]'::jsonb end) pi), '{}'::uuid[]) as pids
                             from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)
-                           where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)
-                             and coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) >= 1) x) y) r);
+                           where coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) >= 1) x) y) r);   -- penyaringan item_hitung hanya di penggolong (satu tempat)
 end $$;
 
 -- Rencana (untuk layar/aplikasi): memilih jumlah gratis k terbesar sehingga penggolong TUNGGAL benar-benar menggolongkan tepat k unit 'gratis' bila k baris termurah ditandai gratis.

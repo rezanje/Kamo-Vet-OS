@@ -217,7 +217,6 @@ M = [
     ('M15 events: tanggal mulai program diabaikan', "(e.sumber = 'impor' or e.tanggal >= (select s.tanggal_mulai", '(true or e.tanggal >= (select s.tanggal_mulai', 1),
     ('M16 events: batas waktu sebelum dokumen dibuang', '(p_sebelum is null or e.waktu <= p_sebelum)', 'true', 1),
     ('M20 core: jatah memakai ambang-1', 'v_f := (v_s + v_m) / st.ambang;', 'v_f := (v_s + v_m) / (st.ambang - 1);', 1),
-    ('M24 core: item dihitung tidak disaring', "where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)", 'where true', 1),
     ('M27 core: CS KAMO PUSAT dihitung', "or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", "then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", 1),
     ('M29 status: CS KAMO PUSAT punya kartu', "if not clinic_private.lg_aktif() or p_customer is null or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  -- m2 (review 2)", "if not clinic_private.lg_aktif() or p_customer is null then return jsonb_build_object('aktif', false); end if;\n  -- m2 (review 2)", 1),
     ('M31 proses: bukti promo master diabaikan pada klaim', "or y.bukti or y.harga <= 0 then 0", "or y.harga <= 0 then 0", 1),
@@ -304,7 +303,6 @@ M += [
     ('M23 normalisasi: promo dikecualikan dari id promo keranjang diabaikan', r"""or coalesce(p_pids && st.promo_kecuali, false)""", r"""or false""", 1),
     ('M23b normalisasi: promo_id petshop dalam daftar kecuali diabaikan', r"""v_kec := (p_pid is not null and p_pid = any (st.promo_kecuali))""", r"""v_kec := (false and p_pid = any (st.promo_kecuali))""", 1),
     ('M24c penggolong: item dihitung tidak disaring', r"""where (l.value ->> 'item')::uuid = any (st.item_hitung)) y) z""", r"""where true) y) z""", 1),
-    ('M24b rencana: item dihitung tidak disaring di keranjang', r"""where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)
                              and coalesce""", r"""where true
                              and coalesce""", 1),
     ('M28 sinkron: CS KAMO PUSAT disinkron', r"""if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;
@@ -335,6 +333,8 @@ M += [
     ('M73 normalisasi: pengecualian master memakai SEMUA promo (bukan daftar)', r"""p_qty, p_harga, p_tgl, st.promo_kecuali) >= v_prom - 0.005);""", r"""p_qty, p_harga, p_tgl) >= v_prom - 0.005);""", 1),
     ('M96 proses: bukti invoice_promo_lines dipercaya lagi (B-1)', r"""ii.diskon_persen, ii.promo_discount, null, null, null, null)""", r"""ii.diskon_persen, ii.promo_discount, null, null, null, (select array_agg(pl.promo_id) from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id))""", 1),
     ('M97 proses: promo dikecualikan dari invoice_promo_lines dipercaya lagi (B-1)', r"""ii.diskon_persen, ii.promo_discount, null, null, null, null)""", r"""ii.diskon_persen, ii.promo_discount, null, null, null, (select array_agg(pl.promo_id) from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id and pl.promo_id = any (st.promo_kecuali)))""", 1),
+    ('N25 GABUNGAN: tanpa kunci pemilik (advisory) DAN tanpa pra-kunci baris pelanggan (dua pelindung berlapis dilepas bersama)', [("  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  for d in", "  for d in", 1), ("  perform 1 from public.customers c where c.id = p_customer for update;\n", "", 1)], None, 0),
+    ('N26 GABUNGAN: FK ke customers dipasang lagi DAN tanpa pra-kunci baris pelanggan', [("  customer_id uuid not null,\n  sumber text", "  customer_id uuid not null references public.customers(id),\n  sumber text", 1), ("  perform 1 from public.customers c where c.id = p_customer for update;\n", "", 1)], None, 0),
     # ---------- penjaga baru putaran 4 ----------
     ('N01 komit: tidak menyinkron (buku besar tidak dicatat di dalam transaksi)', r"""  perform clinic_private.lg_sinkron(v_cust);
   if exists (select 1 from public.loyalti_grooming_event e where e.dokumen_id = new.id""", r"""  if exists (select 1 from public.loyalti_grooming_event e where e.dokumen_id = new.id""", 1),
@@ -375,9 +375,13 @@ M += [
 # putaran 3: satu mutan setara. M25 (syarat 'net > 0.005' di lg_rencana_core dibuang): lg_rencana_core keluar dengan aktif=false bila lg_aktif() salah, dan lg_aktif() mensyaratkan nilai_min_stempel > 0;
 # filter berikutnya mensyaratkan nilai per-unit >= nilai_min_stempel (> 0), sehingga baris net 0 sudah tertutup (S20c membuktikan jaring pengaman; S50b menguji baris net 0). Tidak ada keadaan yang dapat dicapai yang membedakannya.
 # Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
-EQUIVALENT = {'M25': 'redundan terhadap minimum > 0 yang wajib (lihat S20c/S50b)'}
+EQUIVALENT = {'M25': 'redundan terhadap minimum > 0 yang wajib (lihat S20c/S50b)',
+              'M16': 'p_sebelum: satu-satunya pemanggil non-null adalah lg_proses_dok yang meneruskan v_w = greatest(waktu dokumen, waktu event terakhir pemilik) >= semua event pemilik (invarian waktu monoton, dijaga N12 + R4-F); pemanggil lain meneruskan null',
+              'M100': 'berlapis: FK customers dahulu menyebabkan deadlock karena urutan kunci berbeda; kini pra-kunci baris pelanggan (lg_cap) menyeragamkan urutan. Dibuktikan oleh mutan GABUNGAN N26 (FK + tanpa pra-kunci) yang DIBUNUH balapan',
+              'M106': 'berlapis: kunci advisory pemilik dan pra-kunci baris pelanggan (lg_cap/finalize_pos_sale) saling menutupi untuk jalur posting. Dibuktikan oleh mutan GABUNGAN N25 (kedua dilepas) yang DIBUNUH balapan',
+              'N14': 'berlapis: pra-kunci baris pelanggan dan kunci advisory pemilik saling menutupi. Dibuktikan oleh N25/N26 (digabung dengan pelindung lain) yang DIBUNUH balapan'}
 INSTALL_ONLY = set()  # mutan yang mati saat PASANG tidak lewat jalur crash (how sudah 'gagal terpasang')
-RACE_MUTANTS = {'M100', 'M106', 'N14'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
+RACE_MUTANTS = {'M100', 'M106', 'N14', 'N25', 'N26'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
 def run_mutations(c, a):
@@ -392,9 +396,16 @@ def run_mutations(c, a):
     killed, survived, detail, crash = 0, [], [], []
     for name, old, new, count in M:
         if only and name.split()[0] not in only: continue
-        if base.count(old) != count:
-            check('%s: jangkar muncul %d kali (seharusnya %d)' % (name, base.count(old), count), False); survived.append(name); continue
-        text = base.replace(old, new)
+        if isinstance(old, list):   # mutan GABUNGAN: beberapa penggantian sekaligus (dua pelindung berlapis harus dilepas bersama agar ada yang terlihat)
+            bad = [o for o, n_, k in old if base.count(o) != k]
+            if bad:
+                check('%s: jangkar gabungan tidak cocok (%d)' % (name, len(bad)), False); survived.append(name); continue
+            text = base
+            for o, n_, k in old: text = text.replace(o, n_)
+        else:
+            if base.count(old) != count:
+                check('%s: jangkar muncul %d kali (seharusnya %d)' % (name, base.count(old), count), False); survived.append(name); continue
+            text = base.replace(old, new)
         if name.split()[0] in RACE_MUTANTS:
             bad = [(n, d) for n, ok, d in race_core(c, text) if not ok]
             if bad: killed += 1; detail.append((name, 'balapan: ' + bad[0][0][:60])); print('KILLED', name, '| balapan:', bad[0][0][:80], flush=True)
@@ -413,8 +424,11 @@ def run_mutations(c, a):
                 ok, passes, fails, why = c.suite(nm('mv'), failfast(E2E.read_text()))
                 if not ok: how = 'e2e: %s' % why[:110].replace('\n', ' ')
             if how and 'FAILFAST' not in how:
-                crash.append(name); how = 'CRASH (bukan bukti, galat harness): ' + how
-                print('CRASH', name, '|', how, flush=True)
+                if re.search(r'violates (check|unique|not-null|foreign key) constraint|ERR:2[0-9]{4}:|LG_[A-Z_]+', how):
+                    how = 'DIBUNUH OLEH GALAT PRODUK (batasan DB / penjaga terlihat pemanggil, bukan galat harness): ' + how   # mutan membuat produk melempar galat di jalur uji
+                else:
+                    crash.append(name); how = 'CRASH (bukan bukti, galat harness): ' + how
+                    print('CRASH', name, '|', how, flush=True)
         if how:
             killed += 1; detail.append((name, how)); print('KILLED', name, '|', how, flush=True)
         else:
