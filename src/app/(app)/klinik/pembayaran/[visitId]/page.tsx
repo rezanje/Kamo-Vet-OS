@@ -29,7 +29,7 @@ import { PaymentPageHeading } from "./PaymentPresentation";
 import { PembayaranForm } from "./PembayaranForm";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
 import { bacaStatusLoyalti } from "@/lib/grooming-loyalti-server";
-import { chipLoyalti, LOYALTI_NONAKTIF } from "@/lib/grooming-loyalti";
+import { chipLoyalti } from "@/lib/grooming-loyalti";
 import { InpatientPaymentPage } from "./InpatientPaymentPage";
 import { LunasiRombonganForm } from "./LunasiRombonganForm";
 import { PelunasanTagihanForm } from "./PelunasanTagihanForm";
@@ -412,9 +412,7 @@ export default async function PembayaranPage({
   const savedDisplay = invoice ? customerPackageLines(invItems, { subtotal: invoice.subtotal }) : [];
   // Grooming Loyalti: status kartu pemilik (hanya sebelum ada tagihan). Mati / gagal baca = tidak ada chip, halaman persis seperti sebelumnya.
   const statusLoyalti = bolehTagih && !invoice && visit.customer_id ? await bacaStatusLoyalti(supabase, visit.customer_id) : null;
-  const chipLoyaltiKlinik = statusLoyalti?.aktif
-    ? chipLoyalti({ ...LOYALTI_NONAKTIF, aktif: true, ambang: statusLoyalti.ambang, stempel: statusLoyalti.stempel, ke: statusLoyalti.ke, berhak: statusLoyalti.berhak, kartuMulai: statusLoyalti.kartuMulai, kartuBerakhir: statusLoyalti.kartuBerakhir })
-    : null;
+  const chipLoyaltiKlinik = statusLoyalti?.aktif ? chipLoyalti(statusLoyalti) : null;
   const savedPackages = [...new Map((invItems ?? []).filter(l => l.package_item_id).map(l => {
     const relation = Array.isArray(l.package) ? l.package[0] : l.package;
     return [l.package_item_id!, { id: l.package_item_id!, name: relation!.name!, componentIds: [] as string[] }] as const;

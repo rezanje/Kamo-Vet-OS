@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PESAN_PELANGGAN_DISEMBUNYIKAN, pelangganDisembunyikan } from "@/lib/pelanggan-server";
 import { hariIniWIB } from "@/lib/tanggal";
-import { gratisPerBaris, totalGratis } from "@/lib/grooming-loyalti";
-import { bacaRencanaLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
+import { bacaPotonganKodeLoyalti, catatLoyalti } from "@/lib/grooming-loyalti-server";
+import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { cekPeriode } from "@/lib/jurnal-guard";
 import { stockOut } from "@/lib/inventory";
@@ -236,15 +236,6 @@ export async function checkoutSale(formData: FormData) {
   // Rinciannya ikut disimpan ke baris struk (migrasi 0127) supaya laporan promo
   // bisa menyebut program mana yang menghabiskan uang, bukan cuma totalnya.
   const promoPerLine = new Map(rincianPromo.map((h) => [h.lineIndex, h]));
-  // GROOMING LOYALTI (Andri 3 Des 2026): jatah gratis dari DATABASE; dibukukan sebagai potongan promo BARIS (tanpa promo_id), bukan diskon ketikan.
-  // Tanpa tanggal mundur; baris yang sudah kena promo lain tidak dipilih. Gagal baca / flag mati = tidak ada gratis.
-  const loyaltiPerLine = rows.map(() => 0);
-  if (customerId && !mundur) {
-    const barisLoyalti = rows.map((r, i) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), diskon_persen: 0, promo: promoPerLine.get(i)?.potongan ?? 0, promo_ids: promoPerLine.has(i) ? [promoPerLine.get(i)!.promoId] : [] }));
-    const rencanaLoyalti = await bacaRencanaLoyalti(supabase, { customerId, branchId, rows: barisLoyalti });
-    gratisPerBaris(rencanaLoyalti, barisLoyalti).forEach((nilai, i) => { if (nilai > 0 && !promoPerLine.has(i)) loyaltiPerLine[i] = nilai; });
-  }
-  const loyaltiTotal = totalGratis(loyaltiPerLine);
   // Boundary follows potential DB coverage, not the winning quote. A reviewed
   // pool may activate, or a stronger legacy winner may change, after this read.
   const reviewedPoolCodes = new Set([
@@ -297,15 +288,20 @@ export async function checkoutSale(formData: FormData) {
       .from("vouchers")
       .select("code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id")
       .eq("code", voucherCode).maybeSingle() : { data: null };
-    const dasarVoucher = posNetTotal(subtotal, potonganPromo + loyaltiTotal);
+    const dasarVoucher = posNetTotal(subtotal, potonganPromo);
     const tolak = pesanVoucherDitolak((v ?? null) as VoucherRow | null, hariIniWIB(), {
       dasar: dasarVoucher, adaPromoOtomatis: composed ? composed.hitCount > 0 : rincianPromo.length > 0, customerId, categoryId,
     });
     if (tolak) redirect(`/pos/transaksi?error=${encodeURIComponent(tolak)}`);
     voucherVal = potonganVoucher(dasarVoucher, v as VoucherRow);
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
+    if (voucherVal > 0) {
+      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r, i) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: promoPerLine.get(i)?.potongan ?? 0, promo_id: promoPerLine.get(i)?.promoId ?? null })) });
+      voucherVal = batasiVoucherLoyalti(voucherVal, kl);
+    }
   }
 
-  const total = posNetTotal(subtotal, potonganPromo + loyaltiTotal, diskonKategori, discount, voucherVal);
+  const total = posNetTotal(subtotal, potonganPromo, diskonKategori, discount, voucherVal);
   const invoiceSubtotal = roundPosMoney(subtotal);
   const invoiceDiscount = posNetTotal(invoiceSubtotal, total);
   const invoiceCategoryDiscount = Math.min(roundPosMoney(diskonKategori), invoiceDiscount);
@@ -339,7 +335,7 @@ export async function checkoutSale(formData: FormData) {
     let warnings: HppWarning[] = [];
     let waiverStacked = false;
     try {
-      const lines = rows.map((row, index) => ({ ...row, promo_discount: row.item_id ? ((promoPerLine.get(index)?.potongan ?? 0) + (loyaltiPerLine[index] ?? 0)) : 0 }));
+      const lines = rows.map((row, index) => ({ ...row, promo_discount: row.item_id ? (promoPerLine.get(index)?.potongan ?? 0) : 0 }));
       const costs = await quoteSaleLineCosts(supabase, wh.id, rows.map(row => ({
         item_id: row.item_id, item_type: row.item_type, qty: Number(row.qty), faktor: row.faktor,
       })));
@@ -431,7 +427,7 @@ export async function checkoutSale(formData: FormData) {
         target_species: l.target_species, satuan: l.satuan, faktor: l.faktor,
         service_performers: l.service_performers,
         promo_id: l.item_id ? (promoPerLine.get(index)?.promoId ?? null) : null,
-        promo_discount: l.item_id ? ((promoPerLine.get(index)?.potongan ?? 0) + (loyaltiPerLine[index] ?? 0)) : 0,
+        promo_discount: l.item_id ? (promoPerLine.get(index)?.potongan ?? 0) : 0,
         ...(l.sh_claim ? {
           promo_claim_id: l.sh_claim.promo_id, promo_sets: l.sh_claim.sets, promo_syarat_units: l.sh_claim.syarat_units,
           promo_hasil_units: l.sh_claim.hasil_units, promo_floor_waiver: l.sh_claim.waiver,

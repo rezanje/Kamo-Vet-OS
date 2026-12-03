@@ -15,6 +15,9 @@ import { hitungPromoKeranjangRinci, loadPromoAktif } from "./promo-hitung";
 import { diskonGolonganKeranjang, loadAturanDiskon, loadInfoBarang } from "./harga-golongan";
 import { pesanVoucherDitolak, potonganVoucher, normalizeKode, voucherBerlaku, type VoucherRow } from "./voucher";
 import { hariIniWIB } from "./tanggal";
+import { alokasiPromoPerBaris } from "./promo-baris-klinik";
+import { batasiVoucherLoyalti } from "./grooming-loyalti";
+import { bacaPotonganKodeLoyalti } from "./grooming-loyalti-server";
 import { loadActiveVouchers } from "./voucher-loader";
 import { bacaKode, bacaKodeKampanye, cekVoucherLewatKampanye, loadKodeKampanyeAktif, pesanKampanyeDitolak, promoDenganKode, type KodeKampanye } from "./kode-kampanye";
 
@@ -284,6 +287,13 @@ export async function hitungPotonganKlinik(
       adaPromoOtomatis: potonganPromo.length > 0,
     });
     if (!tolakVoucher) voucher = potonganVoucher(afterPromo, v as VoucherRow);
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
+    if (!tolakVoucher && voucher > 0 && opts.customerId && opts.branchId) {
+      const rincian = rincianPromoPerBarang(potonganPromo);
+      const promoBaris = alokasiPromoPerBaris(rows, rincian, promo, paketGratis);
+      const kl = await bacaPotonganKodeLoyalti(supabase, { kode, customerId: opts.customerId, branchId: opts.branchId, rows: rows.map((l, i) => ({ item_id: l.item_id ?? null, qty: Number(l.qty), harga: Number(l.harga), promo: promoBaris[i] ?? 0 })) });
+      voucher = batasiVoucherLoyalti(voucher, kl);
+    }
   }
 
   // Total potongan tidak boleh melebihi tagihan — kalau lewat, DPP jadi minus dan

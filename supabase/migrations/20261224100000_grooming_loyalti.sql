@@ -794,6 +794,28 @@ begin
     'berlaku_dari', lv.berlaku_dari, 'berlaku_sampai', lv.berlaku_sampai, 'item_gratis', to_jsonb(st.item_gratis), 'aktif', clinic_private.lg_aktif());
 end $$;
 
+-- 4d2. JUMLAH potongan kode loyalti untuk keranjang ini (aplikasi memakainya agar diskon nota PAS dengan yang diwajibkan trigger komit; satu penggolong: lg_norm_baris + lg_klasifikasi).
+-- p_lines: [{item_id, qty, harga, diskon_persen, promo_discount, item_discount_value, item_discount_type, promo_id}]. Hanya info, tidak menulis, tidak mengunci; penegakan tetap di trigger komit.
+create function public.loyalti_grooming_potongan(p_kode text, p_customer uuid, p_branch uuid, p_lines jsonb) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare lv public.loyalti_grooming_voucher; st public.loyalti_grooming_setting; v_kode text := upper(btrim(coalesce(p_kode, ''))); v_lines jsonb; v_dv numeric;
+begin
+  perform admin_online_private.deny_admin_online();
+  if auth.uid() is null or clinic_private.lg_peran() is null then raise exception 'LG_AKSES: perlu login akun aktif' using errcode = '42501'; end if;
+  if p_branch is null or not public.user_can_access_branch(p_branch) then raise exception 'LG_AKSES: tidak boleh membuka cabang ini' using errcode = '42501'; end if;
+  if jsonb_typeof(coalesce(p_lines, 'null'::jsonb)) <> 'array' or jsonb_array_length(p_lines) > 200 then raise exception 'LG_BARIS: baris keranjang tidak valid' using errcode = 'P0001'; end if;
+  select x.* into lv from public.loyalti_grooming_voucher x
+   where x.kode = v_kode or x.voucher_id in (select v.id from public.vouchers v where upper(btrim(v.code)) = v_kode) limit 1;
+  if lv.id is null then return jsonb_build_object('loyalti', false); end if;
+  select * into st from public.loyalti_grooming_setting where id = 1;
+  select coalesce(jsonb_agg(clinic_private.lg_norm_baris(p_branch, clinic_private.lg_hari_ini(), (l.value ->> 'item_id')::uuid, (l.value ->> 'qty')::numeric, (l.value ->> 'harga')::numeric,
+           (l.value ->> 'diskon_persen')::numeric, (l.value ->> 'promo_discount')::numeric, (l.value ->> 'item_discount_value')::numeric, l.value ->> 'item_discount_type', (l.value ->> 'promo_id')::uuid)
+           || jsonb_build_object('baris', l.ord) order by l.ord), '[]'::jsonb) into v_lines
+    from jsonb_array_elements(p_lines) with ordinality as l(value, ord) where (l.value ->> 'item_id')::uuid = any (st.item_hitung);
+  select (x ->> 'nilai_gratis')::numeric into v_dv from clinic_private.lg_klasifikasi(v_lines, clinic_private.lg_hari_ini(), true, lv.nilai) k, lateral to_jsonb(k) x where x ->> 'jenis' = 'tebus';
+  return jsonb_build_object('loyalti', true, 'kode', lv.kode, 'customer_id', lv.customer_id, 'potongan', coalesce(v_dv, 0), 'baris', (select x ->> 'baris' from clinic_private.lg_klasifikasi(v_lines, clinic_private.lg_hari_ini(), true, lv.nilai) k, lateral to_jsonb(k) x where x ->> 'jenis' = 'tebus' limit 1));
+end $$;
+
 -- 4e. Batalkan voucher loyalti (Owner / Admin). Voucher yang SUDAH ditebus tidak dapat dibatalkan (batalkan dokumennya lewat void).
 create function public.loyalti_grooming_batalkan(p_kode text, p_alasan text, p_request_key text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
@@ -1018,9 +1040,9 @@ begin
   return jsonb_build_object('aktif', true, 'pemilik_diproses', v_n, 'pemilik_tersisa', v_sisa);
 end $$;
 
-revoke all on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_batalkan(text, text, text),
+revoke all on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_potongan(text, uuid, uuid, jsonb), public.loyalti_grooming_batalkan(text, text, text),
   public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer) from public, anon, service_role;
-grant execute on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_batalkan(text, text, text), public.loyalti_grooming_info(),
+grant execute on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_potongan(text, uuid, uuid, jsonb), public.loyalti_grooming_batalkan(text, text, text), public.loyalti_grooming_info(),
   public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_sinkron_massal(integer) to authenticated;
 
 -- ───────────────────────── 5. Trigger baru pada tabel lama (tidak ada fungsi lama yang diubah) ─────────────────────────
@@ -1063,7 +1085,7 @@ begin
     if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: fungsi internal % dapat dipanggil klien', f; end if;
   end loop;
-  foreach f in array array['public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_kode(text)', 'public.loyalti_grooming_batalkan(text,text,text)', 'public.loyalti_grooming_baca_setting()',
+  foreach f in array array['public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_kode(text)', 'public.loyalti_grooming_potongan(text,uuid,uuid,jsonb)', 'public.loyalti_grooming_batalkan(text,text,text)', 'public.loyalti_grooming_baca_setting()',
       'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()', 'public.loyalti_grooming_sinkron_massal(integer)'] loop
     if has_function_privilege('anon', f::regprocedure, 'execute') or not has_function_privilege('authenticated', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: hak fungsi publik % salah', f; end if;

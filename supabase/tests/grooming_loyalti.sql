@@ -874,6 +874,24 @@ begin
   perform pg_temp.ok('K16 sinkron massal: STAFF ditolak, FINANCE boleh', pg_temp.err(st, $f$select public.loyalti_grooming_sinkron_massal(10)$f$, 'LG_AKSES') and pg_temp.q(fin, $f$select public.loyalti_grooming_sinkron_massal(10)::text$f$) not like 'ERR:%');
 end $t10$;
 
+
+-- ═════════════ 10b. RPC jumlah potongan (satu penggolong; dipakai aplikasi agar diskon nota pas) ═════════════
+do $t10b$
+#variable_conflict use_column
+declare ow uuid := 'a0000000-0000-0000-0000-000000000001'; st uuid := 'a0000000-0000-0000-0000-000000000005'; c1 uuid := pg_temp.c(120); i uuid; n integer; lv public.loyalti_grooming_voucher; r text; br uuid;
+begin
+  for n in 1..5 loop i := pg_temp.kd(c1, 30 - n); end loop; perform pg_temp.sync(c1);
+  lv := pg_temp.lv(c1); br := 'b0000000-0000-0000-0000-000000000004';
+  r := pg_temp.q(st, format($f$select public.loyalti_grooming_potongan(%L, %L, %L, %L::jsonb)::text$f$, lv.kode, c1, br,
+     jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'harga', 60000), jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000002', 'qty', 1, 'harga', 40000))::text));
+  perform pg_temp.ok('J30 jumlah potongan: baris layak termurah (40000), bukan nilai voucher 200000 dan bukan seluruh nota', r like '%"potongan": 40000%' and r like '%"loyalti": true%', r);
+  r := pg_temp.q(st, format($f$select public.loyalti_grooming_potongan(%L, %L, %L, %L::jsonb)::text$f$, 'HEMATUJI', c1, br, '[]'));
+  perform pg_temp.ok('J31 kode biasa: loyalti=false (aplikasi tidak membatasi)', r like '%"loyalti": false%', r);
+  r := pg_temp.q(st, format($f$select public.loyalti_grooming_potongan(%L, %L, %L, %L::jsonb)::text$f$, lv.kode, c1, br, '[{"item_id":"e0000000-0000-0000-0000-000000000009","qty":1,"harga":99000}]'));
+  perform pg_temp.ok('J32 keranjang tanpa baris layak: potongan 0', r like '%"potongan": 0%', r);
+  perform pg_temp.ok('J33 tanpa login ditolak, cabang asing ditolak', pg_temp.q(null, format($f$select public.loyalti_grooming_potongan(%L, %L, %L, '[]')::text$f$, lv.kode, c1, br)) like 'ERR:%' and pg_temp.q(st, format($f$select public.loyalti_grooming_potongan(%L, %L, null, '[]')::text$f$, lv.kode, c1)) like 'ERR:%');
+end $t10b$;
+
 -- ═════════════ 11. Akhir: ringkasan ═════════════
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
 rollback;

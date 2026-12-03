@@ -1,62 +1,62 @@
 import { describe, expect, it, vi } from "vitest";
-import { bacaRencanaLoyalti, bacaStatusLoyalti, catatLoyalti } from "../grooming-loyalti-server";
-import { LOYALTI_NONAKTIF } from "../grooming-loyalti";
+import { bacaPotonganKodeLoyalti, bacaStatusLoyalti, catatLoyalti } from "../grooming-loyalti-server";
 
 const klien = (rpc: (n: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>) => ({ rpc: vi.fn(rpc) });
 const rows = [{ item_id: "i1", qty: 1, harga: 60000 }];
+const sah = { loyalti: true, kode: "LYL-AAAA-BBBB", customer_id: "c", potongan: 60000, baris: 1 };
 
-describe("bacaRencanaLoyalti: semua kegagalan = tidak ada gratis", () => {
-  it("tanpa pemilik atau cabang tidak memanggil database", async () => {
+describe("bacaPotonganKodeLoyalti: semua kegagalan = bukan kode loyalti (database tetap menolak diskon yang tidak pas)", () => {
+  it("tanpa kode, pemilik, atau cabang tidak memanggil database", async () => {
     const c = klien(async () => ({ data: null, error: null }));
-    expect(await bacaRencanaLoyalti(c, { customerId: null, branchId: "b", rows })).toEqual(LOYALTI_NONAKTIF);
-    expect(await bacaRencanaLoyalti(c, { customerId: "c", branchId: undefined, rows })).toEqual(LOYALTI_NONAKTIF);
+    expect(await bacaPotonganKodeLoyalti(c, { kode: null, customerId: "c", branchId: "b", rows })).toBeNull();
+    expect(await bacaPotonganKodeLoyalti(c, { kode: "X", customerId: null, branchId: "b", rows })).toBeNull();
+    expect(await bacaPotonganKodeLoyalti(c, { kode: "X", customerId: "c", branchId: undefined, rows })).toBeNull();
     expect(c.rpc).not.toHaveBeenCalled();
   });
-  it("galat RPC, fungsi belum ada (PGRST202), dan pengecualian jaringan", async () => {
+  it("galat RPC, PGRST202 (belum terpasang), dan pengecualian jaringan", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await bacaRencanaLoyalti(klien(async () => ({ data: null, error: { code: "PGRST202", message: "x" } })), { customerId: "c", branchId: "b", rows })).toEqual(LOYALTI_NONAKTIF);
+    expect(await bacaPotonganKodeLoyalti(klien(async () => ({ data: null, error: { code: "PGRST202", message: "x" } })), { kode: "X", customerId: "c", branchId: "b", rows })).toBeNull();
     expect(spy).not.toHaveBeenCalled();
-    expect(await bacaRencanaLoyalti(klien(async () => ({ data: null, error: { code: "42501", message: "LG_AKSES" } })), { customerId: "c", branchId: "b", rows })).toEqual(LOYALTI_NONAKTIF);
-    expect(await bacaRencanaLoyalti(klien(async () => { throw new Error("jaringan"); }), { customerId: "c", branchId: "b", rows })).toEqual(LOYALTI_NONAKTIF);
+    expect(await bacaPotonganKodeLoyalti(klien(async () => ({ data: sah, error: { code: "42501", message: "LG_AKSES" } })), { kode: "X", customerId: "c", branchId: "b", rows })).toBeNull();
+    expect(await bacaPotonganKodeLoyalti(klien(async () => { throw new Error("jaringan"); }), { kode: "X", customerId: "c", branchId: "b", rows })).toBeNull();
     expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
   });
-  it("galat RPC yang disertai data pun tidak pernah menghasilkan rencana aktif", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const r = await bacaRencanaLoyalti(klien(async () => ({ data: { aktif: true, gratis: [{ ref: "0", nilai: 60000 }] }, error: { code: "XX", message: "putus" } })), { customerId: "c", branchId: "b", rows });
-    expect(r.aktif).toBe(false); expect(r.gratis).toEqual([]);
-    spy.mockRestore();
+  it("mengirim baris bersih, memetakan indeks baris kembali ke daftar asal (baris tanpa item disaring)", async () => {
+    const c = klien(async () => ({ data: { ...sah, baris: 2 }, error: null }));
+    const r = await bacaPotonganKodeLoyalti(c, { kode: "LYL-AAAA-BBBB", customerId: "c", branchId: "b",
+      rows: [{ item_id: null, qty: 1, harga: 5000 }, { item_id: "a", qty: 1, harga: 70000, promo: 5000 }, { item_id: "b", qty: 0, harga: 1 }, { item_id: "g", qty: 1, harga: 60000 }] });
+    expect(r).toEqual({ kode: "LYL-AAAA-BBBB", customerId: "c", potongan: 60000, baris: 3 });
+    const args = c.rpc.mock.calls[0][1] as { p_lines: { item_id: string; promo_discount: number }[] };
+    expect(args.p_lines.map((l) => l.item_id)).toEqual(["a", "g"]); expect(args.p_lines[0].promo_discount).toBe(5000);
   });
-  it("mengirim baris yang sudah dibersihkan dan membaca jawaban sah", async () => {
-    const c = klien(async () => ({ data: { aktif: true, ambang: 6, stempel: 5, ke: 6, berhak: true, gratis: [{ ref: "0", nilai: 60000 }] }, error: null }));
-    const r = await bacaRencanaLoyalti(c, { customerId: "c", branchId: "b", rows: [...rows, { item_id: null, qty: 1, harga: 5 }] });
-    expect(r.gratis).toHaveLength(1);
-    const arg = c.rpc.mock.calls[0][1] as { p_lines: unknown[]; p_customer: string };
-    expect(arg.p_lines).toHaveLength(1); expect(arg.p_customer).toBe("c");
+  it("bukan kode loyalti (loyalti=false) = null", async () => {
+    expect(await bacaPotonganKodeLoyalti(klien(async () => ({ data: { loyalti: false }, error: null })), { kode: "HEMAT10", customerId: "c", branchId: "b", rows })).toBeNull();
   });
 });
 
 describe("catatLoyalti", () => {
-  it("tanpa dokumen: tidak memanggil", async () => { const c = klien(async () => ({ data: null, error: null })); await catatLoyalti(c, "klinik", null); expect(c.rpc).not.toHaveBeenCalled(); });
-  it("berhasil sekali: satu panggilan", async () => { const c = klien(async () => ({ data: {}, error: null })); await catatLoyalti(c, "petshop", "d1"); expect(c.rpc).toHaveBeenCalledTimes(1); expect(c.rpc.mock.calls[0][1]).toEqual({ p_sumber: "petshop", p_dokumen: "d1" }); });
-  it("gagal: dicoba dua kali lalu diam (tidak melempar, transaksi tidak digagalkan)", async () => {
+  it("tanpa dokumen tidak memanggil; sukses sekali; gagal dicoba dua kali dan tidak melempar", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const c = klien(async () => ({ data: null, error: { code: "XX", message: "putus" } }));
-    await expect(catatLoyalti(c, "klinik", "d1")).resolves.toBeUndefined();
-    expect(c.rpc).toHaveBeenCalledTimes(2); spy.mockRestore();
+    const c = klien(async () => ({ data: null, error: null }));
+    await catatLoyalti(c, "klinik", null); expect(c.rpc).not.toHaveBeenCalled();
+    await catatLoyalti(c, "petshop", "d1"); expect(c.rpc).toHaveBeenCalledTimes(1);
+    const g = klien(async () => ({ data: null, error: { code: "XX", message: "putus" } }));
+    await expect(catatLoyalti(g, "klinik", "d1")).resolves.toBeUndefined(); expect(g.rpc).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
-  it("PGRST202 (database belum diperbarui): satu panggilan, diam", async () => { const c = klien(async () => ({ data: null, error: { code: "PGRST202" } })); await catatLoyalti(c, "klinik", "d1"); expect(c.rpc).toHaveBeenCalledTimes(1); });
 });
 
 describe("bacaStatusLoyalti", () => {
-  it("tidak aktif / galat / bentuk aneh = status nonaktif", async () => {
-    for (const data of [null, "x", { aktif: false }, { aktif: "ya" }]) expect((await bacaStatusLoyalti(klien(async () => ({ data, error: null })), "c")).aktif).toBe(false);
-    expect((await bacaStatusLoyalti(klien(async () => ({ data: null, error: { message: "x" } })), "c")).aktif).toBe(false);
+  it("gagal / mati / bentuk asing = nonaktif", async () => {
+    expect((await bacaStatusLoyalti(klien(async () => ({ data: { aktif: false }, error: null })), "c")).aktif).toBe(false);
+    expect((await bacaStatusLoyalti(klien(async () => ({ data: { aktif: true }, error: { message: "x" } })), "c")).aktif).toBe(false);
     expect((await bacaStatusLoyalti(klien(async () => { throw new Error("x"); }), "c")).aktif).toBe(false);
-    expect((await bacaStatusLoyalti(klien(async () => ({ data: { aktif: true }, error: null })), null)).aktif).toBe(false);
+    expect((await bacaStatusLoyalti(klien(async () => ({ data: null, error: null })), null)).aktif).toBe(false);
   });
-  it("membaca kartu dan riwayat", async () => {
-    const r = await bacaStatusLoyalti(klien(async () => ({ data: { aktif: true, ambang: 6, stempel: 3, ke: 4, berhak: false, kartu_mulai: "2026-11-01", kartu_berakhir: "2027-04-30", gratis_diterima: 1, riwayat: [{ tanggal: "2026-11-01", jenis: "stempel", sumber: "klinik", cabang: "K1", item: "Grooming", nilai_gratis: 0 }] }, error: null })), "c");
-    expect(r).toMatchObject({ aktif: true, ambang: 6, stempel: 3, ke: 4, gratisDiterima: 1 }); expect(r.riwayat).toHaveLength(1);
+  it("membaca kode aktif dan menghitung mundur", async () => {
+    const s = await bacaStatusLoyalti(klien(async () => ({ data: { aktif: true, ambang: 6, stempel: 5, bebas: 5, menuju_voucher: 0, berhak: true, kartu_mulai: "2026-11-01", kartu_berakhir: "2027-04-30", tebus_total: 1,
+      voucher: [{ kode: "LYL-AAAA-BBBB", berlaku_sampai: "2027-04-30" }, { kode: "" }], riwayat: [] }, error: null })), "c");
+    expect(s.aktif).toBe(true); expect(s.voucher).toEqual([{ kode: "LYL-AAAA-BBBB", berlakuSampai: "2027-04-30" }]); expect(s.berhak).toBe(true); expect(s.gratisDiterima).toBe(1);
   });
 });

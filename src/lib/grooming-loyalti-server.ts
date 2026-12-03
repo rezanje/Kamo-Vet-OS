@@ -1,38 +1,50 @@
-// Pembungkus RPC Grooming Loyalti untuk server action kasir/klinik. SEMUA kegagalan berarti "tidak ada gratis" (perilaku lama persis):
-// flag rilis mati, fungsi belum terpasang (aplikasi lebih dulu dari database), cabang tidak boleh dibuka, atau galat jaringan.
-// Database tetap menolak diskon yang bukan jatah sistem (batas diskon di discount_explained_cap), jadi kegagalan di sini tidak pernah membuka diskon.
+// Pembungkus RPC Grooming Loyalti (V1: kode voucher) untuk server action kasir/klinik. Kegagalan membaca = "bukan kode loyalti"
+// (perilaku lama persis). Database tetap yang memutuskan: trigger komit menolak kode yang tidak sah atau potongan yang tidak pas.
 
-import { LOYALTI_NONAKTIF, barisUntukRencana, parseRencana, type BarisLoyalti, type RencanaLoyalti } from "./grooming-loyalti";
+import { parseKodeLoyalti, type KodeLoyalti, type StatusKartu } from "./grooming-loyalti";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
 
 export type SumberLoyalti = "klinik" | "petshop";
 
-/** Rencana gratis untuk keranjang ini (menyinkron buku besar pemilik di database). Tanpa pemilik / cabang = tidak ada gratis. */
-export async function bacaRencanaLoyalti(
+export type BarisKodeLoyalti = {
+  item_id: string | null; qty: number; harga: number;
+  /** klinik: diskon persen baris */ diskon_persen?: number | null;
+  /** potongan promo pada baris (rupiah) */ promo?: number | null;
+  /** petshop: diskon bawaan barang */ item_discount_value?: number | null; item_discount_type?: string | null;
+  promo_id?: string | null;
+};
+
+/** Apakah kode yang diketik adalah kode voucher loyalti, dan berapa potongan yang diwajibkan database untuk keranjang ini (satu baris grooming termurah; `baris` = indeks 0-based pada input.rows). */
+export async function bacaPotonganKodeLoyalti(
   supabase: AnyClient,
-  input: { customerId: string | null | undefined; branchId: string | null | undefined; rows: readonly BarisLoyalti[]; tanggal?: string | null; awalan?: string },
-): Promise<RencanaLoyalti> {
-  if (!input.customerId || !input.branchId) return LOYALTI_NONAKTIF;
-  const lines = barisUntukRencana(input.rows, input.awalan ?? "");
+  input: { kode: string | null | undefined; customerId: string | null | undefined; branchId: string | null | undefined; rows: readonly BarisKodeLoyalti[] },
+): Promise<KodeLoyalti | null> {
+  if (!input.kode || !input.customerId || !input.branchId) return null;
+  const asal: number[] = [];   // urutan di daftar terkirim -> indeks di input.rows
+  const lines = input.rows.slice(0, 200).flatMap((r, i) => {
+    if (!r.item_id || !(Number(r.qty) > 0) || !(Number(r.harga) > 0)) return [];
+    asal.push(i);
+    return [{ item_id: r.item_id, qty: Number(r.qty), harga: Number(r.harga), diskon_persen: Number(r.diskon_persen) || 0, promo_discount: Number(r.promo) || 0,
+      item_discount_value: Number(r.item_discount_value) || 0, item_discount_type: r.item_discount_type ?? null, promo_id: r.promo_id ?? null }];
+  });
   try {
-    const { data, error } = await supabase.rpc("loyalti_grooming_rencana", {
-      p_customer: input.customerId, p_branch: input.branchId, p_tanggal: input.tanggal ?? null, p_lines: lines,
-    });
+    const { data, error } = await supabase.rpc("loyalti_grooming_potongan", { p_kode: input.kode, p_customer: input.customerId, p_branch: input.branchId, p_lines: lines });
     if (error) {
-      // PGRST202 = fungsi belum ada (aplikasi dipasang sebelum database): diam. Lainnya dicatat.
-      if (error.code !== "PGRST202") console.error("[loyalti] rencana gagal:", error.message ?? error);
-      return LOYALTI_NONAKTIF;
+      if (error.code !== "PGRST202") console.error("[loyalti] potongan gagal:", error.message ?? error);
+      return null;
     }
-    return parseRencana(data);
+    const kl = parseKodeLoyalti(data);
+    // baris dipetakan kembali ke indeks 0-based pada input.rows (bukan daftar yang disaring)
+    return kl && kl.baris !== null ? { ...kl, baris: asal[kl.baris - 1] ?? null } : kl;
   } catch (e) {
-    console.error("[loyalti] rencana galat:", e instanceof Error ? e.message : e);
-    return LOYALTI_NONAKTIF;
+    console.error("[loyalti] potongan galat:", e instanceof Error ? e.message : e);
+    return null;
   }
 }
 
-/** Catat dokumen yang baru disimpan (idempoten; dicoba dua kali). Gagal = disinkron otomatis pada pembacaan berikutnya, tidak menggagalkan transaksi. */
+/** Catat dokumen yang baru disimpan (idempoten; dicoba dua kali). Buku besar juga terisi di dalam transaksi bayar oleh pemicu database; ini hanya jaring pengaman. */
 export async function catatLoyalti(supabase: AnyClient, sumber: SumberLoyalti, dokumenId: string | null | undefined): Promise<void> {
   if (!dokumenId) return;
   for (let percobaan = 0; percobaan < 2; percobaan++) {
@@ -47,11 +59,8 @@ export async function catatLoyalti(supabase: AnyClient, sumber: SumberLoyalti, d
   }
 }
 
-export type StatusLoyalti = {
-  aktif: boolean; ambang: number; stempel: number; ke: number; berhak: boolean; kartuMulai: string | null; kartuBerakhir: string | null; gratisDiterima: number;
-  riwayat: { tanggal: string; jenis: string; sumber: string; cabang: string | null; item: string | null; nilaiGratis: number }[];
-};
-export const STATUS_NONAKTIF: StatusLoyalti = { aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, gratisDiterima: 0, riwayat: [] };
+export type StatusLoyalti = StatusKartu & { kartuMulai: string | null; riwayat: { tanggal: string; jenis: string; sumber: string; cabang: string | null; item: string | null; nilaiGratis: number }[]; gratisDiterima: number };
+export const STATUS_NONAKTIF: StatusLoyalti = { aktif: false, ambang: 0, stempel: 0, bebas: 0, menujuVoucher: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, voucher: [], riwayat: [], gratisDiterima: 0 };
 
 export async function bacaStatusLoyalti(supabase: AnyClient, customerId: string | null | undefined): Promise<StatusLoyalti> {
   if (!customerId) return STATUS_NONAKTIF;
@@ -62,7 +71,9 @@ export async function bacaStatusLoyalti(supabase: AnyClient, customerId: string 
     const n = (x: unknown) => (Number.isFinite(Number(x)) ? Number(x) : 0);
     const s = (x: unknown) => (typeof x === "string" && x ? x : null);
     return {
-      aktif: true, ambang: n(d.ambang), stempel: n(d.stempel), ke: n(d.ke), berhak: d.berhak === true, kartuMulai: s(d.kartu_mulai), kartuBerakhir: s(d.kartu_berakhir), gratisDiterima: n(d.gratis_diterima),
+      aktif: true, ambang: n(d.ambang), stempel: n(d.stempel), bebas: n(d.bebas), menujuVoucher: n(d.menuju_voucher), berhak: d.berhak === true,
+      kartuMulai: s(d.kartu_mulai), kartuBerakhir: s(d.kartu_berakhir), gratisDiterima: n(d.tebus_total),
+      voucher: Array.isArray(d.voucher) ? (d.voucher as Record<string, unknown>[]).flatMap((v) => { const kode = s(v.kode); return kode ? [{ kode, berlakuSampai: String(v.berlaku_sampai ?? "") }] : []; }) : [],
       riwayat: Array.isArray(d.riwayat) ? (d.riwayat as Record<string, unknown>[]).map((r) => ({
         tanggal: String(r.tanggal ?? ""), jenis: String(r.jenis ?? ""), sumber: String(r.sumber ?? ""), cabang: s(r.cabang), item: s(r.item), nilaiGratis: n(r.nilai_gratis) })) : [],
     };

@@ -8,8 +8,6 @@ import { bacaShift, tutupShift } from "@/lib/tutup-shift";
 import { nomorHpValid, PESAN_HP_TIDAK_VALID } from "@/lib/kontak";
 import { hariIniWIB } from "@/lib/tanggal";
 import { cekPeriode } from "@/lib/jurnal-guard";
-import { bacaRencanaLoyalti } from "@/lib/grooming-loyalti-server";
-import { chipLoyalti, gratisPerBaris, type ChipLoyalti } from "@/lib/grooming-loyalti";
 
 export type NewCustResult =
   | { ok: true; customer: { id: string; name: string; phone: string; points: number; tier: string | null; kategori: string; trx: number; belanja: number } }
@@ -107,36 +105,4 @@ export async function tutupShiftKasir(formData: FormData) {
   // Kasir buta cuma berlaku SEBELUM submit (biar kas fisik dihitung independen).
   // Setelah kas fisik terkunci, kasir boleh lihat breakdown-nya sendiri.
   redirect(`/kasir/tutup/${shiftId}?success=closed${transactionDraftAck(formData)}`);
-}
-
-/** Grooming Loyalti (m1, review 2): info ringan SEBELUM layar memanggil rencana. Flag/sakelar mati atau gagal baca = {aktif:false}: layar tidak memanggil rencana sama sekali (perilaku lama persis). */
-export async function infoLoyaltiKasir(): Promise<{ aktif: boolean; itemHitung: string[] }> {
-  const mati = { aktif: false, itemHitung: [] as string[] };
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return mati;
-    const { data, error } = await supabase.rpc("loyalti_grooming_info");
-    if (error || !data || typeof data !== "object" || (data as { aktif?: unknown }).aktif !== true) return mati;
-    const hitung = (data as { item_hitung?: unknown }).item_hitung;
-    return { aktif: true, itemHitung: Array.isArray(hitung) ? hitung.filter((x): x is string => typeof x === "string") : [] };
-  } catch {
-    return mati;
-  }
-}
-
-/** Grooming Loyalti untuk layar kasir: rencana gratis dari database untuk keranjang ini (cabang dari shift terbuka, BUKAN dari klien).
- *  Hanya untuk tampilan total; checkoutKasir menghitung ulang dan database memegang keputusan. Gagal/mati = tidak ada gratis. */
-export async function rencanaLoyaltiKasir(customerId: string, lines: { item_id: string | null; qty: number; harga: number; promo: number; promo_ids?: string[] }[]): Promise<{ gratis: number[]; chip: ChipLoyalti }> {
-  const kosong = { gratis: lines.map(() => 0), chip: chipLoyalti({ aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [], barisTerhitung: [] }) };
-  if (!customerId || !Array.isArray(lines) || lines.length === 0 || lines.length > 200) return kosong;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return kosong;
-  const { data: shift } = await supabase.from("cashier_shifts").select("branch_id").eq("opened_by", user.id).eq("status", "open").eq("shift_type", "petshop").maybeSingle();
-  if (!shift?.branch_id) return kosong;
-  const baris = lines.map((l) => ({ item_id: l.item_id, qty: Number(l.qty), harga: Number(l.harga), promo: Number(l.promo) || 0, promo_ids: Array.isArray(l.promo_ids) ? l.promo_ids.filter((x) => typeof x === "string").slice(0, 20) : [] }));
-  const rencana = await bacaRencanaLoyalti(supabase, { customerId, branchId: shift.branch_id, rows: baris });
-  const gratis = gratisPerBaris(rencana, baris);
-  return { gratis: gratis.map((n, i) => (n > 0 && baris[i].promo <= 0 ? n : 0)), chip: chipLoyalti(rencana) };
 }

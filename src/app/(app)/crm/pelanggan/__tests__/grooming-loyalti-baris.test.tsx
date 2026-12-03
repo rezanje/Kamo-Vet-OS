@@ -21,14 +21,15 @@ describe("baris Grooming Loyalti di kartu pelanggan", () => {
     status.nilai = { aktif: false };
     expect(await tampil("c1")).toBe("");
   });
-  it("program aktif: Grooming ke-X dari N dan masa berlaku kartu", async () => {
-    status.nilai = { aktif: true, ambang: 6, stempel: 2, ke: 3, berhak: false, kartuMulai: "2026-11-01", kartuBerakhir: "2027-04-30", gratisDiterima: 0, riwayat: [] };
+  const dasar = { aktif: true, ambang: 6, stempel: 2, bebas: 2, menujuVoucher: 3, berhak: false, kartuMulai: "2026-11-01", kartuBerakhir: "2027-04-30", gratisDiterima: 0, voucher: [] as { kode: string; berlakuSampai: string }[], riwayat: [] };
+  it("program aktif: stempel, sisa menuju voucher, dan masa berlaku kartu", async () => {
+    status.nilai = dasar;
     const t = await tampil("c1");
-    expect(t).toContain("Grooming ke-3 dari 6"); expect(t).toContain("2027-04-30");
+    expect(t).toContain("2 stempel"); expect(t).toContain("3 lagi menuju voucher"); expect(t).toContain("2027-04-30");
   });
-  it("kartu penuh: grooming berikutnya GRATIS", async () => {
-    status.nilai = { aktif: true, ambang: 6, stempel: 5, ke: 6, berhak: true, kartuMulai: "2026-11-01", kartuBerakhir: "2027-04-30", gratisDiterima: 1, riwayat: [] };
+  it("ada kode aktif: kodenya tampil di kartu pelanggan", async () => {
+    status.nilai = { ...dasar, stempel: 5, bebas: 5, menujuVoucher: 0, berhak: true, gratisDiterima: 1, voucher: [{ kode: "LYL-AAAA-BBBB", berlakuSampai: "2027-04-30" }] };
     const t = await tampil("c2");
-    expect(t).toContain("GRATIS"); expect(t).toContain("gratis diterima: 1");
+    expect(t).toContain("LYL-AAAA-BBBB"); expect(t).toContain("gratis diterima: 1");
   });
 });

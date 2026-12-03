@@ -7,7 +7,7 @@ import type { PromoHitung } from "@/lib/promo-hitung";
 import type { SyaratHasilDef } from "@/lib/promo-syarat-hasil";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/kasir/checkout", () => ({ checkoutKasir: vi.fn() }));
-vi.mock("@/app/kasir/actions", () => ({ tambahCustomerKasir: vi.fn(), infoLoyaltiKasir: vi.fn(async () => ({ aktif: false, itemHitung: [] })), rencanaLoyaltiKasir: vi.fn(async () => ({ gratis: [], chip: { tampil: false, gratis: false, judul: "", rincian: "" } })) }));
+vi.mock("@/app/kasir/actions", () => ({ tambahCustomerKasir: vi.fn() }));
 const quote = vi.hoisted(() => ({ fn: vi.fn() }));
 vi.mock("@/app/kasir/promo-quote", () => ({ quotePromoGuard: (...args: unknown[]) => quote.fn(...args) }));
 import { KasirClient } from "@/app/kasir/KasirClient";

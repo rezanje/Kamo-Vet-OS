@@ -35,9 +35,6 @@ import type { SyaratHasilDef } from "@/lib/promo-syarat-hasil";
 import { ServicePerformersField } from "@/components/ServicePerformersField";
 import { bulkFillServicePerformers, emptyServicePerformers, type ServicePerformersInput } from "@/lib/service-performers";
 import { KasirQuantityInput } from "./KasirQuantityInput";
-import { infoLoyaltiKasir, rencanaLoyaltiKasir } from "./actions";
-import type { ChipLoyalti } from "@/lib/grooming-loyalti";
-import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
 import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 import { stokKurangKasir } from "@/lib/stok-kasir";
@@ -458,51 +455,11 @@ export function KasirClient({
     [potonganLegacy],
   );
   // Baris keranjang + potongan promonya, dipakai semua perhitungan di bawah (bila ada klaim: baris yang sudah dipecah seperti di server).
-  const cartHitungDasar = useMemo(
+  const cartHitung = useMemo(
     () => komposisi
       ? komposisi.rows.map((r) => composedToLine(r, false) as unknown as CartLine & { promo_discount: number })
       : cart.map((l,index) => ({ ...l, promo_discount: promoPerItem.get(index)?.potongan ?? 0 })),
     [cart, promoPerItem, komposisi],
-  );
-  // GROOMING LOYALTI: jatah gratis dihitung database (rencanaLoyaltiKasir) dan masuk ke baris sebagai potongan promo supaya total/kembalian/pembayaran
-  // di layar sama dengan yang ditagih server. Baris yang sudah didiskon tidak dipilih. Server menghitung ulang saat bayar.
-  const [loyalti, setLoyalti] = useState<{ sig: string; gratis: number[]; chip: ChipLoyalti } | null>(null);
-  // Tanggal pembukuan mundur (Owner): tanpa promo, jadi tanpa gratis loyalti (sama dengan server). Dibaca dari kolom tanggalnya lewat event input.
-  const [tglMundur, setTglMundur] = useState("");
-  useEffect(() => {
-    const h = (e: Event) => { const t = e.target as HTMLInputElement | null; if (t?.id === "kasir-tanggal") setTglMundur(t.value); };
-    document.addEventListener("input", h);
-    return () => document.removeEventListener("input", h);
-  }, []);
-  const loyaltiSig = useMemo(() => (cust?.id && !tglMundur ? JSON.stringify([cust.id, cartHitungDasar.map((l) => [l.item_id ?? "", l.qty, l.harga, lineDiscount(l)])]) : ""), [cust?.id, tglMundur, cartHitungDasar]);
-  // m1 (review 2): info ringan lebih dulu; flag/sakelar mati atau keranjang tanpa item program = rencana TIDAK dipanggil (tidak ada beban/perubahan di kasir saat fitur mati).
-  const [infoLoyalti, setInfoLoyalti] = useState<{ aktif: boolean; itemHitung: string[] } | null>(null);
-  useEffect(() => {
-    if (!cust?.id || infoLoyalti) return;
-    let batal = false;
-    (async () => {
-      try { const i = await infoLoyaltiKasir(); if (!batal) setInfoLoyalti(i); } catch { if (!batal) setInfoLoyalti({ aktif: false, itemHitung: [] }); }
-    })();
-    return () => { batal = true; };
-  }, [cust?.id, infoLoyalti]);
-  useEffect(() => {
-    if (!loyaltiSig || !cust?.id) return; // sig lama otomatis diabaikan (loyaltiBerlaku membandingkan sig)
-    if (!infoLoyalti?.aktif || !cartHitungDasar.some((l) => !!l.item_id && infoLoyalti.itemHitung.includes(l.item_id))) return;
-    let batal = false;
-    const lines = cartHitungDasar.map((l, i) => {
-      const id = komposisi ? (komposisi.rows[i] as { promo_id?: string | null } | undefined)?.promo_id : promoPerItem.get(i)?.promoId;
-      return { item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l), promo_ids: id ? [id] : [] };
-    });
-    const t = setTimeout(() => { rencanaLoyaltiKasir(cust.id, lines).then((r) => { if (!batal) setLoyalti({ sig: loyaltiSig, gratis: r.gratis, chip: r.chip }); }).catch(() => { if (!batal) setLoyalti(null); }); }, 350);
-    return () => { batal = true; clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loyaltiSig, infoLoyalti]);
-  const loyaltiBerlaku = loyalti && loyalti.sig === loyaltiSig ? loyalti : null;
-  const cartHitung = useMemo(
-    () => (loyaltiBerlaku && loyaltiBerlaku.gratis.some((n) => n > 0)
-      ? cartHitungDasar.map((l, i) => (loyaltiBerlaku.gratis[i] > 0 && lineDiscount(l) === 0 ? { ...l, promo_discount: loyaltiBerlaku.gratis[i] } : l))
-      : cartHitungDasar),
-    [cartHitungDasar, loyaltiBerlaku],
   );
 
   // Stok tidak boleh minus (10 Nov 2026): barang yang stoknya kurang menahan tombol Bayar.
@@ -951,7 +908,6 @@ export function KasirClient({
             <Row k={`Total item`} v={`${cart.reduce((a, l) => a + l.qty, 0)}`} />
             <Row k="Subtotal" v={rp(subtotal)} />
             {itemDiscTotal > 0 && <Row k="Pot. per item" v={`- ${rp(itemDiscTotal)}`} red />}
-            {loyaltiBerlaku && <ChipGroomingLoyalti chip={loyaltiBerlaku.chip} />}
             {bannerPromo && bannerPromo.dipakai.length > 0 && (
               <div data-testid="promo-diterapkan" style={{ fontSize: 10.5, color: "#15803d", margin: "-2px 0 6px", lineHeight: 1.45 }}>
                 <b><i className="ti ti-discount-2" /> Promo diterapkan</b>
