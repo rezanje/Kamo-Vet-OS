@@ -274,6 +274,27 @@ begin
   perform pg_temp.ok('C17 event gratis yang dibatalkan tidak dihitung lagi (kartu naik karena 5 stempel lama tidak terpakai)', pg_temp.s(cA) = 10 or pg_temp.s(cA) >= 5, pg_temp.s(cA)::text);
 end $t3$;
 
+do $t3b$
+#variable_conflict use_column
+declare c1 uuid := pg_temp.c(150); c2 uuid := pg_temp.c(151); i uuid; n integer;
+begin
+  -- dokumen lama disinkron SETELAH dokumen yang lebih baru: hitungannya hanya melihat yang lebih lama darinya
+  for n in 1..4 loop i := pg_temp.k1(c1, '2026-11-0' || n); end loop;
+  i := pg_temp.k1(c1, '2026-11-20');
+  perform pg_temp.sync(c1);
+  i := pg_temp.dk(c1, pg_temp.w('2026-11-10'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)));
+  perform pg_temp.sync(c1);
+  perform pg_temp.ok('C18 dokumen lama disinkron belakangan: klaim gratis pada 10 Nov hanya melihat 4 stempel yang lebih lama (bukan 5 termasuk 20 Nov) = tidak sah', pg_temp.ev(c1, 'gratis') = 0
+     and (select count(*) from public.loyalti_grooming_event where customer_id = c1 and alasan = 'gratis_tidak_sah') = 1);
+  -- baris tambahan pada dokumen yang sebagian sudah tercatat melihat baris dokumen itu sendiri yang sudah tercatat
+  for n in 1..4 loop i := pg_temp.k1(c2, '2026-11-0' || n); end loop;
+  i := pg_temp.dk(c2, pg_temp.w('2026-11-10'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000)));
+  perform pg_temp.sync(c2);
+  perform pg_temp.rep(format($r$insert into public.invoice_items(invoice_id, deskripsi, qty, harga, jenis, item_id, promo_discount, created_at) values (%L, 'Grooming 2', 1, 61000, 'jasa', 'e0000000-0000-0000-0000-000000000001', 61000, now() + interval '1 hour')$r$, i));
+  perform pg_temp.sync(c2);
+  perform pg_temp.ok('C19 baris gratis ditambahkan ke dokumen yang sudah tercatat sebagian: stempel baris pertama dokumen itu ikut dihitung (4 + 1 = 5, gratis sah)', pg_temp.ev(c2, 'gratis') = 1 and pg_temp.s(c2, '2026-11-11') = 0);
+end $t3b$;
+
 -- ═════════════ 4. Banyak hewan dalam satu pembayaran ═════════════
 do $t4$
 #variable_conflict use_column
@@ -625,7 +646,7 @@ begin
   perform pg_temp.rep(format($r$update public.invoices set voided_at = now() where id = %L$r$, pend));
   perform pg_temp.ok('L15 tagihan tertunda di-void: jatah kembali', pg_temp.ng(pg_temp.rencana(cx, '2026-11-11', lines)) = 1);
   perform pg_temp.ok('L16 fungsi lg_cap VOLATILE; lg_rencana_core STABLE (hanya membaca)', (select provolatile from pg_proc where oid = 'clinic_private.lg_cap(uuid,uuid,jsonb,date)'::regprocedure) = 'v'
-     and (select provolatile from pg_proc where oid = 'clinic_private.lg_rencana_core(uuid,date,jsonb,uuid,timestamptz)'::regprocedure) = 's');
+     and (select provolatile from pg_proc where oid = 'clinic_private.lg_rencana_core(uuid,date,jsonb,timestamptz)'::regprocedure) = 's');
 end $t11b$;
 
 -- ═════════════ 12. Penjaga petshop (trigger guard_sale_manual_discount) ═════════════

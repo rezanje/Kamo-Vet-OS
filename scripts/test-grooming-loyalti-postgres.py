@@ -174,9 +174,68 @@ def run_digest(c, a):
 
 
 # ------------------------------------------------------------------------------------------------ mutations
-M = []
-def mut(name, old, new, count=1): M.append((name, old, new, count))
-exec(open(str(ROOT / 'scripts/grooming-loyalti-mutants.py')).read()) if (ROOT / 'scripts/grooming-loyalti-mutants.py').exists() else None
+# (nama, lama, baru, jumlah kemunculan). Jangkar harus muncul PERSIS sejumlah itu. Mutan yang membuang token pemeriksaan-pasang mati saat PASANG ('install').
+M = [
+    ('M01 kartu: kedaluwarsa di loop memakai >=', 'e.tanggal > pool[1] + st.kedaluwarsa_hari', 'e.tanggal >= pool[1] + st.kedaluwarsa_hari', 1),
+    ('M02 kartu: kedaluwarsa akhir memakai >=', 'p_on > pool[1] + st.kedaluwarsa_hari', 'p_on >= pool[1] + st.kedaluwarsa_hari', 1),
+    ('M03 kartu: gratis memakai N stempel', 'n := st.ambang - 1;', 'n := st.ambang;', 1),
+    ('M04 kartu: kartu hangus di loop dibuang', "if cardinality(pool) > 0 and e.tanggal > pool[1] + st.kedaluwarsa_hari then pool := '{}'; end if;", 'null;', 1),
+    ('M05 kartu: kartu hangus akhir dibuang', "if cardinality(pool) > 0 and p_on > pool[1] + st.kedaluwarsa_hari then pool := '{}'; end if;", 'null;', 1),
+    ('M06 kartu: gratis lebih dulu dari stempel pada dokumen sama', "order by x.waktu, (x.jenis = 'gratis'), x.id", "order by x.waktu, (x.jenis <> 'gratis'), x.id", 1),
+    ('M07 sah: invoice batal tetap dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", "i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", 1),
+    ('M08 sah: invoice tidak lunas dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", 'i.voided_at is null\n          and not exists (select 1 from public.clinic_refund_items', 1),
+    ('M09 sah: refund baris klinik diabaikan', 'and not exists (select 1 from public.clinic_refund_items ri where ri.invoice_item_id = e.baris_id))', 'and true)', 1),
+    ('M10 sah: struk petshop batal dihitung', 's.voided_at is null and s.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 's.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 1),
+    ('M11 sah: struk petshop belum final dihitung', 's.voided_at is null and s.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 's.voided_at is null\n          and not exists (select 1 from public.sales_return_items', 1),
+    ('M12 sah: retur petshop diabaikan', 'and not exists (select 1 from public.sales_return_items r join public.sales_returns sr on sr.id = r.return_id\n                          where r.source_line_id = e.baris_id and sr.voided_at is null))', 'and true)', 1),
+    ('M13 sah: retur yang dibatalkan tetap mengurangi', 'where r.source_line_id = e.baris_id and sr.voided_at is null', 'where r.source_line_id = e.baris_id', 1),
+    ('M14 sah: pembatalan impor diabaikan', 'select e.batal_at is null and case e.sumber', 'select true and case e.sumber', 1),
+    ('M15 events: tanggal mulai program diabaikan', "(e.sumber = 'impor' or e.tanggal >= (select s.tanggal_mulai", '(true or e.tanggal >= (select s.tanggal_mulai', 1),
+    ('M16 events: batas waktu sebelum dokumen dibuang', '(p_sebelum is null or e.waktu <= p_sebelum)', 'true', 1),
+    ('M18 core: item gratis tidak disaring', 'where x.item_id = any (st.item_gratis) and x.diskon <= 0.005 and x.price > 0', 'where x.diskon <= 0.005 and x.price > 0', 2),
+    ('M19 core: diskon lain tidak menghalangi gratis', 'and x.diskon <= 0.005 and x.price > 0 order by x.price, x.ord limit v_k', 'and x.price > 0 order by x.price, x.ord limit v_k', 1),
+    ('M20 core: jatah memakai ambang-1', 'v_f := (v_s + v_m) / st.ambang;', 'v_f := (v_s + v_m) / (st.ambang - 1);', 1),
+    ('M21 core: gratis pada baris TERMAHAL', 'order by x.price, x.ord limit v_k', 'order by x.price desc, x.ord limit v_k', 1),
+    ('M22 core: periode tidak dihitung diabaikan', "if v_periode then\n    v_l := '[]'::jsonb;", "if false then\n    v_l := '[]'::jsonb;", 1),
+    ('M23 core: promo dikecualikan diabaikan', 'where pi.value::uuid = any (st.promo_kecuali));\n  end if;\n  select coalesce(sum(x.qty), 0)', 'where false);\n  end if;\n  select coalesce(sum(x.qty), 0)', 1),
+    ('M24 core: item dihitung tidak disaring', "where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)", 'where true', 1),
+    ('M25 core: baris net 0 tetap dihitung', "- coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) > 0.005\n       and not exists", "- coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) > -1\n       and not exists", 1),
+    ('M26 core: pesanan tertunda tidak mengurangi jatah', 'v_f := greatest(0, v_f - v_pend);', 'null;', 1),
+    ('M27 core: CS KAMO PUSAT dihitung', "or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", "then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", 1),
+    ('M28 sinkron: CS KAMO PUSAT disinkron', 'if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;', 'if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;', 1),
+    ('M29 status: CS KAMO PUSAT punya kartu', "if not clinic_private.lg_aktif() or p_customer is null or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  perform clinic_private.lg_sinkron(p_customer);", "if not clinic_private.lg_aktif() or p_customer is null then return jsonb_build_object('aktif', false); end if;\n  perform clinic_private.lg_sinkron(p_customer);", 1),
+    ('M30 proses: klaim tidak ikut mengisi slot (iterasi)', 'g2 := least((v_s0 + v_nst + g) / st.ambang, v_ncl);', 'g2 := least((v_s0 + v_nst) / st.ambang, v_ncl);', 1),
+    ('M31 proses: bukti promo lain diabaikan', " and not (l.value ->> 'bukti')::boolean", '', 2),
+    ('M32 proses: promo dikecualikan tetap stempel', "when v_periode then 'abaikan' when (l.value ->> 'kecuali')::boolean then 'abaikan'\n", "when v_periode then 'abaikan'\n", 1),
+    ('M33 proses: periode tetap stempel', "case when v_periode then 'abaikan' when", "case when false then 'abaikan' when", 1),
+    ('M34 proses: baris net>0 tidak jadi stempel', "when (l.value ->> 'net')::numeric > 0.005 then 'stempel'", "when false then 'stempel'", 1),
+    ('M35 proses: nilai gratis tidak dicatat', "case when t.kelas = 'klaim' and t.rn <= g then t.harga else 0 end", '0', 1),
+    ('M36 proses: klaim lebih dari jatah tetap gratis', "when t.kelas = 'klaim' and t.rn <= g then 'gratis'", "when t.kelas = 'klaim' then 'gratis'", 1),
+    ('M37 sinkron: invoice tidak lunas disinkron', "where v.customer_id = p_customer and i.voided_at is null and i.paid_status = 'Lunas'\n       and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai\n       and exists", "where v.customer_id = p_customer and i.voided_at is null\n       and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai\n       and exists", 1),
+    ('M38 sinkron: tanggal mulai klinik diabaikan', "where v.customer_id = p_customer and i.voided_at is null and i.paid_status = 'Lunas'\n       and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai\n       and exists", "where v.customer_id = p_customer and i.voided_at is null and i.paid_status = 'Lunas'\n       and exists", 1),
+    ('M39 cap: batas golongan ikut ditambah', "if p_part<>''category'' and p_customer is not null then", 'if p_customer is not null then', 1),
+    ('M40 cap: penjaga tidak menyinkron', "perform clinic_private.lg_sinkron(p_customer);\n  select coalesce(sum((g ->> 'nilai')::numeric), 0) into v", "select coalesce(sum((g ->> 'nilai')::numeric), 0) into v", 1),
+    ('M41 rencana: akses cabang dibuang', 'if p_branch is null or not public.user_can_access_branch(p_branch) then', 'if false and (p_branch is null or not public.user_can_access_branch(p_branch)) then', 1),
+    ('M42 catat: akses cabang dibuang', 'if v_branch is null or not public.user_can_access_branch(v_branch) then', 'if false and (v_branch is null or not public.user_can_access_branch(v_branch)) then', 1),
+    ('M43 simpan: peran dibuang', "if auth.uid() is null or not public.is_promo_manager() then raise exception 'LG_AKSES: pengaturan grooming loyalti hanya untuk Owner, Admin, Admin Umum' using errcode = '42501'; end if;\n  if p_request_key", "if false then raise exception 'LG_AKSES: pengaturan grooming loyalti hanya untuk Owner, Admin, Admin Umum' using errcode = '42501'; end if;\n  if p_request_key", 1),
+    ('M44 baca_setting: peran dibuang', "if auth.uid() is null or not public.is_promo_manager() then raise exception 'LG_AKSES: pengaturan grooming loyalti hanya untuk Owner, Admin, Admin Umum' using errcode = '42501'; end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  v_flag", "if false then raise exception 'LG_AKSES: pengaturan grooming loyalti hanya untuk Owner, Admin, Admin Umum' using errcode = '42501'; end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  v_flag", 1),
+    ('M45 simpan: ambang tidak divalidasi', 'if v_amb is null or v_amb not between 2 and 100 then', 'if false then', 1),
+    ('M46 simpan: item bukan Jasa lolos', 'if v_n <> cardinality(array(select distinct x from unnest(v_hit || v_gr) x)) then', 'if false then', 1),
+    ('M47 simpan: item gratis di luar item dihitung lolos', 'if exists (select 1 from unnest(v_gr) g where not (g = any (v_hit))) then', 'if false then', 1),
+    ('M48 simpan: tidak idempoten', "if found then return jsonb_build_object('ulang', true, 'setting', v_prev); end if;", 'null;', 1),
+    ('M49 simpan: tanggal mulai masa depan lolos', 'if v_mulai is null or v_mulai > clinic_private.lg_hari_ini() + 1 then', 'if false then', 1),
+    ('M50 simpan: promo tidak diperiksa', 'if v_n <> cardinality(v_pk) then', 'if false then', 1),
+    ('M51 laporan: peran tidak dibatasi', "if auth.uid() is null or v_role is null or v_role not in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE') then", 'if auth.uid() is null or v_role is null then', 1),
+    ('M52 laporan: event tidak sah ikut dijumlah', 'where e.tanggal between p_dari and p_sampai and clinic_private.lg_sah(e)\n       and (p_cabang is null or e.branch_id = p_cabang) and (e.branch_id is null or public.user_can_access_branch(e.branch_id))\n     group by 1, 2) r;', 'where e.tanggal between p_dari and p_sampai\n       and (p_cabang is null or e.branch_id = p_cabang) and (e.branch_id is null or public.user_can_access_branch(e.branch_id))\n     group by 1, 2) r;', 1),
+    ('M53 laporan: batas cabang dibuang', 'and (p_cabang is null or e.branch_id = p_cabang) and (e.branch_id is null or public.user_can_access_branch(e.branch_id))\n     group by 1, 2) r;', 'and (p_cabang is null or e.branch_id = p_cabang)\n     group by 1, 2) r;', 1),
+    ('M54 jejak: event boleh dihapus', "if tg_op = 'DELETE' then\n    raise exception 'LG_JEJAK: buku besar grooming loyalti tidak dapat dihapus; batalkan barisnya.' using errcode = '42501';\n  end if;", "if false then\n    raise exception 'LG_JEJAK: buku besar grooming loyalti tidak dapat dihapus; batalkan barisnya.' using errcode = '42501';\n  end if;", 1),
+    ('M55 jejak: isi event boleh diubah', "if (to_jsonb(new) - 'batal_at' - 'batal_oleh' - 'batal_alasan') is distinct from", "if false and (to_jsonb(new) - 'batal_at' - 'batal_oleh' - 'batal_alasan') is distinct from", 1),
+    ('M56 jejak: audit boleh diubah', "raise exception 'LG_JEJAK: riwayat pengaturan grooming loyalti tidak dapat diubah atau dihapus.' using errcode = '42501';", 'return new;', 1),
+    ('M57 pasang: flag bawaan HIDUP (install)', "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', false);", "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', true);", 1),
+    ('M58 pasang: klien boleh baca tabel (install)', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, authenticated, service_role;', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, service_role;', 1),
+    ('M59 pasang: fungsi internal terbuka (install)', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, service_role;', 1),
+    ('M60 pasang: anon boleh simpan (install)', 'public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) from public, anon, service_role;', 'public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) from public, service_role;', 1),
+]
 
 
 def run_mutations(c, a):
@@ -184,6 +243,8 @@ def run_mutations(c, a):
     base = cand_text(); c.clone('mtpl'); c.clone('ctrl'); c.apply('ctrl', base)
     ok, passes, fails, why = c.suite('ctrl')
     check('KONTROL (tanpa mutasi) 0 gagal, %d lulus' % len(passes), ok and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
+    ok, p2, fails, why = c.suite('ctrl', E2E.read_text())
+    check('KONTROL e2e 0 gagal, %d lulus' % len(p2), ok and len(p2) >= MIN_E2E, why or '; '.join(fails[:3]))
     killed, survived, detail = 0, [], []
     for name, old, new, count in M:
         if only and name.split()[0] not in only: continue
@@ -199,6 +260,9 @@ def run_mutations(c, a):
         if how is None:
             ok, passes, fails, why = c.suite('mv')
             if not ok: how = 'suite: %d gagal %s' % (len(fails), (fails[0].split('\t')[1][:70] if fails else why[:70]))
+            else:
+                ok, passes, fails, why = c.suite('mv', E2E.read_text())
+                if not ok: how = 'e2e: %d gagal %s' % (len(fails), (fails[0].split('\t')[1][:70] if fails else why[:70]))
         if how:
             killed += 1; detail.append((name, how)); print('KILLED', name, '|', how, flush=True)
         else:

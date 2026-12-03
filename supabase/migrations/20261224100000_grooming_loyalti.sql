@@ -157,22 +157,21 @@ create function clinic_private.lg_sah(e public.loyalti_grooming_event) returns b
                           where r.source_line_id = e.baris_id and sr.voided_at is null))
     else true end $$;
 
-create function clinic_private.lg_events_sah(p_customer uuid, p_kecuali_dok uuid default null, p_sebelum timestamptz default null)
+create function clinic_private.lg_events_sah(p_customer uuid, p_sebelum timestamptz default null)
 returns setof public.loyalti_grooming_event language sql stable security definer set search_path = '' as $$
   select e.* from public.loyalti_grooming_event e
    where e.customer_id = p_customer and e.jenis in ('stempel', 'gratis')
-     and (p_kecuali_dok is null or e.dokumen_id is distinct from p_kecuali_dok)
      and (p_sebelum is null or e.waktu <= p_sebelum)
      and (e.sumber = 'impor' or e.tanggal >= (select s.tanggal_mulai from public.loyalti_grooming_setting s where s.id = 1))
      and clinic_private.lg_sah(e) $$;
 
 -- Simulasi kartu: stempel pertama membuka kartu; lewat kedaluwarsa_hari semua stempel hangus; gratis memakai N-1 stempel tertua.
-create function clinic_private.lg_kartu(p_customer uuid, p_on date, p_kecuali_dok uuid default null, p_sebelum timestamptz default null)
+create function clinic_private.lg_kartu(p_customer uuid, p_on date, p_sebelum timestamptz default null)
 returns table(stempel integer, mulai date, gratis_total integer) language plpgsql stable security definer set search_path = '' as $$
 declare st public.loyalti_grooming_setting; pool date[] := '{}'; e record; n integer; v_gr integer := 0;
 begin
   select * into st from public.loyalti_grooming_setting where id = 1;
-  for e in select x.* from clinic_private.lg_events_sah(p_customer, p_kecuali_dok, p_sebelum) x order by x.waktu, (x.jenis = 'gratis'), x.id loop
+  for e in select x.* from clinic_private.lg_events_sah(p_customer, p_sebelum) x order by x.waktu, (x.jenis = 'gratis'), x.id loop
     if cardinality(pool) > 0 and e.tanggal > pool[1] + st.kedaluwarsa_hari then pool := '{}'; end if;
     if e.jenis = 'stempel' then
       pool := pool || e.tanggal;
@@ -187,13 +186,13 @@ begin
 end $$;
 
 -- Rencana: p_lines = [{ref, item_id, qty, price, diskon, promo_ids[]}]. diskon = potongan lain pada baris (promo/manual); baris tanpa diskon lain dan item daftar gratis boleh gratis.
-create function clinic_private.lg_rencana_core(p_customer uuid, p_on date, p_lines jsonb, p_kecuali_dok uuid default null, p_sebelum timestamptz default null)
+create function clinic_private.lg_rencana_core(p_customer uuid, p_on date, p_lines jsonb, p_sebelum timestamptz default null)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare st public.loyalti_grooming_setting; v_s integer := 0; v_mulai date; v_m integer := 0; v_f integer; v_k integer; v_periode boolean; v_gr jsonb; v_ncand integer; v_l jsonb; v_pend integer := 0;
 begin
   if not clinic_private.lg_aktif() or p_customer is null or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;
   select * into st from public.loyalti_grooming_setting where id = 1;
-  select k.stempel, k.mulai into v_s, v_mulai from clinic_private.lg_kartu(p_customer, p_on, p_kecuali_dok, p_sebelum) k;
+  select k.stempel, k.mulai into v_s, v_mulai from clinic_private.lg_kartu(p_customer, p_on, p_sebelum) k;
   v_periode := clinic_private.lg_dalam_periode(p_on);
   if v_periode then
     v_l := '[]'::jsonb;
@@ -215,8 +214,7 @@ begin
    where v.customer_id = p_customer and i.voided_at is null and i.paid_status <> 'Lunas' and ii.item_id = any (st.item_gratis) and ii.harga > 0
      and ii.qty * ii.harga * (1 - coalesce(ii.diskon_persen, 0) / 100.0) - coalesce(ii.promo_discount, 0) <= 0.005
      and not exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = i.id and pl.item_id = ii.item_id)
-     and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai
-     and (p_kecuali_dok is null or i.id is distinct from p_kecuali_dok);
+     and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai;
   v_f := greatest(0, v_f - v_pend);
   select count(*)::integer into v_ncand from jsonb_to_recordset(v_l) as x(ord integer, ref text, item_id uuid, qty integer, price numeric, diskon numeric)
    where x.item_id = any (st.item_gratis) and x.diskon <= 0.005 and x.price > 0;
@@ -287,7 +285,7 @@ begin
             cross join lateral generate_series(1, least(20, greatest(1, floor(coalesce((l.value ->> 'qty')::numeric, 1))::integer))) as u(unit)) q;
   select count(*) filter (where x.kelas = 'stempel')::integer, count(*) filter (where x.kelas = 'klaim')::integer into v_nst, v_ncl
     from jsonb_to_recordset(v_units) as x(ord integer, baris uuid, item uuid, unit integer, harga numeric, kelas text, alasan text);
-  select k.stempel into v_s0 from clinic_private.lg_kartu(p_customer, v_tgl, p_dok, p_waktu) k;
+  select k.stempel into v_s0 from clinic_private.lg_kartu(p_customer, v_tgl, p_waktu) k;
   -- jatah gratis: iterasi sampai stabil (klaim yang tidak kebagian tidak boleh ikut menambah slot)
   g := v_ncl;
   loop
@@ -337,8 +335,8 @@ begin
 end $$;
 
 revoke all on function clinic_private.lg_tamp(), clinic_private.lg_hari_ini(), clinic_private.lg_aktif(), clinic_private.lg_peran(), clinic_private.lg_dalam_periode(date),
-  clinic_private.lg_sah(public.loyalti_grooming_event), clinic_private.lg_events_sah(uuid, uuid, timestamptz), clinic_private.lg_kartu(uuid, date, uuid, timestamptz),
-  clinic_private.lg_rencana_core(uuid, date, jsonb, uuid, timestamptz), clinic_private.lg_cap(uuid, uuid, jsonb, date),
+  clinic_private.lg_sah(public.loyalti_grooming_event), clinic_private.lg_events_sah(uuid, timestamptz), clinic_private.lg_kartu(uuid, date, timestamptz),
+  clinic_private.lg_rencana_core(uuid, date, jsonb, timestamptz), clinic_private.lg_cap(uuid, uuid, jsonb, date),
   clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;
 
 -- ───────────────────────── 4. RPC publik ─────────────────────────
@@ -553,7 +551,7 @@ begin
        or has_table_privilege('authenticated', 'public.' || t, 'insert') or has_table_privilege('service_role', 'public.' || t, 'select') then
       raise exception 'LG_CHECK: klien masih punya hak langsung atas %', t; end if;
   end loop;
-  foreach f in array array['clinic_private.lg_aktif()', 'clinic_private.lg_sinkron(uuid)', 'clinic_private.lg_cap(uuid,uuid,jsonb,date)', 'clinic_private.lg_kartu(uuid,date,uuid,timestamptz)', 'clinic_private.lg_proses_dok(text,uuid,uuid,uuid,uuid,timestamptz)'] loop
+  foreach f in array array['clinic_private.lg_aktif()', 'clinic_private.lg_sinkron(uuid)', 'clinic_private.lg_cap(uuid,uuid,jsonb,date)', 'clinic_private.lg_kartu(uuid,date,timestamptz)', 'clinic_private.lg_proses_dok(text,uuid,uuid,uuid,uuid,timestamptz)'] loop
     if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: fungsi internal % dapat dipanggil klien', f; end if;
   end loop;
