@@ -580,6 +580,14 @@ begin
   if exists (select 1 from public.loyalti_grooming_event) or exists (select 1 from public.loyalti_grooming_audit) then raise exception 'LG_CHECK: tabel data harus kosong saat pasang'; end if;
 end $check$;
 
+-- Katalog sub-menu Akses Grup (dua halaman baru). Hanya menambah baris katalog; tidak ada kebijakan peran yang berubah.
+-- Peran tanpa kebijakan sub-menu otomatis bisa membuka; peran yang sub-menunya dipilih satu-satu tidak otomatis mendapat akses.
+-- Batal: delete from role_settings_private.submenu_catalog where id in ('pengaturan.grooming-loyalti','laporan.grooming-loyalti');
+insert into role_settings_private.submenu_catalog(id,module_id) values
+('pengaturan.grooming-loyalti','pengaturan'),
+('laporan.grooming-loyalti','laporan')
+on conflict (id) do nothing;
+
 -- Pagar Admin Online (#549): fungsi SECURITY DEFINER baru diberi penjaga deny_admin_online() dan tabel baru diberi pagar baca/tulis. Idempotent.
 select admin_online_private.guard_all();
 select admin_online_private.fence_all();

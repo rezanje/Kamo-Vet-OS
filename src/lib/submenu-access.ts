@@ -65,6 +65,7 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("pengaturan", "penyetuju", ["/pengaturan/penyetuju"]),
   e("pengaturan", "cabang", ["/pengaturan/cabang"]),
   e("pengaturan", "tier", ["/pengaturan/tier"]),
+  e("pengaturan", "grooming-loyalti", ["/pengaturan/grooming-loyalti"]),
   e("pengaturan", "gaji", ["/pengaturan/gaji"]),
   e("pengaturan", "operasional-klinik", ["/pengaturan/operasional-klinik"]),
   e("pengaturan", "alert-operasional", ["/pengaturan/alert-operasional"]),
@@ -171,6 +172,7 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("laporan", "anamnesa", ["/laporan/anamnesa"]),
   e("laporan", "retensi", ["/laporan/retensi"]),
   e("laporan", "promo", ["/laporan/promo"]),
+  e("laporan", "grooming-loyalti", ["/laporan/grooming-loyalti"]),
   e("laporan", "rekap-klinik", ["/laporan/rekap-klinik"]),
   // A4: baris katalognya ditambah migrasi 20261113031150_a4_submenu_laporan_visit.sql.
   e("laporan", "visit", ["/laporan/visit"]),

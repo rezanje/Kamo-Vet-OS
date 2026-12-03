@@ -1,0 +1,28 @@
+// Pembaca formulir pengaturan Grooming Loyalti (murni; dites di grooming-loyalti-form.test.ts). Database tetap memvalidasi ulang semuanya.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TGL = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Pesan database (LG_*) -> kalimat untuk pemilik. */
+export function pesanSimpan(raw: string | undefined): string {
+  const m = (raw ?? "").replace(/^.*?LG_[A-Z]+:\s*/, "");
+  if (/LG_AKSES/.test(raw ?? "")) return "Hanya Owner, Admin, atau Admin Umum yang boleh mengubah pengaturan ini.";
+  return m && m !== raw ? m : "Gagal menyimpan pengaturan grooming loyalti. Muat ulang halaman lalu coba lagi.";
+}
+
+export function bacaDaftar(formData: FormData, nama: string): string[] {
+  return [...new Set(formData.getAll(nama).map(String).filter((x) => UUID.test(x)))];
+}
+
+export function bacaPeriode(formData: FormData): { dari: string; sampai: string; catatan: string }[] | string {
+  const dari = formData.getAll("periode_dari").map(String), sampai = formData.getAll("periode_sampai").map(String), catatan = formData.getAll("periode_catatan").map(String);
+  const out: { dari: string; sampai: string; catatan: string }[] = [];
+  for (let i = 0; i < dari.length; i++) {
+    const d = dari[i].trim(), s = sampai[i]?.trim() ?? "", c = (catatan[i] ?? "").trim();
+    if (!d && !s && !c) continue;
+    if (!TGL.test(d) || !TGL.test(s)) return "Periode tidak dihitung: isi tanggal dari dan sampai dengan lengkap (atau kosongkan barisnya).";
+    if (s < d) return "Periode tidak dihitung: tanggal sampai tidak boleh lebih awal dari tanggal dari.";
+    out.push({ dari: d, sampai: s, catatan: c.slice(0, 200) });
+  }
+  return out;
+}
+
