@@ -233,9 +233,15 @@ M = [
     ('M56 jejak: audit boleh diubah', "raise exception 'LG_JEJAK: riwayat pengaturan grooming loyalti tidak dapat diubah atau dihapus.' using errcode = '42501';", 'return new;', 1),
     ('M57 pasang: flag bawaan HIDUP (install)', "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', false);", "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', true);", 1),
     ('M58 pasang: klien boleh baca tabel (install)', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, authenticated, service_role;', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, service_role;', 1),
-    ('M59 pasang: fungsi internal terbuka (install)', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, service_role;', 1),
+    ('M59 pasang: fungsi internal terbuka lewat PUBLIC (install)', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from anon, authenticated, service_role;', 1),
     ('M60 pasang: anon boleh simpan (install)', 'public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) from public, anon, service_role;', 'public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) from public, service_role;', 1),
 ]
+
+
+# Mutan setara (tidak mengubah hasil yang dapat diamati): dicatat dengan alasan, bukan disembunyikan.
+EQUIVALENT = {
+    'M39': "bagian 'category' mengembalikan v_cat saja; v_promo tidak dipakai di cabang itu, jadi `p_part<>category` hanya menghemat sinkron/kunci",
+}
 
 
 def run_mutations(c, a):
@@ -267,7 +273,10 @@ def run_mutations(c, a):
             killed += 1; detail.append((name, how)); print('KILLED', name, '|', how, flush=True)
         else:
             survived.append(name); print('SURVIVED', name, flush=True)
-    check('MUTAN: %d dibunuh dari %d, selamat: %s' % (killed, killed + len(survived), survived), not survived and killed >= 25, '')
+    nyata = [n for n in survived if n.split()[0] not in EQUIVALENT]
+    for n in survived:
+        if n.split()[0] in EQUIVALENT: print('SETARA', n, '|', EQUIVALENT[n.split()[0]], flush=True)
+    check('MUTAN: %d dibunuh dari %d, selamat nyata: %s, setara (dibuktikan): %s' % (killed, killed + len(survived), nyata, [n.split()[0] for n in survived if n.split()[0] in EQUIVALENT]), not nyata and killed >= 25, '')
     return detail, survived
 
 

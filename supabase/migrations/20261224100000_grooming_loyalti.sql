@@ -397,6 +397,18 @@ begin
     'kartu_mulai', k.mulai, 'kartu_berakhir', case when k.mulai is null then null else k.mulai + st.kedaluwarsa_hari end, 'gratis_diterima', k.gratis_total, 'riwayat', v_riwayat);
 end $$;
 
+-- 4c2. Info ringan untuk layar kasir/klinik (aktif? ambang? item mana yang dihitung) supaya layar hanya memanggil rencana bila keranjang memuat item program.
+create function public.loyalti_grooming_info() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare st public.loyalti_grooming_setting;
+begin
+  perform admin_online_private.deny_admin_online();
+  if auth.uid() is null or clinic_private.lg_peran() is null then raise exception 'LG_AKSES: perlu login akun aktif' using errcode = '42501'; end if;
+  if not clinic_private.lg_aktif() then return jsonb_build_object('aktif', false); end if;
+  select * into st from public.loyalti_grooming_setting where id = 1;
+  return jsonb_build_object('aktif', true, 'ambang', st.ambang, 'item_hitung', to_jsonb(st.item_hitung), 'item_gratis', to_jsonb(st.item_gratis));
+end $$;
+
 -- 4d. Pengaturan (hanya Owner / Admin / Admin Umum).
 create function public.loyalti_grooming_baca_setting() returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
@@ -521,8 +533,8 @@ begin
 end $$;
 
 revoke all on function public.loyalti_grooming_rencana(uuid, uuid, date, jsonb), public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid),
-  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) from public, anon, service_role;
-grant execute on function public.loyalti_grooming_rencana(uuid, uuid, date, jsonb), public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid),
+  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info() from public, anon, service_role;
+grant execute on function public.loyalti_grooming_rencana(uuid, uuid, date, jsonb), public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_info(),
   public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid) to authenticated;
 
 -- ───────────────────────── 5. Tambalan berjangkar: batas diskon yang bisa dibenarkan ikut memuat jatah gratis loyalti ─────────────────────────
@@ -555,7 +567,7 @@ begin
     if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: fungsi internal % dapat dipanggil klien', f; end if;
   end loop;
-  foreach f in array array['public.loyalti_grooming_rencana(uuid,uuid,date,jsonb)', 'public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_baca_setting()', 'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)'] loop
+  foreach f in array array['public.loyalti_grooming_rencana(uuid,uuid,date,jsonb)', 'public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_baca_setting()', 'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()'] loop
     if has_function_privilege('anon', f::regprocedure, 'execute') or not has_function_privilege('authenticated', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: hak fungsi publik % salah', f; end if;
     if position('deny_admin_online' in pg_get_functiondef(f::regprocedure)) = 0 then raise exception 'LG_CHECK: % tanpa penjaga admin online', f; end if;

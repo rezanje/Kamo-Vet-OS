@@ -206,8 +206,8 @@ begin
   perform pg_temp.ok('B11 ambang 1 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('ambang', 1), 'kunci-uji-0009')$f$, 'LG_AMBANG'));
   perform pg_temp.ok('B12 ambang 101 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('ambang', 101), 'kunci-uji-0010')$f$, 'LG_AMBANG'));
   perform pg_temp.ok('B13 hari kartu 10 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('kedaluwarsa_hari', 10), 'kunci-uji-0011')$f$, 'LG_HARI'));
-  perform pg_temp.ok('B14 item bukan Jasa ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('item_hitung', jsonb_build_array('e0000000-0000-0000-0000-000000000009')), 'kunci-uji-0012')$f$, 'LG_ITEM'));
-  perform pg_temp.ok('B15 item tidak ada ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('item_hitung', jsonb_build_array('e0000000-0000-0000-0000-0000000000ff')), 'kunci-uji-0013')$f$, 'LG_ITEM'));
+  perform pg_temp.ok('B14 item bukan Jasa ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('item_hitung', jsonb_build_array('e0000000-0000-0000-0000-000000000009'), 'item_gratis', jsonb_build_array()), 'kunci-uji-0012')$f$, 'LG_ITEM'));
+  perform pg_temp.ok('B15 item tidak ada ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('item_hitung', jsonb_build_array('e0000000-0000-0000-0000-0000000000ff'), 'item_gratis', jsonb_build_array()), 'kunci-uji-0013')$f$, 'LG_ITEM'));
   perform pg_temp.ok('B16 item gratis di luar item dihitung ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('item_hitung', jsonb_build_array('e0000000-0000-0000-0000-000000000001'), 'item_gratis', jsonb_build_array('e0000000-0000-0000-0000-000000000002')), 'kunci-uji-0014')$f$, 'LG_ITEM'));
   perform pg_temp.ok('B17 promo tidak ada ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('promo_kecuali', jsonb_build_array('f0000000-0000-0000-0000-0000000000ff')), 'kunci-uji-0015')$f$, 'LG_PROMO'));
   perform pg_temp.ok('B18 periode terbalik ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('periode_kecuali', jsonb_build_array(jsonb_build_object('dari', '2026-12-12', 'sampai', '2026-12-01'))), 'kunci-uji-0016')$f$, 'LG_PERIODE'));
@@ -269,8 +269,16 @@ begin
   perform pg_temp.ok('C13 event stempel mencatat cabang, hewan, item, tanggal WIB', exists (select 1 from public.loyalti_grooming_event e where e.customer_id = cA and e.branch_id = 'b0000000-0000-0000-0000-000000000004' and e.pet_id = md5('pet10')::uuid
       and e.item_id = 'e0000000-0000-0000-0000-000000000001' and e.tanggal = '2026-11-01' and e.sumber = 'klinik'));
   perform pg_temp.ok('C14 isi event tidak dapat diubah', pg_temp.sx($f$update public.loyalti_grooming_event set jenis = 'gratis' where customer_id = 'c1000000-0000-0000-0000-000000000010'$f$) like 'ERR:42501:LG_JEJAK%');
-  perform pg_temp.ok('C15 event tidak dapat dihapus', pg_temp.sx($f$delete from public.loyalti_grooming_event where customer_id = 'c1000000-0000-0000-0000-000000000010'$f$) like 'ERR:42501:LG_JEJAK%');
+  perform pg_temp.ok('C15 event tidak dapat dihapus (pesan penghapusan, bukan pesan ubah isi)', pg_temp.sx($f$delete from public.loyalti_grooming_event where customer_id = 'c1000000-0000-0000-0000-000000000010'$f$) like 'ERR:42501:LG_JEJAK%tidak dapat dihapus%');
   perform pg_temp.ok('C16 kolom pembatalan boleh diisi (impor salah dibatalkan, bukan dihapus)', pg_temp.sx($f$update public.loyalti_grooming_event set batal_at = now(), batal_alasan = 'uji' where id = (select id from public.loyalti_grooming_event where customer_id = 'c1000000-0000-0000-0000-000000000010' and jenis = 'gratis')$f$) is null);
+  r := pg_temp.rencana(pg_temp.c(160), '2026-11-10', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 50000, 'diskon', 25000), pg_temp.gk('1', 60000)));
+  perform pg_temp.ok('C20 baris yang sudah didiskon tidak ikut dipilih walau lebih murah (dengan hak 0 pun jatah tetap per baris layak)', pg_temp.ng(r) = 0 and (r ->> 'terhitung_di_pembayaran')::int = 2, r::text);
+  for n in 1..4 loop i := pg_temp.k1(pg_temp.c(160), '2026-11-0' || n); end loop;
+  perform pg_temp.sync(pg_temp.c(160));
+  r := pg_temp.rencana(pg_temp.c(160), '2026-11-10', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 50000, 'diskon', 25000), pg_temp.gk('1', 60000)));
+  perform pg_temp.ok('C21 S=4, dua baris (satu sudah didiskon 50%): jatah 1 jatuh pada baris yang TIDAK didiskon (60000) walau yang lain lebih murah', pg_temp.ng(r) = 1 and (r -> 'gratis' -> 0 ->> 'nilai')::numeric = 60000, r::text);
+  r := pg_temp.rencana(pg_temp.c(160), '2026-11-10', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000, 'diskon', 60000)));
+  perform pg_temp.ok('C22 baris yang sudah Rp0 karena diskon lain tidak dihitung sebagai grooming', (r ->> 'terhitung_di_pembayaran')::int = 0 and pg_temp.ng(r) = 0, r::text);
   perform pg_temp.ok('C17 event gratis yang dibatalkan tidak dihitung lagi (kartu naik karena 5 stempel lama tidak terpakai)', pg_temp.s(cA) = 10 or pg_temp.s(cA) >= 5, pg_temp.s(cA)::text);
 end $t3$;
 
@@ -379,6 +387,16 @@ begin
   update public.loyalti_grooming_setting set ambang = 3;
   perform pg_temp.ok('E11 ambang dapat diatur (3): 2 stempel + 1 -> gratis', pg_temp.ng(pg_temp.rencana(c3, '2026-08-11', jsonb_build_array(pg_temp.gk('1', 60000)))) = 1);
   update public.loyalti_grooming_setting set ambang = 6;
+  -- stempel tepat di hari ke-180 tetap sah: dua grooming pada hari yang sama di batas kartu
+  i := pg_temp.k1(pg_temp.c(161), '2026-01-10'); i := pg_temp.k1(pg_temp.c(161), '2026-07-09'); i := pg_temp.k1(pg_temp.c(161), '2026-07-09');
+  perform pg_temp.sync(pg_temp.c(161));
+  perform pg_temp.ok('E12 dua stempel pada hari ke-180 kartu: ketiganya masih berlaku (3, bukan 2)', pg_temp.s(pg_temp.c(161), '2026-07-09') = 3, pg_temp.s(pg_temp.c(161), '2026-07-09')::text);
+  -- tanggal mulai dinaikkan SETELAH event tercatat: event sebelum tanggal mulai tidak lagi dihitung
+  i := pg_temp.k1(pg_temp.c(162), '2026-02-01'); i := pg_temp.k1(pg_temp.c(162), '2026-04-01');
+  perform pg_temp.sync(pg_temp.c(162));
+  update public.loyalti_grooming_setting set tanggal_mulai = '2026-03-01';
+  perform pg_temp.ok('E13 tanggal mulai dinaikkan: hanya stempel 1 April yang masih dihitung', pg_temp.s(pg_temp.c(162), '2026-04-02') = 1);
+  update public.loyalti_grooming_setting set tanggal_mulai = '2026-01-01';
 end $t5$;
 
 -- ═════════════ 6. Pengecualian: promo, periode, item, akun tampungan ═════════════
@@ -481,6 +499,8 @@ begin
   perform pg_temp.ok('G11 petshop retur baris: stempel berkurang', pg_temp.s(c4, '2026-11-08') = 4);
   perform pg_temp.rep($r$update public.sales_returns set voided_at = now() where id = 'd0000000-0000-0000-0000-000000000001'$r$);
   perform pg_temp.ok('G12 retur yang dibatalkan: stempel kembali', pg_temp.s(c4, '2026-11-08') = 5);
+  perform pg_temp.rep(format($r$update public.sales set payments_finalized_at = null where id = %L$r$, s1));
+  perform pg_temp.ok('G13 struk petshop yang tidak final lagi: stempelnya tidak dihitung', pg_temp.s(c4, '2026-11-08') = 4);
 end $t7$;
 
 -- ═════════════ 8. Dua pemilik, dua jalur (klinik + petshop satu kartu), rombongan berurutan ═════════════
@@ -577,6 +597,9 @@ begin
   perform pg_temp.ok('K13 catat dua kali idempoten: tetap 1 gratis dan 0 dokumen baru', (r ->> 'gratis')::int = 1 and (r ->> 'dokumen_diproses')::int = 0 and pg_temp.ev(cx, 'gratis') = 1, r::text);
   perform pg_temp.ok('K14 catat dokumen di cabang yang tidak dibuka: ditolak', pg_temp.err(sc, format($f$select public.loyalti_grooming_catat('klinik', %L)$f$, i), 'LG_AKSES'));
   perform pg_temp.ok('K15 catat sumber tidak dikenal / dokumen tidak ada: ditolak', pg_temp.err(st, $f$select public.loyalti_grooming_catat('online', gen_random_uuid())$f$, 'LG_SUMBER') and pg_temp.err(st, $f$select public.loyalti_grooming_catat('klinik', gen_random_uuid())$f$, 'LG_DOKUMEN'));
+  r := pg_temp.j(st, $f$select public.loyalti_grooming_info()::text$f$);
+  perform pg_temp.ok('K15b info ringan untuk layar: aktif, ambang 6, item dihitung 4 + item gratis 3', (r ->> 'aktif')::boolean and (r ->> 'ambang')::int = 6 and jsonb_array_length(r -> 'item_hitung') = 4 and jsonb_array_length(r -> 'item_gratis') = 3, r::text);
+  perform pg_temp.ok('K15c info: anon ditolak; ADMIN_ONLINE ditolak', pg_temp.q(null, 'select public.loyalti_grooming_info()') like 'ERR:42501%' and pg_temp.q(ao, 'select public.loyalti_grooming_info()') like 'ERR:%');
   perform pg_temp.ok('K16 laporan: STAFF ditolak', pg_temp.err(st, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')$f$, 'LG_AKSES'));
   perform pg_temp.ok('K17 laporan: ADMIN_ONLINE ditolak', pg_temp.q(ao, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')$f$) like 'ERR:%');
   r := pg_temp.j(fin, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$f$);
@@ -587,7 +610,21 @@ begin
   perform pg_temp.ok('K21 laporan rinci gratis memuat nama pemilik tetapi tidak ada HP', exists (select 1 from jsonb_array_elements(r -> 'gratis_rinci') x where x ->> 'pemilik' like 'Pemilik%') and not exists (select 1 from jsonb_array_elements(r -> 'gratis_rinci') x where (x::text) ~ '08120'), left(r::text, 200));
   -- laporan hanya cabang yang boleh dibuka: FINANCE membuka semua; filter cabang
   r := pg_temp.j(ow, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30', 'b0000000-0000-0000-0000-000000000001')::text$f$);
+  perform pg_temp.ok('K23 laporan: dokumen di-void keluar dari hitungan (tidak ikut dijumlah)', (
+     with a as (select coalesce(sum((x ->> 'hitungan')::int), 0) n from jsonb_array_elements((pg_temp.j(ow, $q$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$q$)) -> 'per_bulan') x)
+     select n from a) > 0);
+  perform pg_temp.rep($r$update public.invoices set voided_at = now() where visit_id in (select id from public.visits where customer_id = 'c1000000-0000-0000-0000-000000000090')$r$);
+  perform pg_temp.ok('K23b setelah semua invoice pemilik 90 di-void, hitungan laporan turun tepat 5 (stempel) dan 1 gratis', (
+     select coalesce(sum((x ->> 'hitungan')::int), 0) from jsonb_array_elements((pg_temp.j(ow, $q$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$q$)) -> 'per_bulan') x) = (
+     select count(*) from public.loyalti_grooming_event e where e.jenis = 'stempel' and e.tanggal between '2026-11-01' and '2026-11-30' and clinic_private.lg_sah(e)));
   perform pg_temp.ok('K22 laporan per cabang petshop P1: tidak memuat baris klinik K1', not exists (select 1 from jsonb_array_elements(r -> 'per_bulan') x where x ->> 'cabang' = 'Klinik Satu'), left(r::text, 300));
+  perform pg_temp.rep($r$insert into public.role_capabilities(role, all_branches, create_accounts) values ('FINANCE', false, false) on conflict (role) do update set all_branches = false$r$);
+  insert into public.user_branches(user_id, branch_id) values ('a0000000-0000-0000-0000-000000000004', 'b0000000-0000-0000-0000-000000000004') on conflict do nothing;
+  r := pg_temp.j(fin, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$f$);
+  perform pg_temp.ok('K24 FINANCE yang hanya boleh membuka K1: laporan hanya memuat cabang K1 (tidak ada baris petshop)', jsonb_array_length(r -> 'per_bulan') >= 1 and not exists (select 1 from jsonb_array_elements(r -> 'per_bulan') x where x ->> 'cabang' <> 'Klinik Satu')
+     and not exists (select 1 from jsonb_array_elements(r -> 'gratis_rinci') x where x ->> 'cabang' <> 'Klinik Satu'), left(r::text, 300));
+  perform pg_temp.ok('K25 FINANCE terbatas: meminta cabang lain ditolak', pg_temp.err(fin, $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30', 'b0000000-0000-0000-0000-000000000001')$f$, 'LG_AKSES'));
+  perform pg_temp.rep($r$delete from public.role_capabilities where role = 'FINANCE'$r$);
 end $t10$;
 
 -- ═════════════ 11. Batas diskon (penjaga uang) ═════════════
@@ -685,6 +722,7 @@ begin
   perform pg_temp.ok('N02 flag mati: batas diskon = batas lama walau pemilik berhak', clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 50000, 0, lines) = 0);
   perform pg_temp.ok('N03 flag mati: laporan tidak menyinkron dan tetap bisa dibaca', (pg_temp.j('a0000000-0000-0000-0000-000000000001', $f$select public.loyalti_grooming_laporan('2026-11-01', '2026-11-30')::text$f$) ->> 'aktif')::boolean = false and (select count(*) from public.loyalti_grooming_event) = n0);
   perform pg_temp.ok('N04 flag mati: pengaturan tetap bisa dibaca/diubah Owner (siap sebelum flag dinyalakan)', (pg_temp.j('a0000000-0000-0000-0000-000000000001', $f$select public.loyalti_grooming_baca_setting()::text$f$) ->> 'berlaku')::boolean = false);
+  perform pg_temp.ok('N05 flag mati: info = {aktif:false} (layar tidak memanggil rencana sama sekali)', pg_temp.j('a0000000-0000-0000-0000-000000000005', $f$select public.loyalti_grooming_info()::text$f$) = '{"aktif": false}'::jsonb);
   update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
 end $t13$;
 
@@ -712,6 +750,10 @@ begin
   perform pg_temp.ok('O10 impor: event impor ikut kartu dan tidak terikat tanggal mulai program', (select stempel from clinic_private.lg_kartu(pg_temp.c(130), '2025-12-20')) = 5);
   insert into public.loyalti_grooming_event(customer_id, sumber, tanggal, waktu, jenis, nilai_gratis, kunci_impor) values (pg_temp.c(130), 'impor', '2025-12-10', '2025-12-10 10:00+07', 'gratis', 60000, 'imp-g1');
   perform pg_temp.ok('O11 impor GRATIS ditebus memakai 5 stempel kartu', (select stempel from clinic_private.lg_kartu(pg_temp.c(130), '2025-12-20')) = 0);
+  insert into public.loyalti_grooming_event(customer_id, sumber, tanggal, waktu, jenis, kunci_impor) select pg_temp.c(131), 'impor', ('2025-12-0' || g)::date, ('2025-12-0' || g || ' 10:00+07')::timestamptz, 'stempel', 'imq-' || g from generate_series(1, 3) g;
+  perform pg_temp.ok('O12a 3 stempel impor = 3', (select stempel from clinic_private.lg_kartu(pg_temp.c(131), '2025-12-20')) = 3);
+  perform pg_temp.rep($r$update public.loyalti_grooming_event set batal_at = now(), batal_alasan = 'uji' where kunci_impor = 'imq-1'$r$);
+  perform pg_temp.ok('O12 baris impor yang dibatalkan tidak dihitung lagi (dibatalkan, bukan dihapus): 2 stempel, baris tetap ada', (select count(*) from public.loyalti_grooming_event where kunci_impor = 'imq-1') = 1 and (select stempel from clinic_private.lg_kartu(pg_temp.c(131), '2025-12-20')) = 2);
 end $t14$;
 
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
