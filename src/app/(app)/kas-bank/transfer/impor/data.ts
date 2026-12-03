@@ -1,8 +1,15 @@
 import type { createClient } from "@/lib/supabase/server";
-import type { RekeningImpor } from "@/lib/transfer-impor";
+import type { CabangImpor, RekeningImpor } from "@/lib/transfer-impor";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 export const PERAN_IMPOR_TRANSFER = ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"];
+
+/** Semua cabang (aktif dan tidak aktif) untuk membaca/menawarkan kolom Cabang Asal/Tujuan. */
+export async function muatCabangImpor(db: Db): Promise<CabangImpor[]> {
+  const { data, error } = await db.from("branches").select("id, name, is_active").order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as CabangImpor[];
+}
 
 /** Semua rekening kas/bank (aktif dan tidak aktif, supaya pesan salah jelas) beserta nama cabangnya. */
 export async function muatRekeningImpor(db: Db): Promise<RekeningImpor[]> {
