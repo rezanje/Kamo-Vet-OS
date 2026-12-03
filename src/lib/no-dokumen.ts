@@ -23,6 +23,24 @@ export function seqDariNomor(nomor: string | null | undefined, prefix: string, p
   return Number.isFinite(angka) ? angka : 0;
 }
 
+/**
+ * Batas atas (eksklusif) untuk semua nomor yang diawali `prefix`: awalan dipotong
+ * sampai huruf/angka terakhir yang masih bisa dinaikkan, lalu huruf/angka itu dinaikkan
+ * satu (seperti menambah angka: "JRN-202609-" → "JRN-20261", "KK.2026.11." → "KK.2026.12").
+ * Tanda baca tidak pernah dinaikkan karena kolasi en_US mengabaikannya di perbandingan
+ * pertama — yang dinaikkan selalu huruf/angka, jadi batasnya benar di kolasi apa pun.
+ * null = tidak ada batas aman (awalan tanpa huruf/angka, atau isinya 9/z/Z semua).
+ */
+export function batasAtasAwalan(prefix: string): string | null {
+  for (let i = prefix.length - 1; i >= 0; i--) {
+    const c = prefix[i];
+    if (!/[0-9A-Za-z]/.test(c)) continue;
+    if (c === "9" || c === "z" || c === "Z") continue; // "carry" ke huruf/angka sebelumnya
+    return prefix.slice(0, i) + String.fromCharCode(c.charCodeAt(0) + 1);
+  }
+  return null;
+}
+
 export type OpsiNomor = {
   /** Tabel yang menyimpan dokumennya. */
   table: string;
@@ -42,10 +60,19 @@ export type OpsiNomor = {
  * saat kena error 23505. Yang diberantas di sini adalah kegagalan PERMANEN.
  */
 export async function urutanBerikutnya(supabase: AnyClient, o: OpsiNomor): Promise<number> {
-  const { data } = await supabase
+  let query = supabase
     .from(o.table)
     .select(o.column)
-    .like(o.column, `${o.prefix}%`)
+    .like(o.column, `${o.prefix}%`);
+  // Batas rentang (>= awalan, < batas atas) supaya database langsung melompat ke nomor
+  // bulan itu lewat indeks. Tanpa ini, di bawah RLS LIKE baru dicek SETELAH izin cabang
+  // dihitung untuk SETIAP baris — nomor jurnal bulan lalu butuh ±1,2 detik (laporan
+  // "simpan kas keluar lama", 3 Des 2026). LIKE tetap dipakai, jadi hasilnya sama persis.
+  const atas = batasAtasAwalan(o.prefix);
+  if (atas && typeof query.gte === "function" && typeof query.lt === "function") {
+    query = query.gte(o.column, o.prefix).lt(o.column, atas);
+  }
+  const { data } = await query
     .order(o.column, { ascending: false })
     .limit(1);
 

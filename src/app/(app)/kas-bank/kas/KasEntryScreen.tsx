@@ -67,14 +67,12 @@ export async function KasEntryScreen({
   const { error, success, cari = "", cabang = "", akun = "", urut = "tanggal", entry = "", bukti = "" } = sp;
   const periode = periodeKas(sp.dari, sp.sampai, hariIniWIB());
   const supabase = await createClient();
-  const boleh = await bolehTransaksiKas();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = user ? await supabase.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle() : { data: null };
-  // Edit/koreksi: OWNER/ADMIN/FINANCE aktif (keputusan 12 Nov 2026).
-  const bolehEdit = profile?.is_active === true && ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"].includes(profile.role);
   const keluar = jenis === "Keluar";
-
-  const [{ data: rekData }, { data: coaData }, { data: branches }, kasDimuat] = await Promise.all([
+  // Semua bacaan yang tidak saling bergantung dijalankan bersamaan (dulu berurutan satu per
+  // satu — salah satu penyebab layar Kas Keluar lambat, 3 Des 2026).
+  const [boleh, { data: { user } }] = await Promise.all([bolehTransaksiKas(), supabase.auth.getUser()]);
+  const [{ data: profile }, { data: rekData }, { data: coaData }, { data: branches }, kasDimuat, bebanDimuat, jejakMundur] = await Promise.all([
+    user ? supabase.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("cash_accounts").select("id, nama, coa_code, branch_id").eq("is_active", true).order("nama"),
     supabase.from("coa_accounts").select("code, name, type, is_header").eq("is_active", true).order("code"),
     supabase.from("branches").select("id, name").eq("is_active", true).order("name"),
@@ -85,7 +83,24 @@ export async function KasEntryScreen({
       .gte("tanggal", periode.dari).lte("tanggal", periode.sampai)
       .order("tanggal", { ascending: false }).order("created_at", { ascending: false }).order("id")
       .range(awal, akhir)),
+    // Pengeluaran kasir cabang tercatat di tabel beban, bukan di kas entries. Sejak
+    // menu "Pencatatan Beban" dihapus (menu kembar, keputusan meeting 14 Agustus),
+    // riwayatnya digabung ke sini supaya kantor tetap melihat semua uang keluar
+    // dalam satu layar.
+    keluar
+      ? ambilSemua((awal, akhir) => supabase
+          .from("expenses")
+          .select("id, tanggal, kategori, deskripsi, jumlah, metode_bayar, voided_at, branches(name)")
+          .gte("tanggal", periode.dari).lte("tanggal", periode.sampai)
+          .order("tanggal", { ascending: false }).order("id")
+          .range(awal, akhir))
+      : Promise.resolve({ rows: [] as unknown[], terpotong: false }),
+    // Penanda "Mundur" untuk pengeluaran kasir bertanggal mundur (galat baca hanya menghilangkan lencana).
+    keluar ? muatJejakMundurSejak(supabase, periode.dari) : Promise.resolve(new Map()),
   ]);
+  const p = profile as { role: string; is_active: boolean } | null;
+  // Edit/koreksi: OWNER/ADMIN/FINANCE aktif (keputusan 12 Nov 2026).
+  const bolehEdit = p?.is_active === true && ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"].includes(p.role);
 
   const rekening = (rekData ?? []) as { id: string; nama: string; coa_code: string; branch_id: string | null }[];
   let cashRows = kasDimuat.rows as unknown as Baris[];
@@ -98,21 +113,7 @@ export async function KasEntryScreen({
     if (selected.data) cashRows = [selected.data as unknown as Baris, ...cashRows];
   }
 
-  // Pengeluaran kasir cabang tercatat di tabel beban, bukan di kas entries. Sejak
-  // menu "Pencatatan Beban" dihapus (menu kembar, keputusan meeting 14 Agustus),
-  // riwayatnya digabung ke sini supaya kantor tetap melihat semua uang keluar
-  // dalam satu layar.
-  const bebanDimuat = keluar
-    ? await ambilSemua((awal, akhir) => supabase
-        .from("expenses")
-        .select("id, tanggal, kategori, deskripsi, jumlah, metode_bayar, voided_at, branches(name)")
-        .gte("tanggal", periode.dari).lte("tanggal", periode.sampai)
-        .order("tanggal", { ascending: false }).order("id")
-        .range(awal, akhir))
-    : { rows: [], terpotong: false };
   const bebanRows = bebanDimuat.rows;
-  // Penanda "Mundur" untuk pengeluaran kasir bertanggal mundur (galat baca hanya menghilangkan lencana).
-  const jejakMundur = keluar ? await muatJejakMundurSejak(supabase, periode.dari) : new Map();
   const terpotong = kasDimuat.terpotong || bebanDimuat.terpotong;
 
   type BebanRow = {

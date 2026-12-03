@@ -35,16 +35,16 @@ export default async function TransferPage({
 }) {
   const { error, success, koreksi, batal, hal } = await searchParams;
   const supabase = await createClient();
-  const {data:{user}} = await supabase.auth.getUser();
-  const boleh = await bolehTransaksiKas();
-  const {data: profile} = await supabase.from("profiles").select("role,is_active").eq("id",user?.id ?? "").maybeSingle();
+  // Bacaan yang tidak saling bergantung dijalankan bersamaan (dulu berurutan — layar lambat, 3 Des 2026).
+  const [{data:{user}}, boleh] = await Promise.all([supabase.auth.getUser(), bolehTransaksiKas()]);
 
   const columns = "id, no_transfer, tanggal, jumlah, biaya_admin, keterangan, voided_at, void_reason, replacement_of, branch_id, to_branch_id, to_journal_entry_id, revision, from_account_id, to_account_id, from:from_account_id(nama), to:to_account_id(nama), asal:branches!cash_transfers_branch_id_fkey(name), tujuan:branches!cash_transfers_to_branch_id_fkey(name)";
   const loadTransfers = readListPage<Baris>((from, to) => supabase.from("cash_transfers")
     .select(columns, {count:"exact"}).order("tanggal", {ascending:false}).order("created_at", {ascending:false}).order("id").range(from,to)
     .then(result => ({...result,data:result.data as unknown as Baris[] | null})), "Catatan transfer", hal)
     .then(page => ({page,error:null})).catch((error: unknown) => ({page:null,error}));
-  const [{ data: rekData }, { data: branches }, { page: transferPage, error: transferError }, saldoAkun] = await Promise.all([
+  const [{ data: profile }, { data: rekData }, { data: branches }, { page: transferPage, error: transferError }, saldoAkun] = await Promise.all([
+    supabase.from("profiles").select("role,is_active").eq("id",user?.id ?? "").maybeSingle(),
     supabase.from("cash_accounts").select("id, nama, jenis, coa_code, branch_id").eq("is_active", true).order("nama"),
     supabase.from("branches").select("id, name").eq("is_active", true).order("name"),
     loadTransfers,

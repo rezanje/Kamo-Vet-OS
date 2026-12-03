@@ -8,6 +8,7 @@ import { sisaFakturablePerBaris } from "@/lib/faktur-beli";
 import { loadRekeningAktif } from "@/components/PilihRekening";
 import { muatCabangPembukuan } from "@/lib/cabang-pembukuan";
 import { NoDok } from "@/components/NoDok";
+import { LazyDetails } from "@/components/LazyDetails";
 import { hariIniWIB } from "@/lib/tanggal";
 import { PurchaseCorrectionQuickRequest } from "@/components/PurchaseCorrectionQuickRequest";
 import { InputTampil, LaporanBelumDitampilkan } from "@/components/GerbangLaporan";
@@ -74,14 +75,14 @@ export default async function HutangPage({ searchParams }: { searchParams: Promi
   const supabase = await createClient();
   const {data:{user}} = await supabase.auth.getUser();
   // P01: siapa pun yang bisa membuka faktur di sini boleh meminta koreksi; OWNER memakai kontrol koreksi langsung.
-  const { data: profile } = await supabase.from("profiles").select("role,is_active").eq("id", user?.id ?? "").maybeSingle();
-  const bolehMintaKoreksi = profile?.is_active === true && profile.role !== "OWNER";
   const today = hariIniWIB();
-  const rekening = await loadRekeningAktif(supabase);
-  const cabangPembukuan = await muatCabangPembukuan(supabase, user?.id ?? "");
-
+  // Semua bacaan di bawah tidak saling bergantung — dijalankan bersamaan (dulu berurutan
+  // satu per satu, salah satu penyebab layar Pembayaran Hutang lambat, 3 Des 2026).
   // Hutang usaha (311001) lahir dari Faktur Pembelian; umur dihitung dari JATUH TEMPO (ala Accurate).
-  const [{ data: invs }, { data: pos }, { data: rets }] = await Promise.all([
+  const [{ data: profile }, rekening, cabangPembukuan, { data: invs }, { data: pos }, { data: rets }, { data: umData }, { data: invItems, error: invoiceLineReadError }] = await Promise.all([
+    supabase.from("profiles").select("role,is_active").eq("id", user?.id ?? "").maybeSingle(),
+    loadRekeningAktif(supabase),
+    muatCabangPembukuan(supabase, user?.id ?? ""),
     supabase
       .from("purchase_invoices")
       .select("id, no_faktur, no_faktur_pemasok, tanggal, jatuh_tempo, total, po_id, supplier_id, branch_id, opening_batch_id, suppliers(nama), purchase_orders(no_po, branch_id), purchase_invoice_payments(amount)").is("voided_at", null)
@@ -91,7 +92,13 @@ export default async function HutangPage({ searchParams }: { searchParams: Promi
       .select("id, no_po, tanggal, total, suppliers(nama), purchase_order_items(id, item_id, qty, qty_terima, harga_beli, faktor)")
       .eq("status", "Diterima"),
     supabase.from("purchase_returns").select("po_id, total").is("voided_at", null),
+    // Uang muka aktif per pemasok — ditawarkan di form bayar supaya DP yang sudah
+    // dikeluarkan tidak terlupa dan dibayar dua kali.
+    supabase.from("purchase_advances").select("id, no_um, supplier_id, jumlah, terpakai").eq("status", "aktif"),
+    // Baris faktur per PO — untuk "Barang diterima belum difakturkan".
+    supabase.from("purchase_invoices").select("po_id, purchase_invoice_items(po_item_id, item_id, qty, faktor)").is("voided_at", null),
   ]);
+  const bolehMintaKoreksi = profile?.is_active === true && profile.role !== "OWNER";
 
   // retur pembelian per PO = pengurang hutang pemasok (dialokasikan ke faktur PO yang sama)
   const returSisa = new Map<string, number>();
@@ -138,10 +145,6 @@ export default async function HutangPage({ searchParams }: { searchParams: Promi
     }
   }
 
-  // Uang muka aktif per pemasok — ditawarkan di form bayar supaya DP yang sudah
-  // dikeluarkan tidak terlupa dan dibayar dua kali.
-  const { data: umData } = await supabase
-    .from("purchase_advances").select("id, no_um, supplier_id, jumlah, terpakai").eq("status", "aktif");
   const umPerSupplier = new Map<string, UangMukaSiap[]>();
   for (const u of (umData ?? []) as { id: string; no_um: string; supplier_id: string | null; jumlah: number; terpakai: number }[]) {
     const sisa = Number(u.jumlah) - Number(u.terpakai);
@@ -161,11 +164,8 @@ export default async function HutangPage({ searchParams }: { searchParams: Promi
 
   // PO Diterima yang belum difakturkan penuh (saldo 311003 berjalan, nilai ~ sisa qty x harga PO)
   const invoicedByPo = new Map<string, { po_item_id: string | null; item_id: string | null; qty: number; faktor: number | null }[]>();
-  let invoiceLineReadFailed = false;
+  const invoiceLineReadFailed = !!invoiceLineReadError;
   {
-    const { data: invItems, error: invoiceLineReadError } = await supabase
-      .from("purchase_invoices").select("po_id, purchase_invoice_items(po_item_id, item_id, qty, faktor)").is("voided_at", null);
-    invoiceLineReadFailed = !!invoiceLineReadError;
     for (const d of (invItems ?? []) as unknown as {
       po_id: string | null;
       purchase_invoice_items: { po_item_id: string | null; item_id: string | null; qty: number; faktor: number | null }[] | null;
@@ -271,13 +271,14 @@ export default async function HutangPage({ searchParams }: { searchParams: Promi
                     ? <span className="bge x">Tanpa jatuh tempo</span>
                     : <span className={`bge ${r.bucket === "current" ? "g" : r.bucket === "d1_30" ? "o" : "r"}`}>{AGING_LABEL[r.bucket]}</span>}</td>
                   <td>
-                    <details open={replacement?.invoice_id === r.id}>
-                      <summary className="btn-acc" style={{ padding: "4px 10px", fontSize: 10.5, cursor: "pointer", listStyle: "none", display: "inline-block" }}>
-                        Bayar
-                      </summary>
+                    {/* Form bayar baru dipasang saat "Bayar" dibuka — ratusan form tersembunyi
+                        sekaligus dulu bikin layar ini lambat (3 Des 2026). */}
+                    <LazyDetails defaultOpen={replacement?.invoice_id === r.id} summary="Bayar" summaryClassName="btn-acc"
+                      summaryStyle={{ padding: "4px 10px", fontSize: 10.5, cursor: "pointer", listStyle: "none", display: "inline-block" }}
+                      userId={user?.id ?? ""} scopes={[`payable-settle:${r.id}`]}>
                       <PurchasePaymentForm userId={user?.id ?? ""} invoiceId={r.id} remaining={r.sisa} today={today} accounts={rekening} branches={cabangPembukuan} invoiceBranchId={r.branch_id}
                         advances={umPerSupplier.get(r.supplier_id ?? "") ?? []} replacement={replacement?.invoice_id === r.id ? replacement : undefined} />
-                    </details>
+                    </LazyDetails>
                     {bolehMintaKoreksi && <PurchaseCorrectionQuickRequest kind="purchase_invoice" sourceId={r.id} label={r.no_faktur}
                       back="/keuangan/hutang" requestKey={crypto.randomUUID()} />}
                   </td>

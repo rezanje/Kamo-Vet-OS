@@ -5,6 +5,7 @@ import { NumberInput } from "@/components/NumberInput";
 import { useState } from "react";
 import { CorrectionTransactionForm } from "@/components/CorrectionTransactionForm";
 import { SubmitButton } from "@/components/SubmitButton";
+import { LazyDetails } from "@/components/LazyDetails";
 import { koreksiKasEntry, batalkanKasEntry } from "./actions";
 
 type Rek = { id: string; nama: string; coa_code: string; branch_id?: string | null };
@@ -41,7 +42,10 @@ export function KasCorrectionForm({ userId, jenis, id, revision, tanggal: initia
     if (!boleh.some((r) => r.id === accountId)) setAccountId(boleh.find((r) => r.branch_id === next)?.id ?? boleh[0]?.id ?? "");
   };
   const snapshot = { tanggal, branchId, accountId, lawanCode, jumlah, keterangan, reason };
-  return <details><summary style={{ cursor: "pointer", color: "#2563eb", fontSize: 10.5 }}>Edit / koreksi</summary>
+  // Isi form baru dipasang saat "Edit / koreksi" dibuka — ratusan baris riwayat dulu memasang
+  // ratusan form tersembunyi sekaligus dan bikin layar Kas Keluar lambat (3 Des 2026).
+  return <LazyDetails summary="Edit / koreksi" summaryStyle={{ cursor: "pointer", color: "#2563eb", fontSize: 10.5 }}
+    userId={userId} scopes={[`cash-edit-${id}-${revision}`, `cash-void-${id}-${revision}`]}>
     <CorrectionTransactionForm userId={userId} scope={`cash-edit-${id}-${revision}`} action={koreksiKasEntry} state={{ snapshot, restore(value) {
       if (typeof value.tanggal !== "string" || typeof value.accountId !== "string" || typeof value.lawanCode !== "string" || typeof value.jumlah !== "string" || typeof value.keterangan !== "string" || typeof value.reason !== "string") return false;
       if (typeof value.branchId === "string") setBranchId(value.branchId);
@@ -60,5 +64,5 @@ export function KasCorrectionForm({ userId, jenis, id, revision, tanggal: initia
       </div>}
     </CorrectionTransactionForm>
     <KasVoidForm userId={userId} jenis={jenis} id={id} revision={revision} />
-  </details>;
+  </LazyDetails>;
 }
