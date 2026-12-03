@@ -398,6 +398,10 @@ export async function bayarVisit(formData: FormData) {
   const { tax, total } = tambahPpn(dpp, await pajakP);
   let payments: ClinicSplitPayment[] | undefined;
   if (split && kasSplitP) {
+    // Grooming loyalti mengubah total di server (layar belum tahu): beri tahu totalnya, bukan galat umum.
+    if (loyaltiTotal > 0 && Math.abs(split.reduce((n, part) => n + Number(part.amount), 0) - total) > 0.5) {
+      redirect(`${back}?error=${encodeURIComponent(`Grooming gratis (loyalti) berlaku: total tagihan menjadi Rp${Math.round(total).toLocaleString("id-ID")}. Sesuaikan jumlah pembayaran campuran dengan total baru lalu simpan lagi.`)}`);
+    }
     try {
       validateSplitPaymentTotal(split, total);
       payments = await Promise.all(split.map(async (part, i) => ({ ...part,
