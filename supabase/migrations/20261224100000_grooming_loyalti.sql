@@ -251,7 +251,7 @@ end $$;
 -- Batas ATAS diskon yang dapat dibenarkan jatah loyalti (dipakai penjaga diskon klinik dan petshop). VOLATILE: menyinkron buku besar pemilik lebih dulu di dalam transaksi posting
 -- (kunci per pemilik dipegang sampai transaksi posting selesai, jadi dua kasir yang membayar pemilik yang sama bergantian: yang kedua melihat hasil yang pertama).
 -- B1 (review 2) + M-5 (review 3): kredit HANYA untuk baris yang masuk rencana gratis DAN yang benar-benar dibukukan GRATIS pada barisnya: lg_booked (kiriman penjaga diskon: promo_discount baris
--- tanpa promo/klaim/diskon baris lain; klinik: hanya tagihan LUNAS) >= nilai SATU UNIT gratis (atau nilai baris bila lebih kecil). Kredit = nilai satu unit dikurangi yang sudah dibenarkan promo master
+-- tanpa promo/klaim/diskon baris lain; klinik: hanya tagihan LUNAS) >= nilai SATU UNIT gratis . Kredit = nilai satu unit dikurangi yang sudah dibenarkan promo master
 -- pada satu unit itu (tanpa hitung ganda). Baris qty 2 dengan satu unit gratis lolos; diskon header tanpa baris gratis, gratis sebagian, atau gratis pada baris di luar rencana (bukan termurah)
 -- mendapat kredit 0, sehingga penjaga menolak diskon ketikan yang menyamar sebagai jatah loyalti.
 -- M-4 (review 3): kunci per pemilik diambil oleh clinic_private.lg_sinkron (pernyataan PERTAMA yang menyentuh buku besar); lg_cap tidak membaca/menulis apa pun milik pemilik sebelum itu.
@@ -264,9 +264,10 @@ begin
   v_plan := clinic_private.lg_rencana_core(p_customer, p_on,
     (select coalesce(jsonb_agg(jsonb_build_object('ref', t.ord::text, 'item_id', nullif(t.val ->> 'item_id', ''), 'qty', coalesce(nullif(t.val ->> 'qty', ''), '1'), 'price', coalesce(nullif(t.val ->> 'price', ''), '0')) order by t.ord), '[]'::jsonb)
        from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)));
-  -- kredit per baris rencana = least(nilai satu unit, nilai BARIS) - yang sudah dibenarkan promo master pada satu unit; syarat: dibukukan >= nilai satu unit gratis itu
-  select coalesce(sum(case when b.nilai > 0 and b.booked >= least((g.value ->> 'nilai')::numeric, b.nilai) - 0.005
-                           then greatest(0, least((g.value ->> 'nilai')::numeric, b.nilai) - b.dasar) else 0 end), 0) into v
+  -- kredit per baris rencana = nilai satu unit - yang sudah dibenarkan promo master pada satu unit; syarat: dibukukan >= nilai satu unit gratis itu
+  -- (rencana hanya memuat baris qty >= 1, jadi nilai satu unit = harga <= nilai baris: tidak perlu least() terhadap nilai baris)
+  select coalesce(sum(case when b.nilai > 0 and b.booked >= (g.value ->> 'nilai')::numeric - 0.005
+                           then greatest(0, (g.value ->> 'nilai')::numeric - b.dasar) else 0 end), 0) into v
     from jsonb_array_elements(coalesce(v_plan -> 'gratis', '[]'::jsonb)) g
     join (select t.ord,
                  coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) * coalesce(nullif(t.val ->> 'price', '')::numeric, 0) as nilai,
