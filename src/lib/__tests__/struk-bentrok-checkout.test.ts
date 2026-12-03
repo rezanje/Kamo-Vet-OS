@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   priorOnKeyBentrok: false, prior: null as null | Record<string, unknown>,
 }));
 
+vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaRencanaLoyalti: async () => ({ aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [], barisTerhitung: [] }), catatLoyalti: async () => {} })); // Grooming Loyalti dites sendiri; di sini flag mati = tidak ada panggilan/efek baru.
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Error(`REDIRECT:${url}`); } }));
 vi.mock("@/lib/jurnal-guard", () => ({ cekPeriode: async () => null }));
 vi.mock("@/lib/penjual", () => ({ penjualValid: async () => true }));

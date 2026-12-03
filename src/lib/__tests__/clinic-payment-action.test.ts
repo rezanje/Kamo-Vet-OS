@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Versi keranjang yang dibaca server untuk pembayaran rombongan (bukan dari layar).
 const keranjang=vi.hoisted(()=>({order:[] as string[],error:null as {code?:string;message:string}|null}));
 const state=vi.hoisted(()=>({version:null as 1|null,savedSalesperson:"groomer" as string|null,existing:false,retry:false,customer:false,balance:100,stockError:false,transportError:false,activeReadError:false,postReadError:false,checkoutError:false,lostResponse:false,paidExisting:false,inpatientOpen:false,correctionPending:false,shift:"open" as "open"|"none"|"throw",pajakThrow:false,periodeError:false,failTable:"",errorTable:"",tierAfterPoints:-1,visitWrites:[] as unknown[],pointWrites:[] as {delta:number}[],calls:[] as {name:string;params:Record<string,unknown>}[],wrapper:true,wrapperError:null as {code:string;message:string}|null,attempted:[] as string[],wrapped:[] as {name:string;params:Record<string,unknown>}[]}));
+const loyalti=vi.hoisted(()=>({plan:null as null|{ref:string;nilai:number}[],catat:[] as string[],customer:null as string|null}));
+vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaRencanaLoyalti: async (_c: unknown, i: {customerId: string|null}) => { loyalti.customer=i.customerId; return loyalti.plan ? { aktif: true, ambang: 6, stempel: 5, ke: 6, berhak: true, kartuMulai: null, kartuBerakhir: null, terhitung: 1, jatah: 1, tertunda: 0, periodeTidakDihitung: false, gratis: loyalti.plan.map(p=>({ref:p.ref,ord:0,itemId:"item",nilai:p.nilai})), barisTerhitung: [] } : { aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [], barisTerhitung: [] }; }, catatLoyalti: async (_c: unknown, sumber: string, id: string) => { loyalti.catat.push(`${sumber}:${id}`); } })); // Grooming Loyalti dites sendiri; plan=null berarti flag mati = tidak ada efek baru.
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("next/navigation",()=>({redirect:(url:string)=>{throw new Error(`REDIRECT:${url}`);}}));
 vi.mock("@/lib/clinic-payment",async()=>await import("../clinic-payment"));
@@ -113,6 +115,21 @@ describe("clinic payment salesperson boundary",()=>{
  it("does not change salesperson attribution on an existing invoice",async()=>{
   state.existing=true;await expect(bayarVisit(form("foreign"))).resolves.toEqual({saved:true,href:"/klinik/pembayaran/visit?success=edit"});
   expect(state.calls[0].name).toBe("clinic_edit_invoice");expect(state.calls[0].params.p_invoice).not.toHaveProperty("salesperson_id");
+ });
+ it("grooming loyalti: rencana gratis dari database dibukukan sebagai potongan promo baris (bukan diskon ketikan) dan dokumen dicatat",async()=>{
+  loyalti.plan=[{ref:"0",nilai:100}];loyalti.catat=[];state.customer=true;
+  const data=form("groomer");data.set("paid_status","Lunas");
+  await expect(bayarVisit(data)).resolves.toMatchObject({saved:true});
+  const p=state.calls[0].params as {p_invoice:{discount:number};p_lines:{promo_discount?:number;diskon_persen?:number}[]};
+  expect(p.p_lines[0].promo_discount).toBe(100);
+  expect(p.p_lines[0].diskon_persen ?? 0).toBe(0);
+  expect(loyalti.catat.length).toBe(1);loyalti.plan=null;
+ });
+ it("grooming loyalti: flag mati/gagal baca = payload sama seperti sebelumnya (tidak ada potongan)",async()=>{
+  loyalti.plan=null;loyalti.catat=[];const data=form("groomer");data.set("paid_status","Lunas");
+  await expect(bayarVisit(data)).resolves.toMatchObject({saved:true});
+  const p=state.calls[0].params as {p_lines:{promo_discount?:number}[]};
+  expect(p.p_lines[0].promo_discount ?? 0).toBe(0);
  });
  it("replays a creation key after a committed invoice response is lost",async()=>{
   state.existing=true;state.retry=true;

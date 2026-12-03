@@ -2,6 +2,7 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { NumberInput } from "@/components/NumberInput";
 import { simpanGroomingLoyalti } from "./actions";
 
 type Item = { id: string; kode: string; nama: string; harga: number; kategori?: string };
@@ -58,8 +59,8 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
           <input type="checkbox" name="aktif" defaultChecked={s.aktif} /> <b>Aktifkan program Grooming Loyalti</b>
         </label>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <div className="fg"><label className="flab" htmlFor="ambang">Grooming ke berapa yang gratis</label><input id="ambang" className="fi" type="number" name="ambang" min={2} max={100} defaultValue={s.ambang} required /></div>
-          <div className="fg"><label className="flab" htmlFor="hari">Masa berlaku kartu (hari, dihitung dari stempel pertama)</label><input id="hari" className="fi" type="number" name="kedaluwarsa_hari" min={30} max={3650} defaultValue={s.kedaluwarsa_hari} required /></div>
+          <div className="fg"><label className="flab" htmlFor="ambang">Grooming ke berapa yang gratis</label><NumberInput id="ambang" className="fi" type="number" name="ambang" min={2} max={100} defaultValue={s.ambang} required /></div>
+          <div className="fg"><label className="flab" htmlFor="hari">Masa berlaku kartu (hari, dihitung dari stempel pertama)</label><NumberInput id="hari" className="fi" type="number" name="kedaluwarsa_hari" min={30} max={3650} defaultValue={s.kedaluwarsa_hari} required /></div>
           <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.tanggal_mulai} required /></div>
         </div>
         <div style={{ fontSize: 11, color: "var(--td)", margin: "4px 0 12px" }}>Grooming sebelum tanggal mulai tidak dihitung dari riwayat sistem. Kartu yang masa berlakunya lewat hangus; kartu baru dibuka pada grooming berikutnya.</div>

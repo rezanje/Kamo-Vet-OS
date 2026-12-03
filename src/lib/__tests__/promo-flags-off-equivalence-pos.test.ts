@@ -14,6 +14,7 @@ const S = vi.hoisted(() => ({
   points: 0, category: null as string | null, rpcError: "" as string, rpcFail: "" as string, saleError: "", itemsError: "", cartItemsFixture: "std" as string,
   voucher: null as null | Record<string, unknown>, flagCalls: 0,
 }));
+vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaRencanaLoyalti: async () => ({ aktif: false, ambang: 0, stempel: 0, ke: 0, berhak: false, kartuMulai: null, kartuBerakhir: null, terhitung: 0, jatah: 0, tertunda: 0, periodeTidakDihitung: false, gratis: [], barisTerhitung: [] }), catatLoyalti: async () => {} })); // Grooming Loyalti dites sendiri; di sini flag mati = tidak ada panggilan/efek baru.
 vi.mock("node:crypto", async (original) => ({ ...(await original<typeof import("node:crypto")>()), randomUUID: () => `uuid-${++S.uuid}` }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Error(`REDIRECT:${url}`); } }));
 // Skenario di file ini dijalankan sebagai Owner/Admin: izin diskon manual (12 Nov 2026) diuji terpisah di manual-discount.test.ts.
