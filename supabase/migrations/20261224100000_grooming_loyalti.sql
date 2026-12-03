@@ -648,7 +648,7 @@ begin
   if tg_op = 'UPDATE' then
     raise exception 'LG_VOUCHER_TIDAK_DIPASANG: voucher loyalti % tidak dapat dipasang pada dokumen yang sudah ada.', v_lv.kode using errcode = 'P0001';
   end if;
-  if tg_argv[0] = 'klinik' and new.paid_status is distinct from 'Lunas' then
+  if tg_argv[0] = 'klinik' and (to_jsonb(new) ->> 'paid_status') is distinct from 'Lunas' then
     raise exception 'LG_VOUCHER_HARUS_LUNAS: voucher loyalti % hanya untuk tagihan yang langsung dibayar lunas.', v_lv.kode using errcode = 'P0001';
   end if;
   return new;
