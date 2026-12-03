@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/crm/pelanggan", useRout
 vi.mock("../actions", () => ({
   aturSembunyiPelanggan: async () => {}, ubahDataPelanggan: async () => {}, updateKategoriPelanggan: async () => {}, updateUlasanPelanggan: async () => {},
   detailPelanggan: async () => ({ purchases: [], ledger: [], stat: null }),
+  statusLoyaltiPelanggan: async () => ({ aktif: false }),
 }));
 import { PelangganClient, type CustomerRow } from "../PelangganClient";
 

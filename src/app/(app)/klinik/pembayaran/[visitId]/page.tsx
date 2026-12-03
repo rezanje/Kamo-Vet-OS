@@ -27,7 +27,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getOpenShift } from "@/lib/shift";
 import { PaymentPageHeading } from "./PaymentPresentation";
 import { PembayaranForm } from "./PembayaranForm";
-import { ChipGroomingLoyaltiStatus } from "@/components/ChipGroomingLoyaltiStatus";
+import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import { bacaStatusLoyalti } from "@/lib/grooming-loyalti-server";
+import { chipLoyalti, LOYALTI_NONAKTIF } from "@/lib/grooming-loyalti";
 import { InpatientPaymentPage } from "./InpatientPaymentPage";
 import { LunasiRombonganForm } from "./LunasiRombonganForm";
 import { PelunasanTagihanForm } from "./PelunasanTagihanForm";
@@ -408,6 +410,11 @@ export default async function PembayaranPage({
   const tertahanConsent = belumDitagih.filter((b) => perkiraan.get(b.visitId)?.bisaDibayar === false);
 
   const savedDisplay = invoice ? customerPackageLines(invItems, { subtotal: invoice.subtotal }) : [];
+  // Grooming Loyalti: status kartu pemilik (hanya sebelum ada tagihan). Mati / gagal baca = tidak ada chip, halaman persis seperti sebelumnya.
+  const statusLoyalti = bolehTagih && !invoice && visit.customer_id ? await bacaStatusLoyalti(supabase, visit.customer_id) : null;
+  const chipLoyaltiKlinik = statusLoyalti?.aktif
+    ? chipLoyalti({ ...LOYALTI_NONAKTIF, aktif: true, ambang: statusLoyalti.ambang, stempel: statusLoyalti.stempel, ke: statusLoyalti.ke, berhak: statusLoyalti.berhak, kartuMulai: statusLoyalti.kartuMulai, kartuBerakhir: statusLoyalti.kartuBerakhir })
+    : null;
   const savedPackages = [...new Map((invItems ?? []).filter(l => l.package_item_id).map(l => {
     const relation = Array.isArray(l.package) ? l.package[0] : l.package;
     return [l.package_item_id!, { id: l.package_item_id!, name: relation!.name!, componentIds: [] as string[] }] as const;
@@ -699,7 +706,7 @@ export default async function PembayaranPage({
         <PelunasanTagihanForm key={`${invoice.id}:${sisaPelunasan}`} visitId={visit.id} invoiceId={invoice.id}
           invoiceNo={invoice.invoice_no ?? ""} total={Number(invoice.total)} diterima={paidAmount} sisa={sisaPelunasan} requestKey={randomUUID()} />
       )}
-      {bolehTagih && !invoice && visit.customer_id ? <ChipGroomingLoyaltiStatus customerId={visit.customer_id} /> : null}
+      {chipLoyaltiKlinik ? <ChipGroomingLoyalti chip={chipLoyaltiKlinik} testId="chip-grooming-loyalti-klinik" /> : null}
       {!bolehTagih ? null : invoice && canEdit ? (
         <PembayaranForm
           bolehDiskon={bolehDiskon}
