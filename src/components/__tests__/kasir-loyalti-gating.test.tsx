@@ -30,6 +30,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); sessionStorage.clear(); });
 const tunggu = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+/** Negatif harus pasti: tunggu info selesai DAN debounce rencana (350 ms) lewat, dengan jeda longgar agar mesin lambat tidak membuat tes lolos palsu. */
+async function pastikanTidakAda() { await vi.waitFor(() => expect(act_.info).toHaveBeenCalled(), { timeout: 5000 }); await tunggu(2500); }
 async function render(ids: string[]) {
   const cart = ids.map((id, i) => { const it = items.find((x) => x.id === id)!; return { row_key: `r${i}`, item_id: id, nama: it.name, qty: 1, harga: it.harga, hargaNormal: it.harga, satuan: "PCS", faktor: 1, item_type: it.itemType, target_species: "Kucing" }; });
   sessionStorage.setItem(kasirDraftKey(context), JSON.stringify({ version: 1, savedAt: Date.now(), checkoutKey: "lg-draft", customerId: "cust", salespersonId: "", metode: "Transfer", bayar: 0, cart, diskon: 0, diskonPct: false, poin: 0, voucher: "" }));
@@ -40,17 +42,19 @@ async function render(ids: string[]) {
 it("program MATI (info aktif=false): rencana TIDAK dipanggil walau keranjang memuat grooming", async () => {
   act_.info.mockResolvedValue({ aktif: false, itemHitung: [] });
   await render(["groom"]);
-  expect(act_.info).toHaveBeenCalled();
+  await pastikanTidakAda();
   expect(act_.rencana).not.toHaveBeenCalled();
 });
 it("info gagal (galat jaringan / fungsi belum ada): rencana TIDAK dipanggil (perilaku lama)", async () => {
   act_.info.mockRejectedValue(new Error("putus"));
   await render(["groom"]);
+  await pastikanTidakAda();
   expect(act_.rencana).not.toHaveBeenCalled();
 });
 it("program HIDUP tetapi keranjang tanpa item program: rencana TIDAK dipanggil", async () => {
   act_.info.mockResolvedValue({ aktif: true, itemHitung: ["groom"] });
   await render(["obat"]);
+  await pastikanTidakAda();
   expect(act_.rencana).not.toHaveBeenCalled();
 });
 it("program HIDUP dan keranjang memuat item program: rencana dipanggil sekali untuk pemilik itu", async () => {

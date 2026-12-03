@@ -716,7 +716,7 @@ end $t11b$;
 -- ═════════════ 12. Penjaga petshop (trigger guard_sale_manual_discount) ═════════════
 do $t12$
 #variable_conflict use_column
-declare cx uuid := pg_temp.c(110); cn uuid := pg_temp.c(111); i uuid; n integer; s uuid; res text; st uuid := 'a0000000-0000-0000-0000-000000000005';
+declare cx uuid := pg_temp.c(110); cn uuid := pg_temp.c(111); c3 uuid := pg_temp.c(112); c4 uuid := pg_temp.c(113); c5 uuid := pg_temp.c(114); i uuid; n integer; s uuid; res text; st uuid := 'a0000000-0000-0000-0000-000000000005';
 begin
   for n in 1..5 loop i := pg_temp.k1(cx, '2026-11-0' || n); end loop;
   perform pg_temp.sync(cx);
@@ -734,11 +734,15 @@ begin
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
   perform pg_temp.ok('M02 petshop STAFF: struk gratis pada pemilik TIDAK berhak ditolak', res like 'ERR:%' and res ~ 'Diskon melebihi', res);
-  -- B1 (review 2): baris petshop dengan promo_id (bukan baris gratis loyalti) tidak boleh mengkredit jatah
+  -- B1 (review 2): pemilik BARU dengan 5 stempel untuk tiap kasus (cx sudah memakai jatahnya di M01: struk gratis itu tercatat gratis dan kartunya 0)
+  for n in 1..5 loop i := pg_temp.k1(c3, '2026-11-0' || n); i := pg_temp.k1(c4, '2026-11-0' || n); i := pg_temp.k1(c5, '2026-11-0' || n); end loop;
+  perform pg_temp.sync(c3); perform pg_temp.sync(c4); perform pg_temp.sync(c5);
+  perform pg_temp.ok('M02b pemilik uji M03-M05 masing-masing berhak (kartu 5)', pg_temp.s(c3) = 5 and pg_temp.s(c4) = 5 and pg_temp.s(c5) = 5);
+  -- baris petshop dengan promo_id (bukan baris gratis loyalti) tidak boleh mengkredit jatah
   perform pg_temp.rep($r$update public.items set default_discount = 0 where id = 'e0000000-0000-0000-0000-000000000001'$r$);
   perform set_config('session_replication_role', 'replica', true);
   s := gen_random_uuid();
-  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', c3, 60000, 60000, 0, now());
   insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount, promo_id) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 60000, 'f0000000-0000-0000-0000-000000000002');
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
@@ -747,7 +751,7 @@ begin
   perform pg_temp.rep($r$update public.items set default_discount = 10 where id = 'e0000000-0000-0000-0000-000000000001'$r$);
   perform set_config('session_replication_role', 'replica', true);
   s := gen_random_uuid();
-  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', c4, 60000, 60000, 0, now());
   insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount, item_discount_type, item_discount_value) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 60000, 'percent', 10);
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
@@ -756,7 +760,7 @@ begin
   -- header-saja pada petshop (tanpa promo_discount baris)
   perform set_config('session_replication_role', 'replica', true);
   s := gen_random_uuid();
-  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', cx, 60000, 60000, 0, now());
+  insert into public.sales(id, branch_id, customer_id, subtotal, discount, total, created_at) values (s, 'b0000000-0000-0000-0000-000000000001', c5, 60000, 60000, 0, now());
   insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount) values (s, 'Grooming', 'e0000000-0000-0000-0000-000000000001', 1, 60000, 0);
   perform set_config('session_replication_role', 'origin', true);
   res := pg_temp.qs(st, format($f$update public.sales set payments_finalized_at = now() where id = %L returning 'ok'$f$, s));
