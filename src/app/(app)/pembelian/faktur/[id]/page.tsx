@@ -6,6 +6,7 @@ import { BackLink } from "@/components/BackLink";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readCompleteList } from "@/lib/checked-list";
+import { loadPaymentAccounts } from "@/lib/payment-accounts";
 import { SecHeader } from "@/components/SecHeader";
 import { InvoiceCorrectionForm } from "./InvoiceCorrectionForm";
 import { PaymentCorrectionForm } from "./PaymentCorrectionForm";
@@ -151,31 +152,4 @@ export default async function PurchaseInvoiceDetail({ params, searchParams }: {
       </article>)}
     </section>
   </>;
-}
-
-type PaymentAccountClient = { from: (table: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
-/** journal_id → "110209 · Bank BCA". Gagal baca (hak akses jurnal) = kosong; halaman tetap tampil. */
-async function loadPaymentAccounts(supabase: PaymentAccountClient, journalIds: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (journalIds.length === 0) return out;
-  try {
-    const [lines, accounts] = await Promise.all([
-      supabase.from("journal_lines").select("entry_id,credit,coa_accounts(code)").in("entry_id", journalIds).gt("credit", 0),
-      supabase.from("cash_accounts").select("coa_code,nama"),
-    ]);
-    if (lines.error || accounts.error) return out;
-    const names = new Map<string, string>();
-    for (const a of (accounts.data ?? []) as { coa_code: string; nama: string }[]) if (!names.has(a.coa_code)) names.set(a.coa_code, a.nama);
-    for (const l of (lines.data ?? []) as { entry_id: string; coa_accounts: Rel<{ code: string }> }[]) {
-      const code = one(l.coa_accounts)?.code;
-      const nama = code ? names.get(code) : undefined;
-      if (!nama) continue;
-      const label = `${code} · ${nama}`;
-      const prev = out.get(l.entry_id);
-      out.set(l.entry_id, prev && !prev.includes(label) ? `${prev}; ${label}` : prev ?? label);
-    }
-  } catch {
-    return out;
-  }
-  return out;
 }
