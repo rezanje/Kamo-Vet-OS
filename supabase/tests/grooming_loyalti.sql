@@ -767,7 +767,7 @@ end $t11$;
 
 do $t11b$
 #variable_conflict use_column
-declare cx uuid := pg_temp.c(140); n integer; i uuid; cap numeric; lines jsonb; pend uuid;
+declare cx uuid := pg_temp.c(140); n integer; i uuid; cap numeric; lines jsonb; pend uuid; r jsonb;
 begin
   for n in 1..5 loop i := pg_temp.k1(cx, '2026-11-0' || n); end loop;
   perform pg_temp.ok('L12 sebelum penjaga dipanggil: belum ada event pemilik ini', (select count(*) from public.loyalti_grooming_event where customer_id = cx) = 0);

@@ -61,7 +61,7 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <div className="fg"><label className="flab" htmlFor="ambang">Grooming ke berapa yang gratis</label><NumberInput id="ambang" className="fi" type="number" name="ambang" min={2} max={100} defaultValue={s.ambang} required /></div>
           <div className="fg"><label className="flab" htmlFor="hari">Masa berlaku kartu (hari, dihitung dari stempel pertama)</label><NumberInput id="hari" className="fi" type="number" name="kedaluwarsa_hari" min={30} max={3650} defaultValue={s.kedaluwarsa_hari} required /></div>
-          <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.tanggal_mulai} required /></div>
+          <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program{s.aktif ? "" : " (isi sendiri; tidak ada tanggal bawaan)"}</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.aktif ? s.tanggal_mulai : ""} required /></div>
         </div>
         <div className="fg" style={{ marginBottom: 8 }}>
           <label className="flab" htmlFor="minstempel">Nilai minimum per stempel (Rp; WAJIB lebih dari 0 agar program aktif)</label>
