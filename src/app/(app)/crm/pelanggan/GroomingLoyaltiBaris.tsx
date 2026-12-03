@@ -6,13 +6,13 @@ import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 
 /** Satu baris di kartu pelanggan: "Grooming ke-X dari N" + masa berlaku kartu. Tidak tampil bila program mati. */
 export function GroomingLoyaltiBaris({ id }: { id: string }) {
-  const [s, setS] = useState<StatusLoyalti | null>(null);
+  const [hasil, setHasil] = useState<{ id: string; s: StatusLoyalti } | null>(null);
   useEffect(() => {
     let batal = false;
-    setS(null);
-    statusLoyaltiPelanggan(id).then((r) => { if (!batal) setS(r); }).catch(() => { if (!batal) setS(null); });
+    statusLoyaltiPelanggan(id).then((r) => { if (!batal) setHasil({ id, s: r }); }).catch(() => { if (!batal) setHasil(null); });
     return () => { batal = true; };
   }, [id]);
+  const s = hasil && hasil.id === id ? hasil.s : null;
   if (!s || !s.aktif) return null;
   return (
     <div data-testid="kartu-grooming-loyalti" style={{ fontSize: 11.5, margin: "6px 0" }}>

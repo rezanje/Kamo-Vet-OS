@@ -476,7 +476,7 @@ export function KasirClient({
   }, []);
   const loyaltiSig = useMemo(() => (cust?.id && !tglMundur ? JSON.stringify([cust.id, cartHitungDasar.map((l) => [l.item_id ?? "", l.qty, l.harga, lineDiscount(l)])]) : ""), [cust?.id, tglMundur, cartHitungDasar]);
   useEffect(() => {
-    if (!loyaltiSig || !cust?.id) { setLoyalti(null); return; }
+    if (!loyaltiSig || !cust?.id) return; // sig lama otomatis diabaikan (loyaltiBerlaku membandingkan sig)
     let batal = false;
     const lines = cartHitungDasar.map((l, i) => {
       const id = komposisi ? (komposisi.rows[i] as { promo_id?: string | null } | undefined)?.promo_id : promoPerItem.get(i)?.promoId;
