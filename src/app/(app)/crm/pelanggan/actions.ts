@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import { bacaIsianPoin, kunciSah, pesanPoinManualDb } from "@/lib/poin-manual";
+import { bacaStatusLoyalti, type StatusLoyalti } from "@/lib/grooming-loyalti-server";
 
 export type DetailPelanggan = {
   purchases: { tgl: string; produk: string; qty: number; total: number; cabang: string; anabul: string }[];
@@ -211,4 +212,10 @@ export async function sesuaikanPoin(formData: FormData) {
   revalidatePath("/crm/pelanggan");
   const jumlah = baca.isian.jumlah.toLocaleString("id-ID");
   redirect(`/crm/pelanggan?success=${encodeURIComponent(`Poin ${baca.isian.arah === "tambah" ? "ditambah" : "dikurangi"} ${jumlah}. Saldo sekarang ${hasil!.saldo!.toLocaleString("id-ID")} poin.`)}${kembali}`);
+}
+
+/** Kartu Grooming Loyalti pemilik (baris di kartu pelanggan). Mati / gagal / pelanggan tak boleh dibuka = nonaktif (tidak tampil). */
+export async function statusLoyaltiPelanggan(customerId: string): Promise<StatusLoyalti> {
+  const supabase = await createClient();
+  return bacaStatusLoyalti(supabase, typeof customerId === "string" && customerId.length === 36 ? customerId : null);
 }

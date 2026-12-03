@@ -27,6 +27,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOpenShift } from "@/lib/shift";
 import { PaymentPageHeading } from "./PaymentPresentation";
 import { PembayaranForm } from "./PembayaranForm";
+import { ChipGroomingLoyaltiStatus } from "@/components/ChipGroomingLoyaltiStatus";
 import { InpatientPaymentPage } from "./InpatientPaymentPage";
 import { LunasiRombonganForm } from "./LunasiRombonganForm";
 import { PelunasanTagihanForm } from "./PelunasanTagihanForm";
@@ -698,6 +699,7 @@ export default async function PembayaranPage({
         <PelunasanTagihanForm key={`${invoice.id}:${sisaPelunasan}`} visitId={visit.id} invoiceId={invoice.id}
           invoiceNo={invoice.invoice_no ?? ""} total={Number(invoice.total)} diterima={paidAmount} sisa={sisaPelunasan} requestKey={randomUUID()} />
       )}
+      {bolehTagih && !invoice && visit.customer_id ? <ChipGroomingLoyaltiStatus customerId={visit.customer_id} /> : null}
       {!bolehTagih ? null : invoice && canEdit ? (
         <PembayaranForm
           bolehDiskon={bolehDiskon}

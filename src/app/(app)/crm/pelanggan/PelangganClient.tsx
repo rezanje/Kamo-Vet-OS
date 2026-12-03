@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { aturSembunyiPelanggan, detailPelanggan, ubahDataPelanggan, updateKategoriPelanggan, updateUlasanPelanggan, type DetailPelanggan } from "./actions";
 import { UlasanBadge, type StatusUlasan } from "@/components/UlasanBadge";
 import { SesuaikanPoinForm } from "./SesuaikanPoinForm";
+import { GroomingLoyaltiBaris } from "./GroomingLoyaltiBaris";
 import { BULAN_BAWAAN, PILIHAN_BULAN } from "@/lib/retensi-pelanggan";
 
 export type PetRow = {
@@ -521,6 +522,7 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
                     </form>
                   </details>
                 )}
+                <GroomingLoyaltiBaris key={`gl-${sel.id}`} id={sel.id} />
                 {bolehPoinManual && <SesuaikanPoinForm key={`poin-${sel.id}`} id={sel.id} phone={sel.phone} saldo={Number(sel.points ?? 0)} />}
                 {isAdmin && <ActivityHistoryLink entity="customers" id={sel.id} />}
                 {isAdmin && detail?.stat && (
