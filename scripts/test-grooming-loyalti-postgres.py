@@ -363,6 +363,12 @@ begin
   insert into public.rv_race values ('sale', d), ('cust', pg_temp.cid(c));
   perform pg_temp.pp(2, c, 6, 'race-k6', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), true);   -- dokumen klinik Lunas yang belum tercatat di buku besar
   perform pg_temp.cust(602); perform pg_temp.g5(602);
+  -- struk petshop gratis untuk pemilik 602 (dipakai RACE-D: klinik vs petshop bersamaan; dua kunci berbeda: billing_lock klinik vs baris pelanggan petshop)
+  perform pg_temp.as_(u);
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(602), 'race-2', 60000, 60000, 0, 0, 0, 'Tunai', 0, 0, 0, 0, u::uuid, sh, '[]'::jsonb, 'k:race-2', repeat('c', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 60000);
+  insert into public.rv_race values ('sale2', d), ('cust2', pg_temp.cid(602));
 end $S$;
 """
 CLAIMS = ("select set_config('request.jwt.claim.sub','fc100000-0000-4000-8000-000000000002',true), set_config('request.jwt.claims','{\"sub\":\"fc100000-0000-4000-8000-000000000002\",\"role\":\"authenticated\"}',true), set_config('request.jwt.claim.role','authenticated',true);")
@@ -410,6 +416,14 @@ def race_core(c, text):
     c.clone(nm('rs3'), nm('rtpl')); o1, o2 = _two(c, nm('rs3'), FA, FB, 1.0)
     n = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", nm('rs3'))[1].strip()
     out_l.append(('RACE-C dua kasir klinik gratis bersamaan untuk pemilik yang sama: yang kedua DITOLAK, tepat 1 invoice gratis (%s)' % n, n == '1' and 'Diskon melebihi' in o2 and 'deadlock' not in (o1 + o2).lower(), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (D) KLINIK vs PETSHOP bersamaan untuk pemilik yang sama (kunci beda: billing_lock klinik vs baris pelanggan petshop; hanya kunci advisory per pemilik di lg_sinkron yang menyatukan)
+    sale2 = c.raw("select v from public.rv_race where k='sale2'", nm('rtpl'))[1].strip()
+    FA = "begin;\n" + CLAIMS + "\n" + _post_free(602, 6, 'race-fd') + "\nselect 'A hold', pg_sleep(3);\ncommit;\n"
+    FP = "begin;\n" + CLAIMS + "\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % sale2
+    c.clone(nm('rs4'), nm('rtpl')); o1, o2 = _two(c, nm('rs4'), FA, FP, 1.0)
+    nk = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", nm('rs4'))[1].strip()
+    npet = c.raw("select count(*) from public.sales where id = '%s' and payments_finalized_at is not null" % sale2, nm('rs4'))[1].strip()
+    out_l.append(('RACE-D klinik gratis lalu petshop gratis BERSAMAAN untuk pemilik yang sama: total tepat 1 gratis (klinik=%s, petshop=%s)' % (nk, npet), int(nk) + int(npet) == 1 and 'deadlock' not in (o1 + o2).lower(), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
 
