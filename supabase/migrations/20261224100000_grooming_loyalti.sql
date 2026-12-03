@@ -271,8 +271,9 @@ begin
   v_plan := clinic_private.lg_rencana_core(p_customer, p_on,
     (select coalesce(jsonb_agg(jsonb_build_object('ref', t.ord::text, 'item_id', nullif(t.val ->> 'item_id', ''), 'qty', coalesce(nullif(t.val ->> 'qty', ''), '1'), 'price', coalesce(nullif(t.val ->> 'price', ''), '0')) order by t.ord), '[]'::jsonb)
        from jsonb_array_elements(coalesce(p_lines, '[]'::jsonb)) with ordinality as t(val, ord)));
+  -- kredit per baris = least(nilai rencana, nilai BARIS) - yang sudah dibenarkan promo master (qty pecahan: nilai baris < harga satuan, jadi kredit tidak melebihi yang benar-benar dibukukan)
   select coalesce(sum(case when b.nilai > 0 and b.booked >= b.nilai - 0.005
-                           then greatest(0, (g.value ->> 'nilai')::numeric - least((g.value ->> 'nilai')::numeric, b.dasar)) else 0 end), 0) into v
+                           then greatest(0, least((g.value ->> 'nilai')::numeric, b.nilai) - b.dasar) else 0 end), 0) into v
     from jsonb_array_elements(coalesce(v_plan -> 'gratis', '[]'::jsonb)) g
     join (select t.ord,
                  coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) * coalesce(nullif(t.val ->> 'price', '')::numeric, 0) as nilai,
