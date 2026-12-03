@@ -187,7 +187,7 @@ do $t2$
 declare ow uuid := 'a0000000-0000-0000-0000-000000000001'; r jsonb; v text;
 begin
   update public.loyalti_grooming_setting set item_hitung = '{}', item_gratis = '{}', aktif = false;
-  r := pg_temp.j(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('aktif', true, 'ambang', 6, 'kedaluwarsa_hari', 180, 'tanggal_mulai', '2026-01-01',
+  r := pg_temp.j(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('aktif', true, 'ambang', 6, 'kedaluwarsa_hari', 180, 'tanggal_mulai', '2026-01-01', 'nilai_min_stempel', 1000,
       'item_hitung', jsonb_build_array('e0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000005'),
       'item_gratis', jsonb_build_array('e0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000004'),
       'promo_kecuali', jsonb_build_array('f0000000-0000-0000-0000-000000000001'),
@@ -231,6 +231,7 @@ begin
   perform pg_temp.ok('B29 fungsi internal tidak bisa dipanggil klien', pg_temp.q('a0000000-0000-0000-0000-000000000001', $f$select clinic_private.lg_sinkron('c1000000-0000-0000-0000-000000000001')::text$f$) like 'ERR:42501%'
      and pg_temp.q('a0000000-0000-0000-0000-000000000001', $f$select clinic_private.lg_cap(null, null, '[]'::jsonb, current_date)::text$f$) like 'ERR:42501%');
   perform pg_temp.ok('B30 hanya satu baris pengaturan (id=1)', pg_temp.sx($f$insert into public.loyalti_grooming_setting(id) values (2)$f$) like 'ERR:%');
+  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
 end $t2$;
 
 -- ═════════════ 3. Aturan inti: satu hewan, ambang 6 ═════════════
@@ -855,11 +856,11 @@ begin
   perform pg_temp.sync(c3);
   pend := pg_temp.dk(c3, now() - interval '30 hours', jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)), 'Belum Lunas');
   r := pg_temp.rencana(c3, clinic_private.lg_hari_ini(), jsonb_build_array(pg_temp.gk('1', 60000)));
-  perform pg_temp.ok('S10 m5: tagihan gratis belum lunas berumur 30 jam melepas pesanan (jatah kembali, dipesan_tertunda 0)', pg_temp.ng(r) = 1 and (r ->> 'dipesan_tertunda')::int = 0, r::text);
+  perform pg_temp.ok('S10 M-1: tagihan gratis belum lunas (30 jam) TIDAK memesan jatah (pesanan tertunda dihapus): jatah utuh, dipesan_tertunda 0', pg_temp.ng(r) = 1 and (r ->> 'dipesan_tertunda')::int = 0, r::text);
   perform pg_temp.rep(format($r$update public.invoices set created_at = now() - interval '23 hours' where id = %L$r$, pend));
   r := pg_temp.rencana(c3, clinic_private.lg_hari_ini(), jsonb_build_array(pg_temp.gk('1', 60000)));
-  perform pg_temp.ok('S11 m5: berumur 23 jam masih memesan jatah (dipesan_tertunda 1, 0 gratis)', pg_temp.ng(r) = 0 and (r ->> 'dipesan_tertunda')::int = 1, r::text);
-  perform pg_temp.ok('S12 m5: masa pesanan = 24 jam (konstanta terdokumentasi)', clinic_private.lg_tertunda_jam() = 24);
+  perform pg_temp.ok('S11 M-1: sama pada umur 23 jam (tidak ada pelepasan berbasis waktu, tidak ada pemesanan)', pg_temp.ng(r) = 1 and (r ->> 'dipesan_tertunda')::int = 0, r::text);
+  perform pg_temp.ok('S12 M-1: masa pesanan 24 jam sudah dihapus (fungsi lg_tertunda_jam tidak ada)', to_regprocedure('clinic_private.lg_tertunda_jam()') is null);
 
   -- ── m10: nilai minimum per stempel ──
   perform pg_temp.ok('S20 m10: bawaan 0 (tidak dipakai)', (select nilai_min_stempel from public.loyalti_grooming_setting) = 0);
@@ -873,6 +874,14 @@ begin
      and (select count(*) from public.loyalti_grooming_event where customer_id = c4 and alasan = 'di_bawah_minimum') = 1, (select string_agg(jenis || ':' || coalesce(alasan, '-'), ',') from public.loyalti_grooming_event where customer_id = c4));
   r := pg_temp.rencana(c4, '2026-11-05', jsonb_build_array(pg_temp.gk('4', 50000), pg_temp.gk('1', 60000)));
   perform pg_temp.ok('S25 m10: rencana hanya menghitung baris di atas minimum (terhitung 1)', (r ->> 'terhitung_di_pembayaran')::int = 1, r::text);
+  -- ── M-3 (review 3): program tidak boleh DIAKTIFKAN tanpa nilai minimum per stempel ──
+  update public.loyalti_grooming_setting set nilai_min_stempel = 0, aktif = false;
+  perform pg_temp.ok('S26 M-3: mengaktifkan program (aktif=true) dengan minimum 0 ditolak (LG_MINIMUM_WAJIB)', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('aktif', true), 'kunci-lg3-0001')$f$, 'LG_MINIMUM_WAJIB'));
+  perform pg_temp.ok('S27 M-3: aktif=true bersama minimum > 0 diterima', pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', true, 'nilai_min_stempel', 20000), 'kunci-lg3-0002') -> 'setting' ->> 'aktif')$f$) = 'true');
+  perform pg_temp.ok('S28 M-3: ketika sudah aktif, menurunkan minimum ke 0 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 0), 'kunci-lg3-0003')$f$, 'LG_MINIMUM_WAJIB'));
+  perform pg_temp.ok('S29 M-3: mematikan program (aktif=false) dengan minimum 0 tetap boleh', pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', false, 'nilai_min_stempel', 0), 'kunci-lg3-0004') -> 'setting' ->> 'aktif')$f$) = 'false');
+  perform pg_temp.ok('S29b M-3: pengaturan akhir: tidak aktif, minimum 0 (dikembalikan untuk uji berikutnya)', (select not aktif and nilai_min_stempel = 0 from public.loyalti_grooming_setting));
+  update public.loyalti_grooming_setting set aktif = true;
   update public.loyalti_grooming_setting set nilai_min_stempel = 0;
 
   -- ── m2: status per peran ──
