@@ -863,8 +863,15 @@ begin
   perform pg_temp.ok('R4-E2 OWNER (izin diskon manual): jalur yang sama diterima; dicatat gratis_tidak_sah (anomali terlihat di laporan)', r = 'ok' and pg_temp.tidak_sah(c) = 1, left(r, 100) || ' ts=' || pg_temp.tidak_sah(c));
   -- jaring pengaman: gratis_tidak_sah tetap memakai stempel kartu (kartu tidak pernah dibiarkan tak terpakai)
   c := 1914; perform pg_temp.cust(c); perform pg_temp.g5k(c, 3);
-  r := pg_temp.tpk(1, c, 4, 'r4e-sn', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
-  perform pg_temp.ok('R4-E3 jaring pengaman: Owner menggratiskan dengan hanya 3 stempel: tercatat tidak sah DAN kartu terpakai (0, bukan 3)', r = 'ok' and pg_temp.tidak_sah(c) = 1 and pg_temp.kartu(c) = 0, left(r, 100) || ' ts=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c));
+  r := pg_temp.tpk(1, c, 4, 'r4e-sn', 160000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000), pg_temp.ln(3, 100000)));
+  perform pg_temp.ok('R4-E3 jaring pengaman: Owner menggratiskan satu baris (nota campuran) dengan hanya 3 stempel: tercatat tidak sah DAN kartu terpakai (0, bukan 3)', r = 'ok' and pg_temp.tidak_sah(c) = 1 and pg_temp.kartu(c) = 0, left(r, 100) || ' ts=' || pg_temp.tidak_sah(c) || ' kartu=' || pg_temp.kartu(c));
+  -- refund baris yang digratiskan tidak sah tidak mengembalikan stempel (event tetap sah, kartu tetap terpakai)
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  r := pg_temp.try(format($q$select public.post_clinic_refund(%L::uuid, %L, jsonb_build_object('refund_method','Tunai','tanggal', current_date::text), jsonb_build_array(jsonb_build_object('invoice_item_id', %L::uuid, 'qty', 1, 'kondisi', 'baik')))$q$,
+        (select id from public.invoices where visit_id = pg_temp.vz(c, 4)), 'r4e-rf', (select ii.id from public.invoice_items ii join public.invoices i on i.id = ii.invoice_id where i.visit_id = pg_temp.vz(c, 4) and ii.promo_discount = 60000 limit 1)));
+  perform pg_temp.ok('R4-E3b refund baris yang digratiskan tidak sah (refund_items=' || (select count(*) from public.clinic_refund_items ri join public.invoice_items ii on ii.id = ri.invoice_item_id join public.invoices i on i.id = ii.invoice_id where i.visit_id = pg_temp.vz(c, 4)) || '): event tetap sah, kartu tetap 0',
+     (select count(*) from public.clinic_refund_items ri join public.invoice_items ii on ii.id = ri.invoice_item_id join public.invoices i on i.id = ii.invoice_id where i.visit_id = pg_temp.vz(c, 4)) > 0
+     and (select count(*) from clinic_private.lg_events_sah(pg_temp.cid(c)) e where e.alasan = 'gratis_tidak_sah') = 1 and pg_temp.kartu(c) = 0, left(r, 120));
   -- flag MATI: STAFF dengan skenario E1 diterima seperti dulu, tidak ada event, tidak ada galat
   update public.promo_release_flags set enabled = false where flag = 'loyalti_grooming';
   c := 1915; perform pg_temp.cust(c); update public.customers set points = 100000 where id = pg_temp.cid(c);
@@ -873,7 +880,18 @@ begin
   c := 1916; perform pg_temp.cust(c);
   r := pg_temp.tsk('r4e-off-p', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000)), 0);
   perform pg_temp.ok('R4-E5 flag MATI: struk petshop biasa diterima, buku besar TIDAK ditulis', r = 'ok' and pg_temp.nevent(c) = 0, left(r, 100));
+  -- flag hidup tetapi sakelar bisnis MATI, dan sakelar hidup dengan daftar item KOSONG: komit juga tidak melakukan apa pun
   update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
+  update public.loyalti_grooming_setting set aktif = false;
+  c := 1918; perform pg_temp.cust(c); update public.customers set points = 100000 where id = pg_temp.cid(c);
+  r := pg_temp.tpk(2, c, 1, 'r4e-off2', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E4b flag HIDUP + sakelar MATI: STAFF skenario E1 diterima, komit tidak menulis apa pun', r = 'ok' and pg_temp.nevent(c) = 0, left(r, 100));
+  update public.loyalti_grooming_setting set aktif = true;
+  update public.loyalti_grooming_setting set item_hitung = '{}', item_gratis = '{}';
+  c := 1919; perform pg_temp.cust(c); update public.customers set points = 100000 where id = pg_temp.cid(c);
+  r := pg_temp.tpk(2, c, 1, 'r4e-off3', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)));
+  perform pg_temp.ok('R4-E4c flag + sakelar HIDUP tetapi daftar item KOSONG: STAFF skenario E1 diterima, komit tidak menulis apa pun', r = 'ok' and pg_temp.nevent(c) = 0, left(r, 100));
+  update public.loyalti_grooming_setting set item_hitung = array['fc400000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000002', 'fc400000-0000-4000-8000-000000000003']::uuid[], item_gratis = array['fc400000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000002', 'fc400000-0000-4000-8000-000000000003']::uuid[];
   -- petshop: sinkron di dalam transaksi juga untuk struk gratis
   c := 1917; perform pg_temp.cust(c); perform pg_temp.g5pk(c);
   r := pg_temp.tsk('r4e-p-free', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000)), 60000);
@@ -884,7 +902,7 @@ end $r4e$;
 -- Urutan acak (benih tetap) buat/bayar/gratis/void pada 3 pemilik lewat klinik dan petshop. Permintaan gratis dihitung seperti aplikasi (sinkron lalu rencana) dan dikirim persis menurut rencana;
 -- permintaan gratis PAKSA (baris gratis tanpa rencana) harus diterima tepat bila rencana untuk dokumen itu tidak kosong.
 create function pg_temp.fa(p_kind text, c int, k int, ui jsonb, key text, p_force boolean) returns jsonb language plpgsql as $$
-declare plan jsonb; pn int; refs text[]; lines jsonb := '[]'; ln1 jsonb := '[]'; sub numeric := 0; disc numeric := 0; j int; price numeric; item int; ref text; sb int; t0 timestamptz; r text; gnew int; tsnew int; stnew int;
+declare plan jsonb; pn int; refs text[]; lines jsonb := '[]'; ln1 jsonb := '[]'; sub numeric := 0; disc numeric := 0; j int; price numeric; q numeric; item int; ref text; sb int; t0 timestamptz; r text; gnew int; tsnew int; stnew int;
 begin
   perform clinic_private.lg_sinkron(pg_temp.cid(c));
   plan := pg_temp.rc(pg_temp.cid(c), current_date, ui, (case when p_kind = 'p' then 'fc200000-0000-4000-8000-000000000002' else 'fc200000-0000-4000-8000-000000000001' end)::uuid);
@@ -892,9 +910,9 @@ begin
   refs := case when p_force then array['1'] else array(select g ->> 'ref' from jsonb_array_elements(plan -> 'gratis') g) end;
   sb := pg_temp.kartu(c); t0 := clock_timestamp();
   for j in 1..jsonb_array_length(ui) loop
-    price := (ui -> (j - 1) ->> 'price')::numeric; item := right(ui -> (j - 1) ->> 'item_id', 2)::int; ref := j::text; sub := sub + price;
-    if ref = any (refs) then disc := disc + price; lines := lines || jsonb_build_array(pg_temp.ln(item, price, 1, price)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price, price));
-    else lines := lines || jsonb_build_array(pg_temp.ln(item, price)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price)); end if;
+    price := (ui -> (j - 1) ->> 'price')::numeric; item := right(ui -> (j - 1) ->> 'item_id', 2)::int; ref := j::text; q := (ui -> (j - 1) ->> 'qty')::numeric; sub := sub + price * q;
+    if ref = any (refs) then disc := disc + price; lines := lines || jsonb_build_array(pg_temp.ln(item, price, q, price)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price, price, q));
+    else lines := lines || jsonb_build_array(pg_temp.ln(item, price, q)); ln1 := ln1 || jsonb_build_array(pg_temp.sl2(item, price, 0, q)); end if;
   end loop;
   r := case when p_kind = 'p' then pg_temp.tsk(key, 2, pg_temp.cid(c), ln1, disc) else pg_temp.tpk(2, c, k, key, sub, disc, lines) end;
   select count(*) filter (where jenis = 'gratis'), count(*) filter (where alasan = 'gratis_tidak_sah'), count(*) filter (where jenis = 'stempel') into gnew, tsnew, stnew
@@ -925,7 +943,7 @@ begin
       nl := case when op = 6 then 1 else 1 + floor(random() * 3)::int end; ui := '[]'::jsonb;
       for j in 1..nl loop
         item := case when op = 6 then 2 else 1 + floor(random() * 3)::int end; price := case when op = 6 then 50000 when random() < 0.25 then 5000 else prices[item] end;
-        ui := ui || jsonb_build_array(jsonb_build_object('ref', j::text, 'item_id', 'fc400000-0000-4000-8000-0000000000' || lpad(item::text, 2, '0'), 'qty', 1, 'price', price, 'diskon', 0));
+        ui := ui || jsonb_build_array(jsonb_build_object('ref', j::text, 'item_id', 'fc400000-0000-4000-8000-0000000000' || lpad(item::text, 2, '0'), 'qty', case when op <> 6 and random() < 0.25 then 2 else 1 end, 'price', price, 'diskon', 0));
       end loop;
       a := pg_temp.fa(kind, c, vk[vi] + 1, ui, 'fa-' || step, op = 6);
       if (a ->> 'r') = 'ok' and kind = 'k' then vk[vi] := vk[vi] + 1; end if;

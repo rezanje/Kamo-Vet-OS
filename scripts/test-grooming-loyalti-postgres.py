@@ -155,9 +155,9 @@ DIGEST = r"""
 with f as (select p.oid::regprocedure::text k, md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')) h from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname in ('public','clinic_private','admin_online_private','role_settings_private') and p.prokind='f' and p.proname not like 'loyalti\_grooming%' and p.proname not like 'guard\_loyalti%' and p.proname not like 'lg\_%'
          and p.proname not in ('discount_explained_cap', 'assert_manual_discount', 'guard_sale_manual_discount')),
-t as (select tg.tgrelid::regclass::text||'.'||tg.tgname k, md5(pg_get_triggerdef(tg.oid)) h from pg_trigger tg where not tg.tgisinternal and tg.tgrelid::regclass::text not like '%loyalti\_grooming%'),
+t as (select tg.tgrelid::regclass::text||'.'||tg.tgname k, md5(pg_get_triggerdef(tg.oid)) h from pg_trigger tg where not tg.tgisinternal and tg.tgrelid::regclass::text not like '%loyalti\_grooming%' and tg.tgname not like 'lg\_%'),
 c as (select table_name||'.'||column_name k, md5(data_type||is_nullable||coalesce(column_default,'')) h from information_schema.columns where table_schema='public' and table_name not like 'loyalti\_grooming%'),
-k as (select conrelid::regclass::text||'.'||conname k, md5(pg_get_constraintdef(oid)) h from pg_constraint where connamespace='public'::regnamespace and conrelid::regclass::text not like '%loyalti\_grooming%' and conname <> 'promo_release_flags_flag_check'),
+k as (select conrelid::regclass::text||'.'||conname k, md5(pg_get_constraintdef(oid)) h from pg_constraint where connamespace='public'::regnamespace and conrelid::regclass::text not like '%loyalti\_grooming%' and conname <> 'promo_release_flags_flag_check' and conname not like 'lg\_%'),
 po as (select polrelid::regclass::text||'.'||polname k, md5(coalesce(pg_get_expr(polqual,polrelid),'')||coalesce(pg_get_expr(polwithcheck,polrelid),'')||polcmd::text||polpermissive::text) h from pg_policy where polrelid::regclass::text not like '%loyalti\_grooming%'),
 ix as (select schemaname||'.'||indexname k, md5(indexdef) h from pg_indexes where schemaname='public' and tablename not like 'loyalti\_grooming%'),
 a as (select 'F'||k k,h from f union all select 'T'||k,h from t union all select 'C'||k,h from c union all select 'K'||k,h from k union all select 'P'||k,h from po union all select 'I'||k,h from ix)
@@ -183,8 +183,9 @@ def run_digest(c, a):
     rc, nd, e2 = c.raw("select pg_get_functiondef('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure)", 'new')
     ol = od.splitlines(); nl = [(' STABLE SECURITY DEFINER' if l == ' SECURITY DEFINER' else l) for l in nd.splitlines() if 'LOYALTI_GROOMING' not in l and 'lg_cap' not in l]
     check('discount_explained_cap: setelah membuang 2 baris tambalan loyalti dan mengembalikan STABLE, definisi IDENTIK dengan sebelum (%d vs %d baris)' % (len(ol), len(nl)), ol == nl and len(nd.splitlines()) == len(od.splitlines()) + 2, '')
-    ADD = {'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)': (""",'lg_booked',case when p_invoice->>'paid_status'='Lunas' and x.value->>'promo_discount' ~ '^[0-9]+(\\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", """) /* PROMO_PAKET_GRATIS */"""),
-           'public.guard_sale_manual_discount()': ("""else null end,\n         'lg_booked',case when l.promo_id is null and coalesce(l.item_discount_value,0)=0 then least(coalesce(l.promo_discount,0),l.qty*l.harga) else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */""", """else null end)),'[]'::jsonb),count(*)""")}
+    ADD = {'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)': (""",'lg_pd',case when p_invoice->>'paid_status'='Lunas' and x.value->>'promo_discount' ~ '^[0-9]+(\\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end,'lg_dp',case when x.value->>'discount_percent' ~ '^[0-9]+(\\.[0-9]+)?$' then (x.value->>'discount_percent')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", """) /* PROMO_PAKET_GRATIS */"""),
+           'public.guard_sale_manual_discount()': ("""else null end,\n         'lg_pd',coalesce(l.promo_discount,0),'lg_idv',coalesce(l.item_discount_value,0),'lg_idt',l.item_discount_type,'lg_pid',l.promo_id)),'[]'::jsonb),count(*) /* LG_BOOKED */""", """else null end)),'[]'::jsonb),count(*)""")}
+
     for sig, (ins, orig) in ADD.items():
         rc, od, e1 = c.raw("select pg_get_functiondef('%s'::regprocedure)" % sig, 'old'); rc, nd, e2 = c.raw("select pg_get_functiondef('%s'::regprocedure)" % sig, 'new')
         check('%s: setelah membuang SATU sisipan lg_booked, definisi IDENTIK dengan sebelum (hanya satu jangkar berubah)' % sig.split('(')[0], nd.count(ins) == 1 and nd.replace(ins, orig) == od, 'sisipan %d, identik %s' % (nd.count(ins), nd.replace(ins, orig) == od))
@@ -369,6 +370,17 @@ begin
     values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(602), 'race-2', 60000, 60000, 0, 0, 0, 'Tunai', 0, 0, 0, 0, u::uuid, sh, '[]'::jsonb, 'k:race-2', repeat('c', 64)) returning id into d;
   insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 60000);
   insert into public.rv_race values ('sale2', d), ('cust2', pg_temp.cid(602));
+  -- 603: struk petshop BIASA (tanpa diskon) untuk RACE-E; 604: struk petshop GRATIS untuk RACE-F (keduanya 5 stempel klinik lunas, belum tercatat)
+  perform pg_temp.cust(603); perform pg_temp.g5(603); perform pg_temp.cust(604); perform pg_temp.g5(604);
+  perform pg_temp.as_(u);
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(603), 'race-3', 60000, 0, 0, 0, 60000, 'Tunai', 60000, 0, 0, 0, u::uuid, sh, jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', 60000)), 'k:race-3', repeat('d', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 0);
+  insert into public.rv_race values ('sale3', d), ('cust3', pg_temp.cid(603));
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(604), 'race-4', 60000, 60000, 0, 0, 0, 'Tunai', 0, 0, 0, 0, u::uuid, sh, '[]'::jsonb, 'k:race-4', repeat('e', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 60000);
+  insert into public.rv_race values ('sale4', d), ('cust4', pg_temp.cid(604));
 end $S$;
 """
 CLAIMS = ("select set_config('request.jwt.claim.sub','fc100000-0000-4000-8000-000000000002',true), set_config('request.jwt.claims','{\"sub\":\"fc100000-0000-4000-8000-000000000002\",\"role\":\"authenticated\"}',true), set_config('request.jwt.claim.role','authenticated',true);")
@@ -424,6 +436,25 @@ def race_core(c, text):
     nk = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", nm('rs4'))[1].strip()
     npet = c.raw("select count(*) from public.sales where id = '%s' and payments_finalized_at is not null" % sale2, nm('rs4'))[1].strip()
     out_l.append(('RACE-D klinik gratis lalu petshop gratis BERSAMAAN untuk pemilik yang sama: total tepat 1 gratis (klinik=%s, petshop=%s)' % (nk, npet), int(nk) + int(npet) == 1 and 'deadlock' not in (o1 + o2).lower(), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (E) petshop BIASA memegang baris pelanggan lalu komit (kunci loyalti diminta SAAT KOMIT) vs klinik gratis yang mengambil kunci loyalti di tengah transaksi (pemilik 603)
+    sale3 = c.raw("select v from public.rv_race where k='sale3'", nm('rtpl'))[1].strip()
+    PE = "begin;\n" + CLAIMS + "\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\nselect 'P hold', pg_sleep(3);\ncommit;\n" % sale3
+    CE = "begin;\n" + CLAIMS + "\n" + _post_free(603, 6, 'race-fe') + "\ncommit;\n"
+    c.clone(nm('rs5'), nm('rtpl')); o1, o2 = _two(c, nm('rs5'), PE, CE, 1.0)
+    nk = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000603')", nm('rs5'))[1].strip()
+    ev = c.raw("select count(*) filter (where jenis='gratis') || '/' || count(*) filter (where alasan='gratis_tidak_sah') from public.loyalti_grooming_event where customer_id = 'fd550000-0000-4000-8000-000000000603'", nm('rs5'))[1].strip()
+    out_l.append(('RACE-E petshop biasa (komit meminta kunci loyalti) vs klinik gratis bersamaan: TANPA deadlock, klinik gratis=%s, buku besar gratis/tidak_sah=%s' % (nk, ev), 'deadlock' not in (o1 + o2).lower() and nk == '1' and ev == '1/0', (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (F) klinik BIASA lalu petshop gratis (pemilik 604): klinik menahan kunci billing, petshop mengambil kunci loyalti di guard
+    sale4 = c.raw("select v from public.rv_race where k='sale4'", nm('rtpl'))[1].strip()
+    def _post_reg(c_idx, k, key):
+        return ("select clinic_post_invoice('fd570000-0000-4000-8000-%012d'::uuid, '%s', jsonb_build_object('tanggal', current_date::text, 'subtotal', 60000, 'discount', 0, 'tax', 0, 'total', 60000, 'dp_amount', 0, 'dp_date', null, 'paid_status', 'Lunas', 'metode_bayar', 'Tunai', 'shift_id', 'fc600000-0000-4000-8000-000000000002', 'voucher_code', null, 'salesperson_id', null),"
+                " jsonb_build_array(jsonb_build_object('description','G1','qty',1,'price',60000,'kind','jasa','item_id','fc400000-0000-4000-8000-000000000001','unit','jasa','discount_percent',0)))::text;" % (c_idx * 100 + k, key))
+    QA = "begin;\n" + CLAIMS + "\n" + _post_reg(604, 6, 'race-fr') + "\nselect 'A hold', pg_sleep(3);\ncommit;\n"
+    QP = "begin;\n" + CLAIMS + "\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % sale4
+    c.clone(nm('rs6'), nm('rtpl')); o1, o2 = _two(c, nm('rs6'), QA, QP, 1.0)
+    npet = c.raw("select count(*) from public.sales where id = '%s' and payments_finalized_at is not null" % sale4, nm('rs6'))[1].strip()
+    ev = c.raw("select count(*) filter (where jenis='gratis') || '/' || count(*) filter (where alasan='gratis_tidak_sah') || '/' || count(*) filter (where jenis='stempel') from public.loyalti_grooming_event where customer_id = 'fd550000-0000-4000-8000-000000000604'", nm('rs6'))[1].strip()
+    out_l.append(('RACE-F klinik biasa (komit) lalu petshop gratis bersamaan: TANPA deadlock, petshop gratis final=%s, gratis/tidak_sah/stempel=%s (6 stempel + 1 gratis memakai 5)' % (npet, ev), 'deadlock' not in (o1 + o2).lower() and npet == '1' and ev.startswith('1/0/'), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
 

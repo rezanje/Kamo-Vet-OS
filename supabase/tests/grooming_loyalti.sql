@@ -922,6 +922,10 @@ begin
   v := pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', true, 'nilai_min_stempel', 20000, 'tanggal_mulai', '2026-01-01'), 'kunci-lg3-0002') -> 'setting' ->> 'aktif')$f$);
   perform pg_temp.ok('S27 M-3: aktif=true bersama minimum > 0 dan tanggal mulai eksplisit diterima', v = 'true', v);
   perform pg_temp.ok('S28 M-3: ketika sudah aktif, menurunkan minimum ke 0 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 0), 'kunci-lg3-0003')$f$, 'LG_MINIMUM_WAJIB'));
+  update public.loyalti_grooming_setting set aktif = false, nilai_min_stempel = 20000;
+  perform pg_temp.ok('S28b R4: mengaktifkan program TANPA tanggal_mulai eksplisit ditolak (LG_MULAI_WAJIB; tanggal bawaan = hari pasang tidak boleh diam-diam jadi tanggal mulai)', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('aktif', true), 'kunci-lg4-0001')$f$, 'LG_MULAI_WAJIB'));
+  perform pg_temp.ok('S28c R4: mengaktifkan dengan tanggal_mulai eksplisit diterima; menyimpan lagi saat sudah aktif tanpa tanggal tetap boleh', pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', true, 'tanggal_mulai', '2026-01-01'), 'kunci-lg4-0002') -> 'setting' ->> 'aktif')$f$) = 'true'
+     and pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('ambang', 6), 'kunci-lg4-0003') -> 'setting' ->> 'ambang')$f$) = '6');
   perform pg_temp.ok('S29 M-3: mematikan program (aktif=false) dengan minimum 0 tetap boleh', pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', false, 'nilai_min_stempel', 0), 'kunci-lg3-0004') -> 'setting' ->> 'aktif')$f$) = 'false');
   perform pg_temp.ok('S29b M-3: pengaturan akhir: tidak aktif, minimum 0 (dikembalikan untuk uji berikutnya)', (select not aktif and nilai_min_stempel = 0 from public.loyalti_grooming_setting));
   update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
