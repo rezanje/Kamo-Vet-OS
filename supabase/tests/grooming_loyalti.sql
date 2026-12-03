@@ -159,7 +159,7 @@ begin
   perform pg_temp.ok('A04 tanggal mulai bawaan = hari pasang (hari ini WIB)', (select tanggal_mulai from public.loyalti_grooming_setting) = clinic_private.lg_hari_ini());
   perform pg_temp.ok('A05 flag lain tidak berubah (syarat_hasil, below_hpp, promo_picker ada)', (select count(*) from public.promo_release_flags where flag in ('syarat_hasil', 'below_hpp', 'promo_picker')) = 3);
   -- sakelar bisnis hidup tapi flag mati
-  update public.loyalti_grooming_setting set aktif = true, item_hitung = array['e0000000-0000-0000-0000-000000000001'::uuid], item_gratis = array['e0000000-0000-0000-0000-000000000001'::uuid], tanggal_mulai = '2026-01-01';
+  update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1), item_hitung = array['e0000000-0000-0000-0000-000000000001'::uuid], item_gratis = array['e0000000-0000-0000-0000-000000000001'::uuid], tanggal_mulai = '2026-01-01';
   i := pg_temp.k1(cA, '2026-11-02');
   perform pg_temp.ok('A06 aktif=true tapi flag mati: lg_aktif false', clinic_private.lg_aktif() = false);
   perform pg_temp.ok('A07 flag mati: sinkron tidak menulis', pg_temp.sync(cA) = 0 and (select count(*) from public.loyalti_grooming_event) = 0);
@@ -176,7 +176,7 @@ begin
   perform pg_temp.ok('A12 flag hidup tapi sakelar mati: lg_aktif false dan sinkron tidak menulis', clinic_private.lg_aktif() = false and pg_temp.sync(cA) = 0 and (select count(*) from public.loyalti_grooming_event) = 0);
   d1 := clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cA, null, null, 60000, 0, jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000)));
   perform pg_temp.ok('A13 sakelar mati: batas diskon tetap batas lama', d1 = 30000, d1::text);
-  update public.loyalti_grooming_setting set aktif = true;
+  update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
   perform pg_temp.ok('A14 flag + sakelar hidup: lg_aktif true', clinic_private.lg_aktif());
   delete from public.invoices where id = i;
 end $t1$;
@@ -231,7 +231,7 @@ begin
   perform pg_temp.ok('B29 fungsi internal tidak bisa dipanggil klien', pg_temp.q('a0000000-0000-0000-0000-000000000001', $f$select clinic_private.lg_sinkron('c1000000-0000-0000-0000-000000000001')::text$f$) like 'ERR:42501%'
      and pg_temp.q('a0000000-0000-0000-0000-000000000001', $f$select clinic_private.lg_cap(null, null, '[]'::jsonb, current_date)::text$f$) like 'ERR:42501%');
   perform pg_temp.ok('B30 hanya satu baris pengaturan (id=1)', pg_temp.sx($f$insert into public.loyalti_grooming_setting(id) values (2)$f$) like 'ERR:%');
-  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
 end $t2$;
 
 -- ═════════════ 3. Aturan inti: satu hewan, ambang 6 ═════════════
@@ -657,7 +657,7 @@ begin
   -- sakelar dimatikan: batas kembali
   update public.loyalti_grooming_setting set aktif = false;
   perform pg_temp.ok('L07 sakelar mati: batas kembali ke batas lama', clinic_private.discount_explained_cap('b0000000-0000-0000-0000-000000000004', cx, null, null, 150000, 0, lines) = 0);
-  update public.loyalti_grooming_setting set aktif = true;
+  update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
   -- penjaga klinik end-to-end: assert_manual_discount sebagai STAFF (tanpa izin diskon manual)
   perform set_config('session_replication_role', 'replica', true);
   v := gen_random_uuid();
@@ -845,7 +845,7 @@ do $t15$
 declare ow uuid := 'a0000000-0000-0000-0000-000000000001'; fin uuid := 'a0000000-0000-0000-0000-000000000004'; st uuid := 'a0000000-0000-0000-0000-000000000005'; sc uuid := 'a0000000-0000-0000-0000-00000000000a';
         c1 uuid := pg_temp.c(200); c2 uuid := pg_temp.c(201); c3 uuid := pg_temp.c(210); c4 uuid := pg_temp.c(220); c5 uuid := pg_temp.c(230); i uuid; n integer; r jsonb; v text; pend uuid; kec uuid[]; bf bigint; af bigint; cap0 numeric;
 begin
-  update public.loyalti_grooming_setting set aktif = true;
+  update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
   update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
   -- promo uji: B1G1 50% (daftar dikecualikan) dan promo 100% pada item gratis GB-K, keduanya berlaku Nov-Des dan menempel pada barangnya
   perform pg_temp.rep($r$insert into public.promos(id, name, promo_type, is_active, discount_type, discount_value, valid_from, valid_until) values
@@ -887,7 +887,10 @@ begin
   perform pg_temp.ok('S12 M-1: masa pesanan 24 jam sudah dihapus (fungsi lg_tertunda_jam tidak ada)', to_regprocedure('clinic_private.lg_tertunda_jam()') is null);
 
   -- ── m10: nilai minimum per stempel ──
-  perform pg_temp.ok('S20 m10: bawaan 0 (tidak dipakai)', (select nilai_min_stempel from public.loyalti_grooming_setting) = 0);
+  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+  perform pg_temp.ok('S20 M-3 berlapis: flag hidup + sakelar hidup tetapi minimum 0 => lg_aktif FALSE (program tidak berlaku; stempel receh tidak bisa ditimbun walau status tersimpan salah)', not clinic_private.lg_aktif());
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
+  perform pg_temp.ok('S20b minimum 1 (> 0) + sakelar + flag hidup => lg_aktif TRUE', clinic_private.lg_aktif());
   perform pg_temp.ok('S21 m10: nilai negatif ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', -1), 'kunci-lg2-0001')$f$, 'LG_MINIMUM'));
   perform pg_temp.ok('S22 m10: STAFF tidak boleh mengubah minimum', pg_temp.err(st, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 10), 'kunci-lg2-0002')$f$, 'LG_AKSES'));
   v := pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 55000), 'kunci-lg2-0003') -> 'setting' ->> 'nilai_min_stempel')$f$);
@@ -905,7 +908,7 @@ begin
   perform pg_temp.ok('S28 M-3: ketika sudah aktif, menurunkan minimum ke 0 ditolak', pg_temp.err(ow, $f$select public.loyalti_grooming_simpan(jsonb_build_object('nilai_min_stempel', 0), 'kunci-lg3-0003')$f$, 'LG_MINIMUM_WAJIB'));
   perform pg_temp.ok('S29 M-3: mematikan program (aktif=false) dengan minimum 0 tetap boleh', pg_temp.q(ow, $f$select (public.loyalti_grooming_simpan(jsonb_build_object('aktif', false, 'nilai_min_stempel', 0), 'kunci-lg3-0004') -> 'setting' ->> 'aktif')$f$) = 'false');
   perform pg_temp.ok('S29b M-3: pengaturan akhir: tidak aktif, minimum 0 (dikembalikan untuk uji berikutnya)', (select not aktif and nilai_min_stempel = 0 from public.loyalti_grooming_setting));
-  update public.loyalti_grooming_setting set aktif = true;
+  update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = greatest(nilai_min_stempel, 1);
   perform pg_temp.ok('S50 M-3: rencana tidak menghitung baris qty 0,5 (stempel hanya untuk unit utuh)', (pg_temp.rencana(c4, '2026-11-05', jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 0.5, 'price', 60000))) ->> 'terhitung_di_pembayaran')::int = 0);
   -- S51 (mutan M39 tidak lagi dianggap setara): panggilan bagian 'category' tidak boleh menyinkron / menulis buku besar
   i := pg_temp.k1(pg_temp.c(1300), '2026-11-02');
@@ -916,7 +919,7 @@ begin
   perform pg_temp.ok('S51b bagian noncategory menyinkron (kontrol: event bertambah 1)', (select count(*) from public.loyalti_grooming_event) = bf + 1, bf || ' vs ' || (select count(*) from public.loyalti_grooming_event));
   -- S52: baris klaim (claim = promo_discount) tidak pernah mengkredit jatah walau lg_booked penuh
   perform pg_temp.ok('S52 lg_cap: baris dengan claim penuh dan lg_booked penuh mendapat kredit 0 (dasar = claim >= nilai satu unit)', clinic_private.lg_cap('b0000000-0000-0000-0000-000000000004', pg_temp.c(1301), jsonb_build_array(jsonb_build_object('item_id', 'e0000000-0000-0000-0000-000000000001', 'qty', 1, 'price', 60000, 'claim', 60000, 'lg_booked', 60000)), clinic_private.lg_hari_ini()) = 0);
-  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
 
   -- ── m2: status per peran ──
   i := pg_temp.k1(c5, '2026-11-03');

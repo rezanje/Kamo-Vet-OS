@@ -139,8 +139,9 @@ create function clinic_private.lg_tamp() returns uuid language sql immutable set
 create function clinic_private.lg_hari_ini() returns date language sql stable set search_path = '' as $$
   select (now() at time zone 'Asia/Jakarta')::date $$;
 
+-- M-3 (review 3, pertahanan berlapis): program hanya BERLAKU bila flag hidup, sakelar hidup DAN nilai minimum per stempel > 0 (loyalti_grooming_simpan juga menolak mengaktifkan tanpa minimum).
 create function clinic_private.lg_aktif() returns boolean language sql stable security definer set search_path = '' as $$
-  select public.promo_release_enabled('loyalti_grooming') and coalesce((select s.aktif from public.loyalti_grooming_setting s where s.id = 1), false) $$;
+  select public.promo_release_enabled('loyalti_grooming') and coalesce((select s.aktif and s.nilai_min_stempel > 0 from public.loyalti_grooming_setting s where s.id = 1), false) $$;
 
 create function clinic_private.lg_peran() returns text language sql stable security definer set search_path = '' as $$
   select p.role::text from public.profiles p where p.id = auth.uid() and p.is_active $$;

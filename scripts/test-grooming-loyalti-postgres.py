@@ -295,6 +295,7 @@ M = [
     ('M104 proses: pola unit gratis pada baris qty>1 dimatikan (M-5)', "when y.dlain <= 0.005 and y.pd > 0.005 and y.harga - y.m1 > 0.005", "when false and y.pd > 0.005 and y.harga - y.m1 > 0.005", 1),
     ('M105 proses: potongan sebagian dianggap unit gratis (toleransi pola dibuang)', "and abs(y.pd - y.q * y.m1 - round((y.pd - y.q * y.m1) / (y.harga - y.m1)) * (y.harga - y.m1)) <= 1 + 0.01 * y.q", "and true", 1),
     ('M106 proses: sinkron tanpa kunci pemilik (M-4; dibunuh oleh uji balapan)', "  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  for d in", "  for d in", 1),
+    ('M107 lg_aktif: minimum > 0 tidak disyaratkan (M-3 berlapis)', "select public.promo_release_enabled('loyalti_grooming') and coalesce((select s.aktif and s.nilai_min_stempel > 0 from public.loyalti_grooming_setting s where s.id = 1), false) $$;", "select public.promo_release_enabled('loyalti_grooming') and coalesce((select s.aktif from public.loyalti_grooming_setting s where s.id = 1), false) $$;", 1),
 ]
 
 

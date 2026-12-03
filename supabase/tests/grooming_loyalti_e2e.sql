@@ -43,7 +43,7 @@ update accounting_locks set closed_until = null;
 update company_settings set mode_pkp = false;
 update clinic_billing_settings set min_dp_percent = 0;
 -- program
-update public.loyalti_grooming_setting set aktif = true, ambang = 6, kedaluwarsa_hari = 180, tanggal_mulai = current_date - 30,
+update public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = 1, ambang = 6, kedaluwarsa_hari = 180, tanggal_mulai = current_date - 30,
   item_hitung = array['fc400000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000002', 'fc400000-0000-4000-8000-000000000003']::uuid[],
   item_gratis = array['fc400000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000002', 'fc400000-0000-4000-8000-000000000003']::uuid[];
 update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';
@@ -628,9 +628,30 @@ begin
   r := pg_temp.tsale3('r3-f5-3', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 0, 3.7)), 0);
   perform pg_temp.sync(c);
   perform pg_temp.ok('R88 M-3: stempel = floor(qty): 1,5 -> 1; 3 -> 3; 3,7 -> 3 (total 7)', pg_temp.kartu(c) = 7, 'kartu=' || pg_temp.kartu(c));
-  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
 end $r3f$;
 
+
+-- M-3 berlapis: keadaan tersimpan 'aktif tetapi minimum 0' (hanya dapat dibuat lewat tulis langsung superuser; simpan menolaknya) membuat program TIDAK berlaku: serangan penimbunan peninjau (5 nota Rp100, lalu gratis) tidak berhasil.
+do $r3g$
+#variable_conflict use_column
+declare c int; r text; k int;
+begin
+  update public.loyalti_grooming_setting set nilai_min_stempel = 0;
+  perform pg_temp.ok('R89 M-3 berlapis: aktif + minimum 0 => lg_aktif FALSE', not clinic_private.lg_aktif());
+  c := 1151; perform pg_temp.cust(c);
+  for k in 1..5 loop r := pg_temp.tpp(2, c, k, 'r3-g1-' || k, 100, 0, jsonb_build_array(pg_temp.ln(1, 100)), true); end loop;
+  perform pg_temp.sync(c);
+  perform pg_temp.ok('R90 M-3 berlapis (serangan FM3 peninjau): 5 nota klinik Rp100 TIDAK menghasilkan stempel saat minimum 0', pg_temp.kartu(c) = 0 and pg_temp.ev(c, 'stempel') = 0, 'kartu=' || pg_temp.kartu(c));
+  r := pg_temp.tpp(2, c, 6, 'r3-g1-free', 60000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 1, 60000)), true);
+  perform pg_temp.ok('R91 M-3 berlapis (FM4): lalu gratis Rp60000 ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', left(r, 100));
+  c := 1152; perform pg_temp.cust(c);
+  for k in 1..5 loop r := pg_temp.tsale3('r3-g2-' || k, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 300)), 0); end loop;
+  perform pg_temp.sync(c);
+  r := pg_temp.tsale3('r3-g2-free', 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000, 60000, 1)), 60000);
+  perform pg_temp.ok('R92 M-3 berlapis: 5 struk petshop Rp300 lalu gratis Rp60000 pada minimum 0: tanpa stempel, gratis ditolak', pg_temp.kartu(c) = 0 and r like 'ERR:%', 'kartu=' || pg_temp.kartu(c) || ' ' || left(r, 80));
+  update public.loyalti_grooming_setting set nilai_min_stempel = 1;
+end $r3g$;
 
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
 rollback;
