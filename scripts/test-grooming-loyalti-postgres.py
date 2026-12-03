@@ -303,8 +303,6 @@ M += [
     ('M23 normalisasi: promo dikecualikan dari id promo keranjang diabaikan', r"""or coalesce(p_pids && st.promo_kecuali, false)""", r"""or false""", 1),
     ('M23b normalisasi: promo_id petshop dalam daftar kecuali diabaikan', r"""v_kec := (p_pid is not null and p_pid = any (st.promo_kecuali))""", r"""v_kec := (false and p_pid = any (st.promo_kecuali))""", 1),
     ('M24c penggolong: item dihitung tidak disaring', r"""where (l.value ->> 'item')::uuid = any (st.item_hitung)) y) z""", r"""where true) y) z""", 1),
-                             and coalesce""", r"""where true
-                             and coalesce""", 1),
     ('M28 sinkron: CS KAMO PUSAT disinkron', r"""if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;
   select * into st from public.loyalti_grooming_setting where id = 1;
   perform pg_advisory_xact_lock""", r"""if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;
