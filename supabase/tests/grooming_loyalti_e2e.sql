@@ -928,7 +928,7 @@ begin
   update public.loyalti_grooming_setting set nilai_min_stempel = 20000;
   perform setseed(0.4242);
   for vi in 1..3 loop perform pg_temp.cust(cs[vi]); end loop;
-  for step in 1..70 loop
+  for step in 1..110 loop
     vi := 1 + floor(random() * 3)::int; c := cs[vi]; op := floor(random() * 9)::int;
     if op <= 1 and vk[vi] < 24 then      -- klinik biasa (kadang di bawah minimum Rp20000)
       item := 1 + floor(random() * 3)::int; price := case when random() < 0.2 then 5000 else prices[item] end;
@@ -948,7 +948,7 @@ begin
       a := pg_temp.fa(kind, c, vk[vi] + 1, ui, 'fa-' || step, op = 6);
       if (a ->> 'r') = 'ok' and kind = 'k' then vk[vi] := vk[vi] + 1; end if;
       if op <> 6 then
-        if (a ->> 'r') <> 'ok' then fails := fails || ' [step ' || step || ' rencana ' || (a ->> 'pn') || ' gratis ditolak: ' || left(a ->> 'r', 90) || ']';
+        if (a ->> 'r') <> 'ok' then fails := fails || ' [step ' || step || ' op ' || op || ' rencana ' || (a ->> 'pn') || ' gratis ditolak: ' || left(a ->> 'r', 60) || ' kartu=' || (a ->> 'sb') || ' ui=' || ui::text || ']';
         else
           if (a ->> 'g')::int <> (a ->> 'pn')::int then fails := fails || ' [step ' || step || ' rencana ' || (a ->> 'pn') || ' != buku besar ' || (a ->> 'g') || ']'; end if;
           if (a ->> 'ts')::int <> 0 then fails := fails || ' [step ' || step || ' gratis_tidak_sah]'; end if;
@@ -968,7 +968,7 @@ begin
   end loop;
   select count(*) into mono from (select e.waktu, lag(e.waktu) over (partition by e.customer_id order by e.created_at, e.id) as w0 from public.loyalti_grooming_event e where e.customer_id in (pg_temp.cid(cs[1]), pg_temp.cid(cs[2]), pg_temp.cid(cs[3]))) x where x.w0 is not null and x.waktu < x.w0;
   if mono > 0 then fails := fails || ' [waktu tidak monoton: ' || mono || ']'; end if;
-  perform pg_temp.ok('R4-F sifat acak (70 langkah): reguler=' || nreg || ' (petshop ' || npsh || ') gratis-menurut-rencana=' || nfree || ' gratis-paksa=' || nforced || ' (diterima ' || nforced_ok || ') void=' || nvoid || ' | rencana == buku besar, 0 gratis_tidak_sah, hak kartu cukup, waktu monoton', fails = '' and nfree >= 3 and nforced >= 2, fails || ' nfree=' || nfree || ' nforced=' || nforced);
+  perform pg_temp.ok('R4-F sifat acak (110 langkah): reguler=' || nreg || ' (petshop ' || npsh || ') gratis-menurut-rencana=' || nfree || ' gratis-paksa=' || nforced || ' (diterima ' || nforced_ok || ') void=' || nvoid || ' | rencana == buku besar, 0 gratis_tidak_sah, hak kartu cukup, waktu monoton', fails = '' and nfree >= 3 and nforced >= 2, fails || ' nfree=' || nfree || ' nforced=' || nforced);
   update public.loyalti_grooming_setting set nilai_min_stempel = 1;
 end $r4f$;
 

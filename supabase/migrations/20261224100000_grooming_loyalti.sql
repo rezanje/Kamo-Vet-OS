@@ -294,7 +294,7 @@ begin
          case when t.kelas = 'stempel' then 'stempel' when t.kelas = 'klaim' and t.rn <= g then 'gratis' else 'abaikan' end,
          case when t.kelas = 'klaim' and t.rn > g then 'gratis_tidak_sah' when t.kelas = 'klaim' then null else t.alasan end,
          case when t.kelas = 'klaim' and t.rn <= g then t.harga else 0::numeric end
-    from (select x.*, case when x.pool then row_number() over (partition by x.pool order by x.harga, x.ord, x.unit) end as rn
+    from (select x.*, case when x.pool then row_number() over (partition by x.pool order by x.harga, (x.kelas <> 'klaim'), x.ord, x.unit) end as rn   -- harga sama = setara: klaim lebih dulu (urutan tersimpan petshop bisa acak)
             from jsonb_to_recordset(v_units) as x(ord integer, baris text, item uuid, unit integer, harga numeric, kelas text, alasan text, pool boolean)) t
    order by t.ord, t.unit;
 end $$;

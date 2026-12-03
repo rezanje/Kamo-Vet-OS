@@ -582,6 +582,12 @@ begin
   perform pg_temp.sync(pg_temp.c(83));
   perform pg_temp.ok('J02b hak 1, 60000 dan 61000 digratiskan, 62000 dibayar: 60000 gratis sah (termurah), 61000 tidak sah', pg_temp.ev(pg_temp.c(83), 'gratis') = 1 and (select count(*) from public.loyalti_grooming_event where customer_id = pg_temp.c(83) and alasan = 'gratis_tidak_sah') = 1
       and (select harga from public.loyalti_grooming_event where customer_id = pg_temp.c(83) and jenis = 'gratis') = 60000);
+  -- J02c (temuan sifat acak R4): dua baris SAMA HARGA, yang digratiskan adalah baris KEDUA (urutan tersimpan petshop acak): harga sama = setara, jadi gratis tetap sah (peringkat kolam: klaim lebih dulu pada harga sama)
+  for n in 1..5 loop i := pg_temp.k1(pg_temp.c(84), '2026-11-0' || n); end loop;
+  i := pg_temp.dk(pg_temp.c(84), pg_temp.w('2026-11-08'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000), jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000001', 'harga', 60000, 'pd', 60000)));
+  perform pg_temp.sync(pg_temp.c(84));
+  perform pg_temp.ok('J02c hak 1, dua baris 60000 sama harga, yang kedua digratiskan: 1 gratis sah, 0 tidak sah (harga sama = setara)', pg_temp.ev(pg_temp.c(84), 'gratis') = 1 and (select count(*) from public.loyalti_grooming_event where customer_id = pg_temp.c(84) and alasan = 'gratis_tidak_sah') = 0,
+      (select string_agg(jenis || ':' || coalesce(alasan, '-'), ',') from public.loyalti_grooming_event where customer_id = pg_temp.c(84)));
   -- c3: klaim gratis pada item yang dihitung tapi bukan item gratis -> tidak sah
   for n in 1..5 loop i := pg_temp.k1(c3, '2026-11-0' || n); end loop;
   i := pg_temp.dk(c3, pg_temp.w('2026-11-09'), jsonb_build_array(jsonb_build_object('item', 'e0000000-0000-0000-0000-000000000005', 'harga', 70000, 'pd', 70000)));
