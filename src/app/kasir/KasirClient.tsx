@@ -35,7 +35,7 @@ import type { SyaratHasilDef } from "@/lib/promo-syarat-hasil";
 import { ServicePerformersField } from "@/components/ServicePerformersField";
 import { bulkFillServicePerformers, emptyServicePerformers, type ServicePerformersInput } from "@/lib/service-performers";
 import { KasirQuantityInput } from "./KasirQuantityInput";
-import { rencanaLoyaltiKasir } from "./actions";
+import { infoLoyaltiKasir, rencanaLoyaltiKasir } from "./actions";
 import type { ChipLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
@@ -475,8 +475,19 @@ export function KasirClient({
     return () => document.removeEventListener("input", h);
   }, []);
   const loyaltiSig = useMemo(() => (cust?.id && !tglMundur ? JSON.stringify([cust.id, cartHitungDasar.map((l) => [l.item_id ?? "", l.qty, l.harga, lineDiscount(l)])]) : ""), [cust?.id, tglMundur, cartHitungDasar]);
+  // m1 (review 2): info ringan lebih dulu; flag/sakelar mati atau keranjang tanpa item program = rencana TIDAK dipanggil (tidak ada beban/perubahan di kasir saat fitur mati).
+  const [infoLoyalti, setInfoLoyalti] = useState<{ aktif: boolean; itemHitung: string[] } | null>(null);
+  useEffect(() => {
+    if (!cust?.id || infoLoyalti) return;
+    let batal = false;
+    (async () => {
+      try { const i = await infoLoyaltiKasir(); if (!batal) setInfoLoyalti(i); } catch { if (!batal) setInfoLoyalti({ aktif: false, itemHitung: [] }); }
+    })();
+    return () => { batal = true; };
+  }, [cust?.id, infoLoyalti]);
   useEffect(() => {
     if (!loyaltiSig || !cust?.id) return; // sig lama otomatis diabaikan (loyaltiBerlaku membandingkan sig)
+    if (!infoLoyalti?.aktif || !cartHitungDasar.some((l) => !!l.item_id && infoLoyalti.itemHitung.includes(l.item_id))) return;
     let batal = false;
     const lines = cartHitungDasar.map((l, i) => {
       const id = komposisi ? (komposisi.rows[i] as { promo_id?: string | null } | undefined)?.promo_id : promoPerItem.get(i)?.promoId;
@@ -485,7 +496,7 @@ export function KasirClient({
     const t = setTimeout(() => { rencanaLoyaltiKasir(cust.id, lines).then((r) => { if (!batal) setLoyalti({ sig: loyaltiSig, gratis: r.gratis, chip: r.chip }); }).catch(() => { if (!batal) setLoyalti(null); }); }, 350);
     return () => { batal = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loyaltiSig]);
+  }, [loyaltiSig, infoLoyalti]);
   const loyaltiBerlaku = loyalti && loyalti.sig === loyaltiSig ? loyalti : null;
   const cartHitung = useMemo(
     () => (loyaltiBerlaku && loyaltiBerlaku.gratis.some((n) => n > 0)

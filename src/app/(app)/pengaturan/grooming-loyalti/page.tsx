@@ -9,7 +9,7 @@ type Item = { id: string; kode: string; nama: string; harga: number; kategori?: 
 type Promo = { id: string; nama: string; dari: string | null; sampai: string | null; aktif: boolean };
 type Periode = { dari: string; sampai: string; catatan?: string };
 type Setelan = {
-  flag_rilis: boolean; aktif: boolean; berlaku: boolean; ambang: number; kedaluwarsa_hari: number; tanggal_mulai: string; periode_kecuali: Periode[];
+  flag_rilis: boolean; aktif: boolean; berlaku: boolean; ambang: number; kedaluwarsa_hari: number; tanggal_mulai: string; periode_kecuali: Periode[]; nilai_min_stempel?: number;
   item_hitung: Item[]; item_gratis: Item[]; promo_kecuali: Promo[]; kandidat_item: Item[]; kandidat_promo: Promo[];
   riwayat: { at: string; aksi: string; oleh: string | null }[];
 };
@@ -62,6 +62,11 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
           <div className="fg"><label className="flab" htmlFor="ambang">Grooming ke berapa yang gratis</label><NumberInput id="ambang" className="fi" type="number" name="ambang" min={2} max={100} defaultValue={s.ambang} required /></div>
           <div className="fg"><label className="flab" htmlFor="hari">Masa berlaku kartu (hari, dihitung dari stempel pertama)</label><NumberInput id="hari" className="fi" type="number" name="kedaluwarsa_hari" min={30} max={3650} defaultValue={s.kedaluwarsa_hari} required /></div>
           <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.tanggal_mulai} required /></div>
+        </div>
+        <div className="fg" style={{ marginBottom: 8 }}>
+          <label className="flab" htmlFor="minstempel">Nilai minimum per stempel (Rp; 0 = tidak dipakai)</label>
+          <NumberInput id="minstempel" className="fi" type="number" name="nilai_min_stempel" min={0} max={100000000} defaultValue={Number(s.nilai_min_stempel ?? 0)} />
+          <div style={{ fontSize: 11, color: "var(--td)" }}>Grooming yang nilainya (setelah potongan) di bawah angka ini tidak menambah stempel. Berguna agar item murah tidak dipakai menumpuk stempel.</div>
         </div>
         <div style={{ fontSize: 11, color: "var(--td)", margin: "4px 0 12px" }}>Grooming sebelum tanggal mulai tidak dihitung dari riwayat sistem. Kartu yang masa berlakunya lewat hangus; kartu baru dibuka pada grooming berikutnya.</div>
 

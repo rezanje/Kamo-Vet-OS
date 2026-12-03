@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bacaDaftar, bacaPeriode, pesanSimpan } from "./grooming-loyalti-form";
+import { bacaDaftar, bacaMinimum, bacaPeriode, pesanSimpan } from "./grooming-loyalti-form";
 
 const fd = (pairs: [string, string][]) => { const f = new FormData(); for (const [k, v] of pairs) f.append(k, v); return f; };
 const U1 = "11111111-1111-4111-8111-111111111111";
@@ -31,4 +31,12 @@ describe("pesanSimpan", () => {
   it("mengambil kalimat setelah kode LG_", () => { expect(pesanSimpan("LG_AMBANG: ambang harus 2 sampai 100")).toBe("ambang harus 2 sampai 100"); });
   it("akses ditolak = kalimat peran", () => { expect(pesanSimpan("LG_AKSES: x")).toContain("Owner"); });
   it("galat tak dikenal = pesan umum tanpa membocorkan galat mentah", () => { expect(pesanSimpan("duplicate key value violates")).toContain("Gagal menyimpan"); expect(pesanSimpan(undefined)).toContain("Gagal menyimpan"); });
+});
+
+describe("bacaMinimum (m10)", () => {
+  it("kosong/0 = tidak dipakai", () => { expect(bacaMinimum(null)).toBe(0); expect(bacaMinimum("")).toBe(0); expect(bacaMinimum("0")).toBe(0); });
+  it("angka sah dengan pemisah ribuan titik / koma desimal", () => { expect(bacaMinimum("55000")).toBe(55000); expect(bacaMinimum("55.000")).toBe(55000); expect(bacaMinimum("55.000,50")).toBe(55000.5); });
+  it("negatif, bukan angka, atau di atas 100 juta = pesan (bukan angka)", () => {
+    expect(typeof bacaMinimum("-1")).toBe("string"); expect(typeof bacaMinimum("abc")).toBe("string"); expect(typeof bacaMinimum("100000001")).toBe("string");
+  });
 });

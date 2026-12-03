@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { bacaDaftar, bacaPeriode, pesanSimpan } from "@/lib/grooming-loyalti-form";
+import { bacaDaftar, bacaMinimum, bacaPeriode, pesanSimpan } from "@/lib/grooming-loyalti-form";
 
 const BASE = "/pengaturan/grooming-loyalti";
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,6 +19,8 @@ export async function simpanGroomingLoyalti(formData: FormData) {
   if (!Number.isInteger(ambang) || ambang < 2 || ambang > 100) gagal("Grooming ke berapa yang gratis harus angka bulat 2 sampai 100.");
   if (!Number.isInteger(hari) || hari < 30 || hari > 3650) gagal("Masa berlaku kartu harus angka bulat 30 sampai 3650 hari.");
   if (!TGL.test(mulai)) gagal("Tanggal mulai program wajib diisi.");
+  const minimum = bacaMinimum(formData.get("nilai_min_stempel"));
+  if (typeof minimum === "string") return gagal(minimum);
   const periode = bacaPeriode(formData);
   if (typeof periode === "string") return gagal(periode);
   const itemHitung = bacaDaftar(formData, "item_hitung"), itemGratis = bacaDaftar(formData, "item_gratis"), promoKecuali = bacaDaftar(formData, "promo_kecuali");
@@ -26,7 +28,7 @@ export async function simpanGroomingLoyalti(formData: FormData) {
   const aktif = formData.get("aktif") === "on";
   if (aktif && (itemHitung.length === 0 || itemGratis.length === 0)) gagal("Untuk mengaktifkan program, pilih minimal satu item yang dihitung dan satu item yang digratiskan.");
   const { error } = await supabase.rpc("loyalti_grooming_simpan", {
-    p_data: { aktif, ambang, kedaluwarsa_hari: hari, tanggal_mulai: mulai, item_hitung: itemHitung, item_gratis: itemGratis, promo_kecuali: promoKecuali, periode_kecuali: periode },
+    p_data: { aktif, ambang, kedaluwarsa_hari: hari, tanggal_mulai: mulai, item_hitung: itemHitung, item_gratis: itemGratis, promo_kecuali: promoKecuali, periode_kecuali: periode, nilai_min_stempel: minimum },
     p_request_key: kunci,
   });
   if (error) gagal(pesanSimpan(error.message));

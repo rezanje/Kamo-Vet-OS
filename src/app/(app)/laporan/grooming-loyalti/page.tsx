@@ -2,6 +2,7 @@ import { LaporanPage, KartuAngka } from "@/components/LaporanPage";
 import { createClient } from "@/lib/supabase/server";
 import { hariIniWIB } from "@/lib/tanggal";
 import { laporanDiminta } from "@/lib/report-gate";
+import { sinkronkanGroomingLoyalti } from "./actions";
 
 // Laporan Grooming Loyalti (Andri 3 Des 2026): per bulan dan per cabang: hitungan grooming, gratis diberikan, nilai gratis (= biaya promo).
 // Data dari RPC loyalti_grooming_laporan (hanya Owner/Admin/Admin Umum/Finance; cabang mengikuti akses). Tanpa nomor telepon.
@@ -11,17 +12,17 @@ const awalBulan = () => hariIniWIB().slice(0, 8) + "01";
 type PerBulan = { bulan: string; cabang: string; hitungan: number; gratis: number; nilai_gratis: number; tidak_sah: number; promo_dikecualikan: number; periode_tidak_dihitung: number };
 type Rinci = { tanggal: string; cabang: string; pemilik: string | null; item: string | null; nilai_gratis: number; sumber: string };
 
-export default async function LaporanGroomingLoyaltiPage({ searchParams }: { searchParams: Promise<{ dari?: string; sampai?: string; tampil?: string }> }) {
+export default async function LaporanGroomingLoyaltiPage({ searchParams }: { searchParams: Promise<{ dari?: string; sampai?: string; tampil?: string; sinkron?: string; sisa?: string; galat?: string }> }) {
   const sp = await searchParams;
   const siap = laporanDiminta(sp);
   const dari = sp.dari || awalBulan();
   const sampai = sp.sampai || hariIniWIB();
-  let perBulan: PerBulan[] = [], rinci: Rinci[] = [], aktif = true, galat: string | null = null;
+  let perBulan: PerBulan[] = [], rinci: Rinci[] = [], aktif = true, galat: string | null = null, belumTercatat = 0;
   if (siap) {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("loyalti_grooming_laporan", { p_dari: dari, p_sampai: sampai });
     if (error || !data) galat = /LG_AKSES/.test(error?.message ?? "") ? "Laporan ini hanya untuk Owner, Admin, Admin Umum, dan Finance." : "Laporan belum dapat dibaca (database belum diperbarui atau rentang tanggal tidak valid; maksimal 800 hari).";
-    else { perBulan = (data.per_bulan ?? []) as PerBulan[]; rinci = (data.gratis_rinci ?? []) as Rinci[]; aktif = data.aktif !== false; }
+    else { perBulan = (data.per_bulan ?? []) as PerBulan[]; rinci = (data.gratis_rinci ?? []) as Rinci[]; aktif = data.aktif !== false; belumTercatat = Number(data.belum_tercatat ?? 0) || 0; }
   }
   const jumlah = (f: (r: PerBulan) => number) => perBulan.reduce((a, r) => a + f(r), 0);
   return (
@@ -46,6 +47,15 @@ export default async function LaporanGroomingLoyaltiPage({ searchParams }: { sea
     >
       <div className="crm-sec" style={{ marginBottom: 0 }}>
         {galat && <p role="alert">{galat}</p>}
+        {sp.galat && <p role="alert">{sp.galat}</p>}
+        {sp.sinkron !== undefined && <p style={{ fontSize: 11, color: "#166534" }}>Sinkron selesai: {sp.sinkron} pemilik diproses{sp.sisa ? `; masih ada ${sp.sisa} pemilik, tekan Sinkronkan lagi` : ""}.</p>}
+        {siap && !galat && belumTercatat > 0 && (
+          <form action={sinkronkanGroomingLoyalti} style={{ margin: "0 0 10px" }}>
+            <input type="hidden" name="dari" value={dari} /><input type="hidden" name="sampai" value={sampai} />
+            <p style={{ fontSize: 11, color: "#92400e" }}>Ada {belumTercatat} dokumen lunas yang belum tercatat di buku besar loyalti (angka di bawah belum memuat dokumen itu). Membuka laporan tidak menulis apa pun.</p>
+            <button type="submit" className="btn-def"><i className="ti ti-refresh" /> Sinkronkan sekarang</button>
+          </form>
+        )}
         {siap && !galat && !aktif && <p style={{ fontSize: 11, color: "#92400e" }}>Program Grooming Loyalti sedang tidak berjalan; angka di bawah adalah catatan yang sudah ada.</p>}
         {siap && !galat && perBulan.length === 0 && <p style={{ fontSize: 11, color: "var(--td)" }}>Belum ada grooming loyalti pada rentang ini.</p>}
         {perBulan.length > 0 && (

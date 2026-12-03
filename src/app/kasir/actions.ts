@@ -109,6 +109,22 @@ export async function tutupShiftKasir(formData: FormData) {
   redirect(`/kasir/tutup/${shiftId}?success=closed${transactionDraftAck(formData)}`);
 }
 
+/** Grooming Loyalti (m1, review 2): info ringan SEBELUM layar memanggil rencana. Flag/sakelar mati atau gagal baca = {aktif:false}: layar tidak memanggil rencana sama sekali (perilaku lama persis). */
+export async function infoLoyaltiKasir(): Promise<{ aktif: boolean; itemHitung: string[] }> {
+  const mati = { aktif: false, itemHitung: [] as string[] };
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return mati;
+    const { data, error } = await supabase.rpc("loyalti_grooming_info");
+    if (error || !data || typeof data !== "object" || (data as { aktif?: unknown }).aktif !== true) return mati;
+    const hitung = (data as { item_hitung?: unknown }).item_hitung;
+    return { aktif: true, itemHitung: Array.isArray(hitung) ? hitung.filter((x): x is string => typeof x === "string") : [] };
+  } catch {
+    return mati;
+  }
+}
+
 /** Grooming Loyalti untuk layar kasir: rencana gratis dari database untuk keranjang ini (cabang dari shift terbuka, BUKAN dari klien).
  *  Hanya untuk tampilan total; checkoutKasir menghitung ulang dan database memegang keputusan. Gagal/mati = tidak ada gratis. */
 export async function rencanaLoyaltiKasir(customerId: string, lines: { item_id: string | null; qty: number; harga: number; promo: number; promo_ids?: string[] }[]): Promise<{ gratis: number[]; chip: ChipLoyalti }> {

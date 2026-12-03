@@ -9,6 +9,15 @@ export function pesanSimpan(raw: string | undefined): string {
   return m && m !== raw ? m : "Gagal menyimpan pengaturan grooming loyalti. Muat ulang halaman lalu coba lagi.";
 }
 
+/** Nilai minimum per stempel (Rp, 0 = tidak dipakai). Kosong = 0. Angka tidak valid / negatif = pesan. */
+export function bacaMinimum(raw: FormDataEntryValue | null): number | string {
+  const s = String(raw ?? "").trim().replace(/[.\s]/g, "").replace(",", ".");
+  if (s === "") return 0;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > 100000000) return "Nilai minimum per stempel harus angka 0 sampai 100.000.000 (0 = tidak dipakai).";
+  return Math.round(n * 100) / 100;
+}
+
 export function bacaDaftar(formData: FormData, nama: string): string[] {
   return [...new Set(formData.getAll(nama).map(String).filter((x) => UUID.test(x)))];
 }
