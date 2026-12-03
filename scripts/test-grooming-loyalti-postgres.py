@@ -62,7 +62,10 @@ class Cluster:
         return rc == 0 and not fails, passes, fails, why
 
 
-def cand_text(): return (MIGRATIONS / CAND).read_text()
+CAND_OVERRIDE = []
+
+
+def cand_text(): return Path(CAND_OVERRIDE[0]).read_text() if CAND_OVERRIDE else (MIGRATIONS / CAND).read_text()
 
 
 def build_chain():
@@ -175,8 +178,8 @@ def run_digest(c, a):
     rc, nd, e2 = c.raw("select pg_get_functiondef('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure)", 'new')
     ol = od.splitlines(); nl = [(' STABLE SECURITY DEFINER' if l == ' SECURITY DEFINER' else l) for l in nd.splitlines() if 'LOYALTI_GROOMING' not in l and 'lg_cap' not in l]
     check('discount_explained_cap: setelah membuang 2 baris tambalan loyalti dan mengembalikan STABLE, definisi IDENTIK dengan sebelum (%d vs %d baris)' % (len(ol), len(nl)), ol == nl and len(nd.splitlines()) == len(od.splitlines()) + 2, '')
-    ADD = {'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)': (""",'lg_booked',case when x.value->>'promo_discount' ~ '^[0-9]+(\\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", """) /* PROMO_PAKET_GRATIS */"""),
-           'public.guard_sale_manual_discount()': ("""else null end,\n         'lg_booked',case when l.promo_id is null and l.promo_claim_id is null and not coalesce(l.quantity_pool_claim,false) and coalesce(l.item_discount_value,0)=0 then least(coalesce(l.promo_discount,0),l.qty*l.harga) else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */""", """else null end)),'[]'::jsonb),count(*)""")}
+    ADD = {'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)': (""",'lg_booked',case when p_invoice->>'paid_status'='Lunas' and x.value->>'promo_discount' ~ '^[0-9]+(\\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", """) /* PROMO_PAKET_GRATIS */"""),
+           'public.guard_sale_manual_discount()': ("""else null end,\n         'lg_booked',case when l.promo_id is null and coalesce(l.item_discount_value,0)=0 then least(coalesce(l.promo_discount,0),l.qty*l.harga) else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */""", """else null end)),'[]'::jsonb),count(*)""")}
     for sig, (ins, orig) in ADD.items():
         rc, od, e1 = c.raw("select pg_get_functiondef('%s'::regprocedure)" % sig, 'old'); rc, nd, e2 = c.raw("select pg_get_functiondef('%s'::regprocedure)" % sig, 'new')
         check('%s: setelah membuang SATU sisipan lg_booked, definisi IDENTIK dengan sebelum (hanya satu jangkar berubah)' % sig.split('(')[0], nd.count(ins) == 1 and nd.replace(ins, orig) == od, 'sisipan %d, identik %s' % (nd.count(ins), nd.replace(ins, orig) == od))
@@ -193,12 +196,12 @@ M = [
     ('M04 kartu: kartu hangus di loop dibuang', "if cardinality(pool) > 0 and e.tanggal > pool[1] + st.kedaluwarsa_hari then pool := '{}'; end if;", 'null;', 1),
     ('M05 kartu: kartu hangus akhir dibuang', "if cardinality(pool) > 0 and p_on > pool[1] + st.kedaluwarsa_hari then pool := '{}'; end if;", 'null;', 1),
     ('M06 kartu: gratis lebih dulu dari stempel pada dokumen sama', "order by x.waktu, (x.jenis = 'gratis'), x.id", "order by x.waktu, (x.jenis <> 'gratis'), x.id", 1),
-    ('M07 sah: invoice batal tetap dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", "i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", 1),
-    ('M08 sah: invoice tidak lunas dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and not exists (select 1 from public.clinic_refund_items", 'i.voided_at is null\n          and not exists (select 1 from public.clinic_refund_items', 1),
-    ('M09 sah: refund baris klinik diabaikan', 'and not exists (select 1 from public.clinic_refund_items ri where ri.invoice_item_id = e.baris_id))', 'and true)', 1),
-    ('M10 sah: struk petshop batal dihitung', 's.voided_at is null and s.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 's.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 1),
-    ('M11 sah: struk petshop belum final dihitung', 's.voided_at is null and s.payments_finalized_at is not null\n          and not exists (select 1 from public.sales_return_items', 's.voided_at is null\n          and not exists (select 1 from public.sales_return_items', 1),
-    ('M12 sah: retur petshop diabaikan', 'and not exists (select 1 from public.sales_return_items r join public.sales_returns sr on sr.id = r.return_id\n                          where r.source_line_id = e.baris_id and sr.voided_at is null))', 'and true)', 1),
+    ('M07 sah: invoice batal tetap dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and (e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", "i.paid_status = 'Lunas'\n          and (e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", 1),
+    ('M08 sah: invoice tidak lunas dihitung', "i.voided_at is null and i.paid_status = 'Lunas'\n          and (e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", "i.voided_at is null\n          and (e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", 1),
+    ('M09 sah: refund baris klinik diabaikan (stempel)', "and (e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items ri where ri.invoice_item_id = e.baris_id)))", "and true)", 1),
+    ('M10 sah: struk petshop batal dihitung', "s.voided_at is null and s.payments_finalized_at is not null\n          and (e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items", "s.payments_finalized_at is not null\n          and (e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items", 1),
+    ('M11 sah: struk petshop belum final dihitung', "s.voided_at is null and s.payments_finalized_at is not null\n          and (e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items", "s.voided_at is null\n          and (e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items", 1),
+    ('M12 sah: retur petshop diabaikan (stempel)', "and (e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items r join public.sales_returns sr on sr.id = r.return_id\n                          where r.source_line_id = e.baris_id and sr.voided_at is null)))", "and true)", 1),
     ('M13 sah: retur yang dibatalkan tetap mengurangi', 'where r.source_line_id = e.baris_id and sr.voided_at is null', 'where r.source_line_id = e.baris_id', 1),
     ('M14 sah: pembatalan impor diabaikan', 'select e.batal_at is null and case e.sumber', 'select true and case e.sumber', 1),
     ('M15 events: tanggal mulai program diabaikan', "(e.sumber = 'impor' or e.tanggal >= (select s.tanggal_mulai", '(true or e.tanggal >= (select s.tanggal_mulai', 1),
@@ -211,15 +214,14 @@ M = [
     ('M23 core: promo dikecualikan diabaikan', 'where pi.value::uuid = any (st.promo_kecuali));\n  end if;\n  select coalesce(sum(x.qty), 0)', 'where false);\n  end if;\n  select coalesce(sum(x.qty), 0)', 1),
     ('M24 core: item dihitung tidak disaring', "where nullif(t.val ->> 'item_id', '')::uuid = any (st.item_hitung)", 'where true', 1),
     ('M25 core: baris net 0 tetap dihitung', "- coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) > 0.005\n       and (coalesce(", "- coalesce(nullif(t.val ->> 'diskon', '')::numeric, 0) > -1\n       and (coalesce(", 1),
-    ('M26 core: pesanan tertunda tidak mengurangi jatah', 'v_f := greatest(0, v_f - v_pend);', 'null;', 1),
     ('M27 core: CS KAMO PUSAT dihitung', "or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", "then return jsonb_build_object('aktif', false); end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  select k.stempel, k.mulai into v_s, v_mulai", 1),
     ('M28 sinkron: CS KAMO PUSAT disinkron', 'if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;', 'if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;', 1),
     ('M29 status: CS KAMO PUSAT punya kartu', "if not clinic_private.lg_aktif() or p_customer is null or p_customer = clinic_private.lg_tamp() then return jsonb_build_object('aktif', false); end if;\n  -- m2 (review 2)", "if not clinic_private.lg_aktif() or p_customer is null then return jsonb_build_object('aktif', false); end if;\n  -- m2 (review 2)", 1),
     ('M30 proses: klaim tidak ikut mengisi slot (iterasi)', 'g2 := least((v_s0 + v_nst + g) / st.ambang, v_ncl);', 'g2 := least((v_s0 + v_nst) / st.ambang, v_ncl);', 1),
-    ('M31 proses: bukti promo lain diabaikan', " and not (l.value ->> 'bukti')::boolean", '', 2),
-    ('M32 proses: promo dikecualikan tetap stempel', "when v_periode then 'abaikan' when (l.value ->> 'kecuali')::boolean then 'abaikan'\n", "when v_periode then 'abaikan'\n", 1),
+    ('M31 proses: bukti promo master diabaikan pada klaim', "or y.bukti or y.harga <= 0 then 0", "or y.harga <= 0 then 0", 1),
+    ('M32 proses: promo dikecualikan tetap stempel', "case when v_periode then 'abaikan' when z.kecuali then 'abaikan' when z.q < 1 then 'abaikan'\n", "case when v_periode then 'abaikan' when z.q < 1 then 'abaikan'\n", 1),
     ('M33 proses: periode tetap stempel', "case when v_periode then 'abaikan' when", "case when false then 'abaikan' when", 1),
-    ('M34 proses: baris net>0 tidak jadi stempel', "when (l.value ->> 'net')::numeric > 0.005 then case when (l.value ->> 'net')::numeric / greatest(coalesce((l.value ->> 'qty')::numeric, 1), 1) >= st.nilai_min_stempel then 'stempel' else 'abaikan' end\n                 when (l.value ->> 'item')", "when false then 'stempel'\n                 when (l.value ->> 'item')", 1),
+    ('M34 proses: baris net>0 tidak jadi stempel', "                 when z.net > 0.005 then case when z.net / greatest(z.qty - z.k, 1) >= st.nilai_min_stempel then 'stempel' else 'abaikan' end\n                 else 'abaikan' end as kelas,", "                 else 'abaikan' end as kelas,", 1),
     ('M35 proses: nilai gratis tidak dicatat', "case when t.kelas = 'klaim' and t.rn <= g then t.harga else 0 end", '0', 1),
     ('M36 proses: klaim lebih dari jatah tetap gratis', "when t.kelas = 'klaim' and t.rn <= g then 'gratis'", "when t.kelas = 'klaim' then 'gratis'", 1),
     ('M37 sinkron: invoice tidak lunas disinkron', "where v.customer_id = p_customer and i.voided_at is null and i.paid_status = 'Lunas'\n       and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai\n       and exists", "where v.customer_id = p_customer and i.voided_at is null\n       and (coalesce(i.paid_at, i.created_at) at time zone 'Asia/Jakarta')::date >= st.tanggal_mulai\n       and exists", 1),
@@ -246,24 +248,21 @@ M = [
     ('M58 pasang: klien boleh baca tabel (install)', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, authenticated, service_role;', 'revoke all on public.loyalti_grooming_setting, public.loyalti_grooming_event, public.loyalti_grooming_audit from public, anon, service_role;', 1),
     ('M59 pasang: fungsi internal terbuka lewat PUBLIC (install)', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from public, anon, authenticated, service_role;', 'clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz), clinic_private.lg_sinkron(uuid) from anon, authenticated, service_role;', 1),
     ('M60 pasang: anon boleh simpan (install)', 'public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer) from public, anon, service_role;', 'public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer) from public, service_role;', 1),
-    ('M61 cap: kredit tanpa syarat gratis PENUH (sebagian ikut dikredit)', "b.booked >= b.nilai - 0.005", "b.booked > 0.005", 1),
+    ('M61 cap: kredit tanpa syarat gratis PENUH (sebagian ikut dikredit)', "b.booked >= least((g.value ->> 'nilai')::numeric, b.nilai) - 0.005", "b.booked > 0.005", 1),
     ('M62 cap: kredit tanpa mengurangi yang sudah dibenarkan promo master (hitung ganda)', "least((g.value ->> 'nilai')::numeric, b.nilai) - b.dasar)", "least((g.value ->> 'nilai')::numeric, b.nilai))", 1),
     ('M90 cap: kredit memakai nilai rencana penuh walau baris pecahan (qty 0,5)', "least((g.value ->> 'nilai')::numeric, b.nilai) - b.dasar)", "(g.value ->> 'nilai')::numeric - b.dasar)", 1),
     ('M63 cap: kredit tidak terikat pada BARIS rencana (join sembarang)', "on b.ord::text = g.value ->> 'ref';", "on true;", 1),
     ('M64 klinik: lg_booked selalu 0 (baris gratis sah ditolak)', "then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */", "then (x.value->>'promo_discount')::numeric else 0 end*0) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */", 1),
-    ('M65 klinik: lg_booked selalu penuh (diskon header-saja lolos)', r"""case when x.value->>'promo_discount' ~ '^[0-9]+(\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", "case when true then 1000000000 else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */", 1),
+    ('M65 klinik: lg_booked selalu penuh (diskon header-saja lolos)', r"""case when p_invoice->>'paid_status'='Lunas' and x.value->>'promo_discount' ~ '^[0-9]+(\.[0-9]+)?$' then (x.value->>'promo_discount')::numeric else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */""", "case when true then 1000000000 else 0 end) /* PROMO_PAKET_GRATIS */ /* LG_BOOKED */", 1),
     ('M66 petshop: lg_booked selalu 0 (baris gratis sah ditolak)', "least(coalesce(l.promo_discount,0),l.qty*l.harga) else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */", "0 else 0 end)),'[]'::jsonb),count(*) /* LG_BOOKED */", 1),
-    ('M67 petshop: baris dengan promo_id ikut mengkredit', "case when l.promo_id is null and l.promo_claim_id is null", "case when l.promo_claim_id is null", 1),
-    ('M68 petshop: baris dengan diskon bawaan barang ikut mengkredit', "and not coalesce(l.quantity_pool_claim,false) and coalesce(l.item_discount_value,0)=0 then least", "and not coalesce(l.quantity_pool_claim,false) then least", 1),
-    ('M69 petshop: baris klaim promo ikut mengkredit', "case when l.promo_id is null and l.promo_claim_id is null and", "case when l.promo_id is null and", 1),
-    ('M70 petshop: baris klaim kuantitas ikut mengkredit', "and not coalesce(l.quantity_pool_claim,false) and coalesce(l.item_discount_value,0)=0 then least", "and coalesce(l.item_discount_value,0)=0 then least", 1),
-    ('M71 proses: bukti promo master dibuang (hanya catatan terlambat)', "or (coalesce(ii.promo_discount, 0) > 0.005 and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl) >= ii.promo_discount - 0.005),", ",", 1),
-    ('M72 proses: pengecualian promo dari master dibuang', "\n                 or (coalesce(ii.promo_discount, 0) > 0.005 and cardinality(st.promo_kecuali) > 0\n                     and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl, st.promo_kecuali) >= ii.promo_discount - 0.005)", "", 1),
-    ('M73 proses: pengecualian master memakai SEMUA promo (bukan daftar)', "ii.harga, v_tgl, st.promo_kecuali) >= ii.promo_discount - 0.005)", "ii.harga, v_tgl) >= ii.promo_discount - 0.005)", 1),
-    ('M74 proses: nilai minimum per stempel diabaikan', "then case when (l.value ->> 'net')::numeric / greatest(coalesce((l.value ->> 'qty')::numeric, 1), 1) >= st.nilai_min_stempel then 'stempel' else 'abaikan' end", "then 'stempel'", 1),
+    ('M67 petshop: baris dengan promo_id ikut mengkredit', "case when l.promo_id is null and coalesce(l.item_discount_value,0)=0 then least", "case when coalesce(l.item_discount_value,0)=0 then least", 1),
+    ('M68 petshop: baris dengan diskon bawaan barang ikut mengkredit', "case when l.promo_id is null and coalesce(l.item_discount_value,0)=0 then least", "case when l.promo_id is null then least", 1),
+    ('M71 proses: bukti promo master dibuang', "'bukti', coalesce(ii.promo_discount, 0) > 0.005 and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl) >= ii.promo_discount - 0.005,", "'bukti', false,", 1),
+    ('M72 proses: pengecualian promo dari master dibuang', "'kecuali', coalesce(ii.promo_discount, 0) > 0.005 and cardinality(st.promo_kecuali) > 0\n                   and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl, st.promo_kecuali) >= ii.promo_discount - 0.005", "'kecuali', false", 1),
+    ('M73 proses: pengecualian master memakai SEMUA promo (bukan daftar)', "ii.harga, v_tgl, st.promo_kecuali) >= ii.promo_discount - 0.005", "ii.harga, v_tgl) >= ii.promo_discount - 0.005", 1),
+    ('M74 proses: nilai minimum per stempel diabaikan', "then case when z.net / greatest(z.qty - z.k, 1) >= st.nilai_min_stempel then 'stempel' else 'abaikan' end", "then 'stempel'", 1),
     ('M75 rencana: nilai minimum per stempel diabaikan', "/ greatest(coalesce(nullif(t.val ->> 'qty', '')::numeric, 1), 1) >= st.nilai_min_stempel", "/ greatest(coalesce(nullif(t.val ->> 'qty', '')::numeric, 1), 1) >= 0", 1),
-    ('M76 rencana: pesanan tertunda tidak pernah kedaluwarsa', "\n     and i.created_at > now() - make_interval(hours => clinic_private.lg_tertunda_jam());", ";", 1),
-    ('M77 status: riwayat penuh untuk semua peran', "v_penuh := clinic_private.lg_peran() in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE');", "v_penuh := true;", 1),
+    ('M77 status: riwayat penuh untuk semua peran', "v_penuh := clinic_private.lg_peran() in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE') and clinic_private.lg_semua_cabang();", "v_penuh := true;", 1),
     ('M78 status: baris tanpa cabang (impor) tampil untuk kasir', "where v_penuh or (x.branch_id is not null and public.user_can_access_branch(x.branch_id))", "where v_penuh or (x.branch_id is null or public.user_can_access_branch(x.branch_id))", 1),
     ('M79 laporan: baris tanpa cabang tampil untuk semua', "(case when e.branch_id is null then v_semua else public.user_can_access_branch(e.branch_id) end)", "(case when e.branch_id is null then true else public.user_can_access_branch(e.branch_id) end)", 2),
     ('M80 laporan: VOLATILE (boleh menulis)', "language plpgsql stable security definer set search_path = '' as $$\ndeclare v_role text; v_per jsonb; v_det jsonb; v_belum integer := 0; v_semua boolean;", "language plpgsql volatile security definer set search_path = '' as $$\ndeclare v_role text; v_per jsonb; v_det jsonb; v_belum integer := 0; v_semua boolean;", 1),
@@ -271,21 +270,32 @@ M = [
     ('M82 sinkron massal: batas per panggilan tidak divalidasi', "if p_maks is null or p_maks < 1 or p_maks > 500 then", "if false then", 1),
     ('M83 simpan: nilai minimum tidak divalidasi', "if v_min is null or v_min < 0 or v_min > 100000000 then", "if false then", 1),
     ('M84 tambalan: gerbang md5 assert_manual_discount salah (install)', "md5_exp := '8dd8be70cb0755c30c49453746b57f16';", "md5_exp := '8dd8be70cb0755c30c49453746b57f17';", 1),
-    ('M85 cap: kunci pemilik tidak diambil lebih dulu', "  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  perform clinic_private.lg_sinkron(p_customer);\n  v_plan", "  perform clinic_private.lg_sinkron(p_customer);\n  v_plan", 1),
     ('M86 sinkron massal: tanpa batas jumlah pemilik', "order by 1 limit p_maks loop", "order by 1 loop", 1),
     ('M87 semua cabang: peran apa pun dianggap akses semua cabang', "select coalesce((select p.role = 'OWNER' or coalesce(c.all_branches,", "select coalesce((select true or p.role = 'OWNER' or coalesce(c.all_branches,", 1),
     ('M88 tambalan: gerbang md5 guard_sale_manual_discount salah (install)', "md5_exp := '6f8a924cc2f885a4104449faa914858c';", "md5_exp := '6f8a924cc2f885a4104449faa914858d';", 1),
     ('M89 tambalan: gerbang md5 discount_explained_cap salah (install)', "md5_exp := '6bc5c6658bf61edc485052f1d4dd4ecd';", "md5_exp := '6bc5c6658bf61edc485052f1d4dd4ece';", 1),
+    ('M91 sah: refund baris klinik membatalkan event GRATIS (M-2)', "(e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", "(false or not exists (select 1 from public.clinic_refund_items", 1),
+    ('M92 sah: retur petshop membatalkan event GRATIS (M-2)', "(e.jenis = 'gratis' or not exists (select 1 from public.sales_return_items", "(false or not exists (select 1 from public.sales_return_items", 1),
+    ('M93 cap: kredit mewajibkan nilai BARIS penuh, bukan satu unit (M-5 kembali rusak)', "b.booked >= least((g.value ->> 'nilai')::numeric, b.nilai) - 0.005", "b.booked >= b.nilai - 0.005", 1),
+    ('M94 cap: dasar promo master dihitung untuk seluruh qty (hitung ganda/menolak sah)', "clinic_private.promo_line_cap(p_branch, nullif(t.val ->> 'item_id', '')::uuid, 1, coalesce(", "clinic_private.promo_line_cap(p_branch, nullif(t.val ->> 'item_id', '')::uuid, coalesce(nullif(t.val ->> 'qty', '')::numeric, 1), coalesce(", 1),
+    ('M95 klinik: lg_booked diisi walau tagihan BELUM lunas (M-1)', "case when p_invoice->>'paid_status'='Lunas' and x.value", "case when true and x.value", 1),
+    ('M96 proses: bukti invoice_promo_lines dipercaya lagi (B-1)', "'bukti', coalesce(ii.promo_discount, 0) > 0.005 and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl) >= ii.promo_discount - 0.005,", "'bukti', exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id) or (coalesce(ii.promo_discount, 0) > 0.005 and clinic_private.lg_promo_cap(p_branch, ii.item_id, ii.qty, ii.harga, v_tgl) >= ii.promo_discount - 0.005),", 1),
+    ('M97 proses: promo dikecualikan dari invoice_promo_lines dipercaya lagi (B-1)', "'kecuali', coalesce(ii.promo_discount, 0) > 0.005 and cardinality(st.promo_kecuali) > 0", "'kecuali', exists (select 1 from public.invoice_promo_lines pl where pl.invoice_id = ii.invoice_id and pl.item_id = ii.item_id and pl.promo_id = any (st.promo_kecuali)) or coalesce(ii.promo_discount, 0) > 0.005 and cardinality(st.promo_kecuali) > 0", 1),
+    ('M98 promo master: hanya promo is_active SEKARANG dikenali (B-1)', "where pi.item_id = p_item and (p_only is null or p.id = any (p_only))", "where pi.item_id = p_item and p.is_active and (p_only is null or p.id = any (p_only))", 1),
+    ('M99 status: riwayat penuh tanpa syarat akses semua cabang (m-4)', " and clinic_private.lg_semua_cabang();\n  perform clinic_private.lg_sinkron(p_customer);", ";\n  perform clinic_private.lg_sinkron(p_customer);", 1),
+    ('M100 events: FK ke customers dipasang lagi (M-4 deadlock)', "  customer_id uuid not null,\n  sumber text", "  customer_id uuid not null references public.customers(id),\n  sumber text", 1),
+    ('M101 simpan: minimum wajib saat aktif dibuang (M-3)', "if v_aktif and round(v_min, 2) <= 0 then", "if false then", 1),
+    ('M102 rencana: baris qty < 1 tetap dihitung (M-3)', "and coalesce(nullif(t.val ->> 'qty', '')::numeric, 1) >= 1   -- M-3: qty < 1 tidak pernah menjadi stempel", "and true   -- M-3", 1),
+    ('M103 proses: baris qty < 1 tetap stempel (M-3)', "when z.kecuali then 'abaikan' when z.q < 1 then 'abaikan'\n", "when z.kecuali then 'abaikan'\n", 1),
+    ('M104 proses: pola unit gratis pada baris qty>1 dimatikan (M-5)', "when y.dlain <= 0.005 and y.pd > 0.005 and y.harga - y.m1 > 0.005", "when false and y.pd > 0.005 and y.harga - y.m1 > 0.005", 1),
+    ('M105 proses: potongan sebagian dianggap unit gratis (toleransi pola dibuang)', "and abs(y.pd - y.q * y.m1 - round((y.pd - y.q * y.m1) / (y.harga - y.m1)) * (y.harga - y.m1)) <= 1 + 0.01 * y.q", "and true", 1),
+    ('M106 proses: sinkron tanpa kunci pemilik (M-4; dibunuh oleh uji balapan)', "  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  for d in", "  for d in", 1),
 ]
 
 
 # Mutan setara (tidak mengubah hasil yang dapat diamati): dicatat dengan alasan, bukan disembunyikan.
-EQUIVALENT = {
-    'M69': "baris klaim promo (promo_claim_id) membawa 'claim' = promo_discount penuh; lg_cap mengurangi dasar=claim dari nilai baris sehingga kredit selalu 0: syarat promo_claim_id di lg_booked hanya pertahanan berlapis",
-    'M70': "baris klaim kuantitas (quantity_pool_claim) juga membawa 'claim' penuh (least(promo_discount, qty*harga)); kredit tetap 0 karena dasar=claim: syarat di lg_booked redundan",
-    'M85': "lg_sinkron mengambil kunci per pemilik yang SAMA (hashtextextended('lg:'||pemilik)) sebagai pernyataan berikutnya dalam transaksi yang sama; tidak ada baca/tulis buku besar di antaranya, jadi urutan kunci tidak berubah",
-    'M39': "bagian 'category' mengembalikan v_cat saja; v_promo tidak dipakai di cabang itu, jadi `p_part<>category` hanya menghemat sinkron/kunci",
-}
+EQUIVALENT = {}  # putaran 3: tidak ada mutan setara; semua dibunuh (M39 oleh S51, M69/M70 dihapus karena syaratnya dibuang dan dibuktikan S52, M85 oleh uji balapan)
+RACE_MUTANTS = {'M100', 'M106'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
 def run_mutations(c, a):
@@ -295,12 +305,19 @@ def run_mutations(c, a):
     check('KONTROL (tanpa mutasi) 0 gagal, %d lulus' % len(passes), ok and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
     ok, p2, fails, why = c.suite('ctrl', E2E.read_text())
     check('KONTROL e2e 0 gagal, %d lulus' % len(p2), ok and len(p2) >= MIN_E2E, why or '; '.join(fails[:3]))
+    rc_ = race_core(c, base)
+    check('KONTROL balapan (tanpa mutasi): %d dari %d lulus' % (sum(1 for x in rc_ if x[1]), len(rc_)), all(x[1] for x in rc_), '; '.join(x[0] for x in rc_ if not x[1]))
     killed, survived, detail = 0, [], []
     for name, old, new, count in M:
         if only and name.split()[0] not in only: continue
         if base.count(old) != count:
             check('%s: jangkar muncul %d kali (seharusnya %d)' % (name, base.count(old), count), False); survived.append(name); continue
         text = base.replace(old, new)
+        if name.split()[0] in RACE_MUTANTS:
+            bad = [(n, d) for n, ok, d in race_core(c, text) if not ok]
+            if bad: killed += 1; detail.append((name, 'balapan: ' + bad[0][0][:60])); print('KILLED', name, '| balapan:', bad[0][0][:80], flush=True)
+            else: survived.append(name); print('SURVIVED', name, flush=True)
+            continue
         c.clone('mv')
         how = None
         try:
@@ -322,6 +339,76 @@ def run_mutations(c, a):
         if n.split()[0] in EQUIVALENT: print('SETARA', n, '|', EQUIVALENT[n.split()[0]], flush=True)
     check('MUTAN: %d dibunuh dari %d, selamat nyata: %s, setara (dibuktikan): %s' % (killed, killed + len(survived), nyata, [n.split()[0] for n in survived if n.split()[0] in EQUIVALENT]), not nyata and killed >= 25, '')
     return detail, survived
+
+
+# ------------------------------------------------------------------------------------------------ race (M-4, putaran 3)
+RACE_EXTRA = r"""
+create table public.rv_race(k text primary key, v uuid);
+do $S$
+declare c int := 601; d uuid; u text := 'fc100000-0000-4000-8000-000000000002'; sh uuid := 'fc600000-0000-4000-8000-000000000003';
+begin
+  perform pg_temp.cust(c); perform pg_temp.g5(c);
+  perform pg_temp.as_(u);
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(c), 'race-1', 60000, 60000, 0, 0, 0, 'Tunai', 0, 0, 0, 0, u::uuid, sh, '[]'::jsonb, 'k:race-1', repeat('b', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 60000);
+  insert into public.rv_race values ('sale', d), ('cust', pg_temp.cid(c));
+  perform pg_temp.pp(2, c, 6, 'race-k6', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), true);   -- dokumen klinik Lunas yang belum tercatat di buku besar
+  perform pg_temp.cust(602); perform pg_temp.g5(602);
+end $S$;
+"""
+CLAIMS = ("select set_config('request.jwt.claim.sub','fc100000-0000-4000-8000-000000000002',true), set_config('request.jwt.claims','{\"sub\":\"fc100000-0000-4000-8000-000000000002\",\"role\":\"authenticated\"}',true), set_config('request.jwt.claim.role','authenticated',true);")
+
+
+def _popen(c, db, sql):
+    env = {**os.environ, 'PSQLRC': '/dev/null', 'PGDATABASE': db, 'PGTZ': 'Asia/Jakarta'}
+    return subprocess.Popen(c.as_user + [c.psql, '-X', '-qAt', '-h', str(c.root), '-U', 'postgres'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+
+
+def _two(c, db, first, second, gap=1.0):
+    p1 = _popen(c, db, first); p1.stdin.write(first); p1.stdin.close(); time.sleep(gap)
+    p2 = _popen(c, db, second); p2.stdin.write(second); p2.stdin.close()
+    o1 = p1.communicate()[0] if p1.stdout else ''; o2 = p2.communicate()[0] if p2.stdout else ''
+    return o1, o2
+
+
+def _post_free(c_idx, k, key):
+    return ("select clinic_post_invoice('fd570000-0000-4000-8000-%012d'::uuid, '%s', jsonb_build_object('tanggal', current_date::text, 'subtotal', 60000, 'discount', 60000, 'tax', 0, 'total', 0, 'dp_amount', 0, 'dp_date', null, 'paid_status', 'Lunas', 'metode_bayar', 'Tunai', 'shift_id', 'fc600000-0000-4000-8000-000000000002', 'voucher_code', null, 'salesperson_id', null),"
+            " jsonb_build_array(jsonb_build_object('description','G1','qty',1,'price',60000,'kind','jasa','item_id','fc400000-0000-4000-8000-000000000001','unit','jasa','discount_percent',0,'promo_discount',60000)))::text;" % (c_idx * 100 + k, key))
+
+
+def race_core(c, text):
+    """Kembalikan daftar (nama, ok, detail) untuk teks migrasi 'text' (kandidat atau mutan)."""
+    out_l = []
+    e2e = E2E.read_text()
+    prefix = e2e[:e2e.index('do $e1$')].replace('begin;\n', '', 1)
+    c.clone('rtpl')
+    try: c.apply('rtpl', text)
+    except RuntimeError as ex: return [('RACE persiapan (gagal terpasang)', False, str(ex)[:200])]
+    rc, out, err = c.raw(prefix + RACE_EXTRA, 'rtpl')
+    out_l.append(('RACE persiapan data (klaster, kandidat, fixture committed)', rc == 0, (err or out)[-300:]))
+    if rc: return out_l
+    sale = c.raw("select v from public.rv_race where k='sale'", 'rtpl')[1].strip(); cust = c.raw("select v from public.rv_race where k='cust'", 'rtpl')[1].strip()
+    P = ("begin;\n" + CLAIMS + "\nselect 'P customers lock', points from public.customers where id='%s' for update;\nselect 'P sleep', pg_sleep(3);\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % (cust, sale))
+    S = ("begin;\n" + CLAIMS + "\nselect 'S status', public.loyalti_grooming_status('%s')->>'stempel';\ncommit;\n" % cust)
+    c.clone('rs1', 'rtpl'); o1, o2 = _two(c, 'rs1', P, S, 1.0)
+    out_l.append(('RACE-A petshop (kunci pelanggan) lalu sinkron: TANPA deadlock', 'deadlock' not in (o1 + o2).lower() and 'P finalize' in o1 and 'S status' in o2, (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    S2 = ("begin;\n" + CLAIMS + "\nselect 'S status', public.loyalti_grooming_status('%s')->>'stempel';\nselect 'S sleep', pg_sleep(3);\ncommit;\n" % cust)
+    P2 = ("begin;\n" + CLAIMS + "\nselect 'P customers lock', points from public.customers where id='%s' for update;\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % (cust, sale))
+    c.clone('rs2', 'rtpl'); o1, o2 = _two(c, 'rs2', S2, P2, 1.0)
+    out_l.append(('RACE-B sinkron (kunci loyalti) lalu petshop: TANPA deadlock', 'deadlock' not in (o1 + o2).lower() and 'S status' in o1 and 'P finalize' in o2, (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    FA = "begin;\n" + CLAIMS + "\n" + _post_free(602, 6, 'race-fa') + "\nselect 'A hold', pg_sleep(3);\ncommit;\n"
+    FB = "begin;\n" + CLAIMS + "\n" + _post_free(602, 7, 'race-fb') + "\ncommit;\n"
+    c.clone('rs3', 'rtpl'); o1, o2 = _two(c, 'rs3', FA, FB, 1.0)
+    n = c.raw("select count(*) from public.invoices where discount = 60000 and visit_id in (select id from public.visits where customer_id = 'fd550000-0000-4000-8000-000000000602')", 'rs3')[1].strip()
+    out_l.append(('RACE-C dua kasir klinik gratis bersamaan untuk pemilik yang sama: yang kedua DITOLAK, tepat 1 invoice gratis (%s)' % n, n == '1' and 'Diskon melebihi' in o2 and 'deadlock' not in (o1 + o2).lower(), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    return out_l
+
+
+def run_race(c, a):
+    """M-4 (review 3): (A,B) kunci terbalik petshop (baris pelanggan FOR UPDATE -> kunci loyalti) vs sinkron (kunci loyalti -> tulis event) pada KEDUA urutan: tanpa deadlock;
+       (C) dua kasir klinik membayar gratis untuk pemilik yang sama bersamaan: yang kedua menunggu lalu ditolak, tepat satu invoice gratis."""
+    for name, ok, detail in race_core(c, cand_text()): check(name, ok, detail)
 
 
 def run_serve(a):
@@ -348,13 +435,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pg-bin', default=os.environ.get('KAMO_PG_BIN', '/opt/data/kamo-pg-harness/bin'))
     ap.add_argument('--json'); ap.add_argument('--baseline', action='store_true'); ap.add_argument('--mutations', action='store_true')
-    ap.add_argument('--digest', action='store_true'); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
+    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
     a = ap.parse_args()
+    if a.cand_file: CAND_OVERRIDE.append(a.cand_file)
     if a.serve: return run_serve(a)
     extra = {}
     def go(c):
         if a.baseline: run_baseline(c, a)
         elif a.digest: run_digest(c, a)
+        elif a.race: run_race(c, a)
         elif a.mutations:
             d, s = run_mutations(c, a); extra['mutants'] = d; extra['survived'] = s
         else: run_green(c, a)

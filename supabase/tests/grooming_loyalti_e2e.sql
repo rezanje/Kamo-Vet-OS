@@ -236,7 +236,8 @@ begin
   r := pg_temp.try_post(2, 6, 'lg-x-manual', 54000, 0, jsonb_build_array(jsonb_build_object('description', 'G1', 'qty', 1, 'price', 60000, 'kind', 'jasa', 'item_id', 'fc400000-0000-4000-8000-000000000001', 'unit', 'jasa', 'discount_percent', 10)));
   perform pg_temp.ok('E04 STAFF: diskon manual 10% ditolak walau pemilik berhak (izin diskon manual tetap berlaku)', r like 'ERR:%' and r ~ 'izin memberi diskon manual', r);
   -- X: gratis 60000 pada baris termurah diterima
-  i := pg_temp.post(2, 6, 'lg-x-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  i := pg_temp.post_l(2, 6, 'lg-x-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.lunas(i);
   perform pg_temp.ok('E05 STAFF: grooming ke-6 GRATIS (diskon 60000 = baris) diterima oleh posting nyata', i is not null and (select total from invoices where id = i) = 0 and (select discount from invoices where id = i) = 60000);
   perform pg_temp.ok('E06 baris tersimpan Rp0 lewat promo_discount (bukan diskon_persen manual); manual_discount = 0', (select promo_discount from invoice_items where invoice_id = i) = 60000 and (select diskon_persen from invoice_items where invoice_id = i) = 0 and (select manual_discount from invoices where id = i) = 0);
   select coalesce(sum(jl.debit), 0) into v_disc from journal_lines jl join journal_entries je on je.id = jl.entry_id join coa_accounts ca on ca.id = jl.account_id
@@ -261,7 +262,7 @@ begin
   perform pg_temp.ok('E10b rencana 3 hewan sebelum posting (sinkron 4 stempel): 1 gratis pada baris 50000', jsonb_array_length(rr -> 'gratis') = 1 and (rr -> 'gratis' -> 0 ->> 'nilai')::numeric = 50000, rr::text);
   r := pg_temp.try_post(2, 45, 'lg-z-mahal', 210000, 100000, jsonb_build_array(pg_temp.line(1, 60000), pg_temp.line(2, 50000), pg_temp.line(3, 100000, 100000)));
   perform pg_temp.ok('E11 3 hewan: gratis pada baris Rp100000 (bukan termurah) ditolak oleh batas database', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
-  i := pg_temp.post(2, 45, 'lg-z-murah', 210000, 50000, jsonb_build_array(pg_temp.line(1, 60000), pg_temp.line(2, 50000, 50000), pg_temp.line(3, 100000)));
+  i := pg_temp.post_l(2, 45, 'lg-z-murah', 210000, 50000, jsonb_build_array(pg_temp.line(1, 60000), pg_temp.line(2, 50000, 50000), pg_temp.line(3, 100000)));
   perform pg_temp.lunas(i);
   rr := (select public.loyalti_grooming_catat('klinik', i));
   perform pg_temp.ok('E12 3 hewan: gratis pada baris termurah (50000) diterima dan dicatat 1 gratis + 2 stempel', i is not null and (rr ->> 'gratis')::int = 1 and (rr ->> 'stempel')::int = 2, rr::text);
@@ -293,16 +294,17 @@ begin
     perform pg_temp.lunas(i);
   end loop;
   perform pg_temp.ok('E18 V: belum ada event sebelum penjaga dipanggil', (select count(*) from public.loyalti_grooming_event where customer_id = 'fc550000-0000-4000-8000-000000000004') = 0);
-  i := pg_temp.post(2, 56, 'lg-v-free1', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  i := pg_temp.post_l(2, 56, 'lg-v-free1', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.lunas(i);
   perform pg_temp.ok('E19 V: gratis diterima tanpa rencana sebelumnya (penjaga menyinkron sendiri dalam transaksi posting); 5 stempel tercatat oleh penjaga', i is not null and (select count(*) from public.loyalti_grooming_event where customer_id = 'fc550000-0000-4000-8000-000000000004' and jenis = 'stempel') = 5);
-  -- tagihan gratis yang BELUM lunas memesan jatah: gratis kedua untuk hak yang sama ditolak
+  -- M-1 (review 3): tagihan BELUM lunas tidak boleh memuat gratis (tidak ada pesanan tertunda); gratis kedua untuk hak yang sama ditolak
   r := pg_temp.try_post(2, 57, 'lg-v-free2', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
-  perform pg_temp.ok('E20 V: tagihan gratis belum lunas sudah memesan jatah, gratis kedua untuk hak yang sama ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
+  perform pg_temp.ok('E20 V: gratis kedua (tagihan belum lunas) untuk hak yang sama ditolak', r like 'ERR:%' and r ~ 'Diskon melebihi', r);
   rr := (select public.loyalti_grooming_rencana('fc550000-0000-4000-8000-000000000004', 'fc200000-0000-4000-8000-000000000001', null, jsonb_build_array(jsonb_build_object('item_id', 'fc400000-0000-4000-8000-000000000001', 'qty', 1, 'price', 60000))));
-  perform pg_temp.ok('E21 V: rencana juga melihat pesanan tertunda (0 gratis, dipesan_tertunda 1)', jsonb_array_length(rr -> 'gratis') = 0 and (rr ->> 'dipesan_tertunda')::int = 1, rr::text);
+  perform pg_temp.ok('E21 V: rencana melihat gratis pertama yang sudah Lunas: 0 gratis lagi, tidak ada pesanan tertunda (dipesan_tertunda 0)', jsonb_array_length(rr -> 'gratis') = 0 and (rr ->> 'dipesan_tertunda')::int = 0, rr::text);
   perform pg_temp.lunas(i);
   rr := (select public.loyalti_grooming_catat('klinik', i));
-  perform pg_temp.ok('E22 V: setelah dilunasi, tagihan itu tercatat 1 gratis sah', (rr ->> 'gratis')::int = 1 and (rr ->> 'tidak_sah')::int = 0, rr::text);
+  perform pg_temp.ok('E22 V: catat ulang tagihan gratis yang sudah Lunas idempoten: tercatat 1 gratis sah, 0 tidak sah', (rr ->> 'gratis')::int = 1 and (rr ->> 'tidak_sah')::int = 0, rr::text);
   perform pg_temp.ok('E23 penjaga: fungsi batas diskon kini VOLATILE (menulis buku besar di transaksi posting)', (select provolatile from pg_proc where oid = 'clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)'::regprocedure) = 'v');
 end $e1$;
 
@@ -336,7 +338,8 @@ begin
   perform pg_temp.ok('R07 KLINIK: semua percobaan ditolak membuat 0 invoice baru dan kartu W tetap 5 (tidak naik 5->6->7)', (select count(*) from invoices where visit_id in (select id from visits where customer_id = cw)) = ninv
      and ((select public.loyalti_grooming_status(cw)) ->> 'stempel')::int = 5 and (select count(*) from public.loyalti_grooming_event where customer_id = cw and jenis = 'gratis') = 0, ninv::text);
   -- jalur sah: baris gratis penuh pada baris termurah diterima, lalu dibukukan sebagai gratis (kartu 0)
-  i := pg_temp.post(2, 74, 'lg-w-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  i := pg_temp.post_l(2, 74, 'lg-w-free', 60000, 60000, jsonb_build_array(pg_temp.line(1, 60000, 60000)));
+  perform pg_temp.lunas(i);
   perform pg_temp.ok('R08 KLINIK STAFF: baris gratis penuh (promo_discount 60000 = diskon header) pada jatah sah DITERIMA', i is not null and (select discount from invoices where id = i) = 60000);
   perform pg_temp.lunas(i);
   rr := (select public.loyalti_grooming_catat('klinik', i));
@@ -454,6 +457,12 @@ begin
   perform pg_temp.ok('R46 ... dan tercatat gratis (kartu terpakai), bukan dianggap promo biasa', pg_temp.ev(c, 'gratis') = 1 and pg_temp.kartu(c) = 0, 'gratis=' || pg_temp.ev(c, 'gratis') || ' kartu=' || pg_temp.kartu(c));
   r := pg_temp.tpp(2, c, 7, 'r3-b2', 50000, 50000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 50000)), true);
   perform pg_temp.ok('R47 ... gratis kedua pada pemilik sama ditolak', r like 'ERR:%', left(r, 100));
+  -- qty 2 pada item dengan promo master 50%: satu unit GRATIS di atas promo (promo_discount = 2 x 25000 + 25000 = 75000) diterima, tercatat 1 gratis + 1 stempel
+  c := 1106; perform pg_temp.cust(c); perform pg_temp.g5(c);
+  r := pg_temp.tpp(2, c, 6, 'r3-b4', 100000, 75000, jsonb_build_array(pg_temp.ln(2, 50000, 2, 75000)), true);
+  perform pg_temp.ok('R49 M-5 + master: baris qty 2 pada item dengan promo master 50%, satu unit gratis di atas promo (75000) diterima', r = 'ok', left(r, 140));
+  perform pg_temp.sync(c);
+  perform pg_temp.ok('R49b ... tercatat 1 gratis + 1 stempel (kartu 1), bukan dua stempel', pg_temp.ev(c, 'gratis') = 1 and pg_temp.kartu(c) = 1, 'gratis=' || pg_temp.ev(c, 'gratis') || ' kartu=' || pg_temp.kartu(c));
   c := 1104; perform pg_temp.cust(c); perform pg_temp.g5(c);
   i := pg_temp.pp(1, c, 6, 'r3-b3', 100000, 100000, jsonb_build_array(pg_temp.ln(3, 100000, 1, 100000)), true);
   perform pg_temp.sync(c);
@@ -571,6 +580,11 @@ begin
   perform pg_temp.ok('R77 M-5: header 120000 tetapi baris hanya membukukan satu unit ditolak', r like 'ERR:%', left(r, 100));
   r := pg_temp.tsale3('r3-q3d', 2, pg_temp.cid(1141), jsonb_build_array(pg_temp.sl2(1, 60000, 60000, 3)), 120000);
   perform pg_temp.ok('R78 M-5 petshop: qty 3 dengan 2 unit gratis ditolak (jatah 1)', r like 'ERR:%', left(r, 100));
+  -- Owner (izin diskon manual) memberi potongan sebagian 40000 pada baris qty 2: BUKAN pola unit gratis -> dua stempel, tidak ada gratis
+  c := 1144; perform pg_temp.cust(c);
+  r := pg_temp.tpp(1, c, 1, 'r3-q4', 120000, 40000, jsonb_build_array(pg_temp.ln(1, 60000, 2, 40000)), true);
+  perform pg_temp.sync(c);
+  perform pg_temp.ok('R79 M-5: potongan sebagian (40000 pada qty 2) oleh Owner dicatat 2 stempel, BUKAN gratis', r = 'ok' and pg_temp.ev(c, 'gratis') = 0 and pg_temp.ev(c, 'stempel') = 2, left(r, 80) || ' gratis=' || pg_temp.ev(c, 'gratis') || ' stempel=' || pg_temp.ev(c, 'stempel'));
 end $r3e$;
 
 -- M-3: penimbunan stempel: stempel hanya untuk unit utuh bernilai >= minimum; qty < 1 tidak memberi stempel; nilai minimum wajib saat program diaktifkan (lihat S26-S29).
