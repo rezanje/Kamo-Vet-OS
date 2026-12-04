@@ -16,6 +16,8 @@ export type PetugasBaris = {
   kategori: string | null;
   status: "aktif" | "dicabut";
   ditugaskan_oleh_nama: string | null;
+  /** Boleh dicabut oleh akun ini? Petugas pilihan Owner/Admin hanya boleh dicabut Owner/Admin/Admin Umum (database memutuskan). */
+  boleh_cabut?: boolean;
   ditugaskan_at: string | null;
   dicabut_at: string | null;
   dicabut_alasan: string | null;
@@ -23,7 +25,9 @@ export type PetugasBaris = {
   kunci_pertama: string | null;
   kunci_terakhir: string | null;
 };
-export type PetugasInfo = { wajib: boolean; boleh_atur: boolean; petugas: PetugasBaris[] };
+export type RiwayatSakelar = { lama: boolean; baru: boolean; oleh_nama: string | null; at: string | null };
+/** boleh_atur = tambah/cabut petugas (Owner/Admin/Admin Umum/pembuat SO); boleh_sakelar = nyalakan/matikan wajib petugas (hanya Owner/Admin/Admin Umum). */
+export type PetugasInfo = { wajib: boolean; boleh_atur: boolean; boleh_sakelar?: boolean; petugas: PetugasBaris[]; riwayat_sakelar?: RiwayatSakelar[] };
 export type CalonPetugas = { user_id: string; full_name: string; role: string };
 
 const LABEL_PERAN: Record<string, string> = {
@@ -35,6 +39,7 @@ export const labelPeran = (role: string) => LABEL_PERAN[role] ?? role;
 const KODE = [
   "OPNAME_PETUGAS_WAJIB", "OPNAME_BUKA_ALASAN", "OPNAME_PETUGAS_BUKAN_PENGATUR", "OPNAME_PETUGAS_AKSES", "OPNAME_PETUGAS_TERTUTUP", "OPNAME_PETUGAS_AKUN",
   "OPNAME_PETUGAS_ADMIN_ONLINE", "OPNAME_PETUGAS_BEDA_CABANG", "OPNAME_PETUGAS_KATEGORI", "OPNAME_PETUGAS_CELAH", "OPNAME_PETUGAS_INPUT",
+  "OPNAME_PETUGAS_SAKELAR", "OPNAME_PETUGAS_DILINDUNGI", "OPNAME_PEMBUAT_BEKU",
 ] as const;
 export function pesanPetugas(message: string | null | undefined): string | null {
   const text = String(message ?? "");
@@ -53,7 +58,10 @@ export async function bacaPetugas(db: Db, orderId: string): Promise<PetugasInfo 
     const { data, error } = await db.rpc("opname_petugas_baca", { p_order: orderId });
     if (error || !data || typeof data !== "object" || !Array.isArray((data as PetugasInfo).petugas)) return null;
     const d = data as PetugasInfo;
-    return { wajib: d.wajib === true, boleh_atur: d.boleh_atur === true, petugas: d.petugas };
+    return {
+      wajib: d.wajib === true, boleh_atur: d.boleh_atur === true, boleh_sakelar: d.boleh_sakelar === true, petugas: d.petugas,
+      riwayat_sakelar: Array.isArray(d.riwayat_sakelar) ? d.riwayat_sakelar : [],
+    };
   } catch { return null; }
 }
 

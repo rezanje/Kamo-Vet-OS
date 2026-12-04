@@ -80,3 +80,46 @@ it("tanpa daftar kategori tidak ada pilihan lingkup (SO tanpa kategori)", async 
   expect(host.querySelector("select")).toBeNull();
   expect(hidden()).toEqual([A]);
 });
+
+// Putaran review 1 (F2): PetugasPicker dirender DI DALAM <form action={buatPerintah}> pada /kasir/opname/baru dan /pos/opname/baru. Enter pada kotak cari
+// (atau centang/pilihan) mengirim form dan membuat SO sebelum waktunya. jsdom tidak menjalankan pengiriman implisit, jadi yang diuji adalah keydown Enter
+// DIBATALKAN (preventDefault) pada setiap isian di dialog; pengiriman implisit sungguhan diperiksa di peramban nyata (lihat bukti CDP di brief).
+const keydown = (el: Element, key: string) => {
+  const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  act(() => { el.dispatchEvent(ev); });
+  return ev;
+};
+const dalamForm = async (props: Partial<Parameters<typeof PetugasPicker>[0]> = {}) => {
+  const submits: Event[] = [];
+  await act(async () => root.render(<form onSubmit={(e) => { e.preventDefault(); submits.push(e.nativeEvent); }}><PetugasPicker calon={calon} kategori={kategori} {...props} /></form>));
+  return submits;
+};
+
+it("Enter pada kotak cari akun dibatalkan (tidak mengirim form pembuat SO)", async () => {
+  await dalamForm(); await bukaDialog();
+  const cari = host.querySelector<HTMLInputElement>('input[aria-label="Cari akun"]')!;
+  expect(cari.closest("form")).not.toBeNull(); // bukti bahwa kotak cari memang di dalam form
+  expect(keydown(cari, "Enter").defaultPrevented).toBe(true);
+});
+
+it("Enter pada centang akun dan pada pilihan lingkup dibatalkan juga", async () => {
+  await dalamForm(); await bukaDialog(); await centang("Dimas Cahyana");
+  expect(keydown(host.querySelector('input[aria-label="Pilih Dimas Cahyana"]')!, "Enter").defaultPrevented).toBe(true);
+  expect(keydown(host.querySelector('select[aria-label="Lingkup Dimas Cahyana"]')!, "Enter").defaultPrevented).toBe(true);
+});
+
+it("tombol Selesai tetap bisa diaktifkan dengan Enter (keydown pada tombol tidak dibatalkan); tombol lain/huruf biasa tidak dibatalkan", async () => {
+  await dalamForm(); await bukaDialog();
+  const selesai = [...host.querySelectorAll("button")].find((b) => b.textContent === "Selesai")!;
+  expect(keydown(selesai, "Enter").defaultPrevented).toBe(false);
+  const cari = host.querySelector<HTMLInputElement>('input[aria-label="Cari akun"]')!;
+  expect(keydown(cari, "a").defaultPrevented).toBe(false);
+  expect(keydown(cari, "Escape").defaultPrevented).toBe(false);
+});
+
+it("sesudah Enter di kotak cari: pilihan dan daftar tetap utuh dan dialog tetap terbuka", async () => {
+  const submits = await dalamForm(); await bukaDialog(); await centang("Santhi Yanithasari");
+  keydown(host.querySelector('input[aria-label="Cari akun"]')!, "Enter");
+  expect(host.querySelector("[role=dialog]")).not.toBeNull();
+  expect(hidden()).toEqual([A]); expect(submits).toHaveLength(0);
+});

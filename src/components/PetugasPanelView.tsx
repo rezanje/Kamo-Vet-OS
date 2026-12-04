@@ -27,13 +27,15 @@ export function PetugasPanelView({
   const aktif = info.petugas.filter((p) => p.status === "aktif");
   const dicabut = info.petugas.filter((p) => p.status === "dicabut");
   const bolehUbah = info.boleh_atur && terbuka;
+  const bolehSakelar = info.boleh_sakelar === true && terbuka;
+  const riwayat = info.riwayat_sakelar ?? [];
   return (
     <div className="crm-sec" data-panel-petugas>
       <SecHeader num={nomor} title="PETUGAS SO"
         desc="Akun yang ditugaskan menghitung SO ini. Wajib petugas mati = siapa pun yang berhak menghitung boleh mengunci (hanya dicatat); menyala = hanya petugas yang ditugaskan (dan Owner)." />
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
         <span className={`bge ${info.wajib ? "g" : "b"}`} data-wajib-badge>{info.wajib ? "Wajib petugas: MENYALA" : "Wajib petugas: mati"}</span>
-        {bolehUbah && (
+        {bolehSakelar && (
           <form action={atur} style={{ display: "inline" }}>
             <input type="hidden" name="order_id" value={orderId} />
             <input type="hidden" name="kembali" value={kembali} />
@@ -42,6 +44,15 @@ export function PetugasPanelView({
           </form>
         )}
       </div>
+      {riwayat.length > 0 && (
+        <div data-riwayat-sakelar style={{ fontSize: 10.5, color: "var(--td)", marginBottom: 8 }}>
+          Riwayat sakelar:{" "}
+          {riwayat.slice(0, 5).map((r, i) => (
+            <span key={i}>{i > 0 ? " · " : ""}{fmtJam(r.at)} {r.oleh_nama ?? "Sistem / database"} {r.baru ? "menyalakan" : "mematikan"}</span>
+          ))}
+          {riwayat.length > 5 ? ` · +${riwayat.length - 5} lebih lama` : ""}
+        </div>
+      )}
       <div style={{ overflowX: "auto" }}>
         <table className="tbl" style={{ minWidth: 640 }}>
           <thead>
@@ -59,6 +70,9 @@ export function PetugasPanelView({
                 <td style={{ fontSize: 10.5 }}>{p.ditugaskan_oleh_nama ?? "—"}</td>
                 {bolehUbah && (
                   <td>
+                    {p.boleh_cabut === false ? (
+                      <span data-petugas-dilindungi style={{ fontSize: 10.5, color: "var(--td)" }}>Dipilih Owner/Admin: hanya mereka yang bisa mencabut</span>
+                    ) : (
                     <form action={cabut} style={{ display: "flex", gap: 4 }}>
                       <input type="hidden" name="order_id" value={orderId} />
                       <input type="hidden" name="kembali" value={kembali} />
@@ -66,6 +80,7 @@ export function PetugasPanelView({
                       <input className="fi" name="alasan" placeholder="Alasan (opsional)" aria-label={`Alasan mencabut ${p.nama}`} style={{ width: 130, fontSize: 10.5 }} />
                       <button type="submit" className="btn-def" style={{ padding: "3px 8px", fontSize: 10.5 }}>Cabut</button>
                     </form>
+                    )}
                   </td>
                 )}
               </tr>
@@ -94,6 +109,9 @@ export function PetugasPanelView({
       )}
       {!info.boleh_atur && terbuka && (
         <div style={{ fontSize: 10.5, color: "var(--td)", marginTop: 6 }}>Menambah atau mencabut petugas hanya untuk Owner, Admin, Admin Umum, atau pembuat SO ini.</div>
+      )}
+      {info.boleh_atur && !info.boleh_sakelar && terbuka && (
+        <div style={{ fontSize: 10.5, color: "var(--td)", marginTop: 6 }}>Menyalakan atau mematikan wajib petugas hanya untuk Owner, Admin, atau Admin Umum.</div>
       )}
     </div>
   );

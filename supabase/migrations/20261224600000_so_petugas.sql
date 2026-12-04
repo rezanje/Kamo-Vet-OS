@@ -12,11 +12,19 @@
 --     opname_calon_petugas, opname_petugas_baca, opname_petugas_ringkas, opname_dikunci_oleh, opname_jejak_kunci; serta opname_buka_kunci (INVOKER:
 --     hanya mencatat alasan lalu menghapus baris seperti tombol Buka lama).
 --  5. Trigger opname_counts_d_petugas_wajib (BEFORE I/U/D, penegak sakelar) dan opname_counts_z_log (AFTER I/U/D, jejak) pada opname_counts.
+--  6. (putaran review 1) opname_orders_beku_pembuat (BEFORE INSERT/UPDATE pada opname_orders, SECURITY INVOKER): untuk peran klien (authenticated/anon) created_by
+--     DIISI SERVER dari auth.uid() saat INSERT dan tidak bisa diubah saat UPDATE (kolom itu bisa ditulis klien lewat kebijakan opo_all=true; tanpa ini siapa pun bisa
+--     mengaku pembuat SO). opname_petugas_aturan_log: riwayat hanya-tambah setiap perubahan sakelar (siapa, kapan, lama, baru).
+--     opname_petugas_layak(akun,cabang): satu aturan kelayakan untuk daftar calon dan penugasan.
 --
 -- ATURAN
 --  * Siapa boleh ditugaskan: akun AKTIF, bukan Admin Online, yang punya penugasan cabang (user_branches) pada cabang gudang SO itu, ATAU peran OWNER/ADMIN (akun pusat).
---  * Siapa boleh menugaskan / mencabut / memasang sakelar: akun aktif yang punya akses ke cabang gudang itu DAN (peran OWNER/ADMIN/ADMIN_UMUM ATAU pembuat SO itu).
---    (Kode tidak punya peran "kepala toko" tersendiri; kepala toko yang membuat SO otomatis boleh menugaskan.) Hanya SO berstatus Terbuka.
+--  * Siapa boleh MENUGASKAN: akun aktif yang punya akses ke cabang gudang itu DAN (peran OWNER/ADMIN/ADMIN_UMUM ATAU pembuat SO itu, created_by dijaga server).
+--    Siapa boleh MENCABUT petugas: sama, KECUALI petugas yang ditugaskan oleh Owner/Admin/Admin Umum (atau tanpa catatan peran penugas) hanya boleh dicabut oleh
+--    Owner/Admin/Admin Umum. Siapa boleh MENYALA/MEMATIKAN sakelar wajib petugas: hanya Owner/Admin/Admin Umum (pembuat SO yang kasir tidak).
+--    (Kode tidak punya peran "kepala toko" tersendiri.) Hanya SO berstatus Terbuka.
+--  * Boleh ditugaskan (satu aturan, fungsi opname_petugas_layak): akun aktif bukan Admin Online yang terdaftar di cabang gudang itu (user_branches), atau Owner,
+--    atau Admin yang punya akses semua cabang menurut role_capabilities (sama dengan user_can_access_branch). Daftar calon memakai aturan yang sama.
 --  * Sakelar ON ditolak bila ada barang dalam cakupan SO yang tidak punya petugas aktif (SO global: wajib ada petugas "semua barang"); mencabut petugas yang
 --    membuat celah saat sakelar ON ditolak. Owner selalu lolos pemeriksaan petugas. auth.uid() kosong (SQL editor/pemeliharaan) tidak diperiksa.
 --  * Sakelar OFF / SO tanpa baris sakelar = perilaku lama: tidak ada penolakan baru. Satu-satunya efek baru yang selalu ada: baris jejak di opname_count_log.
@@ -35,11 +43,14 @@ begin
   or to_regclass('public.user_branches') is null or to_regclass('public.warehouses') is null
   or to_regprocedure('public.user_can_access_branch(uuid)') is null
   or to_regprocedure('admin_online_private.deny_admin_online()') is null or to_regprocedure('admin_online_private.write_fence()') is null
-  or to_regprocedure('admin_online_private.is_admin_online()') is null then
+  or to_regprocedure('admin_online_private.is_admin_online()') is null or to_regclass('public.role_capabilities') is null then
   raise exception 'SO_PETUGAS_SOURCE_CHANGED: kontrak opname/akun tidak lengkap';
  end if;
  if to_regclass('public.opname_petugas') is not null or to_regclass('public.opname_petugas_aturan') is not null or to_regclass('public.opname_count_log') is not null
+  or to_regclass('public.opname_petugas_aturan_log') is not null
   or to_regprocedure('public.opname_tugaskan(uuid,uuid,uuid)') is not null
+  or to_regprocedure('public.opname_orders_beku_pembuat()') is not null
+  or exists(select 1 from pg_trigger t where t.tgrelid='public.opname_orders'::regclass and t.tgname='opname_orders_beku_pembuat')
   or exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname in ('opname_counts_d_petugas_wajib','opname_counts_z_log')) then
   raise exception 'SO_PETUGAS_SOURCE_CHANGED: migrasi sudah terpasang';
  end if;
@@ -65,12 +76,14 @@ create table public.opname_petugas (
  category_id uuid references public.item_categories(id) on delete restrict,
  status text not null default 'aktif' check (status in ('aktif','dicabut')),
  ditugaskan_oleh uuid references public.profiles(id) on delete set null,
+ ditugaskan_peran text,
  ditugaskan_at timestamptz not null default clock_timestamp(),
  dicabut_oleh uuid references public.profiles(id) on delete set null,
  dicabut_at timestamptz,
  dicabut_alasan text,
  constraint opname_petugas_lingkup_ck check ((lingkup='semua' and category_id is null) or (lingkup='kategori' and category_id is not null)),
- constraint opname_petugas_status_ck check ((status='aktif' and dicabut_at is null) or (status='dicabut' and dicabut_at is not null))
+ constraint opname_petugas_status_ck check ((status='aktif' and dicabut_at is null) or (status='dicabut' and dicabut_at is not null)),
+ constraint opname_petugas_alasan_ck check (dicabut_alasan is null or length(dicabut_alasan)<=300)
 );
 create unique index opname_petugas_aktif_uq on public.opname_petugas(order_id,user_id,coalesce(category_id,'00000000-0000-0000-0000-000000000000'::uuid)) where status='aktif';
 create index opname_petugas_order_idx on public.opname_petugas(order_id);
@@ -102,12 +115,14 @@ create table public.opname_count_log (
  oleh_nama text,
  db_user text not null default current_user,
  at timestamptz not null default now(),
- alasan text
+ alasan text,
+ constraint opname_count_log_alasan_ck check (alasan is null or length(alasan)<=300)
 );
 create index opname_count_log_order_idx on public.opname_count_log(order_id,id);
 create index opname_count_log_item_idx on public.opname_count_log(order_id,item_id,id);
 alter table public.opname_count_log enable row level security;
 revoke all on table public.opname_count_log from public,anon,authenticated,service_role;
+revoke all on sequence public.opname_count_log_id_seq from public,anon,authenticated,service_role;
 comment on table public.opname_count_log is 'Jejak hanya-tambah setiap kunci, ubah, dan Buka kunci hitungan opname (siapa dari auth.uid() server, kapan, jumlah, alasan Buka).';
 
 create function public.opname_count_log_protect() returns trigger
@@ -119,6 +134,68 @@ end$$;
 revoke all on function public.opname_count_log_protect() from public,anon,authenticated,service_role;
 create trigger opname_count_log_protect before update or delete on public.opname_count_log for each row execute function public.opname_count_log_protect();
 create trigger opname_count_log_no_truncate before truncate on public.opname_count_log for each statement execute function public.opname_count_log_protect();
+
+-- 3b. Riwayat sakelar wajib petugas: satu baris per PERUBAHAN nilai efektif (tidak ada baris sakelar = MATI). Tanpa FK; hanya-tambah; diisi trigger AFTER (juga perubahan DBA).
+create table public.opname_petugas_aturan_log (
+ id bigint generated always as identity primary key,
+ order_id uuid not null,
+ lama boolean not null,
+ baru boolean not null,
+ oleh uuid,
+ oleh_nama text,
+ db_user text not null default current_user,
+ at timestamptz not null default now()
+);
+create index opname_petugas_aturan_log_order_idx on public.opname_petugas_aturan_log(order_id,id);
+alter table public.opname_petugas_aturan_log enable row level security;
+revoke all on table public.opname_petugas_aturan_log from public,anon,authenticated,service_role;
+revoke all on sequence public.opname_petugas_aturan_log_id_seq from public,anon,authenticated,service_role;
+comment on table public.opname_petugas_aturan_log is 'Riwayat hanya-tambah setiap perubahan sakelar wajib-petugas per SO: siapa (auth.uid() server), kapan, nilai lama dan baru.';
+
+create function public.opname_petugas_aturan_log_protect() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ raise exception 'Riwayat sakelar wajib petugas tidak boleh diubah atau dihapus.' using errcode='42501';
+ return null;
+end$$;
+revoke all on function public.opname_petugas_aturan_log_protect() from public,anon,authenticated,service_role;
+create trigger opname_petugas_aturan_log_protect before update or delete on public.opname_petugas_aturan_log for each row execute function public.opname_petugas_aturan_log_protect();
+create trigger opname_petugas_aturan_log_no_truncate before truncate on public.opname_petugas_aturan_log for each statement execute function public.opname_petugas_aturan_log_protect();
+
+create function public.opname_petugas_aturan_log_isi() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare v_who uuid:=auth.uid();v_lama boolean;v_baru boolean;v_nama text;
+begin
+ if tg_op='DELETE' then
+  -- induk ikut terhapus (cascade) bukan perubahan sakelar
+  if not exists(select 1 from public.opname_orders o where o.id=old.order_id) then return null; end if;
+  v_lama:=old.wajib;v_baru:=false;
+ elsif tg_op='INSERT' then v_lama:=false;v_baru:=new.wajib;
+ else v_lama:=old.wajib;v_baru:=new.wajib;
+ end if;
+ if v_lama is distinct from v_baru then
+  select p.full_name into v_nama from public.profiles p where p.id=v_who;
+  insert into public.opname_petugas_aturan_log(order_id,lama,baru,oleh,oleh_nama) values(coalesce(new.order_id,old.order_id),v_lama,v_baru,v_who,v_nama);
+ end if;
+ return null;
+end$$;
+revoke all on function public.opname_petugas_aturan_log_isi() from public,anon,authenticated,service_role;
+create trigger opname_petugas_aturan_z_log after insert or update or delete on public.opname_petugas_aturan for each row execute function public.opname_petugas_aturan_log_isi();
+
+-- 3c. created_by pada opname_orders dijaga server untuk peran klien (kebijakan opo_all=true membuat kolom ini dapat ditulis siapa pun).
+-- SECURITY INVOKER: current_user = peran pemanggil; penulis DEFINER (posting, batal draf) dan DBA tidak terpengaruh. Baris lama di hosted tidak disentuh.
+create function public.opname_orders_beku_pembuat() returns trigger
+language plpgsql set search_path='' as $$
+begin
+ if tg_op='INSERT' then
+  if current_user in ('authenticated','anon') then new.created_by:=auth.uid(); end if;
+ elsif current_user in ('authenticated','anon') and new.created_by is distinct from old.created_by then
+  raise exception 'OPNAME_PEMBUAT_BEKU: pembuat perintah opname tidak boleh diubah.' using errcode='42501';
+ end if;
+ return new;
+end$$;
+revoke all on function public.opname_orders_beku_pembuat() from public,anon,authenticated,service_role;
+create trigger opname_orders_beku_pembuat before insert or update on public.opname_orders for each row execute function public.opname_orders_beku_pembuat();
 
 -- Petugas: identitas beku; hanya status/dicabut_* yang boleh berubah; tidak dihapus (kecuali ikut induknya lewat cascade, yang tidak memicu trigger baris ini bila induk dihapus? tetap memicu: lihat pengecualian).
 create function public.opname_petugas_protect() returns trigger
@@ -135,7 +212,7 @@ begin
  -- akun yang dihapus mengosongkan user_id/ditugaskan_oleh/dicabut_oleh lewat ON DELETE SET NULL: hanya pengosongan yang boleh, bukan penggantian
  if new.id is distinct from old.id or new.order_id is distinct from old.order_id or (new.user_id is distinct from old.user_id and new.user_id is not null)
   or new.lingkup is distinct from old.lingkup or new.category_id is distinct from old.category_id or new.nama is distinct from old.nama
-  or new.peran_akun is distinct from old.peran_akun or (new.ditugaskan_oleh is distinct from old.ditugaskan_oleh and new.ditugaskan_oleh is not null)
+  or new.peran_akun is distinct from old.peran_akun or (new.ditugaskan_oleh is distinct from old.ditugaskan_oleh and new.ditugaskan_oleh is not null) or new.ditugaskan_peran is distinct from old.ditugaskan_peran
   or new.ditugaskan_at is distinct from old.ditugaskan_at then
   raise exception 'Identitas penugasan opname tidak boleh diubah.' using errcode='42501';
  end if;
@@ -176,13 +253,15 @@ create trigger opname_counts_z_log after insert or update or delete on public.op
 create function public.opname_counts_petugas_wajib() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare v_order uuid;v_item uuid;v_uid uuid:=auth.uid();v_cat uuid;v_alasan text;
+ -- peran KLIEN dibaca dari GUC role (fungsi DEFINER mengubah current_user, bukan GUC role): authenticated/anon tanpa sub TIDAK boleh lolos seperti SQL editor
+ v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated','anon');
 begin
  v_order:=case when tg_op='DELETE' then old.order_id else new.order_id end;
  v_item:=case when tg_op='DELETE' then old.item_id else new.item_id end;
  if not coalesce((select a.wajib from public.opname_petugas_aturan a where a.order_id=v_order),false) then return coalesce(new,old); end if;
  -- SO induk ikut dihapus (cascade): bukan tindakan petugas
  if tg_op='DELETE' and not exists(select 1 from public.opname_orders o where o.id=v_order) then return old; end if;
- if v_uid is null then return coalesce(new,old); end if;
+ if v_uid is null and not v_client then return coalesce(new,old); end if;
  -- INSERT pada baris yang sudah ada = ON CONFLICT DO NOTHING (mis. post_opname_atomic untuk barang yang sudah dikunci): tidak ada yang berubah
  if tg_op='INSERT' and exists(select 1 from public.opname_counts c where c.order_id=v_order and c.item_id=v_item) then return new; end if;
  if not exists(select 1 from public.profiles p where p.id=v_uid and p.is_active and p.role='OWNER') then
@@ -205,7 +284,7 @@ revoke all on function public.opname_counts_petugas_wajib() from public,anon,aut
 create trigger opname_counts_d_petugas_wajib before insert or update or delete on public.opname_counts for each row execute function public.opname_counts_petugas_wajib();
 
 -- 6. Pembantu internal (tidak untuk klien).
--- Gerbang akses. Mode: 'baca' (akses cabang), 'jejak' (+ pengatur atau FINANCE), 'atur' (+ OWNER/ADMIN/ADMIN_UMUM atau pembuat SO). Mengembalikan cabang gudang SO.
+-- Gerbang akses. Mode: 'baca' (akses cabang), 'jejak' (+ pengatur atau FINANCE), 'atur' (+ OWNER/ADMIN/ADMIN_UMUM atau pembuat SO), 'sakelar' (+ HANYA OWNER/ADMIN/ADMIN_UMUM). Mengembalikan cabang gudang SO.
 create function public.opname_petugas_gerbang(p_order uuid,p_mode text) returns uuid
 language plpgsql stable security definer set search_path='' as $$
 declare v_branch uuid;v_created uuid;v_role text;v_uid uuid:=auth.uid();
@@ -221,6 +300,9 @@ begin
  end if;
  if p_mode='jejak' and not (v_role in ('OWNER','ADMIN','ADMIN_UMUM','FINANCE') or v_created is not distinct from v_uid) then
   raise exception 'OPNAME_PETUGAS_BUKAN_PENGATUR: jejak kunci hanya untuk Owner, Admin, Admin Umum, Finance, atau pembuat SO ini.' using errcode='42501';
+ end if;
+ if p_mode='sakelar' and v_role not in ('OWNER','ADMIN','ADMIN_UMUM') then
+  raise exception 'OPNAME_PETUGAS_SAKELAR: hanya Owner, Admin, atau Admin Umum yang boleh menyalakan atau mematikan wajib petugas.' using errcode='42501';
  end if;
  return v_branch;
 end$$;
@@ -239,10 +321,21 @@ begin
 end$$;
 revoke all on function public.opname_petugas_celah(uuid) from public,anon,authenticated,service_role;
 
+-- Kelayakan akun untuk ditugaskan: aktif, bukan Admin Online, terdaftar di cabang itu, ATAU Owner, ATAU Admin yang punya akses semua cabang
+-- (logika user_can_access_branch yang sama: role_capabilities.all_branches, bawaan Admin = semua cabang). Dipakai daftar calon DAN opname_tugaskan.
+create function public.opname_petugas_layak(p_user uuid,p_branch uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.profiles p left join public.role_capabilities c on c.role=p.role
+  where p.id=p_user and p.is_active and p.role::text<>'ADMIN_ONLINE'
+   and (exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=p_branch)
+        or p.role::text='OWNER' or (p.role::text='ADMIN' and coalesce(c.all_branches,true))))
+$$;
+revoke all on function public.opname_petugas_layak(uuid,uuid) from public,anon,authenticated,service_role;
+
 -- 7. RPC tulis.
 create function public.opname_tugaskan(p_order uuid,p_user uuid,p_category uuid default null) returns uuid
 language plpgsql security definer set search_path='' as $$
-declare v_branch uuid;v_status text;v_p record;v_id uuid;
+declare v_branch uuid;v_status text;v_p record;v_id uuid;v_peran text;
 begin
  perform admin_online_private.deny_admin_online();
  if p_order is null or p_user is null then raise exception 'OPNAME_PETUGAS_INPUT: perintah dan akun wajib diisi' using errcode='22023'; end if;
@@ -252,8 +345,8 @@ begin
  select p.id,p.full_name,p.role::text as role,p.is_active into v_p from public.profiles p where p.id=p_user for share;
  if not found or not v_p.is_active then raise exception 'OPNAME_PETUGAS_AKUN: akun tidak ditemukan atau sudah nonaktif.' using errcode='P0001'; end if;
  if v_p.role='ADMIN_ONLINE' then raise exception 'OPNAME_PETUGAS_ADMIN_ONLINE: akun Admin Online tidak boleh jadi petugas SO.' using errcode='P0001'; end if;
- if not (v_p.role in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p_user and ub.branch_id=v_branch)) then
-  raise exception 'OPNAME_PETUGAS_BEDA_CABANG: akun ini tidak terdaftar di cabang gudang SO ini.' using errcode='P0001';
+ if not public.opname_petugas_layak(p_user,v_branch) then
+  raise exception 'OPNAME_PETUGAS_BEDA_CABANG: akun ini tidak terdaftar di cabang gudang SO ini (dan bukan Owner/Admin dengan akses cabang ini).' using errcode='P0001';
  end if;
  if p_category is not null then
   if not exists(select 1 from public.item_categories c where c.id=p_category) then raise exception 'OPNAME_PETUGAS_KATEGORI: kategori tidak ditemukan.' using errcode='P0001'; end if;
@@ -267,8 +360,9 @@ begin
  end if;
  select g.id into v_id from public.opname_petugas g where g.order_id=p_order and g.user_id=p_user and g.status='aktif' and g.category_id is not distinct from p_category;
  if v_id is not null then return v_id; end if;
- insert into public.opname_petugas(order_id,user_id,nama,peran_akun,lingkup,category_id,ditugaskan_oleh)
-  values(p_order,p_user,coalesce(nullif(btrim(v_p.full_name),''),'Tanpa nama'),v_p.role,case when p_category is null then 'semua' else 'kategori' end,p_category,auth.uid())
+ select p.role::text into v_peran from public.profiles p where p.id=auth.uid();
+ insert into public.opname_petugas(order_id,user_id,nama,peran_akun,lingkup,category_id,ditugaskan_oleh,ditugaskan_peran)
+  values(p_order,p_user,coalesce(nullif(btrim(v_p.full_name),''),'Tanpa nama'),v_p.role,case when p_category is null then 'semua' else 'kategori' end,p_category,auth.uid(),v_peran)
   returning id into v_id;
  return v_id;
 end$$;
@@ -277,9 +371,10 @@ grant execute on function public.opname_tugaskan(uuid,uuid,uuid) to authenticate
 
 create function public.opname_cabut_tugas(p_id uuid,p_alasan text default null) returns void
 language plpgsql security definer set search_path='' as $$
-declare v_order uuid;v_status text;v_row public.opname_petugas%rowtype;
+declare v_order uuid;v_status text;v_row public.opname_petugas%rowtype;v_peran text;
 begin
  perform admin_online_private.deny_admin_online();
+ if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_PETUGAS_INPUT: alasan terlalu panjang (maksimum 300 huruf).' using errcode='22023'; end if;
  select g.order_id into v_order from public.opname_petugas g where g.id=p_id;
  if v_order is null then raise exception 'OPNAME_PETUGAS_AKSES: penugasan tidak ditemukan atau tidak dapat diakses' using errcode='42501'; end if;
  perform public.opname_petugas_gerbang(v_order,'atur');
@@ -287,6 +382,11 @@ begin
  if v_status is distinct from 'Terbuka' then raise exception 'OPNAME_PETUGAS_TERTUTUP: SO ini sudah selesai atau dibatalkan; petugas tidak bisa diubah.' using errcode='P0001'; end if;
  select * into v_row from public.opname_petugas g where g.id=p_id for update;
  if v_row.status='dicabut' then return; end if;
+ -- penugasan dari Owner/Admin/Admin Umum (atau tanpa catatan peran penugas) hanya boleh dicabut oleh Owner/Admin/Admin Umum, bukan pembuat SO yang kasir
+ select p.role::text into v_peran from public.profiles p where p.id=auth.uid();
+ if v_peran not in ('OWNER','ADMIN','ADMIN_UMUM') and (v_row.ditugaskan_peran is null or v_row.ditugaskan_peran in ('OWNER','ADMIN','ADMIN_UMUM')) then
+  raise exception 'OPNAME_PETUGAS_DILINDUNGI: petugas ini ditugaskan oleh Owner/Admin; hanya Owner, Admin, atau Admin Umum yang boleh mencabutnya.' using errcode='42501';
+ end if;
  update public.opname_petugas set status='dicabut',dicabut_oleh=auth.uid(),dicabut_at=now(),dicabut_alasan=nullif(btrim(coalesce(p_alasan,'')),'') where id=p_id;
  if coalesce((select a.wajib from public.opname_petugas_aturan a where a.order_id=v_order),false) and public.opname_petugas_celah(v_order)>0 then
   raise exception 'OPNAME_PETUGAS_CELAH: sakelar wajib petugas sedang menyala; mencabut petugas ini membuat sebagian barang tanpa petugas. Matikan sakelar atau tugaskan petugas lain dulu.' using errcode='P0001';
@@ -301,7 +401,7 @@ declare v_status text;
 begin
  perform admin_online_private.deny_admin_online();
  if p_order is null or p_wajib is null then raise exception 'OPNAME_PETUGAS_INPUT: perintah dan nilai sakelar wajib diisi' using errcode='22023'; end if;
- perform public.opname_petugas_gerbang(p_order,'atur');
+ perform public.opname_petugas_gerbang(p_order,'sakelar');
  select o.status::text into v_status from public.opname_orders o where o.id=p_order for update;
  if v_status is distinct from 'Terbuka' then raise exception 'OPNAME_PETUGAS_TERTUTUP: SO ini sudah selesai atau dibatalkan; petugas tidak bisa diubah.' using errcode='P0001'; end if;
  if p_wajib and public.opname_petugas_celah(p_order)>0 then
@@ -318,6 +418,7 @@ create function public.opname_buka_kunci(p_order uuid,p_item uuid,p_alasan text 
 language plpgsql set search_path='' as $$
 declare v_n integer;
 begin
+ if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang (maksimum 300 huruf).' using errcode='22023'; end if;
  perform set_config('kamo.opname_buka_alasan',coalesce(btrim(p_alasan),''),true);
  delete from public.opname_counts where order_id=p_order and item_id=p_item;
  get diagnostics v_n=row_count;
@@ -339,7 +440,7 @@ begin
  select w.branch_id into v_branch from public.warehouses w where w.id=p_warehouse and w.is_active;
  if v_branch is null or not public.user_can_access_branch(v_branch) then raise exception 'OPNAME_PETUGAS_AKSES: gudang tidak ditemukan atau tidak dapat diakses' using errcode='42501'; end if;
  return query select p.id,coalesce(nullif(btrim(p.full_name),''),'Tanpa nama')::text,p.role::text from public.profiles p
-  where p.is_active and p.role::text<>'ADMIN_ONLINE' and (p.role::text in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=v_branch))
+  where public.opname_petugas_layak(p.id,v_branch)
   order by 2,1;
 end$$;
 revoke all on function public.opname_calon_petugas(uuid) from public,anon,service_role;
@@ -347,24 +448,27 @@ grant execute on function public.opname_calon_petugas(uuid) to authenticated;
 
 create function public.opname_petugas_baca(p_order uuid) returns jsonb
 language plpgsql stable security definer set search_path='' as $$
-declare v_wajib boolean;v_atur boolean;v_out jsonb;
+declare v_wajib boolean;v_atur boolean;v_sak boolean;v_priv boolean;v_out jsonb;v_riw jsonb;
 begin
  perform admin_online_private.deny_admin_online();
  perform public.opname_petugas_gerbang(p_order,'baca');
  v_wajib:=coalesce((select a.wajib from public.opname_petugas_aturan a where a.order_id=p_order),false);
- v_atur:=exists(select 1 from public.profiles p where p.id=auth.uid() and p.role::text in ('OWNER','ADMIN','ADMIN_UMUM'))
-  or exists(select 1 from public.opname_orders o where o.id=p_order and o.created_by is not distinct from auth.uid());
+ v_priv:=exists(select 1 from public.profiles p where p.id=auth.uid() and p.role::text in ('OWNER','ADMIN','ADMIN_UMUM'));
+ v_sak:=v_priv;
+ v_atur:=v_priv or exists(select 1 from public.opname_orders o where o.id=p_order and o.created_by is not distinct from auth.uid());
  with akhir as (
   select c.item_id,coalesce((select l.oleh from public.opname_count_log l where l.order_id=c.order_id and l.item_id=c.item_id and l.aksi in ('kunci','ubah') order by l.id desc limit 1),c.locked_by) as oleh
   from public.opname_counts c where c.order_id=p_order),
  per_user as (select oleh,count(*)::int as baris from akhir where oleh is not null group by oleh),
  jam as (select l.oleh,min(l.at) as pertama,max(l.at) as terakhir from public.opname_count_log l where l.order_id=p_order and l.aksi in ('kunci','ubah') and l.oleh is not null group by l.oleh)
  select coalesce(jsonb_agg(jsonb_build_object('id',g.id,'user_id',g.user_id,'nama',g.nama,'peran_akun',g.peran_akun,'category_id',g.category_id,'kategori',cat.name,
-   'status',g.status,'ditugaskan_oleh',g.ditugaskan_oleh,'ditugaskan_oleh_nama',ob.full_name,'ditugaskan_at',g.ditugaskan_at,'dicabut_at',g.dicabut_at,'dicabut_alasan',g.dicabut_alasan,
+   'status',g.status,'boleh_cabut',(v_atur and (v_priv or (g.ditugaskan_peran is not null and g.ditugaskan_peran not in ('OWNER','ADMIN','ADMIN_UMUM')))),'ditugaskan_oleh',g.ditugaskan_oleh,'ditugaskan_oleh_nama',ob.full_name,'ditugaskan_at',g.ditugaskan_at,'dicabut_at',g.dicabut_at,'dicabut_alasan',g.dicabut_alasan,
    'baris_terkunci',coalesce(pu.baris,0),'kunci_pertama',j.pertama,'kunci_terakhir',j.terakhir) order by g.ditugaskan_at,g.id),'[]'::jsonb) into v_out
   from public.opname_petugas g left join public.item_categories cat on cat.id=g.category_id left join public.profiles ob on ob.id=g.ditugaskan_oleh
    left join per_user pu on pu.oleh=g.user_id left join jam j on j.oleh=g.user_id where g.order_id=p_order;
- return jsonb_build_object('wajib',v_wajib,'boleh_atur',v_atur,'petugas',v_out);
+ select coalesce(jsonb_agg(jsonb_build_object('lama',r.lama,'baru',r.baru,'oleh_nama',r.oleh_nama,'at',r.at) order by r.id desc),'[]'::jsonb) into v_riw
+  from (select * from public.opname_petugas_aturan_log l where l.order_id=p_order order by l.id desc limit 20) r;
+ return jsonb_build_object('wajib',v_wajib,'boleh_atur',v_atur,'boleh_sakelar',v_sak,'petugas',v_out,'riwayat_sakelar',v_riw);
 end$$;
 revoke all on function public.opname_petugas_baca(uuid) from public,anon,service_role;
 grant execute on function public.opname_petugas_baca(uuid) to authenticated;
@@ -414,7 +518,7 @@ grant execute on function public.opname_jejak_kunci(uuid) to authenticated;
 do $fence$
 declare t text;
 begin
- foreach t in array array['opname_petugas','opname_petugas_aturan','opname_count_log'] loop
+ foreach t in array array['opname_petugas','opname_petugas_aturan','opname_count_log','opname_petugas_aturan_log'] loop
   if not exists(select 1 from pg_trigger g where g.tgrelid=('public.'||t)::regclass and g.tgname='zz_admin_online_write_fence') then
    execute format('create trigger zz_admin_online_write_fence before insert or update or delete or truncate on public.%I for each statement execute function admin_online_private.write_fence()',t);
   end if;
@@ -433,7 +537,8 @@ begin
   or 'opname_completed_count_fence' > 'opname_counts_d_petugas_wajib' then
   raise exception 'SO_PETUGAS: trigger opname_counts tidak terpasang sesuai rencana';
  end if;
- for f in select unnest(array['opname_counts_log()','opname_counts_petugas_wajib()','opname_count_log_protect()','opname_petugas_protect()','opname_petugas_gerbang(uuid,text)','opname_petugas_celah(uuid)']) loop
+ for f in select unnest(array['opname_counts_log()','opname_counts_petugas_wajib()','opname_count_log_protect()','opname_petugas_protect()','opname_petugas_gerbang(uuid,text)','opname_petugas_celah(uuid)',
+   'opname_petugas_layak(uuid,uuid)','opname_petugas_aturan_log_isi()','opname_petugas_aturan_log_protect()','opname_orders_beku_pembuat()']) loop
   if has_function_privilege('authenticated','public.'||f,'EXECUTE') or has_function_privilege('anon','public.'||f,'EXECUTE') or has_function_privilege('service_role','public.'||f,'EXECUTE') then
    raise exception 'SO_PETUGAS: fungsi internal % tidak boleh dapat dipanggil klien',f;
   end if;
@@ -450,6 +555,21 @@ begin
   end if;
  end loop;
  if exists(select 1 from pg_proc p where p.proname='opname_buka_kunci' and p.prosecdef) then raise exception 'SO_PETUGAS: opname_buka_kunci harus INVOKER'; end if;
+ -- created_by dijaga server: trigger BEFORE INSERT+UPDATE per baris pada opname_orders, aktif, INVOKER (current_user = pemanggil)
+ if not exists(select 1 from pg_trigger t join pg_proc p on p.oid=t.tgfoid where t.tgrelid='public.opname_orders'::regclass and t.tgname='opname_orders_beku_pembuat' and t.tgenabled='O'
+               and (t.tgtype & 1)=1 and (t.tgtype & 2)=2 and (t.tgtype & 4)=4 and (t.tgtype & 16)=16 and (t.tgtype & 8)=0 and not p.prosecdef) then
+  raise exception 'SO_PETUGAS: trigger opname_orders_beku_pembuat tidak terpasang sesuai rencana';
+ end if;
+ -- urutan identitas jejak: klien tidak boleh menyentuh nomor jejak (nextval) sama sekali
+ if has_sequence_privilege('authenticated','public.opname_count_log_id_seq','USAGE') or has_sequence_privilege('anon','public.opname_count_log_id_seq','USAGE') or has_sequence_privilege('service_role','public.opname_count_log_id_seq','USAGE')
+  or has_sequence_privilege('authenticated','public.opname_count_log_id_seq','SELECT') or has_sequence_privilege('authenticated','public.opname_count_log_id_seq','UPDATE')
+  or has_sequence_privilege('authenticated','public.opname_petugas_aturan_log_id_seq','USAGE') or has_sequence_privilege('anon','public.opname_petugas_aturan_log_id_seq','USAGE') or has_sequence_privilege('service_role','public.opname_petugas_aturan_log_id_seq','USAGE') then
+  raise exception 'SO_PETUGAS: urutan identitas tabel jejak tidak boleh dapat dipakai klien';
+ end if;
+ if has_table_privilege('authenticated','public.opname_petugas_aturan_log','SELECT') or has_table_privilege('authenticated','public.opname_petugas_aturan_log','INSERT') or has_table_privilege('authenticated','public.opname_petugas_aturan_log','UPDATE')
+  or has_table_privilege('authenticated','public.opname_petugas_aturan_log','DELETE') or has_table_privilege('anon','public.opname_petugas_aturan_log','SELECT') or has_table_privilege('service_role','public.opname_petugas_aturan_log','INSERT') then
+  raise exception 'SO_PETUGAS: tabel riwayat sakelar tidak boleh dapat diakses klien';
+ end if;
  if has_table_privilege('authenticated','public.opname_petugas','SELECT') or has_table_privilege('authenticated','public.opname_petugas','INSERT') or has_table_privilege('authenticated','public.opname_petugas','UPDATE') or has_table_privilege('authenticated','public.opname_petugas','DELETE')
   or has_table_privilege('authenticated','public.opname_petugas_aturan','SELECT') or has_table_privilege('authenticated','public.opname_petugas_aturan','INSERT') or has_table_privilege('authenticated','public.opname_petugas_aturan','UPDATE')
   or has_table_privilege('authenticated','public.opname_count_log','SELECT') or has_table_privilege('authenticated','public.opname_count_log','INSERT') or has_table_privilege('authenticated','public.opname_count_log','UPDATE') or has_table_privilege('authenticated','public.opname_count_log','DELETE')
@@ -458,7 +578,7 @@ begin
   raise exception 'SO_PETUGAS: tabel baru tidak boleh dapat diakses klien';
  end if;
  if not (select c.relrowsecurity from pg_class c where c.oid='public.opname_petugas'::regclass) or not (select c.relrowsecurity from pg_class c where c.oid='public.opname_petugas_aturan'::regclass)
-  or not (select c.relrowsecurity from pg_class c where c.oid='public.opname_count_log'::regclass) then
+  or not (select c.relrowsecurity from pg_class c where c.oid='public.opname_count_log'::regclass) or not (select c.relrowsecurity from pg_class c where c.oid='public.opname_petugas_aturan_log'::regclass) then
   raise exception 'SO_PETUGAS: RLS tabel baru harus menyala';
  end if;
  if position('opname_petugas' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))<>0 or position('opname_count_log' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))<>0 then

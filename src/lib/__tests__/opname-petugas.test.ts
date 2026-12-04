@@ -75,3 +75,18 @@ describe("pembacaan aman gagal (database lama, jaringan putus, tanpa hak)", () =
     expect(await dikunciOleh(dbOf(() => ({ data: [{ item_id: "i1", nama: "Santhi" }, { item_id: "i2", nama: "" }], error: null })), "o")).toEqual({ i1: "Santhi" });
   });
 });
+
+// Putaran review 1: kode galat baru dan bidang baru pada pembacaan petugas.
+describe("putaran review 1: kode galat dan bidang baru", () => {
+  it("kode SAKELAR, DILINDUNGI, dan PEMBUAT_BEKU diterjemahkan menjadi kalimat (kode di depan dibuang)", () => {
+    expect(pesanPetugas("OPNAME_PETUGAS_SAKELAR: hanya Owner, Admin, atau Admin Umum.")).toBe("hanya Owner, Admin, atau Admin Umum.");
+    expect(pesanPetugas("OPNAME_PETUGAS_DILINDUNGI: petugas ini ditugaskan oleh Owner/Admin.")).toBe("petugas ini ditugaskan oleh Owner/Admin.");
+    expect(pesanPetugas("OPNAME_PEMBUAT_BEKU: pembuat perintah opname tidak boleh diubah.")).toBe("pembuat perintah opname tidak boleh diubah.");
+  });
+  it("bacaPetugas meneruskan boleh_sakelar dan riwayat_sakelar; data tanpa bidang itu = sakelar tidak boleh dan riwayat kosong (gagal aman)", async () => {
+    const baru = { wajib: true, boleh_atur: true, boleh_sakelar: true, petugas: [], riwayat_sakelar: [{ lama: false, baru: true, oleh_nama: "Owner", at: "2026-12-04T03:00:00Z" }] };
+    expect(await bacaPetugas(dbOf(() => ({ data: baru, error: null })), U1)).toEqual(baru);
+    const lama = { wajib: false, boleh_atur: true, petugas: [] };
+    expect(await bacaPetugas(dbOf(() => ({ data: lama, error: null })), U1)).toEqual({ wajib: false, boleh_atur: true, boleh_sakelar: false, petugas: [], riwayat_sakelar: [] });
+  });
+});

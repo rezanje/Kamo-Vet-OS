@@ -149,9 +149,12 @@ select pg_temp.ok(pg_temp.qb($q$select 'opname_completed_count_fence'<'opname_co
 select pg_temp.ok(pg_temp.qb($q$select bool_and(p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=""%' and p.prosrc like '%admin_online_private.deny_admin_online%') and count(*)=8 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in('opname_tugaskan','opname_cabut_tugas','opname_petugas_wajib','opname_calon_petugas','opname_petugas_baca','opname_petugas_ringkas','opname_dikunci_oleh','opname_jejak_kunci')$q$),'S0 8 RPC: SECURITY DEFINER, search_path kosong, deny_admin_online');
 select pg_temp.ok(pg_temp.qb($q$select not p.prosecdef from pg_proc p where p.pronamespace='public'::regnamespace and p.proname='opname_buka_kunci'$q$),'S0 opname_buka_kunci adalah INVOKER (hak dan pagar tabel tetap milik pemanggil)');
 select pg_temp.ok(pg_temp.qb($q$select bool_and(has_function_privilege('authenticated',p.oid,'EXECUTE') and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('service_role',p.oid,'EXECUTE')) and count(*)=9 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in('opname_tugaskan','opname_cabut_tugas','opname_petugas_wajib','opname_calon_petugas','opname_petugas_baca','opname_petugas_ringkas','opname_dikunci_oleh','opname_jejak_kunci','opname_buka_kunci')$q$),'S0 9 RPC: EXECUTE hanya authenticated (anon dan service_role tidak)');
-select pg_temp.ok(pg_temp.qb($q$select bool_and(not has_function_privilege('authenticated',p.oid,'EXECUTE') and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('service_role',p.oid,'EXECUTE')) and count(*)=6 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in('opname_counts_log','opname_counts_petugas_wajib','opname_count_log_protect','opname_petugas_protect','opname_petugas_gerbang','opname_petugas_celah')$q$),'S0 6 fungsi internal/trigger tanpa EXECUTE untuk klien');
+select pg_temp.ok(pg_temp.qb($q$select bool_and(not has_function_privilege('authenticated',p.oid,'EXECUTE') and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('service_role',p.oid,'EXECUTE')) and count(*)=10 from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in('opname_counts_log','opname_counts_petugas_wajib','opname_count_log_protect','opname_petugas_protect','opname_petugas_gerbang','opname_petugas_celah','opname_petugas_layak','opname_petugas_aturan_log_isi','opname_petugas_aturan_log_protect','opname_orders_beku_pembuat')$q$),'S0 10 fungsi internal/trigger tanpa EXECUTE untuk klien (6 lama + layak, log sakelar x2, penjaga pembuat)');
 select pg_temp.ok(pg_temp.qb($q$select (select count(*) from pg_trigger where tgrelid in('public.opname_petugas'::regclass,'public.opname_petugas_aturan'::regclass,'public.opname_count_log'::regclass) and tgname='zz_admin_online_write_fence')=3 and (select count(*) from pg_policy where polname='admin_online_fence_r' and polrelid in('public.opname_petugas'::regclass,'public.opname_petugas_aturan'::regclass,'public.opname_count_log'::regclass))=3$q$),'S0 pagar Admin Online (tulis + baca) pada ketiga tabel baru');
 select pg_temp.ok(position('insert into public.opname_results' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))>0 and position('opname_petugas' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0 and position('opname_count_log' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0 and to_regclass('public.opname_petugas') is not null,'S0 post_opname_atomic TIDAK diedit (tanpa kata petugas/jejak) dan kandidat terpasang');
+select pg_temp.ok(pg_temp.qb($q$select exists(select 1 from pg_trigger t join pg_proc f on f.oid=t.tgfoid where t.tgrelid='public.opname_orders'::regclass and t.tgname='opname_orders_beku_pembuat' and not t.tgisinternal and t.tgenabled='O' and (t.tgtype & 1)=1 and (t.tgtype & 2)=2 and (t.tgtype & 4)=4 and (t.tgtype & 16)=16 and (t.tgtype & 8)=0 and not f.prosecdef)$q$),'S0 trigger penjaga pembuat: BEFORE INSERT/UPDATE per baris pada opname_orders, aktif, SECURITY INVOKER (bukan DELETE)');
+select pg_temp.ok(pg_temp.qb($q$select exists(select 1 from pg_trigger t where t.tgrelid='public.opname_petugas_aturan'::regclass and t.tgname='opname_petugas_aturan_z_log' and not t.tgisinternal and t.tgenabled='O' and (t.tgtype & 1)=1 and (t.tgtype & 2)=0 and (t.tgtype & 4)=4 and (t.tgtype & 8)=8 and (t.tgtype & 16)=16)$q$) and pg_temp.qb($q$select (select count(*) from pg_trigger where tgrelid='public.opname_petugas_aturan_log'::regclass and tgname in('opname_petugas_aturan_log_protect','opname_petugas_aturan_log_no_truncate','zz_admin_online_write_fence'))=3$q$),'S0 riwayat sakelar: trigger AFTER I/U/D pada aturan, tabel riwayat dilindungi (update/delete, truncate) dan berpagar Admin Online');
+select pg_temp.ok(pg_temp.qb($q$select to_regclass('public.opname_petugas_aturan_log') is not null and (select relrowsecurity from pg_class where oid='public.opname_petugas_aturan_log'::regclass) and not exists(select 1 from pg_class c,aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where c.oid='public.opname_petugas_aturan_log'::regclass and (a.grantee=0 or a.grantee in(select oid from pg_roles where rolname in('anon','authenticated','service_role'))))$q$),'S0 tabel riwayat sakelar: RLS menyala, klien tanpa hak apa pun');
 
 -- ═════════ S1 gerbang penugasan: siapa boleh menugaskan (SO global buatan akun 3) ═════════
 select pg_temp.ordx('g1',3);
@@ -178,7 +181,7 @@ select pg_temp.ok(pg_temp.has(pg_temp.tg(1,'g2',8),'OPNAME_PETUGAS_BEDA_CABANG')
 select pg_temp.ok(pg_temp.has(pg_temp.tg(1,'g2',9),'OPNAME_PETUGAS_AKUN'),'S2 akun nonaktif ditugaskan: ditolak OPNAME_PETUGAS_AKUN');
 select pg_temp.ok(pg_temp.has(pg_temp.tg(1,'g2',7),'OPNAME_PETUGAS_ADMIN_ONLINE'),'S2 akun Admin Online ditugaskan: ditolak OPNAME_PETUGAS_ADMIN_ONLINE');
 select pg_temp.ok(pg_temp.has(pg_temp.cl(format('select public.opname_tugaskan(%L,%L,null)::text',pg_temp.oid('g2'),gen_random_uuid()),1),'OPNAME_PETUGAS_AKUN'),'S2 akun yang tidak ada: ditolak');
-select pg_temp.ok(pg_temp.tgr(1,'g2',12)='OK','S2 Admin pusat tanpa penugasan cabang: boleh ditugaskan (Owner/Admin = akun pusat)');
+select pg_temp.ok(pg_temp.has(pg_temp.tg(1,'g2',12),'OPNAME_PETUGAS_BEDA_CABANG'),'S2 (F6) Admin tanpa penugasan cabang A dan tanpa akses semua cabang (all_branches=false): ditolak BEDA_CABANG (satu aturan kelayakan dengan daftar calon)');
 select pg_temp.ok(pg_temp.tgr(1,'g2',1)='OK','S2 Owner sendiri boleh ditugaskan');
 select pg_temp.ok(pg_temp.tgr(1,'g2',5)='OK','S2 dokter cabang A boleh ditugaskan (hitung obat klinik)');
 select pg_temp.ok(pg_temp.tgr(1,'g2',6)='OK','S2 finance yang terdaftar di cabang A boleh ditugaskan');
@@ -192,7 +195,7 @@ declare m text:='OK';r text;begin
   execute format($q$select string_agg((replace(full_name,'PT ',''))||'/'||role,',' order by full_name,user_id) from public.opname_calon_petugas(%L)$q$,pg_temp.wa()) into r;
   reset role;return coalesce(r,'(kosong)');
  exception when others then reset role;return 'ERR '||sqlerrm;end;end$$;
-select pg_temp.eq(pg_temp.calon(1),'admin A/ADMIN,admin pusat/ADMIN,admin umum/ADMIN_UMUM,dokter/DOCTOR,finance/FINANCE,owner/OWNER,staf dua belas/STAFF,staf empat/STAFF,staf pembuat/STAFF,staf sebelas/STAFF','S2 daftar calon (Owner memanggil): akun aktif cabang A (staf, dokter, finance, admin, admin umum) + Owner + Admin pusat; TANPA staf cabang B, nonaktif, Admin Online');
+select pg_temp.eq(pg_temp.calon(1),'admin A/ADMIN,admin umum/ADMIN_UMUM,dokter/DOCTOR,finance/FINANCE,owner/OWNER,staf dua belas/STAFF,staf empat/STAFF,staf pembuat/STAFF,staf sebelas/STAFF','S2 daftar calon (Owner memanggil): akun aktif terdaftar di cabang A (staf, dokter, finance, admin, admin umum) + Owner; TANPA Admin yang tidak punya akses cabang A, staf cabang B, nonaktif, Admin Online');
 select pg_temp.ok(pg_temp.calon(3)=pg_temp.calon(1),'S2 daftar calon sama untuk staf cabang A');
 select pg_temp.ok(pg_temp.has(pg_temp.calon(8),'OPNAME_PETUGAS_AKSES'),'S2 daftar calon untuk gudang cabang A: staf cabang B ditolak');
 select pg_temp.ok(pg_temp.has(pg_temp.calon(7),'ADMIN_ONLINE_FUNCTION_DENIED'),'S2 daftar calon: Admin Online ditolak');
@@ -224,8 +227,9 @@ select pg_temp.tg(1,'c1',4);select pg_temp.tg(1,'c1',11);
 select pg_temp.ok(pg_temp.has(pg_temp.cb(4,'c1',11),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.has(pg_temp.cb(5,'c1',11),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.has(pg_temp.cb(6,'c1',11),'OPNAME_PETUGAS_BUKAN_PENGATUR'),'S4 staf lain, dokter, finance mencabut: ditolak');
 select pg_temp.ok(pg_temp.has(pg_temp.cb(8,'c1',11),'OPNAME_PETUGAS_AKSES') and pg_temp.has(pg_temp.cb(7,'c1',11),'ADMIN_ONLINE_FUNCTION_DENIED'),'S4 staf cabang B dan Admin Online mencabut: ditolak');
 select pg_temp.ok(pg_temp.np('c1')=2,'S4 semua penolakan: kedua petugas masih aktif');
-select pg_temp.ok(pg_temp.cb(3,'c1',11,null,'  salah orang ')='OK' and pg_temp.np('c1')=1 and pg_temp.np('c1','dicabut')=1,'S4 pembuat SO mencabut: status dicabut, satu aktif tersisa');
-select pg_temp.ok(pg_temp.qt(format($q$select status||'|'||(dicabut_oleh=%L::uuid)::text||'|'||(dicabut_at is not null)::text||'|'||dicabut_alasan from public.opname_petugas where order_id=%L and user_id=%L$q$,pg_temp.u(3),pg_temp.oid('c1'),pg_temp.u(11)))='dicabut|true|true|salah orang','S4 baris dicabut: dicabut_oleh, dicabut_at, alasan (dipangkas) tercatat; baris TIDAK dihapus');
+select pg_temp.ok(pg_temp.has(pg_temp.cb(3,'c1',11),'OPNAME_PETUGAS_DILINDUNGI') and pg_temp.has(pg_temp.cb(3,'c1',4),'OPNAME_PETUGAS_DILINDUNGI') and pg_temp.np('c1')=2,'S4 (F3) pembuat SO yang kasir mencabut petugas yang dipilih Owner: ditolak OPNAME_PETUGAS_DILINDUNGI, keduanya tetap aktif');
+select pg_temp.ok(pg_temp.cb(10,'c1',11,null,'  salah orang ')='OK' and pg_temp.np('c1')=1 and pg_temp.np('c1','dicabut')=1,'S4 Admin Umum mencabut petugas pilihan Owner: status dicabut, satu aktif tersisa');
+select pg_temp.ok(pg_temp.qt(format($q$select status||'|'||(dicabut_oleh=%L::uuid)::text||'|'||(dicabut_at is not null)::text||'|'||dicabut_alasan from public.opname_petugas where order_id=%L and user_id=%L$q$,pg_temp.u(10),pg_temp.oid('c1'),pg_temp.u(11)))='dicabut|true|true|salah orang','S4 baris dicabut: dicabut_oleh, dicabut_at, alasan (dipangkas) tercatat; baris TIDAK dihapus');
 select pg_temp.ok(pg_temp.cl(format('select public.opname_cabut_tugas(%L,null)::text',pg_temp.qt(format($q$select id from public.opname_petugas where order_id=%L and user_id=%L$q$,pg_temp.oid('c1'),pg_temp.u(11)))),1)='OK','S4 mencabut yang sudah dicabut: tidak galat (idempoten)');
 select pg_temp.ok(pg_temp.has(pg_temp.cl(format('select public.opname_cabut_tugas(%L,null)::text',gen_random_uuid()),1),'OPNAME_PETUGAS_AKSES'),'S4 penugasan yang tidak ada: ditolak');
 select pg_temp.ok(pg_temp.tg(1,'c1',11)='OK' and pg_temp.np('c1')=2 and pg_temp.np('c1','dicabut')=1,'S4 sesudah dicabut boleh ditugaskan lagi: baris BARU aktif, riwayat dicabut tetap (3 baris)');
@@ -269,8 +273,9 @@ select pg_temp.ok(pg_temp.qt(format($q$select (diubah_oleh=%L::uuid)::text from 
 select pg_temp.ok(pg_temp.has(pg_temp.cb(1,'w1',4),'OPNAME_PETUGAS_CELAH') and pg_temp.np('w1')=2,'S7 sakelar ON: mencabut satu-satunya petugas "semua barang" ditolak (celah) dan seluruh tindakan dibatalkan (2 baris aktif tetap)');
 select pg_temp.ok(pg_temp.tg(1,'w1',11)='OK' and pg_temp.cb(1,'w1',4)='OK' and pg_temp.np('w1')=2,'S7 sakelar ON: mencabut petugas boleh bila petugas "semua" lain masih ada');
 select pg_temp.ok(pg_temp.wj(1,'w1',false)='OK' and not pg_temp.qb(format('select wajib from public.opname_petugas_aturan where order_id=%L',pg_temp.oid('w1'))),'S7 sakelar bisa dimatikan lagi (OFF), baris tetap dengan wajib=false');
-select pg_temp.ok(pg_temp.has(pg_temp.wj(4,'w1',true),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.has(pg_temp.wj(5,'w1',true),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.has(pg_temp.wj(7,'w1',true),'ADMIN_ONLINE_FUNCTION_DENIED') and pg_temp.has(pg_temp.wj(8,'w1',true),'OPNAME_PETUGAS_AKSES'),'S7 sakelar: staf lain, dokter, Admin Online, cabang B ditolak');
-select pg_temp.ok(pg_temp.wj(3,'w1',true)='OK' and pg_temp.wj(2,'w1',false)='OK' and pg_temp.wj(10,'w1',true)='OK' and pg_temp.wj(1,'w1',false)='OK','S7 sakelar: pembuat, Admin, Admin Umum, Owner boleh memasang/melepas');
+select pg_temp.ok(pg_temp.has(pg_temp.wj(4,'w1',true),'OPNAME_PETUGAS_SAKELAR') and pg_temp.has(pg_temp.wj(5,'w1',true),'OPNAME_PETUGAS_SAKELAR') and pg_temp.has(pg_temp.wj(7,'w1',true),'ADMIN_ONLINE_FUNCTION_DENIED') and pg_temp.has(pg_temp.wj(8,'w1',true),'OPNAME_PETUGAS_AKSES'),'S7 sakelar: staf lain, dokter, Admin Online, cabang B ditolak');
+select pg_temp.ok(pg_temp.has(pg_temp.wj(3,'w1',true),'OPNAME_PETUGAS_SAKELAR') and pg_temp.has(pg_temp.wj(3,'w1',false),'OPNAME_PETUGAS_SAKELAR'),'S7 (F3) pembuat SO yang kasir menyalakan atau mematikan sakelar: ditolak OPNAME_PETUGAS_SAKELAR');
+select pg_temp.ok(pg_temp.wj(2,'w1',true)='OK' and pg_temp.wj(10,'w1',false)='OK' and pg_temp.wj(1,'w1',true)='OK' and pg_temp.wj(2,'w1',false)='OK','S7 sakelar: Admin, Admin Umum, Owner boleh memasang/melepas');
 select pg_temp.ok(pg_temp.has(pg_temp.cl(format('select public.opname_petugas_wajib(%L,null)::text',pg_temp.oid('w1')),1),'OPNAME_PETUGAS_INPUT'),'S7 nilai sakelar kosong: ditolak');
 -- sakelar pada SO sebagian: celah dihitung per barang dalam daftar
 select pg_temp.ordx('w2',3,array['a1','a3','a5']);
@@ -466,8 +471,8 @@ declare s text;begin
 create temp table expect(fn text,pers text,ok boolean);
 insert into expect select f,p,o from (values
  ('tugaskan','owner',true),('tugaskan','admin',true),('tugaskan','admin_umum',true),('tugaskan','staf_pembuat',true),('tugaskan','staf_lain',false),('tugaskan','dokter',false),('tugaskan','finance',false),('tugaskan','admin_online',false),('tugaskan','staf_cabang_b',false),('tugaskan','nonaktif',false),('tugaskan','anon',false),
- ('cabut','owner',true),('cabut','admin',true),('cabut','admin_umum',true),('cabut','staf_pembuat',true),('cabut','staf_lain',false),('cabut','dokter',false),('cabut','finance',false),('cabut','admin_online',false),('cabut','staf_cabang_b',false),('cabut','nonaktif',false),('cabut','anon',false),
- ('wajib','owner',true),('wajib','admin',true),('wajib','admin_umum',true),('wajib','staf_pembuat',true),('wajib','staf_lain',false),('wajib','dokter',false),('wajib','finance',false),('wajib','admin_online',false),('wajib','staf_cabang_b',false),('wajib','nonaktif',false),('wajib','anon',false),
+ ('cabut','owner',true),('cabut','admin',true),('cabut','admin_umum',true),('cabut','staf_pembuat',false),('cabut','staf_lain',false),('cabut','dokter',false),('cabut','finance',false),('cabut','admin_online',false),('cabut','staf_cabang_b',false),('cabut','nonaktif',false),('cabut','anon',false),
+ ('wajib','owner',true),('wajib','admin',true),('wajib','admin_umum',true),('wajib','staf_pembuat',false),('wajib','staf_lain',false),('wajib','dokter',false),('wajib','finance',false),('wajib','admin_online',false),('wajib','staf_cabang_b',false),('wajib','nonaktif',false),('wajib','anon',false),
  ('calon','owner',true),('calon','admin',true),('calon','admin_umum',true),('calon','staf_pembuat',true),('calon','staf_lain',true),('calon','dokter',true),('calon','finance',true),('calon','admin_online',false),('calon','staf_cabang_b',false),('calon','nonaktif',false),('calon','anon',false),
  ('baca','owner',true),('baca','admin',true),('baca','admin_umum',true),('baca','staf_pembuat',true),('baca','staf_lain',true),('baca','dokter',true),('baca','finance',true),('baca','admin_online',false),('baca','staf_cabang_b',false),('baca','nonaktif',false),('baca','anon',false),
  ('ringkas','owner',true),('ringkas','admin',true),('ringkas','admin_umum',true),('ringkas','staf_pembuat',true),('ringkas','staf_lain',true),('ringkas','dokter',true),('ringkas','finance',true),('ringkas','admin_online',false),('ringkas','staf_cabang_b',true),('ringkas','nonaktif',false),('ringkas','anon',false),
@@ -475,8 +480,8 @@ insert into expect select f,p,o from (values
  ('jejak','owner',true),('jejak','admin',true),('jejak','admin_umum',true),('jejak','staf_pembuat',true),('jejak','staf_lain',false),('jejak','dokter',false),('jejak','finance',true),('jejak','admin_online',false),('jejak','staf_cabang_b',false),('jejak','nonaktif',false),('jejak','anon',false)) v(f,p,o);
 -- satu pernyataan pernyataan ok() per fungsi: seluruh baris persona harus cocok
 select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='tugaskan'),false),'S12 matriks opname_tugaskan: 11 persona (owner/admin/admin_umum/pembuat boleh; staf lain, dokter, finance, admin_online, cabang B, nonaktif, anon ditolak)');
-select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='cabut'),false),'S12 matriks opname_cabut_tugas: 11 persona sesuai gerbang');
-select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='wajib'),false),'S12 matriks opname_petugas_wajib: 11 persona sesuai gerbang');
+select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='cabut'),false),'S12 matriks opname_cabut_tugas: 11 persona sesuai gerbang (pembuat SO kasir ditolak untuk petugas pilihan Owner)');
+select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='wajib'),false),'S12 matriks opname_petugas_wajib: 11 persona sesuai gerbang (hanya Owner/Admin/Admin Umum; pembuat SO kasir ditolak)');
 select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='calon'),false),'S12 matriks opname_calon_petugas: akses cabang saja');
 select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='baca'),false),'S12 matriks opname_petugas_baca: akses cabang saja');
 select pg_temp.ok(coalesce((select bool_and((pg_temp.mrun(e.fn,m.uid,m.rl)='OK')=e.ok) from expect e join mx m on m.pers=e.pers where e.fn='ringkas'),false),'S12 matriks opname_petugas_ringkas: semua akun aktif non-Admin-Online (cabang diperiksa per SO)');
@@ -521,6 +526,174 @@ select pg_temp.ok(pg_temp.post(11,'pg5',jsonb_build_object('h3',7))='OK' and pg_
 select pg_temp.ok(pg_temp.has(pg_temp.lk(1,'pg4','g1',1),'Opname tidak terbuka') and pg_temp.has(pg_temp.tg(1,'pg4',11),'OPNAME_PETUGAS_TERTUTUP'),'S13 sesudah Selesai: hitungan dan petugas terkunci (pagar lama tetap, pagar petugas tertutup)');
 -- post_opname_atomic idempoten (kembalian sama) walau ada penegak
 select pg_temp.ok(pg_temp.post(11,'pg2')='OK' and pg_temp.gv('last') is not null and pg_temp.post(4,'pg2')='OK' and pg_temp.gv('last')=(select no_hasil from public.opname_results where order_id=pg_temp.oid('pg2')) and pg_temp.sf('pg2')='Selesai|1','S13 coba ulang posting SO yang sudah selesai: hasil idempoten yang sama, tidak ada posting ganda');
+
+-- ═════════ S15 (review 1, F1) created_by dijaga server untuk peran klien ═════════
+-- Serangan reviewer: opo_all=true membuat created_by dapat ditulis siapa pun; aturan "pembuat SO boleh menugaskan/mencabut" bisa diambil alih dengan satu UPDATE.
+create function pg_temp.cbq(label text) returns text language plpgsql as $$begin
+ return pg_temp.qt(format('select coalesce(created_by::text,%L) from public.opname_orders where id=%L','NULL',pg_temp.oid(label)));end$$;
+-- INSERT SO sebagai peran klien; claim = created_by yang DIKIRIM klien (null = kirim null); omit = kolom tidak dikirim. Hasil 'OK' atau galat.
+create function pg_temp.mkso(label text,uid int,claim text,omit boolean default false) returns text language plpgsql as $$
+declare v_id uuid:=gen_random_uuid();m text;begin
+ m:=pg_temp.cl(case when omit then format('insert into public.opname_orders(id,no_opname,warehouse_id,penanggung_jawab) values(%L,%L,%L,%L)',v_id,'OPO.PT.'||label,pg_temp.wa(),'x')
+   else format('insert into public.opname_orders(id,no_opname,warehouse_id,penanggung_jawab,created_by) values(%L,%L,%L,%L,%s)',v_id,'OPO.PT.'||label,pg_temp.wa(),'x',case when claim is null then 'null' else quote_literal(claim) end) end,uid);
+ if m='OK' then insert into ords values(label,v_id); end if;
+ return m;end$$;
+-- sebagai anon (tidak ada kebijakan/hak anon di rantai: dipasang sementara di sub-transaksi lalu dibatalkan); probe dibaca sebelum dibatalkan
+create function pg_temp.anon_do(stmt text,uid int default null,probe text default null) returns text language plpgsql as $$
+declare m text;r text:='-';begin
+ begin
+  execute 'grant insert,select,update,delete on public.opname_counts to anon';
+  execute 'create policy zz_anon_uji_c on public.opname_counts for all to anon using(true) with check(true)';
+  execute 'grant insert,select,update,delete on public.opname_orders to anon';
+  execute 'create policy zz_anon_uji_o on public.opname_orders for all to anon using(true) with check(true)';
+  m:=pg_temp.cl(stmt,uid,'anon');
+  if probe is not null then r:=pg_temp.qt(probe);end if;
+  raise exception 'PULIHKAN';
+ exception when others then if sqlerrm<>'PULIHKAN' then m:=sqlerrm;end if;end;
+ return m||'|'||r;end$$;
+
+select pg_temp.ordx('f1',3);select pg_temp.tg(1,'f1',4);select pg_temp.wj(1,'f1',true);
+select pg_temp.ok(pg_temp.cbq('f1')=pg_temp.u(3),'S15 fixture: SO f1 dibuat akun 3, petugas akun 4, sakelar ON');
+select pg_temp.ok(pg_temp.has(pg_temp.cl(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(11),pg_temp.oid('f1')),11),'OPNAME_PEMBUAT_BEKU'),'S15 serangan reviewer: staf 11 (bukan pembuat) mengubah created_by SO milik akun 3 menjadi dirinya: ditolak OPNAME_PEMBUAT_BEKU');
+select pg_temp.ok(pg_temp.cbq('f1')=pg_temp.u(3),'S15 created_by tetap akun 3 setelah percobaan');
+select pg_temp.ok(pg_temp.has(pg_temp.wj(11,'f1',false),'OPNAME_PETUGAS_SAKELAR') and pg_temp.has(pg_temp.tg(11,'f1',13),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.has(pg_temp.cb(11,'f1',4),'OPNAME_PETUGAS_BUKAN_PENGATUR'),'S15 sesudah percobaan ambil-alih staf 11 tetap tidak bisa mematikan sakelar, menugaskan, mencabut');
+select pg_temp.ok(pg_temp.has(pg_temp.cl(format('update public.opname_orders set created_by=null where id=%L',pg_temp.oid('f1')),3),'OPNAME_PEMBUAT_BEKU') and pg_temp.cbq('f1')=pg_temp.u(3),'S15 pembuat sendiri pun tidak bisa mengosongkan created_by (ditolak, nilai tetap)');
+select pg_temp.ok(pg_temp.has(pg_temp.cl(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(11),pg_temp.oid('f1')),3),'OPNAME_PEMBUAT_BEKU') and pg_temp.cbq('f1')=pg_temp.u(3),'S15 pembuat tidak bisa mengalihkan created_by ke akun lain (ditolak, nilai tetap)');
+select pg_temp.ordx('f1n',null);
+select pg_temp.ok(pg_temp.cbq('f1n')='NULL' and pg_temp.has(pg_temp.cl(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(11),pg_temp.oid('f1n')),11),'OPNAME_PEMBUAT_BEKU') and pg_temp.cbq('f1n')='NULL','S15 SO lama tanpa pembuat (created_by kosong): klien tidak bisa menjadikan dirinya pembuat');
+select pg_temp.ok(pg_temp.cl(format('update public.opname_orders set penanggung_jawab=%L where id=%L','PJ baru',pg_temp.oid('f1')),11)='OK' and pg_temp.cbq('f1')=pg_temp.u(3),'S15 klien tetap boleh mengubah kolom lain pada SO (penanggung jawab); created_by tidak berubah');
+select pg_temp.ok(pg_temp.cl(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(3),pg_temp.oid('f1')),3)='OK','S15 UPDATE yang menulis nilai created_by yang SAMA (tidak berubah) diterima');
+-- INSERT: nilai kiriman klien diabaikan, server mengisi auth.uid()
+select pg_temp.ok(pg_temp.mkso('f1b',11,pg_temp.u(3))='OK' and pg_temp.cbq('f1b')=pg_temp.u(11),'S15 INSERT SO oleh staf 11 yang mengaku pembuatnya akun 3: tersimpan dengan pembuat = akun 11 (auth.uid), bukan akun 3');
+select pg_temp.ok(pg_temp.has(pg_temp.tg(3,'f1b',4),'OPNAME_PETUGAS_BUKAN_PENGATUR') and pg_temp.tg(11,'f1b',4)='OK','S15 pada SO f1b akun 3 (yang disebut klien) TIDAK bisa menugaskan, pembuat sebenarnya (11) bisa');
+select pg_temp.ok(pg_temp.mkso('f1c',11,null)='OK' and pg_temp.cbq('f1c')=pg_temp.u(11),'S15 INSERT dengan created_by dikirim kosong: server mengisi akun pengirim');
+select pg_temp.ok(pg_temp.mkso('f1d',11,null,true)='OK' and pg_temp.cbq('f1d')=pg_temp.u(11),'S15 INSERT tanpa kolom created_by (seperti default): server mengisi akun pengirim');
+select pg_temp.ok(pg_temp.mkso('f1e',null,pg_temp.u(3))='OK' and pg_temp.cbq('f1e')='NULL','S15 INSERT oleh authenticated tanpa sub (auth.uid kosong) yang mengaku akun 3: created_by = kosong (bukan akun 3)');
+select pg_temp.ok(pg_temp.anon_do(format('insert into public.opname_orders(id,no_opname,warehouse_id,penanggung_jawab,created_by) values(%L,%L,%L,%L,%L)','a7f10000-0000-4000-8000-000000000001','OPO.PT.ANON1',pg_temp.wa(),'x',pg_temp.u(3)),11,
+   $q$select coalesce(created_by::text,'NULL') from public.opname_orders where id='a7f10000-0000-4000-8000-000000000001'$q$)='OK|'||pg_temp.u(11),'S15 INSERT oleh peran anon (kebijakan dipasang sementara) yang mengaku akun 3: created_by = auth.uid (akun 11)');
+select pg_temp.ok(pg_temp.has(pg_temp.anon_do(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(11),pg_temp.oid('f1')),11),'OPNAME_PEMBUAT_BEKU'),'S15 UPDATE created_by oleh peran anon ditolak (penjaga berlaku untuk anon juga)');
+-- jalur yang tidak boleh terhalang: pemeliharaan (superuser), penulis DEFINER, penghapusan akun (ON DELETE SET NULL)
+select pg_temp.ok(pg_temp.cl(format('update public.opname_orders set created_by=%L where id=%L',pg_temp.u(4),pg_temp.oid('f1n')),null,'postgres')='OK' and pg_temp.cbq('f1n')=pg_temp.u(4),'S15 jalur pemeliharaan (SQL editor/DBA, peran postgres) tetap boleh membetulkan created_by');
+create function public.zz_uji_pembuat(p_o uuid,p_u uuid) returns void language sql security definer set search_path='' as $$update public.opname_orders set created_by=p_u where id=p_o$$;
+grant execute on function public.zz_uji_pembuat(uuid,uuid) to authenticated;
+select pg_temp.ok(pg_temp.cl(format('select public.zz_uji_pembuat(%L,%L)::text',pg_temp.oid('f1n'),pg_temp.u(13)),11)='OK' and pg_temp.cbq('f1n')=pg_temp.u(13),'S15 penulis SECURITY DEFINER (seperti fungsi posting/batal draf, pemilik postgres) yang dipanggil klien tidak terhalang penjaga');
+drop function public.zz_uji_pembuat(uuid,uuid);
+insert into auth.users(id,raw_user_meta_data) values(pg_temp.u(15)::uuid,'{"full_name":"PT pembuat akan dihapus"}');
+update profiles set role='STAFF',is_active=true where id=pg_temp.u(15)::uuid;
+select pg_temp.ordx('f1x',15);
+select pg_temp.ok(pg_temp.qb(format($q$with d as (delete from auth.users where id=%L returning 1) select count(*)=1 from d$q$,pg_temp.u(15))) and pg_temp.cbq('f1x')='NULL','S15 akun pembuat dihapus: created_by dikosongkan oleh ON DELETE SET NULL, penghapusan tidak terhalang penjaga');
+-- alur nyata dari aplikasi: klien membuat SO, mengunci, memposting; batal draf
+select pg_temp.mkc('f1a',0);
+select pg_temp.ok(pg_temp.lk(11,'f1c','f1a',7)='OK' and pg_temp.post(11,'f1c')='OK' and pg_temp.sf('f1c')='Selesai|1' and pg_temp.sq('f1a')=7,'S15 alur nyata: klien membuat SO (INSERT lewat trigger), mengunci, memposting: berhasil (stok 10 -> 7, status Selesai) dan created_by tetap akun 11');
+select pg_temp.ok(pg_temp.cbq('f1c')=pg_temp.u(11),'S15 posting (penulis DEFINER, UPDATE status) tidak mengubah created_by');
+select pg_temp.ok(pg_temp.cl(format('select public.cancel_opname_draft(%L,%L)::text',pg_temp.oid('f1d'),'uji batal draf pembuat'),1)='OK' and pg_temp.qt(format($q$select status::text from public.opname_orders where id=%L$q$,pg_temp.oid('f1d')))='Batal' and pg_temp.cbq('f1d')=pg_temp.u(11),'S15 batal draf (cancel_opname_draft) tetap jalan; created_by tidak berubah');
+
+-- ═════════ S16 (review 1, F5) auth.uid() kosong hanya dikecualikan untuk peran non-klien ═════════
+select pg_temp.mkc('f5a',0);select pg_temp.mkc('f5b',0);
+select pg_temp.ordx('f5',3);select pg_temp.tg(1,'f5',4);select pg_temp.wj(1,'f5',true);
+select pg_temp.ok(pg_temp.lk(1,'f5','f5b',3)='OK','S16 fixture: SO f5 global, petugas akun 4, sakelar ON; Owner mengunci f5b');
+create function pg_temp.ins_c(label text,code text) returns text language sql as $$select format('insert into public.opname_counts(order_id,item_id,qty_fisik,qty_sistem) values(%L,%L,5,0) on conflict(order_id,item_id) do nothing',pg_temp.oid($1),pg_temp.iid($2))$$;
+select pg_temp.ok(pg_temp.has(pg_temp.cl(pg_temp.ins_c('f5','f5a'),null),'OPNAME_PETUGAS_WAJIB'),'S16 authenticated TANPA sub (auth.uid kosong) mengunci saat ON: ditolak OPNAME_PETUGAS_WAJIB (dulu lolos seperti SQL editor)');
+select pg_temp.ok(pg_temp.has(pg_temp.anon_do(pg_temp.ins_c('f5','f5a'),null),'OPNAME_PETUGAS_WAJIB'),'S16 anon tanpa sub mengunci saat ON: ditolak');
+select pg_temp.ok(pg_temp.has(pg_temp.anon_do(pg_temp.ins_c('f5','f5a'),13),'OPNAME_PETUGAS_WAJIB'),'S16 anon dengan sub akun 13 (bukan petugas) mengunci saat ON: ditolak');
+select pg_temp.ok(pg_temp.has(pg_temp.cl(format('update public.opname_counts set qty_fisik=9 where order_id=%L and item_id=%L',pg_temp.oid('f5'),pg_temp.iid('f5b')),null),'OPNAME_PETUGAS_WAJIB'),'S16 authenticated tanpa sub mengubah hitungan saat ON: ditolak');
+select pg_temp.ok(pg_temp.has(pg_temp.cl(format('delete from public.opname_counts where order_id=%L and item_id=%L',pg_temp.oid('f5'),pg_temp.iid('f5b')),null),'OPNAME_PETUGAS_WAJIB') and pg_temp.has(pg_temp.anon_do(format('delete from public.opname_counts where order_id=%L and item_id=%L',pg_temp.oid('f5'),pg_temp.iid('f5b')),null),'OPNAME_PETUGAS_WAJIB'),'S16 authenticated/anon tanpa sub membuka kunci saat ON: ditolak');
+select pg_temp.ok(pg_temp.qn(format('select count(*) from public.opname_counts where order_id=%L',pg_temp.oid('f5')))=1,'S16 semua penolakan tanpa sub: hanya baris Owner yang ada (1 baris)');
+select pg_temp.ok(pg_temp.cl(pg_temp.ins_c('f5','f5a'),null,'postgres')='OK','S16 peran postgres tanpa sub (SQL editor/DBA): tetap lolos saat ON');
+select pg_temp.ok(pg_temp.cl(format('delete from public.opname_counts where order_id=%L and item_id=%L',pg_temp.oid('f5'),pg_temp.iid('f5a')),null,'service_role')='OK','S16 service_role tanpa sub: tetap lolos saat ON (jalur sistem, bukan peran klien)');
+select pg_temp.ordx('f5o',3);
+select pg_temp.ok(pg_temp.cl(pg_temp.ins_c('f5o','f5a'),null)='OK' and pg_temp.anon_do(format('delete from public.opname_counts where order_id=%L',pg_temp.oid('f5o')),null)='OK|-','S16 SO tanpa sakelar (OFF): authenticated/anon tanpa sub tetap seperti dulu (tidak ada penolakan baru)');
+
+-- ═════════ S17 (review 1, F6) calon petugas dan kelayakan: satu aturan, tanpa membocorkan Owner/Admin ═════════
+create function pg_temp.lay(uid int,b int) returns text language plpgsql as $$begin
+ return pg_temp.qt(format($q$select public.opname_petugas_layak(%L,%L)::text$q$,case when uid is null then null else pg_temp.u(uid) end,'a7200000-0000-4000-8000-00000000000'||b));end$$;
+select pg_temp.ok(pg_temp.qt($q$select pg_get_function_result('public.opname_calon_petugas(uuid)'::regprocedure)$q$)='TABLE(user_id uuid, full_name text, role text)','S17 daftar calon hanya mengembalikan id, nama, peran (3 kolom)');
+select pg_temp.ok(pg_temp.calon(3) not like '%admin pusat%' and pg_temp.calon(11) not like '%admin pusat%' and pg_temp.calon(3) like '%owner/OWNER%','S17 kasir/staf cabang A tidak melihat Admin yang tidak punya akses cabang A; Owner tetap terlihat (perlu untuk pemilih)');
+set local session_replication_role=replica;update role_capabilities set all_branches=true where role='ADMIN';set local session_replication_role=origin;
+select pg_temp.ok(pg_temp.calon(3) like '%admin pusat/ADMIN%' and pg_temp.calon(3) like '%admin A/ADMIN%','S17 Admin dengan akses semua cabang (role_capabilities.all_branches) terlihat dan layak');
+select pg_temp.ok(pg_temp.tgr(1,'g2',12)='OK','S17 Admin dengan akses semua cabang boleh ditugaskan (aturan sama dengan daftar calon)');
+set local session_replication_role=replica;update role_capabilities set all_branches=false where role='ADMIN';set local session_replication_role=origin;
+select pg_temp.ok(pg_temp.calon(3) not like '%admin pusat%' and pg_temp.has(pg_temp.tg(1,'g2',12),'OPNAME_PETUGAS_BEDA_CABANG'),'S17 sesudah akses semua cabang dicabut: Admin hilang dari daftar dan tidak bisa ditugaskan');
+-- baris role_capabilities ADMIN hilang: bawaan sama dengan user_can_access_branch (Admin = semua cabang); kapabilitas peran LAIN tidak boleh dipakai untuk Admin
+set local session_replication_role=replica;delete from role_capabilities where role='ADMIN';set local session_replication_role=origin;
+select pg_temp.ok(pg_temp.calon(3) like '%admin pusat/ADMIN%' and pg_temp.lay(12,1)='true','S17 tanpa baris role_capabilities untuk ADMIN: bawaan Admin = akses semua cabang (sama dengan user_can_access_branch), Admin layak dan terdaftar');
+set local session_replication_role=replica;insert into role_capabilities(role,all_branches,create_accounts) values('ADMIN',false,false);update role_capabilities set all_branches=true where role='FINANCE';set local session_replication_role=origin;
+select pg_temp.ok(pg_temp.calon(3) not like '%admin pusat%' and pg_temp.lay(12,1)='false','S17 kapabilitas semua-cabang milik peran FINANCE tidak membuat Admin layak (baris kapabilitas dicocokkan per peran)');
+set local session_replication_role=replica;update role_capabilities set all_branches=false where role='FINANCE';set local session_replication_role=origin;
+insert into user_branches(user_id,branch_id) values(pg_temp.u(12)::uuid,'a7200000-0000-4000-8000-000000000002');
+select pg_temp.ok(pg_temp.calon(3) not like '%admin pusat%' and pg_temp.has(pg_temp.tg(1,'g2',12),'OPNAME_PETUGAS_BEDA_CABANG'),'S17 Admin yang terdaftar HANYA di cabang B tidak muncul di daftar cabang A');
+delete from user_branches where user_id=pg_temp.u(12)::uuid;
+insert into user_branches(user_id,branch_id) values(pg_temp.u(12)::uuid,'a7200000-0000-4000-8000-000000000001');
+select pg_temp.ok(pg_temp.calon(3) like '%admin pusat/ADMIN%' and pg_temp.tgr(1,'g2',12)='OK','S17 Admin yang terdaftar di cabang A muncul dan bisa ditugaskan');
+delete from user_branches where user_id=pg_temp.u(12)::uuid;
+select pg_temp.ok(pg_temp.lay(1,1)='true' and pg_temp.lay(1,2)='true' and pg_temp.lay(8,1)='false' and pg_temp.lay(8,2)='true' and pg_temp.lay(12,1)='false' and pg_temp.lay(7,1)='false' and pg_temp.lay(9,1)='false' and pg_temp.lay(null,1)='false' and pg_temp.lay(3,1)='true' and pg_temp.lay(3,2)='false','S17 opname_petugas_layak: Owner layak di cabang mana pun; staf cabang B, Admin tanpa akses, Admin Online, akun nonaktif, akun kosong tidak layak di cabang A; staf layak hanya di cabangnya');
+
+-- ═════════ S18 (review 1, F7) panjang alasan dan urutan identitas jejak ═════════
+select pg_temp.ordx('z1',3,array['a1']);select pg_temp.lk(4,'z1','a1',2);
+select pg_temp.ok(pg_temp.has(pg_temp.bkr(3,'z1','a1',repeat('x',301)),'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang') and pg_temp.qn(format('select count(*) from public.opname_counts where order_id=%L',pg_temp.oid('z1')))=1,'S18 alasan Buka 301 huruf: ditolak (OPNAME_BUKA_ALASAN terlalu panjang), baris tetap terkunci');
+select pg_temp.ok(pg_temp.bkr(3,'z1','a1',repeat('y',300))='OK' and pg_temp.qn(format($q$select length(alasan) from public.opname_count_log where order_id=%L and aksi='buka'$q$,pg_temp.oid('z1')))=300,'S18 alasan Buka tepat 300 huruf: diterima dan tersimpan utuh');
+select pg_temp.lk(4,'z1','a1',3);
+select pg_temp.ok(pg_temp.bkr(3,'z1','a1',repeat(' ',400)||'abc'||repeat(' ',50))='OK','S18 spasi di tepi tidak dihitung (dipangkas lebih dulu): alasan "abc" berspasi panjang diterima');
+select pg_temp.ok(pg_temp.has(pg_temp.su(format($q$insert into public.opname_count_log(order_id,item_id,aksi,alasan) values(%L,%L,'buka',repeat('z',301))$q$,pg_temp.oid('z1'),pg_temp.iid('a1'))),'opname_count_log_alasan_ck'),'S18 lapis kedua: CHECK tabel jejak menolak alasan 301 huruf (juga bagi superuser)');
+select pg_temp.ordx('z2',3);select pg_temp.tg(1,'z2',4);select pg_temp.tg(1,'z2',11);
+select pg_temp.ok(pg_temp.has(pg_temp.cb(1,'z2',4,null,repeat('q',301)),'OPNAME_PETUGAS_INPUT: alasan terlalu panjang') and pg_temp.np('z2')=2,'S18 alasan cabut 301 huruf: ditolak, petugas tetap aktif');
+select pg_temp.ok(pg_temp.cb(1,'z2',4,null,repeat('q',300))='OK' and pg_temp.qn(format($q$select length(dicabut_alasan) from public.opname_petugas where order_id=%L and user_id=%L and status='dicabut'$q$,pg_temp.oid('z2'),pg_temp.u(4)))=300,'S18 alasan cabut 300 huruf: diterima utuh');
+select pg_temp.ok(pg_temp.has(pg_temp.su(format($q$update public.opname_petugas set dicabut_alasan=repeat('w',301) where order_id=%L and user_id=%L and status='dicabut'$q$,pg_temp.oid('z2'),pg_temp.u(4))),'opname_petugas_alasan_ck'),'S18 lapis kedua: CHECK tabel petugas menolak dicabut_alasan 301 huruf');
+select pg_temp.ok(pg_temp.qn($q$select count(*) from (values('anon'),('authenticated'),('service_role')) a(r), (values('public.opname_count_log_id_seq'),('public.opname_petugas_aturan_log_id_seq')) b(s), (values('USAGE'),('SELECT'),('UPDATE')) c(p) where has_sequence_privilege(r,s,p)$q$)=0,'S18 urutan identitas kedua tabel jejak: tidak ada hak USAGE/SELECT/UPDATE bagi anon, authenticated, service_role');
+select pg_temp.ok(pg_temp.has(pg_temp.cl($q$select nextval('public.opname_count_log_id_seq')::text$q$,1),'permission denied') and pg_temp.has(pg_temp.cl($q$select nextval('public.opname_count_log_id_seq')::text$q$,null,'anon'),'permission denied') and pg_temp.has(pg_temp.cl($q$select nextval('public.opname_count_log_id_seq')::text$q$,1,'service_role'),'permission denied') and pg_temp.has(pg_temp.cl($q$select nextval('public.opname_petugas_aturan_log_id_seq')::text$q$,1),'permission denied'),'S18 klien (authenticated, anon, service_role) tidak bisa memajukan nomor jejak (nextval ditolak)');
+select pg_temp.ok(pg_temp.lk(4,'z1','a1',4)='OK' and pg_temp.lg('z1','a1') like '%kunci','S18 jejak tetap terisi oleh trigger DEFINER walau klien tanpa hak urutan');
+
+-- ═════════ S19 (review 1, F3) sakelar dan pencabutan petugas pilihan Owner hanya untuk Owner/Admin/Admin Umum; riwayat sakelar ═════════
+select pg_temp.ordx('k1',3);
+select pg_temp.tg(1,'k1',4);select pg_temp.tg(10,'k1',11);
+select pg_temp.ok(pg_temp.tg(3,'k1',13)='OK','S19 fixture: SO k1 dibuat akun 3 (kasir); Owner menugaskan 4, Admin Umum menugaskan 11, kasir pembuat menugaskan 13 (pembuat tetap boleh MENAMBAH)');
+select pg_temp.ok(pg_temp.qt(format($q$select string_agg(replace(nama,'PT staf ','')||'/'||coalesce(ditugaskan_peran,'-'),',' order by nama) from public.opname_petugas where order_id=%L$q$,pg_temp.oid('k1')))='dua belas/STAFF,empat/OWNER,sebelas/ADMIN_UMUM','S19 peran penugas tercatat sebagai snapshot saat penugasan (OWNER, ADMIN_UMUM, STAFF)');
+select pg_temp.ok(pg_temp.has(pg_temp.su(format($q$update public.opname_petugas set ditugaskan_peran='STAFF' where order_id=%L and user_id=%L$q$,pg_temp.oid('k1'),pg_temp.u(4))),'Identitas penugasan'),'S19 peran penugas tidak bisa diubah belakangan (identitas beku, juga bagi superuser)');
+select pg_temp.ok(pg_temp.has(pg_temp.cb(3,'k1',4),'OPNAME_PETUGAS_DILINDUNGI') and pg_temp.has(pg_temp.cb(3,'k1',11),'OPNAME_PETUGAS_DILINDUNGI') and pg_temp.np('k1')=3,'S19 kasir pembuat mencabut petugas pilihan Owner/Admin Umum: ditolak OPNAME_PETUGAS_DILINDUNGI (3 tetap aktif)');
+select pg_temp.ok(pg_temp.has(pg_temp.wj(3,'k1',true),'OPNAME_PETUGAS_SAKELAR'),'S19 kasir pembuat menyalakan sakelar: ditolak OPNAME_PETUGAS_SAKELAR');
+select pg_temp.ok(pg_temp.cb(3,'k1',13)='OK' and pg_temp.np('k1')=2,'S19 kasir pembuat mencabut petugas yang ia tugaskan sendiri: boleh');
+select pg_temp.ok(pg_temp.tg(3,'k1',13)='OK' and pg_temp.cb(2,'k1',13)='OK','S19 Admin mencabut petugas yang ditugaskan kasir: boleh');
+select pg_temp.ok(pg_temp.cb(10,'k1',4)='OK' and pg_temp.np('k1')=1,'S19 Admin Umum mencabut petugas pilihan Owner: boleh');
+select pg_temp.ok(pg_temp.cb(1,'k1',11)='OK' and pg_temp.np('k1')=0,'S19 Owner mencabut petugas pilihan Admin Umum: boleh');
+-- baris tanpa catatan peran penugas (mis. ditanam DBA) diperlakukan terlindungi; baris bertanda STAFF boleh dicabut kasir
+insert into public.opname_petugas(order_id,user_id,nama,peran_akun) values(pg_temp.oid('k1'),pg_temp.u(4)::uuid,'PT staf empat','STAFF');
+select pg_temp.ok(pg_temp.has(pg_temp.cb(3,'k1',4),'OPNAME_PETUGAS_DILINDUNGI'),'S19 penugasan tanpa catatan peran penugas: dilindungi (kasir tidak bisa mencabut)');
+select pg_temp.ok(pg_temp.cb(1,'k1',4)='OK','S19 Owner mencabut penugasan tanpa catatan peran: boleh');
+select pg_temp.su(format($q$insert into public.opname_petugas(order_id,user_id,nama,peran_akun,ditugaskan_peran) values(%L,%L,'PT staf empat','STAFF','STAFF')$q$,pg_temp.oid('k1'),pg_temp.u(4)));
+select pg_temp.ok(pg_temp.cb(3,'k1',4)='OK','S19 penugasan yang tercatat ditugaskan akun STAFF: kasir pembuat boleh mencabut');
+-- baca: boleh_sakelar dan boleh_cabut per baris
+select pg_temp.tg(1,'k1',4);select pg_temp.tg(3,'k1',13);
+create function pg_temp.bj(uid int,label text,expr text) returns text language plpgsql as $$
+declare r text;begin
+ perform pg_temp.as_(pg_temp.u(uid));
+ begin set local role authenticated;execute format('select (public.opname_petugas_baca(%L)) %s',pg_temp.oid(label),expr) into r;reset role;return coalesce(r,'(null)');
+ exception when others then reset role;return 'ERR '||sqlerrm;end;end$$;
+select pg_temp.ok(pg_temp.bj(1,'k1','->>''boleh_sakelar''')='true' and pg_temp.bj(2,'k1','->>''boleh_sakelar''')='true' and pg_temp.bj(10,'k1','->>''boleh_sakelar''')='true' and pg_temp.bj(3,'k1','->>''boleh_sakelar''')='false' and pg_temp.bj(4,'k1','->>''boleh_sakelar''')='false' and pg_temp.bj(5,'k1','->>''boleh_sakelar''')='false','S19 baca: boleh_sakelar benar untuk Owner/Admin/Admin Umum, salah untuk kasir pembuat dan staf lain');
+create function pg_temp.bjc(uid int,label text) returns text language plpgsql as $$
+declare r text;begin
+ perform pg_temp.as_(pg_temp.u(uid));
+ begin set local role authenticated;
+  execute format($q$select string_agg(replace(x->>'nama','PT staf ','')||'='||(x->>'boleh_cabut'),',' order by x->>'nama') from jsonb_array_elements(public.opname_petugas_baca(%L)->'petugas') x where x->>'status'='aktif'$q$,pg_temp.oid(label)) into r;
+  reset role;return coalesce(r,'(kosong)');
+ exception when others then reset role;return 'ERR '||sqlerrm;end;end$$;
+select pg_temp.ok(pg_temp.bjc(3,'k1')='dua belas=true,empat=false' and pg_temp.bjc(1,'k1')='dua belas=true,empat=true' and pg_temp.bjc(10,'k1')='dua belas=true,empat=true' and pg_temp.bjc(4,'k1')='dua belas=false,empat=false','S19 baca: boleh_cabut per petugas aktif: kasir pembuat hanya untuk yang ia tugaskan (13), Owner/Admin Umum semua, staf lain tidak');
+-- riwayat sakelar
+select pg_temp.ordx('h1',3);select pg_temp.tg(1,'h1',4);
+select pg_temp.ok(pg_temp.wj(1,'h1',true)='OK' and pg_temp.wj(2,'h1',false)='OK' and pg_temp.wj(10,'h1',true)='OK','S19 fixture riwayat: Owner ON, Admin OFF, Admin Umum ON');
+select pg_temp.ok(pg_temp.wj(10,'h1',true)='OK','S19 menyalakan lagi saat sudah menyala: diterima tanpa perubahan');
+select pg_temp.ok(pg_temp.qt(format($q$select string_agg((lama::int)::text||'>'||(baru::int)::text||':'||replace(oleh_nama,'PT ',''),',' order by id) from public.opname_petugas_aturan_log where order_id=%L$q$,pg_temp.oid('h1')))='0>1:owner,1>0:admin A,0>1:admin umum','S19 riwayat sakelar: satu baris per PERUBAHAN (lama>baru: siapa), urut waktu; penyalaan ulang tanpa perubahan tidak dicatat');
+select pg_temp.ok(pg_temp.qt(format($q$select string_agg(oleh::text,',' order by id) from public.opname_petugas_aturan_log where order_id=%L$q$,pg_temp.oid('h1')))=pg_temp.u(1)||','||pg_temp.u(2)||','||pg_temp.u(10) and pg_temp.qn(format($q$select count(*) from public.opname_petugas_aturan_log where order_id=%L and at is not null and db_user is not null$q$,pg_temp.oid('h1')))=3,'S19 riwayat: pelaku dari auth.uid server, jam dan peran database tercatat');
+select pg_temp.ok(pg_temp.bj(3,'h1','->''riwayat_sakelar''->0->>''oleh_nama''')='PT admin umum' and pg_temp.bj(3,'h1','->''riwayat_sakelar''->>2')<>'(null)' and pg_temp.bj(1,'k1','->''riwayat_sakelar''')='[]','S19 baca: riwayat_sakelar (terbaru lebih dulu, nama pelaku) tampil untuk yang punya akses cabang; SO tanpa perubahan = []');
+select pg_temp.ok(pg_temp.cl(format($q$update public.opname_petugas_aturan set wajib=false where order_id=%L$q$,pg_temp.oid('h1')),null,'postgres')='OK' and pg_temp.qt(format($q$select (lama::int)::text||'>'||(baru::int)::text||':'||coalesce(oleh::text,'NULL')||':'||db_user from public.opname_petugas_aturan_log where order_id=%L order by id desc limit 1$q$,pg_temp.oid('h1')))='1>0:NULL:postgres','S19 perubahan langsung oleh DBA (tanpa sub) tetap tercatat: pelaku kosong, peran database postgres');
+select pg_temp.ok(pg_temp.cl(format($q$update public.opname_petugas_aturan set wajib=true where order_id=%L$q$,pg_temp.oid('h1')),null,'postgres')='OK' and pg_temp.cl(format($q$delete from public.opname_petugas_aturan where order_id=%L$q$,pg_temp.oid('h1')),null,'postgres')='OK' and pg_temp.qt(format($q$select (lama::int)::text||'>'||(baru::int)::text from public.opname_petugas_aturan_log where order_id=%L order by id desc limit 1$q$,pg_temp.oid('h1')))='1>0','S19 penghapusan baris sakelar langsung (= mati) dicatat 1>0');
+select pg_temp.ordx('h2',3);
+select pg_temp.ok(pg_temp.cl(format($q$insert into public.opname_petugas_aturan(order_id,wajib) values(%L,false)$q$,pg_temp.oid('h2')),null,'postgres')='OK' and pg_temp.qn(format('select count(*) from public.opname_petugas_aturan_log where order_id=%L',pg_temp.oid('h2')))=0,'S19 baris sakelar baru dengan wajib=false (tidak ada perubahan dari "mati") tidak menambah riwayat');
+select pg_temp.ok(pg_temp.cl(format($q$update public.opname_petugas_aturan set wajib=true where order_id=%L$q$,pg_temp.oid('h2')),null,'postgres')='OK' and pg_temp.qn(format('select count(*) from public.opname_petugas_aturan_log where order_id=%L',pg_temp.oid('h2')))=1,'S19 fixture cascade: sakelar h2 dinyalakan (1 baris riwayat)');
+select pg_temp.su('alter table public.opname_orders disable trigger user');
+select pg_temp.ok(pg_temp.cl(format($q$delete from public.opname_orders where id=%L$q$,pg_temp.oid('h2')),null,'postgres')='OK' and pg_temp.qn(format('select count(*) from public.opname_petugas_aturan_log where order_id=%L',pg_temp.oid('h2')))=1,'S19 SO induk dihapus (cascade): baris sakelar ikut terhapus tetapi TIDAK dicatat sebagai perubahan; riwayat lama bertahan (tanpa FK)');
+select pg_temp.su('alter table public.opname_orders enable trigger user');
+select pg_temp.ok(pg_temp.has(pg_temp.su(format($q$update public.opname_petugas_aturan_log set baru=false where order_id=%L$q$,pg_temp.oid('h1'))),'tidak boleh diubah') and pg_temp.has(pg_temp.su(format($q$delete from public.opname_petugas_aturan_log where order_id=%L$q$,pg_temp.oid('h1'))),'tidak boleh diubah') and pg_temp.has(pg_temp.su('truncate public.opname_petugas_aturan_log'),'tidak boleh diubah'),'S19 riwayat sakelar hanya-tambah: update, delete, truncate ditolak (juga superuser)');
+select pg_temp.ok(pg_temp.has(pg_temp.cl('select count(*) from public.opname_petugas_aturan_log',1),'permission denied') and pg_temp.has(pg_temp.cl(format($q$insert into public.opname_petugas_aturan_log(order_id,lama,baru) values(%L,false,true)$q$,pg_temp.oid('h1')),1),'permission denied') and pg_temp.has(pg_temp.cl('select count(*) from public.opname_petugas_aturan_log',null,'anon'),'permission denied') and pg_temp.has(pg_temp.cl('select public.opname_petugas_aturan_log_isi()',1),'permission denied'),'S19 klien (Owner, anon) tidak bisa membaca/menulis tabel riwayat sakelar, fungsi pengisinya tidak bisa dipanggil klien');
 
 -- ═════════ S14 akhir ═════════
 select pg_temp.ok(pg_temp.qn('select count(*) from public.opname_count_log')>=20,'S14 jejak terkumpul ('||pg_temp.qn('select count(*) from public.opname_count_log')||' baris)');

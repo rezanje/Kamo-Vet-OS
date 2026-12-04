@@ -33,7 +33,8 @@ NativePostgres, RESULTS = bp.NativePostgres, bp.RESULTS
 Sess, waiting, sleeping, q1 = bp.Sess, bp.waiting, bp.sleeping, bp.q1
 
 PRELUDE = ("alter default privileges for role postgres in schema public grant all on functions to anon, authenticated, service_role;\n"
-           "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;\n")
+           "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role;\n"
+           "alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated, service_role;\n")
 SEED = pg.SEED
 DATA_FIX_KEYS = pg.DATA_FIX_KEYS
 SKIPPED = []
@@ -93,8 +94,10 @@ def apply_cand(db, name, text=None, later=False):
 
 NEW_FUNCS = ['opname_counts_log()', 'opname_counts_petugas_wajib()', 'opname_count_log_protect()', 'opname_petugas_protect()', 'opname_petugas_gerbang(uuid,text)', 'opname_petugas_celah(uuid)',
              'opname_tugaskan(uuid,uuid,uuid)', 'opname_cabut_tugas(uuid,text)', 'opname_petugas_wajib(uuid,boolean)', 'opname_buka_kunci(uuid,uuid,text)', 'opname_calon_petugas(uuid)',
-             'opname_petugas_baca(uuid)', 'opname_petugas_ringkas(uuid[])', 'opname_dikunci_oleh(uuid)', 'opname_jejak_kunci(uuid)']
-NEW_TABLES = ['opname_petugas', 'opname_petugas_aturan', 'opname_count_log']
+             'opname_petugas_baca(uuid)', 'opname_petugas_ringkas(uuid[])', 'opname_dikunci_oleh(uuid)', 'opname_jejak_kunci(uuid)',
+             # review round 1: created_by guard on opname_orders, switch history (log trigger + append-only guard), one eligibility rule
+             'opname_orders_beku_pembuat()', 'opname_petugas_layak(uuid,uuid)', 'opname_petugas_aturan_log_isi()', 'opname_petugas_aturan_log_protect()']
+NEW_TABLES = ['opname_petugas', 'opname_petugas_aturan', 'opname_count_log', 'opname_petugas_aturan_log']
 FN_Q = pg.FN_Q; TRG_Q = pg.TRG_Q; POL_Q = pg.POL_Q; COL_Q = pg.COL_Q; CON_Q = pg.CON_Q; IDX_Q = pg.IDX_Q
 digest, norm = pg.digest, pg.norm
 # digest() uses pg.raw (pagar's own bp instance): rebind to ours
@@ -107,20 +110,23 @@ def digest(db, dbname, q):
 
 
 def rollback_sql():
-    return ("-- ROLLBACK SO PETUGAS: lepas trigger pada opname_counts, tiga tabel baru (petugas, sakelar, jejak) dan 15 fungsi barunya. Tidak ada data uang/stok yang diubah migrasi ini.\n"
-            "-- PERINGATAN: menghapus opname_petugas, opname_petugas_aturan, dan opname_count_log (jejak kunci/buka) PERMANEN. Ekspor dulu bila jejaknya perlu disimpan.\n"
+    return ("-- ROLLBACK SO PETUGAS: lepas trigger pada opname_counts dan opname_orders (penjaga pembuat), empat tabel baru (petugas, sakelar, riwayat sakelar, jejak) dan 19 fungsi barunya. Tidak ada data uang/stok yang diubah migrasi ini.\n"
+            "-- PERINGATAN: menghapus opname_petugas, opname_petugas_aturan, opname_petugas_aturan_log, dan opname_count_log (jejak kunci/buka) PERMANEN. Ekspor dulu bila jejaknya perlu disimpan.\n"
             "-- Jalankan dalam SATU transaksi (begin; ...; commit;). Aplikasi harus sudah dikembalikan lebih dulu (kode lama tidak memakai objek ini).\n"
             "set local lock_timeout = '10s';\n"
             "drop trigger if exists opname_counts_d_petugas_wajib on public.opname_counts;\n"
             "drop trigger if exists opname_counts_z_log on public.opname_counts;\n"
+            "drop trigger if exists opname_orders_beku_pembuat on public.opname_orders;\n"
+            "drop table if exists public.opname_petugas_aturan_log;\n"
             "drop table if exists public.opname_petugas_aturan;\n"
             "drop table if exists public.opname_petugas;\n"
             "drop table if exists public.opname_count_log;\n"
             + ''.join('drop function if exists public.%s;\n' % f for f in NEW_FUNCS)
             + "do $rb$ begin\n"
-            " if to_regclass('public.opname_petugas') is not null or to_regclass('public.opname_petugas_aturan') is not null or to_regclass('public.opname_count_log') is not null\n"
-            "  or exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname like 'opname\\_petugas%' or p.proname in ('opname_tugaskan','opname_cabut_tugas','opname_buka_kunci','opname_calon_petugas','opname_dikunci_oleh','opname_jejak_kunci','opname_counts_log','opname_counts_petugas_wajib','opname_count_log_protect')))\n"
-            "  or exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname in ('opname_counts_d_petugas_wajib','opname_counts_z_log')) then\n"
+            " if to_regclass('public.opname_petugas') is not null or to_regclass('public.opname_petugas_aturan') is not null or to_regclass('public.opname_count_log') is not null or to_regclass('public.opname_petugas_aturan_log') is not null\n"
+            "  or exists(select 1 from pg_proc p where p.pronamespace='public'::regnamespace and (p.proname like 'opname\\_petugas%' or p.proname in ('opname_tugaskan','opname_cabut_tugas','opname_buka_kunci','opname_calon_petugas','opname_dikunci_oleh','opname_jejak_kunci','opname_counts_log','opname_counts_petugas_wajib','opname_count_log_protect','opname_orders_beku_pembuat')))\n"
+            "  or exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname in ('opname_counts_d_petugas_wajib','opname_counts_z_log'))\n"
+            "  or exists(select 1 from pg_trigger t where t.tgrelid='public.opname_orders'::regclass and t.tgname='opname_orders_beku_pembuat') then\n"
             "  raise exception 'SO_PETUGAS_ROLLBACK: objek petugas masih ada';\n"
             " end if;\n"
             "end $rb$;\n")
@@ -134,24 +140,27 @@ def run_green(db, a):
     after = {norm(k): v for k, v in digest(db, 'cand', FN_Q).items()}
     changed = sorted(k for k in before if k in after and before[k] != after[k]); new = sorted(k for k in after if k not in before); gone = sorted(k for k in before if k not in after)
     check('IDENTITY: NO existing function changed (definition + definer + config + owner + ACL digest), none removed; post_opname_atomic byte-identical', not changed and not gone, (changed, gone))
-    check('IDENTITY: new functions are exactly the 15 petugas functions', new == sorted(NEW_FUNCS), new)
+    check('IDENTITY: new functions are exactly the 19 petugas functions (15 + penjaga pembuat + layak + 2 riwayat sakelar)', new == sorted(NEW_FUNCS) and len(new) == 19, new)
     check('IDENTITY: post_opname_atomic / opname_posting_number / cancel_opname_draft / correct_stock_document / stock_out_fifo / stock_in_fifo / issue_stock_document_recorded / opname_posting_journal / guard_completed_opname_counts / opname_counts_* trigger functions byte-identical',
           all(before[k] == after[k] and k in after for k in before if re.match(r'(post_opname_atomic|opname_posting_number|cancel_opname_draft|opname_draft_block_reason|correct_stock_document|preview_stock_document_correction|stock_correction_plan|stock_correction_source|stock_out_fifo|stock_in_fifo|issue_stock_document_recorded|opname_posting_journal|opname_posting_access|guard_posted_opname_source|guard_cancelled_opname_children|guard_opname_posted_status|guard_completed_opname_counts|opname_counts_simpan_baseline|opname_counts_tetapkan_baseline|opname_counts_beku_foto|opname_partial_fence|charge_opname_variance_to_employees|read_opname_price_report|read_opname_price_recap|opname_surplus_cost)\(', k)) and any(k.startswith('post_opname_atomic') for k in before), None)
     a_trg = digest(db, 'cand', TRG_Q); a_pol = digest(db, 'cand', POL_Q); a_col = digest(db, 'cand', COL_Q); a_con = digest(db, 'cand', CON_Q); a_idx = digest(db, 'cand', IDX_Q)
     new_trg = sorted(k for k in a_trg if k not in b_trg); gone_trg = sorted(k for k in b_trg if k not in a_trg); chg_trg = sorted(k for k in b_trg if k in a_trg and a_trg[k] != b_trg[k])
     want_trg = sorted(['opname_counts.opname_counts_d_petugas_wajib', 'opname_counts.opname_counts_z_log', 'opname_count_log.opname_count_log_protect', 'opname_count_log.opname_count_log_no_truncate', 'opname_count_log.zz_admin_online_write_fence',
-                       'opname_petugas.opname_petugas_protect', 'opname_petugas.opname_petugas_no_truncate', 'opname_petugas.zz_admin_online_write_fence', 'opname_petugas_aturan.zz_admin_online_write_fence'])
-    check('IDENTITY triggers: only 2 triggers on opname_counts + triggers of the 3 new tables; none removed/changed (the 4 old opname_counts triggers byte-identical)', new_trg == want_trg and not gone_trg and not chg_trg, (new_trg, gone_trg, chg_trg))
+                       'opname_petugas.opname_petugas_protect', 'opname_petugas.opname_petugas_no_truncate', 'opname_petugas.zz_admin_online_write_fence', 'opname_petugas_aturan.zz_admin_online_write_fence',
+                       # review round 1
+                       'opname_orders.opname_orders_beku_pembuat', 'opname_petugas_aturan.opname_petugas_aturan_z_log', 'opname_petugas_aturan_log.opname_petugas_aturan_log_protect',
+                       'opname_petugas_aturan_log.opname_petugas_aturan_log_no_truncate', 'opname_petugas_aturan_log.zz_admin_online_write_fence'])
+    check('IDENTITY triggers: ONLY 2 triggers on opname_counts + the NEW opname_orders_beku_pembuat on opname_orders + triggers of the 4 new tables (14 in all); none removed/changed (the 4 old opname_counts triggers and the 7 old opname_orders triggers byte-identical)', new_trg == want_trg and not gone_trg and not chg_trg, (new_trg, gone_trg, chg_trg))
     new_pol = sorted(k for k in a_pol if k not in b_pol); chg_pol = sorted(k for k in b_pol if k in a_pol and a_pol[k] != b_pol[k])
-    check('IDENTITY policies: only the Admin Online read fence on the 3 new tables', new_pol == sorted(t + '.admin_online_fence_r' for t in NEW_TABLES) and not chg_pol, (new_pol, chg_pol))
+    check('IDENTITY policies: only the Admin Online read fence on the 4 new tables', new_pol == sorted(t + '.admin_online_fence_r' for t in NEW_TABLES) and not chg_pol, (new_pol, chg_pol))
     new_col = sorted(k for k in a_col if k not in b_col); chg_col = sorted(k for k in b_col if k in a_col and a_col[k] != b_col[k])
-    check('IDENTITY columns: only columns of the 3 new tables (13 + 4 + 11); NO column added to opname_counts / opname_orders; no existing column changed', len(new_col) == 28 and all(k.startswith(tuple('public.%s.' % t for t in NEW_TABLES)) for k in new_col) and not chg_col, (len(new_col), chg_col))
+    check('IDENTITY columns: only columns of the 4 new tables (14 + 4 + 11 + 8 = 37); NO column added to opname_counts / opname_orders; no existing column changed', len(new_col) == 37 and all(k.startswith(tuple('public.%s.' % t for t in NEW_TABLES)) for k in new_col) and not chg_col, (len(new_col), chg_col))
     new_con = sorted(k for k in a_con if k not in b_con); chg_con = sorted(k for k in b_con if k in a_con and a_con[k] != b_con[k])
     check('IDENTITY constraints: only constraints of the new tables', all(k.startswith(tuple(t + '.' for t in NEW_TABLES) + tuple('public.%s.' % t for t in NEW_TABLES)) for k in new_con) and not chg_con and len(new_con) >= 8, (new_con, chg_con))
     new_idx = sorted(k for k in a_idx if k not in b_idx); chg_idx = sorted(k for k in b_idx if k in a_idx and a_idx[k] != b_idx[k])
-    check('IDENTITY indexes: only indexes of the 3 new tables (8)', len(new_idx) == 8 and all(any(t in k for t in NEW_TABLES) for k in new_idx) and not chg_idx and not [k for k in b_idx if k not in a_idx], (new_idx, chg_idx))
+    check('IDENTITY indexes: only indexes of the 4 new tables (10)', len(new_idx) == 10 and all(any(t in k for t in NEW_TABLES) for k in new_idx) and not chg_idx and not [k for k in b_idx if k not in a_idx], (new_idx, chg_idx))
     ok, passes, why = run_suite(db, 'cand', SUITE)
-    check('SQL suite %s GREEN: %d assertions passed (>= 150 required)' % (SUITE, len(passes)), ok and len(passes) >= 150, why or 'passes=%d' % len(passes))
+    check('SQL suite %s GREEN: %d assertions passed (>= 250 required)' % (SUITE, len(passes)), ok and len(passes) >= 250, why or 'passes=%d' % len(passes))
     try:
         apply(db, 'cand', cand_text(), later=False); twice = False
     except RuntimeError as e:
@@ -168,7 +177,7 @@ def run_green(db, a):
     rc, out, err = raw(db, "select admin_online_private.guard_all()||'/'||admin_online_private.fence_all()", 'cand')
     check('Admin Online: guard_all()/fence_all() on the candidate chain add nothing (0/0)', out.strip() == '0/0', out + err[-200:])
     rc, out, err = raw(db, "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and not exists(select 1 from pg_trigger g where g.tgrelid=c.oid and g.tgname='zz_admin_online_write_fence') and c.relname not in ('profiles','user_branches')", 'cand')
-    check('Admin Online: every public table (also the 3 new) carries the write fence', out.strip() == '0', out)
+    check('Admin Online: every public table (also the 4 new) carries the write fence', out.strip() == '0', out)
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the 8 new RPCs have it)', out.strip() == '0', out)
     # survey: who writes opname_counts (other writers would need the same audit/guard review)
@@ -260,10 +269,12 @@ def mutants():
     PET = "where g.order_id=v_order and g.user_id=v_uid and g.status='aktif' and (g.category_id is null or g.category_id=v_cat)) then"
     LOGI = "values(new.order_id,new.item_id,'kunci',new.qty_fisik,new.qty_sistem,v_who,v_nama);"
     DENY = " perform admin_online_private.deny_admin_online();\n"
+    CHK_BEKU = "raise exception 'SO_PETUGAS: trigger opname_orders_beku_pembuat tidak terpasang sesuai rencana';"
+    CREATE_BEKU = "create trigger opname_orders_beku_pembuat before insert or update on public.opname_orders for each row execute function public.opname_orders_beku_pembuat();\n"
     return [
         ('M01 enforcer never enforces (switch ignored)', [(T, "if true then return coalesce(new,old); end if;")]),
         ('M02 enforcer enforces even when the switch is OFF', [(T, "if false then return coalesce(new,old); end if;")]),
-        ('M03 enforcer: SQL-editor path (auth.uid null) is refused instead of skipped', [(" if v_uid is null then return coalesce(new,old); end if;\n", "")]),
+        ('M03 enforcer: SQL-editor path (auth.uid null) is refused instead of skipped', [(" if v_uid is null and not v_client then return coalesce(new,old); end if;\n", "")]),
         ('M04 enforcer: INSERT on an existing row (ON CONFLICT DO NOTHING from posting) is checked', [(" if tg_op='INSERT' and exists(select 1 from public.opname_counts c where c.order_id=v_order and c.item_id=v_item) then return new; end if;\n", "")]),
         ('M05 enforcer: Owner exemption removed', [(OWNER_X, "p.is_active and p.role='OWNER_X')")]),
         ('M06 enforcer: Admin also exempt', [(OWNER_X, "p.is_active and p.role in ('OWNER','ADMIN'))")]),
@@ -295,11 +306,11 @@ def mutants():
         ('M32 tugaskan: closed SO accepted', [(" select o.status::text into v_status from public.opname_orders o where o.id=p_order for update;\n if v_status is distinct from 'Terbuka' then raise exception 'OPNAME_PETUGAS_TERTUTUP: SO ini sudah selesai atau dibatalkan; petugas tidak bisa diubah.' using errcode='P0001'; end if;\n select p.id,p.full_name", " select o.status::text into v_status from public.opname_orders o where o.id=p_order for update;\n select p.id,p.full_name")]),
         ('M33 tugaskan: inactive target accepted', [("if not found or not v_p.is_active then", "if not found then")]),
         ('M34 tugaskan: Admin Online target accepted', [("if v_p.role='ADMIN_ONLINE' then raise", "if false then raise")]),
-        ('M35 tugaskan: other-branch target accepted', [("if not (v_p.role in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p_user and ub.branch_id=v_branch)) then", "if false then")]),
-        ('M36 tugaskan: central Owner/Admin not eligible without a branch row', [("if not (v_p.role in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub", "if not (exists(select 1 from public.user_branches ub")]),
+        ('M35 tugaskan: eligibility rule (opname_petugas_layak) not applied: other-branch target accepted', [("if not public.opname_petugas_layak(p_user,v_branch) then", "if false then")]),
+        ('M36 layak: Owner not eligible without a branch row', [("or p.role::text='OWNER' or (p.role::text='ADMIN'", "or (p.role::text='ADMIN'")]),
         ('M37 tugaskan: category need not be in the SO list', [("   if not exists(select 1 from public.opname_order_items oi join public.items i on i.id=oi.item_id where oi.order_id=p_order and i.category_id=p_category) then", "   if false then")]),
         ('M38 tugaskan: no idempotency (duplicate hits the unique index)', [(" if v_id is not null then return v_id; end if;\n", "")]),
-        ('M39 tugaskan: assigner not stamped', [("p_category,auth.uid())\n  returning id into v_id;", "p_category,null)\n  returning id into v_id;")]),
+        ('M39 tugaskan: assigner not stamped', [("p_category,auth.uid(),v_peran)\n  returning id into v_id;", "p_category,null,v_peran)\n  returning id into v_id;")]),
         ('M40 cabut: closed SO accepted', [(" select o.status::text into v_status from public.opname_orders o where o.id=v_order for update;\n if v_status is distinct from 'Terbuka' then raise exception 'OPNAME_PETUGAS_TERTUTUP: SO ini sudah selesai atau dibatalkan; petugas tidak bisa diubah.' using errcode='P0001'; end if;\n select * into v_row", " select o.status::text into v_status from public.opname_orders o where o.id=v_order for update;\n select * into v_row")]),
         ('M41 cabut: gap guard removed while switch ON', [("if coalesce((select a.wajib from public.opname_petugas_aturan a where a.order_id=v_order),false) and public.opname_petugas_celah(v_order)>0 then", "if false then")]),
         ('M42 cabut: revoker not stamped', [("dicabut_oleh=auth.uid(),dicabut_at=now()", "dicabut_oleh=null,dicabut_at=now()")]),
@@ -314,12 +325,12 @@ def mutants():
         ('M51 buka: reason leaks to the next Buka (not reset)', [(" perform set_config('kamo.opname_buka_alasan','',true);\n return v_n>0;", " return v_n>0;")]),
         ('M52 buka: always returns true', [(" return v_n>0;", " return true;")]),
         ('M53 buka: SECURITY DEFINER (install check disabled)', [("language plpgsql set search_path='' as $$\ndeclare v_n integer;", "language plpgsql security definer set search_path='' as $$\ndeclare v_n integer;"), ("if exists(select 1 from pg_proc p where p.proname='opname_buka_kunci' and p.prosecdef) then raise exception 'SO_PETUGAS: opname_buka_kunci harus INVOKER'; end if;", "null;")]),
-        ('M54 calon: inactive accounts listed', [("where p.is_active and p.role::text<>'ADMIN_ONLINE' and", "where p.role::text<>'ADMIN_ONLINE' and")]),
-        ('M55 calon: Admin Online listed', [(" and p.role::text<>'ADMIN_ONLINE' and (p.role::text in ('OWNER','ADMIN') or", " and (p.role::text in ('OWNER','ADMIN') or")]),
-        ('M56 calon: other-branch accounts listed', [("(p.role::text in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=v_branch))\n  order by 2,1;", "true\n  order by 2,1;")]),
-        ('M57 calon: central Owner/Admin omitted', [("(p.role::text in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=v_branch))\n  order by 2,1;", "(exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=v_branch))\n  order by 2,1;")]),
+        ('M54 layak: inactive accounts eligible (listed and assignable)', [("where p.id=p_user and p.is_active and p.role::text<>'ADMIN_ONLINE'", "where p.id=p_user and p.role::text<>'ADMIN_ONLINE'")]),
+        ('M55 layak: Admin Online eligible', [("where p.id=p_user and p.is_active and p.role::text<>'ADMIN_ONLINE'", "where p.id=p_user and p.is_active")]),
+        ('M56 layak: any branch membership counts (branch not matched)', [("exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=p_branch)", "exists(select 1 from public.user_branches ub where ub.user_id=p.id)")]),
+        ('M57 calon: list ignores the eligibility rule (old predicate: every Owner/Admin listed)', [("  where public.opname_petugas_layak(p.id,v_branch)\n", "  where p.is_active and p.role::text<>'ADMIN_ONLINE' and (p.role::text in ('OWNER','ADMIN') or exists(select 1 from public.user_branches ub where ub.user_id=p.id and ub.branch_id=v_branch))\n")]),
         ('M58 baca: locked-row count from the forgeable locked_by', [("coalesce((select l.oleh from public.opname_count_log l where l.order_id=c.order_id and l.item_id=c.item_id and l.aksi in ('kunci','ubah') order by l.id desc limit 1),c.locked_by) as oleh\n  from public.opname_counts c where c.order_id=p_order),", "c.locked_by as oleh\n  from public.opname_counts c where c.order_id=p_order),")]),
-        ('M59 baca: boleh_atur always true', [(" v_atur:=exists(select 1 from public.profiles p where p.id=auth.uid() and p.role::text in ('OWNER','ADMIN','ADMIN_UMUM'))\n  or exists(select 1 from public.opname_orders o where o.id=p_order and o.created_by is not distinct from auth.uid());", " v_atur:=true;")]),
+        ('M59 baca: boleh_atur always true', [(" v_atur:=v_priv or exists(select 1 from public.opname_orders o where o.id=p_order and o.created_by is not distinct from auth.uid());", " v_atur:=true;")]),
         ('M60 ringkas: revoked petugas listed', [("join public.opname_petugas g on g.order_id=o.id and g.status='aktif'\n  where o.id=any(p_orders) group by o.id;", "join public.opname_petugas g on g.order_id=o.id\n  where o.id=any(p_orders) group by o.id;")]),
         ('M61 ringkas: branch filter removed (other branches visible)', [("join ok_branch k on k.id=w.branch_id ", "")]),
         ('M62 ringkas: no cap on the order list', [("if coalesce(cardinality(p_orders),0)>500 then", "if false then")]),
@@ -333,11 +344,66 @@ def mutants():
         ('M70 ACL: tugaskan executable by anon (install check disabled)', [("revoke all on function public.opname_tugaskan(uuid,uuid,uuid) from public,anon,service_role;", "revoke all on function public.opname_tugaskan(uuid,uuid,uuid) from public,service_role;"), ("or has_function_privilege('anon','public.'||f,'EXECUTE') or has_function_privilege('service_role','public.'||f,'EXECUTE') then\n   raise exception 'SO_PETUGAS: ACL fungsi % salah',f;", "or false then\n   raise exception 'SO_PETUGAS: ACL fungsi % salah',f;")]),
         ('M71 ACL: internal gerbang executable by authenticated (install check disabled)', [("revoke all on function public.opname_petugas_gerbang(uuid,text) from public,anon,authenticated,service_role;", "grant execute on function public.opname_petugas_gerbang(uuid,text) to authenticated;"), ("if has_function_privilege('authenticated','public.'||f,'EXECUTE') or has_function_privilege('anon','public.'||f,'EXECUTE') or has_function_privilege('service_role','public.'||f,'EXECUTE') then\n   raise exception 'SO_PETUGAS: fungsi internal", "if false then\n   raise exception 'SO_PETUGAS: fungsi internal")]),
         ('M72 RLS off on the petugas table (install check disabled)', [("alter table public.opname_petugas enable row level security;\n", ""), ("if not (select c.relrowsecurity from pg_class c where c.oid='public.opname_petugas'::regclass) or", "if false or")]),
-        ('M73 Admin Online fence missing on the new tables', [("foreach t in array array['opname_petugas','opname_petugas_aturan','opname_count_log'] loop", "foreach t in array array[]::text[] loop")]),
+        ('M73 Admin Online fence missing on the new tables', [("foreach t in array array['opname_petugas','opname_petugas_aturan','opname_count_log','opname_petugas_aturan_log'] loop", "foreach t in array array[]::text[] loop")]),
         ('M74 Admin Online guard removed from tugaskan (token kept in a comment)', [("create function public.opname_tugaskan(uuid,uuid,uuid) returns uuid\n", "create function public.opname_tugaskan(uuid,uuid,uuid) returns uuid\n")]),
         ('M75 Admin Online guard removed from jejak (token kept in a comment)', [("language plpgsql stable security definer set search_path='' as $$\nbegin\n perform admin_online_private.deny_admin_online();\n perform public.opname_petugas_gerbang(p_order,'jejak');", "language plpgsql stable security definer set search_path='' as $$\nbegin\n perform 1; /* admin_online_private.deny_admin_online */\n perform public.opname_petugas_gerbang(p_order,'jejak');")]),
         ('M76 enforcer trigger lacks DELETE (install check disabled)', [("create trigger opname_counts_d_petugas_wajib before insert or update or delete on public.opname_counts", "create trigger opname_counts_d_petugas_wajib before insert or update on public.opname_counts"), ("(t.tgtype & 28)=28)\n  or not exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname='opname_counts_z_log'", "(t.tgtype & 28)=20)\n  or not exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname='opname_counts_z_log'")]),
         ('M77 enforcer trigger lacks UPDATE (install check disabled)', [("create trigger opname_counts_d_petugas_wajib before insert or update or delete on public.opname_counts", "create trigger opname_counts_d_petugas_wajib before insert or delete on public.opname_counts"), ("(t.tgtype & 28)=28)\n  or not exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname='opname_counts_z_log'", "(t.tgtype & 28)=12)\n  or not exists(select 1 from pg_trigger t where t.tgrelid='public.opname_counts'::regclass and t.tgname='opname_counts_z_log'")]),
+        # ---- review round 1 (F1 created_by guard, F3 switch/revoke rules + history, F5 client roles, F6 eligibility, F7 caps)
+        ('N01 F1 guard trigger never created (install check relaxed)', [(CREATE_BEKU, ""), (CHK_BEKU, "null;")]),
+        ('N02 F1 insert: created_by not stamped from auth.uid()', [("if current_user in ('authenticated','anon') then new.created_by:=auth.uid(); end if;", "null;")]),
+        ('N03 F1 insert: client-claimed created_by kept when given', [("if current_user in ('authenticated','anon') then new.created_by:=auth.uid(); end if;", "if current_user in ('authenticated','anon') then new.created_by:=coalesce(new.created_by,auth.uid()); end if;")]),
+        ('N04 F1 update: change of created_by not refused', [("elsif current_user in ('authenticated','anon') and new.created_by is distinct from old.created_by then", "elsif false and new.created_by is distinct from old.created_by then")]),
+        ('N05 F1 update: refusal blind to NULL (old NULL -> self allowed)', [("elsif current_user in ('authenticated','anon') and new.created_by is distinct from old.created_by then", "elsif current_user in ('authenticated','anon') and new.created_by <> old.created_by then")]),
+        ('N06 F1 update: anon not covered', [("elsif current_user in ('authenticated','anon') and new.created_by is distinct from old.created_by then", "elsif current_user in ('authenticated') and new.created_by is distinct from old.created_by then")]),
+        ('N07 F1 insert: anon not covered', [("if current_user in ('authenticated','anon') then new.created_by:=auth.uid(); end if;", "if current_user in ('authenticated') then new.created_by:=auth.uid(); end if;")]),
+        ('N08 F1 update: refusal also hits superuser/maintenance', [("elsif current_user in ('authenticated','anon') and new.created_by is distinct from old.created_by then", "elsif new.created_by is distinct from old.created_by then")]),
+        ('N09 F1 guard function SECURITY DEFINER (current_user = owner, never a client; install check relaxed)', [("create function public.opname_orders_beku_pembuat() returns trigger\nlanguage plpgsql set search_path=''", "create function public.opname_orders_beku_pembuat() returns trigger\nlanguage plpgsql security definer set search_path=''"), (CHK_BEKU, "null;")]),
+        ('N10 F1 trigger only BEFORE UPDATE (INSERT missing; install check relaxed)', [("create trigger opname_orders_beku_pembuat before insert or update on", "create trigger opname_orders_beku_pembuat before update on"), (CHK_BEKU, "null;")]),
+        ('N11 F1 trigger only BEFORE INSERT (UPDATE missing; install check relaxed)', [("create trigger opname_orders_beku_pembuat before insert or update on", "create trigger opname_orders_beku_pembuat before insert on"), (CHK_BEKU, "null;")]),
+        ('N12 F3 switch: gate mode atur (creator cashier may switch)', [("perform public.opname_petugas_gerbang(p_order,'sakelar');", "perform public.opname_petugas_gerbang(p_order,'atur');")]),
+        ('N13 F3 switch gate: Admin Umum not allowed', [("if p_mode='sakelar' and v_role not in ('OWNER','ADMIN','ADMIN_UMUM') then", "if p_mode='sakelar' and v_role not in ('OWNER','ADMIN') then")]),
+        ('N14 F3 switch gate: role check dropped', [("if p_mode='sakelar' and v_role not in ('OWNER','ADMIN','ADMIN_UMUM') then", "if false and v_role not in ('OWNER','ADMIN','ADMIN_UMUM') then")]),
+        ('N15 F3 revoke: protection of Owner/Admin-chosen petugas removed', [("if v_peran not in ('OWNER','ADMIN','ADMIN_UMUM') and (v_row.ditugaskan_peran is null or", "if false and (v_row.ditugaskan_peran is null or")]),
+        ('N16 F3 revoke: petugas without a recorded assigner role not protected', [("(v_row.ditugaskan_peran is null or v_row.ditugaskan_peran in ('OWNER','ADMIN','ADMIN_UMUM'))", "(v_row.ditugaskan_peran in ('OWNER','ADMIN','ADMIN_UMUM'))")]),
+        ('N17 F3 revoke: Admin Umum-chosen petugas not protected', [("(v_row.ditugaskan_peran is null or v_row.ditugaskan_peran in ('OWNER','ADMIN','ADMIN_UMUM'))", "(v_row.ditugaskan_peran is null or v_row.ditugaskan_peran in ('OWNER','ADMIN'))")]),
+        ('N18 F3 revoke: Admin Umum cannot revoke protected petugas', [("if v_peran not in ('OWNER','ADMIN','ADMIN_UMUM') and (v_row.ditugaskan_peran is null", "if v_peran not in ('OWNER','ADMIN') and (v_row.ditugaskan_peran is null")]),
+        ('N19 F3 tugaskan: assigner role not stamped', [("p_category,auth.uid(),v_peran)\n  returning id into v_id;", "p_category,auth.uid(),null)\n  returning id into v_id;")]),
+        ('N20 F3 protect: assigner role snapshot can be edited', [(" or new.ditugaskan_peran is distinct from old.ditugaskan_peran\n", "\n")]),
+        ('N21 F3 baca: boleh_sakelar always true', [(" v_sak:=v_priv;", " v_sak:=true;")]),
+        ('N22 F3 baca: boleh_cabut ignores assigner role (always as boleh_atur)', [("(v_atur and (v_priv or (g.ditugaskan_peran is not null and g.ditugaskan_peran not in ('OWNER','ADMIN','ADMIN_UMUM'))))", "v_atur")]),
+        ('N23 F3 baca: riwayat_sakelar not returned', [("'riwayat_sakelar',v_riw", "'riwayat_sakelar','[]'::jsonb")]),
+        ('N24 F3 history: log trigger never created', [("create trigger opname_petugas_aturan_z_log after insert or update or delete on public.opname_petugas_aturan for each row execute function public.opname_petugas_aturan_log_isi();\n", "")]),
+        ('N25 F3 history: row on every write even without change', [("if v_lama is distinct from v_baru then", "if true then")]),
+        ('N26 F3 history: actor not recorded', [("values(coalesce(new.order_id,old.order_id),v_lama,v_baru,v_who,v_nama);", "values(coalesce(new.order_id,old.order_id),v_lama,v_baru,null,v_nama);")]),
+        ('N27 F3 history: parent-deleted cascade logged as a change', [("  if not exists(select 1 from public.opname_orders o where o.id=old.order_id) then return null; end if;\n", "")]),
+        ('N28 F3 history: DELETE not logged', [("create trigger opname_petugas_aturan_z_log after insert or update or delete on", "create trigger opname_petugas_aturan_z_log after insert or update on")]),
+        ('N29 F3 history: old/new swapped', [("values(coalesce(new.order_id,old.order_id),v_lama,v_baru,v_who,v_nama);", "values(coalesce(new.order_id,old.order_id),v_baru,v_lama,v_who,v_nama);")]),
+        ('N30 F3 history: append-only protection removed', [("create trigger opname_petugas_aturan_log_protect before update or delete on public.opname_petugas_aturan_log for each row execute function public.opname_petugas_aturan_log_protect();\n", "")]),
+        ('N31 F3 history: truncate protection removed', [("create trigger opname_petugas_aturan_log_no_truncate before truncate on public.opname_petugas_aturan_log for each statement execute function public.opname_petugas_aturan_log_protect();\n", "")]),
+        ('N32 F3 history: no Admin Online fence on the history table', [("'opname_count_log','opname_petugas_aturan_log'] loop", "'opname_count_log'] loop")]),
+        ('N33 F3 history: table readable/writable by clients (install check relaxed)', [("revoke all on table public.opname_petugas_aturan_log from public,anon,authenticated,service_role;", "revoke all on table public.opname_petugas_aturan_log from public,anon,service_role; revoke insert,update,delete,truncate,references,trigger on table public.opname_petugas_aturan_log from authenticated;"), ("raise exception 'SO_PETUGAS: tabel riwayat sakelar tidak boleh dapat diakses klien';", "null;")]),
+        ('N34 F5 enforcer: client roles exempt like SQL editor (v_client constant false)', [("v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated','anon');", "v_client boolean:=false;")]),
+        ('N35 F5 enforcer: anon not treated as client', [("v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated','anon');", "v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated');")]),
+        ('N36 F5 enforcer: authenticated not treated as client', [("v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated','anon');", "v_client boolean:=coalesce(current_setting('role',true),'') in ('anon');")]),
+        ('N37 F5 enforcer: wrong detector (current_user inside DEFINER = owner, never a client)', [("v_client boolean:=coalesce(current_setting('role',true),'') in ('authenticated','anon');", "v_client boolean:=current_user::text in ('authenticated','anon');")]),
+        ('N38 F5 enforcer: exemption reverted to every auth.uid() null', [(" if v_uid is null and not v_client then return coalesce(new,old); end if;\n", " if v_uid is null then return coalesce(new,old); end if;\n")]),
+        ('N39 F5 enforcer: service_role/DBA also refused (exemption removed for non-clients)', [(" if v_uid is null and not v_client then return coalesce(new,old); end if;\n", " if v_uid is null and v_client then return coalesce(new,old); end if;\n")]),
+        ('N40 F6 layak: Admin eligible regardless of all_branches', [("(p.role::text='ADMIN' and coalesce(c.all_branches,true))", "p.role::text='ADMIN'")]),
+        ('N41 F6 layak: Admin never eligible via capability', [("(p.role::text='ADMIN' and coalesce(c.all_branches,true))", "false")]),
+        ('N42 F6 layak: missing capability row defaults to no access for Admin', [("(p.role::text='ADMIN' and coalesce(c.all_branches,true))", "(p.role::text='ADMIN' and coalesce(c.all_branches,false))")]),
+        ('N43 F6 layak: capability join missing (Admin eligible via any row)', [("left join public.role_capabilities c on c.role=p.role", "left join public.role_capabilities c on true")]),
+        ('N44 F6 layak: function callable by clients (install check relaxed)', [("revoke all on function public.opname_petugas_layak(uuid,uuid) from public,anon,authenticated,service_role;", "grant execute on function public.opname_petugas_layak(uuid,uuid) to authenticated;"), ("if has_function_privilege('authenticated','public.'||f,'EXECUTE') or has_function_privilege('anon','public.'||f,'EXECUTE') or has_function_privilege('service_role','public.'||f,'EXECUTE') then\n   raise exception 'SO_PETUGAS: fungsi internal", "if false then\n   raise exception 'SO_PETUGAS: fungsi internal")]),
+        ('N45 F6 calon: extra column returned', [("returns table(user_id uuid,full_name text,role text)", "returns table(user_id uuid,full_name text,role text,x int)"), ("p.role::text from public.profiles p\n  where public.opname_petugas_layak(p.id,v_branch)", "p.role::text,1 from public.profiles p\n  where public.opname_petugas_layak(p.id,v_branch)")]),
+        ('N46 F7 buka: reason length not capped in the RPC', [("if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang", "if false then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang")]),
+        ('N47 F7 buka: cap off by one (301 accepted by the RPC)', [("if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang", "if length(btrim(coalesce(p_alasan,'')))>301 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang")]),
+        ('N48 F7 buka: cap counts the untrimmed text', [("if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang", "if length(coalesce(p_alasan,''))>300 then raise exception 'OPNAME_BUKA_ALASAN: alasan Buka terlalu panjang")]),
+        ('N49 F7 jejak: CHECK on the reason length removed', [(",\n constraint opname_count_log_alasan_ck check (alasan is null or length(alasan)<=300)", "")]),
+        ('N50 F7 cabut: reason length not capped in the RPC', [("if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_PETUGAS_INPUT: alasan terlalu panjang", "if false then raise exception 'OPNAME_PETUGAS_INPUT: alasan terlalu panjang")]),
+        ('N51 F7 cabut: cap off by one', [("if length(btrim(coalesce(p_alasan,'')))>300 then raise exception 'OPNAME_PETUGAS_INPUT: alasan terlalu panjang", "if length(btrim(coalesce(p_alasan,'')))>301 then raise exception 'OPNAME_PETUGAS_INPUT: alasan terlalu panjang")]),
+        ('N52 F7 petugas: CHECK on dicabut_alasan removed', [(",\n constraint opname_petugas_alasan_ck check (dicabut_alasan is null or length(dicabut_alasan)<=300)", "")]),
+        ('N53 F7 jejak: sequence usable by clients (install check relaxed)', [("revoke all on sequence public.opname_count_log_id_seq from public,anon,authenticated,service_role;\n", ""), ("raise exception 'SO_PETUGAS: urutan identitas tabel jejak tidak boleh dapat dipakai klien';", "null;")]),
+        ('N54 F7 riwayat sakelar: sequence usable by clients (install check relaxed)', [("revoke all on sequence public.opname_petugas_aturan_log_id_seq from public,anon,authenticated,service_role;\n", ""), ("raise exception 'SO_PETUGAS: urutan identitas tabel jejak tidak boleh dapat dipakai klien';", "null;")]),
     ]
 
 

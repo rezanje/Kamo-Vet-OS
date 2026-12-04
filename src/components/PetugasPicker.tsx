@@ -52,6 +52,9 @@ export function PetugasPicker({
 
       {terbuka && (
         <div role="dialog" aria-modal="true" aria-label="Pilih petugas SO"
+          // Dialog ini dirender DI DALAM <form action={buatPerintah}>: Enter pada kotak cari/centang/pilihan akan mengirim (membuat) SO sebelum waktunya.
+          // Enter hanya boleh bekerja pada tombol (Selesai). Dicegah di tingkat dialog supaya semua isian di dalamnya aman.
+          onKeyDown={(e) => { if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault(); }}
           style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60 }}>
           <div style={{ background: "#fff", borderRadius: 10, padding: 16, width: "min(560px, 94vw)", maxHeight: "86vh", overflow: "auto" }}>
             <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Pilih petugas SO</div>
