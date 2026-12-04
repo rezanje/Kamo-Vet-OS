@@ -1,0 +1,23 @@
+-- committed fixture for the python-vs-SQL cross-check (appended after the suite prelude); every document is held (nothing reversed yet)
+select pg_temp.doc('x1','[{"c":"x","layers":[[10,100,6]],"count":15},{"c":"y","layers":[[6,40,6]],"count":6}]');select pg_temp.sale('x1.x',3);
+select pg_temp.doc('x2','[{"c":"x","layers":[[3,10,6],[4,25,5]],"count":2},{"c":"z","layers":[[5,10,6]],"count":5}]');select pg_temp.sale('x2.x',2);select pg_temp.rcv('x2.x',10,30);
+select pg_temp.doc('x3','[{"c":"x","layers":[[10,100,6]],"count":15}]');select pg_temp.sale('x3.x',12);select pg_temp.rcv('x3.x',20,130);
+select pg_temp.doc('x4','[{"c":"x","layers":[[2,100,6]],"count":6},{"c":"w","layers":[[2,100,6]],"count":6}]');select pg_temp.sale('x4.x',5);select pg_temp.sale('x4.w',6);
+select pg_temp.doc('x5','[{"c":"x","layers":[[10,50,6]],"count":14}]');select pg_temp.so2('x6',array['x5.x'],array[20]::numeric[],1);
+select pg_temp.doc('x7','[{"c":"x","layers":[[10,50,6]],"count":14}]');select pg_temp.so2('x8',array['x7.x'],array[11]::numeric[],1);
+select pg_temp.doc('x9','[{"c":"x","layers":[[5,10,6]],"count":2}]');select pg_temp.so2('x10',array['x9.x'],array[9]::numeric[],1);select pg_temp.sale('x9.x',9);
+select pg_temp.doc('x11','[{"c":"n1","neg":1,"count":0},{"c":"z1","count":3},{"c":"t1","layers":[[4,10,6]],"count":1},{"c":"ok1","layers":[[5,10,6]],"count":8}]');
+select set_config('session_replication_role','replica',true);
+update public.stock_layers set unit_cost=0 where item_id=pg_temp.id('x11.t1') and source='fixture';
+update public.stock_document_issue_proofs p set takes=(select jsonb_agg(t||'{"unit_cost":0}'::jsonb) from jsonb_array_elements(p.takes) t) where p.document_id=pg_temp.rid('x11') and p.item_id=pg_temp.id('x11.t1');
+select set_config('session_replication_role','origin',true);
+select pg_temp.rcv('x11.n1',5,20);
+select pg_temp.doc('x12','[{"c":"zl","buy":50,"layers":[[3,0,6]],"count":5},{"c":"t2","buy":50,"layers":[[3,0,6],[4,10,5]],"count":4},{"c":"ls","layers":[[6,20,6]],"count":8}]');select pg_temp.sale('x12.ls',1);
+select pg_temp.doc('x13','[{"c":"q","layers":[[10,100,6]],"count":15}]');select pg_temp.doc('x14','[{"c":"k","layers":[[10,100,6]],"count":12}]');
+select pg_temp.so2('x14b',array['x13.q'],array[10]::numeric[],1);
+select set_config('session_replication_role','replica',true);
+delete from public.stock_document_issue_proofs where document_id=pg_temp.rid('x14b');
+select set_config('session_replication_role','origin',true);
+select pg_temp.doc('x15','[{"c":"k1","sell":150,"layers":[[10,100,6]],"count":5},{"c":"y1","layers":[[3,10,6]],"count":3}]');
+select public.charge_opname_variance_to_employees(pg_temp.rid('x15'),jsonb_build_array(jsonb_build_object('employee_id','5f400000-0000-4000-8000-000000000001','amount',750)),'Selisih stok SF uji',gen_random_uuid());
+commit;
