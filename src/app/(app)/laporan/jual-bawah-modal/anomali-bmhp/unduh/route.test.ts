@@ -33,11 +33,11 @@ const muat = async (res: Response) => { const b = new ExcelJS.Workbook(); await 
 describe("unduh Excel Anomali BMHP", () => {
   it("akses ditolak = 403 dan data tidak dibaca", async () => {
     mock.akses = false;
-    expect((await GET(new Request("http://x/laporan/anomali-bmhp/unduh"))).status).toBe(403);
+    expect((await GET(new Request("http://x/laporan/jual-bawah-modal/anomali-bmhp/unduh"))).status).toBe(403);
     expect(mock.panggilan).toEqual([]);
   });
   it("berkas xlsx: baris terfilter, rincian komponen, kolom Hasil cek dokter kosong, ringkasan dan keterangan", async () => {
-    const res = await GET(new Request("http://x/laporan/anomali-bmhp/unduh?dari=2026-11-01&sampai=2026-11-30&min=50&cabang=" + "b1"));
+    const res = await GET(new Request("http://x/laporan/jual-bawah-modal/anomali-bmhp/unduh?dari=2026-11-01&sampai=2026-11-30&min=50&cabang=" + "b1"));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-disposition")).toContain("anomali-bmhp-2026-11-01-2026-11-30.xlsx");
     expect(mock.panggilan[0].slice(0, 3)).toEqual(["2026-11-01", "2026-11-30", ""]); // id cabang bukan UUID diabaikan

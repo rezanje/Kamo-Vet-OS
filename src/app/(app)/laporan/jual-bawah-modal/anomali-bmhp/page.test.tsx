@@ -73,7 +73,7 @@ it("tabel: tautan invoice, % berwarna, komponen terbesar, rincian komponen, pena
   expect(html).toContain("Per cabang");
   expect(html).toContain("Per dokter pelaksana");
   expect(html).toContain("Per item");
-  expect(html).toContain("/laporan/anomali-bmhp/unduh?");
+  expect(html).toContain("/laporan/jual-bawah-modal/anomali-bmhp/unduh?");
   expect(html).toContain("min=70");
   expect(html).toContain("Sertakan vaksin");
   expect(html).toContain("Hanya rugi: HPP");

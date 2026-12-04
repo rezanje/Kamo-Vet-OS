@@ -1,7 +1,7 @@
 # Laporan Anomali BMHP (4 Des 2026)
 
-Permintaan Mba Anisa (Finance), disetujui Reza. Menu Laporan > **Anomali BMHP** (`/laporan/anomali-bmhp`, unduhan `/laporan/anomali-bmhp/unduh`).
-Hanya OWNER/ADMIN/ADMIN_UMUM/FINANCE dan sub-menu `laporan.anomali-bmhp` yang diizinkan Akses Grup (gagal tertutup). Tanpa migrasi, tanpa tulis data.
+Permintaan Mba Anisa (Finance), disetujui Reza. Menu Laporan > **Anomali BMHP** (`/laporan/jual-bawah-modal/anomali-bmhp`, unduhan `.../unduh`).
+Hanya OWNER/ADMIN/ADMIN_UMUM/FINANCE dan sub-menu **Penjualan di Bawah Modal** (`laporan.jual-bawah-modal`) yang diizinkan Akses Grup (gagal tertutup). Rute sengaja di bawah awalan itu supaya tidak perlu migrasi katalog sub-menu (pola Insentif Dokter di /laporan/gaji). Bila nanti perlu toggle Akses Grup sendiri: tambah satu baris katalog (`role_settings_private.submenu_catalog`) + entri di `submenu-access.ts`. Tanpa migrasi, tanpa tulis data.
 
 ## Definisi
 - Baris = `invoice_items` pada invoice klinik tidak batal, `bmhp_components` berisi komponen, `harga > 0` (Kastrasi/Operasi/Tindakan juga baris `obat` ber-BMHP).

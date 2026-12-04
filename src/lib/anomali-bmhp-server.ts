@@ -10,7 +10,9 @@ import type { createClient } from "@/lib/supabase/server";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
-export const HALAMAN_ANOMALI_BMHP = "/laporan/anomali-bmhp";
+// Di bawah awalan /laporan/jual-bawah-modal: memakai sub-menu Akses Grup yang sudah ada ("Penjualan di Bawah Modal", sama-sama OWNER/ADMIN/ADMIN_UMUM/FINANCE),
+// jadi tanpa migrasi katalog sub-menu. Pola yang sama dengan Insentif Dokter di bawah /laporan/gaji.
+export const HALAMAN_ANOMALI_BMHP = "/laporan/jual-bawah-modal/anomali-bmhp";
 /** Sama dengan Penjualan di Bawah Modal: peran keuangan/pengelola + sub-menu diizinkan Akses Grup. */
 export const PERAN_ANOMALI_BMHP = ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"] as const;
 
