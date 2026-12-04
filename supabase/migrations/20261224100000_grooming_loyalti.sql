@@ -34,6 +34,12 @@ begin
      or to_regprocedure('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)') is null then
     raise exception 'LG_PRECONDITION: prasyarat tidak lengkap; periksa urutan migrasi';
   end if;
+  -- Pagar flag: migrasi ini MEMPERLEBAR satu CHECK (daftar flag). Bila migrasi lain lebih dulu menambah flag sendiri, definisi sekarang berbeda dari yang diharapkan: berhenti (fail-closed)
+  -- daripada diam-diam membuang flag orang lain dari daftar yang diizinkan.
+  if (select pg_get_constraintdef(k.oid) from pg_constraint k where k.conrelid = 'public.promo_release_flags'::regclass and k.conname = 'promo_release_flags_flag_check')
+       is distinct from $c$CHECK ((flag = ANY (ARRAY['syarat_hasil'::text, 'below_hpp'::text, 'promo_picker'::text])))$c$ then
+    raise exception 'LG_PRECONDITION_FLAG: daftar flag di promo_release_flags_flag_check bukan (syarat_hasil, below_hpp, promo_picker); ada migrasi lain yang menambah flag? Migrasi dihentikan agar flag itu tidak terhapus';
+  end if;
   select c.name into v_nama from public.customers c where c.id = '99516b73-4075-4a08-8a10-2c404fe71cac'::uuid;
   if found and v_nama is distinct from 'CS KAMO PUSAT' then
     raise exception 'LG_TAMPUNGAN: id akun tampungan 99516b73-... kini bernama "%" (bukan CS KAMO PUSAT); migrasi dihentikan', v_nama;

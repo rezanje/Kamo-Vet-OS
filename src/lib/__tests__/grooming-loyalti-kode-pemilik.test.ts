@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../promo-hitung", async (orig) => ({ ...(await orig<typeof import("../promo-hitung")>()), loadPromoAktif: async () => [] }));
+import { bekalPotonganKlinik } from "../tagihan-klinik";
+import { loadActiveVouchers, loadVoucherLoyaltiPemilik } from "../voucher-loader";
+import { loadKodeKampanyeAktif, loadKodeLoyaltiPemilik } from "../kode-kampanye";
+
+// Basis data kecil di memori yang MENEGAKKAN filter yang dikirim (eq / not like / like / in): bukti bahwa daftar untuk layar kasir tidak membawa kode loyalti
+// siapa pun, dan daftar "milik pemilik" hanya membawa kode pemilik itu.
+type Row = Record<string, unknown>;
+function fakeDb(tables: Record<string, Row[]>) {
+  const dipanggil: string[] = [];
+  const likeRegex = (pola: string) => new RegExp("^" + pola.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$");
+  return {
+    dipanggil,
+    from(table: string) {
+      let rows = [...(tables[table] ?? [])]; let batas = Infinity;
+      const q = {
+        select() { return q; },
+        eq(k: string, v: unknown) { rows = rows.filter((r) => r[k] === v); return q; },
+        in(k: string, v: unknown[]) { rows = rows.filter((r) => v.includes(r[k])); return q; },
+        like(k: string, pola: string) { rows = rows.filter((r) => likeRegex(pola).test(String(r[k]))); return q; },
+        not(k: string, op: string, pola: string) { expect(op).toBe("like"); rows = rows.filter((r) => !likeRegex(pola).test(String(r[k]))); return q; },
+        maybeSingle() { return Promise.resolve({ data: rows[0] ?? null, error: null }); },
+        order(k: string) { rows.sort((a, b) => String(a[k]).localeCompare(String(b[k]))); return q; },
+        limit(n: number) { batas = n; return q; },
+        range(from: number, to: number) { dipanggil.push(table); return Promise.resolve({ data: rows.slice(from, to + 1), count: rows.length, error: null }); },
+        then(res: (v: { data: Row[]; error: null }) => unknown) { dipanggil.push(table); return Promise.resolve({ data: rows.slice(0, batas), error: null }).then(res); },
+      };
+      return q;
+    },
+  };
+}
+const v = (id: string, code: string, customer_id: string | null) => ({ id, code, tipe: "nominal", nilai: 60000, is_active: true, valid_from: null, valid_until: null, max_potongan: null, min_belanja: 60000, boleh_gabung_promo: false, customer_id, category_id: null });
+const k = (code: string, voucher_id: string | null, vcode: string | null) => ({ code, voucher_id, promo_id: null, is_active: true, max_uses: 1, vouchers: vcode ? { code: vcode } : null });
+const DATA = {
+  vouchers: [v("v1", "PROMOBIASA", null), v("v2", "LYLV-AAAAAAAAAAAA", "cust-A"), v("v3", "LYLV-BBBBBBBBBBBB", "cust-B"), v("v4", "VOUCHERA", "cust-A")],
+  campaign_codes: [k("RAYA", "v1", "PROMOBIASA"), k("LYL-AAAA-AAAA", "v2", "LYLV-AAAAAAAAAAAA"), k("LYL-BBBB-BBBB", "v3", "LYLV-BBBBBBBBBBBB")],
+};
+
+describe("kode loyalti tidak dikirim ke semua layar: hanya milik pelanggan yang dipilih", () => {
+  it("daftar voucher umum: tidak ada voucher mentah loyalti siapa pun", async () => {
+    const r = await loadActiveVouchers(fakeDb(DATA));
+    expect(r.map((x) => x.code).sort()).toEqual(["PROMOBIASA", "VOUCHERA"]);
+  });
+  it("daftar voucher dengan pemilik A: tambah HANYA milik A (bukan B)", async () => {
+    const r = await loadActiveVouchers(fakeDb(DATA), { pemilikLoyalti: "cust-A" });
+    expect(r.map((x) => x.code).sort()).toEqual(["LYLV-AAAAAAAAAAAA", "PROMOBIASA", "VOUCHERA"]);
+    expect((await loadVoucherLoyaltiPemilik(fakeDb(DATA), "cust-B")).map((x) => x.code)).toEqual(["LYLV-BBBBBBBBBBBB"]);
+    expect(await loadVoucherLoyaltiPemilik(fakeDb(DATA), "cust-tak-ada")).toEqual([]);
+  });
+  it("daftar kode kampanye umum: tidak ada kode LYL- siapa pun", async () => {
+    const r = await loadKodeKampanyeAktif(fakeDb(DATA));
+    expect(r.map((x) => x.code)).toEqual(["RAYA"]);
+  });
+  it("kode kampanye dengan pemilik A: tambah HANYA LYL- milik A, terhubung ke voucher mentahnya", async () => {
+    const r = await loadKodeKampanyeAktif(fakeDb(DATA), { pemilikLoyalti: "cust-A" });
+    expect(r.map((x) => [x.code, x.voucher_code])).toEqual([["RAYA", "PROMOBIASA"], ["LYL-AAAA-AAAA", "LYLV-AAAAAAAAAAAA"]]);
+    expect((await loadKodeLoyaltiPemilik(fakeDb(DATA), "cust-B")).map((x) => x.code)).toEqual(["LYL-BBBB-BBBB"]);
+    expect(await loadKodeLoyaltiPemilik(fakeDb(DATA), "cust-tak-ada")).toEqual([]);
+  });
+  it("tanpa pemilik tidak ada pembacaan kedua (nol kueri tambahan; perilaku lama)", async () => {
+    const db = fakeDb(DATA); await loadActiveVouchers(db); await loadKodeKampanyeAktif(db);
+    expect(db.dipanggil).toEqual(["vouchers", "campaign_codes"]);
+  });
+  it("kode loyalti nonaktif (batal/ditebus) milik pemilik tidak dikembalikan", async () => {
+    const mati = { ...DATA, vouchers: DATA.vouchers.map((x) => (x.id === "v2" ? { ...x, is_active: false } : x)) };
+    expect(await loadVoucherLoyaltiPemilik(fakeDb(mati), "cust-A")).toEqual([]);
+    expect(await loadKodeLoyaltiPemilik(fakeDb(mati), "cust-A")).toEqual([]);
+  });
+  it("muatan layar bayar klinik (bekalPotonganKlinik): kode loyalti HANYA milik pemilik kunjungan; kunjungan tanpa pemilik: tidak ada", async () => {
+    const a = await bekalPotonganKlinik(fakeDb({ ...DATA, customers: [] }), "b1", "cust-A", []);
+    expect(a.vouchers.map((x) => x.code).sort()).toEqual(["LYLV-AAAAAAAAAAAA", "PROMOBIASA", "VOUCHERA"]);
+    expect((a.kodeKampanye ?? []).map((x) => x.code)).toEqual(["RAYA", "LYL-AAAA-AAAA"]);
+    expect(a.branchId).toBe("b1");
+    const tanpa = await bekalPotonganKlinik(fakeDb({ ...DATA, customers: [] }), "b1", null, []);
+    expect(tanpa.vouchers.map((x) => x.code).sort()).toEqual(["PROMOBIASA", "VOUCHERA"]);
+    expect((tanpa.kodeKampanye ?? []).map((x) => x.code)).toEqual(["RAYA"]);
+  });
+});

@@ -983,7 +983,7 @@ begin
   r := pg_temp.sx(format($f$update public.loyalti_grooming_voucher set status = 'aktif' where id = %L$f$, lv.id));
   perform pg_temp.ok('R04 voucher batal tidak dapat dihidupkan kembali (LG_JEJAK)', r like 'ERR:%LG_JEJAK%', r);
   r := pg_temp.sx(format($f$delete from public.loyalti_grooming_voucher where id = %L$f$, lv2.id));
-  perform pg_temp.ok('R05 voucher loyalti tidak dapat dihapus (LG_JEJAK)', r like 'ERR:%LG_JEJAK%', r);
+  perform pg_temp.ok('R05 voucher loyalti tidak dapat dihapus (LG_JEJAK: ... tidak dapat dihapus; bukan pesan ubah-isi dari penjaga kedua)', r like 'ERR:%LG_JEJAK: voucher loyalti tidak dapat dihapus%', r);
   r := pg_temp.sx(format($f$update public.loyalti_grooming_voucher_stempel set aktif = true where voucher_id = %L$f$, lv.id));
   perform pg_temp.ok('R06 ikatan stempel yang dinonaktifkan tidak dapat diaktifkan lagi (LG_JEJAK)', r like 'ERR:%LG_JEJAK%', r);
   r := pg_temp.sx(format($f$update public.loyalti_grooming_voucher set kode = 'LYL-ZZZZ-ZZZZ' where id = %L$f$, lv2.id));

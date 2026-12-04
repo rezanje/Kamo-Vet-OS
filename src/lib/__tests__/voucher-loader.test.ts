@@ -18,6 +18,8 @@ function source(rows: ReturnType<typeof row>[], brokenAt?: number) {
     return {
       select(_columns: string, opts?: { count: string }) { count = opts?.count; return this; },
       eq(key: string, value: unknown) { expect([key, value]).toEqual(["is_active", true]); return this; },
+      // Daftar umum tidak membawa voucher mentah loyalti (LYLV-): filter ini wajib ada pada daftar yang dikirim ke layar.
+      not(key: string, op: string, value: string) { expect([key, op, value]).toEqual(["code", "like", "LYLV-%"]); return this; },
       order(key: string) { order = key; return this; },
       range(from: number, to: number) {
         calls.push({ from, count, order });

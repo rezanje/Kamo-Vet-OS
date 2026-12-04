@@ -319,6 +319,8 @@ export type BekalPotongan = {
   /** Identitas pelanggan — dipakai layar untuk menolak voucher bersasaran. */
   customerId: string | null;
   categoryId: string | null;
+  /** Cabang kunjungan: dipakai layar untuk bertanya potongan kode loyalti ke database. */
+  branchId?: string | null;
 };
 
 /**
@@ -337,11 +339,11 @@ export async function bekalPotonganKlinik(
   itemIds: string[],
 ): Promise<BekalPotongan> {
   const hariIni = hariIniWIB();
-  const kodeKampanye = await loadKodeKampanyeAktif(supabase);
+  const kodeKampanye = await loadKodeKampanyeAktif(supabase, { pemilikLoyalti: customerId });
   const promoKodeIds = kodeKampanye.flatMap((k) => (k.promo_id ? [k.promo_id] : []));
   const [promos, vouchers, cust] = await Promise.all([
     branchId ? loadPromoAktif(supabase, branchId, promoKodeIds) : Promise.resolve([]),
-    loadActiveVouchers(supabase),
+    loadActiveVouchers(supabase, { pemilikLoyalti: customerId }),
     customerId
       ? supabase.from("customers")
           .select("points, category_id, customer_categories(diskon_persen, rupiah_per_poin, is_active)")
@@ -374,6 +376,7 @@ export async function bekalPotonganKlinik(
     rupiahPerPoin: kat?.is_active ? Number(kat.rupiah_per_poin) : null,
     customerId,
     categoryId: (cust?.data?.category_id as string | null) ?? null,
+    branchId,
   };
 }
 

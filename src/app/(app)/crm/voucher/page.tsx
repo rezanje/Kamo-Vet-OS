@@ -45,6 +45,7 @@ export default async function VoucherPage({
     supabase
     .from("vouchers")
     .select("id, code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id, created_at, customers(name), customer_categories(nama)")
+    .not("code", "like", "LYLV-%")
     .order("created_at", { ascending: false }),
     supabase.from("customer_categories").select("id, nama").eq("is_active", true).order("nama"),
   ]);

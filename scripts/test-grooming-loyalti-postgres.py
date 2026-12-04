@@ -155,6 +155,21 @@ def run_green(c, a):
               not re.search(r'(create\s+(or\s+replace\s+)?function|alter\s+function|drop\s+function)\s+[a-z_.]*\b' + fn + r'\b', txt) and 'lg_jangkar' not in txt)
     rc, out, err = c.raw("select (select count(*) from public.loyalti_grooming_event)||' '||(select count(*) from public.loyalti_grooming_audit)||' '||(select count(*) from public.loyalti_grooming_setting)||' '||(select enabled::text from public.promo_release_flags where flag='loyalti_grooming')", 'cand')
     check('pemasangan meninggalkan tabel data KOSONG, 1 baris pengaturan, flag MATI (suite di-rollback)', out.strip() == '0 0 1 false', out)
+    for name, ok, detail in precond_core(c, cand_text()): check(name, ok, detail)
+
+
+def precond_core(c, text):
+    """Pagar flag: pada rantai yang flag-nya sudah bertambah (migrasi lain menambah 'zz_flag_lain'), pemasangan HARUS gagal tertutup (LG_PRECONDITION_FLAG) dan tidak meninggalkan apa pun;
+    pada rantai biasa pemasangan berhasil. Mengembalikan daftar (nama, ok, detail)."""
+    out_l = []
+    c.clone(nm('pc'))
+    c.raw("alter table public.promo_release_flags drop constraint promo_release_flags_flag_check; alter table public.promo_release_flags add constraint promo_release_flags_flag_check check (flag in ('syarat_hasil', 'below_hpp', 'promo_picker', 'zz_flag_lain'));", nm('pc'))
+    try: c.apply(nm('pc'), text); msg = ''
+    except RuntimeError as ex: msg = str(ex)
+    sisa = c.raw("select (select count(*) from pg_class where relnamespace='public'::regnamespace and relname like 'loyalti\\_%' escape '\\')||' '||(select pg_get_constraintdef(oid) from pg_constraint where conname='promo_release_flags_flag_check')", nm('pc'))[1].strip()
+    out_l.append(('PRECOND flag lain sudah ada di CHECK flag: pemasangan ditolak LG_PRECONDITION_FLAG, tidak ada tabel loyalti, CHECK flag lain tidak berubah', 'LG_PRECONDITION_FLAG' in msg and sisa.startswith('0 ') and 'zz_flag_lain' in sisa, (msg + ' | ' + sisa)[-300:]))
+    c.raw('drop database if exists %s with (force)' % nm('pc'))
+    return out_l
 
 
 def run_baseline(c, a):
@@ -340,6 +355,7 @@ M = [
     ('V72 urutan kunci: pembatalan tidak mengunci baris kode lebih dulu (dibunuh uji balapan RACE-D)', "  perform 1 from public.campaign_codes cc where cc.id in (select x.campaign_code_id from public.loyalti_grooming_voucher x where x.customer_id = lv.customer_id) order by cc.id for update;   -- urutan kunci: baris kode dulu (lihat lg_sinkron)\n", "", 1),
     ('V74 GABUNGAN: tanpa pra-kunci baris pelanggan DAN FK customers dipasang lagi pada buku besar (dua pelindung berlapis dilepas bersama; dibunuh balapan RACE-F)', [("  perform 1 from public.customers cu where cu.id = p_customer for key share;\n", "", 1), ("  customer_id uuid not null,\n  sumber text", "  customer_id uuid not null references public.customers(id),\n  sumber text", 1)], None, 0),
     ('V75 GABUNGAN: tanpa kunci pemilik (advisory) DAN tanpa pra-kunci baris pelanggan (dibunuh balapan RACE-F/G)', [("  perform 1 from public.customers cu where cu.id = p_customer for key share;\n", "", 1), ("  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  for d in", "  for d in", 1)], None, 0),
+    ('V77 pasang: pagar daftar flag dibuang (flag migrasi lain terhapus diam-diam)', "  if (select pg_get_constraintdef(k.oid) from pg_constraint k where k.conrelid = 'public.promo_release_flags'::regclass and k.conname = 'promo_release_flags_flag_check')\n       is distinct from", "  if false and (select pg_get_constraintdef(k.oid) from pg_constraint k where k.conrelid = 'public.promo_release_flags'::regclass and k.conname = 'promo_release_flags_flag_check')\n       is distinct from", 1),
     ('V76 proses: dokumen berkode ganda meracuni sinkron malas (galat dilempar pada jalur tidak ketat)', "    if p_ketat then raise; end if;\n    v_lv := null;", "    raise;\n    v_lv := null;", 1),
 ]
 
@@ -348,8 +364,16 @@ M = [
 # putaran 3: satu mutan setara. M25 (syarat 'net > 0.005' di lg_rencana_core dibuang): lg_rencana_core keluar dengan aktif=false bila lg_aktif() salah, dan lg_aktif() mensyaratkan nilai_min_stempel > 0;
 # filter berikutnya mensyaratkan nilai per-unit >= nilai_min_stempel (> 0), sehingga baris net 0 sudah tertutup (S20c membuktikan jaring pengaman; S50b menguji baris net 0). Tidak ada keadaan yang dapat dicapai yang membedakannya.
 # Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
-EQUIVALENT = {}   # diisi hanya dengan bukti mekanis (lihat BRIEF-FIFTH-REVIEW.md)
+EQUIVALENT = {
+    # Pelindung BERLAPIS (defence in depth): melepas SATU lapis tidak mengubah apa pun yang dapat diamati; uji balapan baru gagal bila DUA lapis dilepas bersama (V74, V75: DIBUNUH).
+    'M100': 'FK customers pada buku besar = lapis kedua untuk deadlock petshop-vs-sinkron; lapis pertama (pra-kunci baris pelanggan FOR KEY SHARE) cukup sendiri; V74 (keduanya dilepas) DIBUNUH oleh RACE-F',
+    'M106': 'kunci pemilik (advisory) = lapis kedua untuk urutan kunci; pra-kunci baris pelanggan + baris kode memberi urutan sama; V75 (advisory + pra-kunci dilepas) DIBUNUH oleh RACE-F/G',
+    # Bukti mekanis V51: `--flagoff --cand-file` (migrasi bermutasi): 85 kasus x 4 keadaan keluaran IDENTIK dengan rantai tanpa kandidat (f-v51-flagoff.log). Pintasan itu hanya menghemat kerja:
+    # bila flag mati, lg_proses_dok/lg_aktif() sendiri tidak menulis apa pun.
+    'V51': 'jalan pintas flag-mati pada pemicu komit hanya optimasi; tanpa itu pun tidak ada penulisan (flagoff 85x4 identik dengan mutan)',
+}
 INSTALL_ONLY = set()  # mutan yang mati saat PASANG tidak lewat jalur crash (how sudah 'gagal terpasang')
+PRECOND_MUTANTS = {'V77'}   # dibunuh oleh precond_core (pemasangan pada rantai dengan flag lain)
 RACE_MUTANTS = {'V71', 'V72', 'V73', 'V74', 'V75', 'M100', 'M106'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
@@ -375,6 +399,11 @@ def run_mutations(c, a):
             if base.count(old) != count:
                 check('%s: jangkar muncul %d kali (seharusnya %d)' % (name, base.count(old), count), False); survived.append(name); continue
             text = base.replace(old, new)
+        if name.split()[0] in PRECOND_MUTANTS:
+            bad = [(n, d) for n, ok, d in precond_core(c, text) if not ok]
+            if bad: killed += 1; detail.append((name, 'pagar flag: ' + bad[0][0][:60])); print('KILLED', name, '| pagar flag:', bad[0][0][:80], flush=True)
+            else: survived.append(name); print('SURVIVED', name, flush=True)
+            continue
         if name.split()[0] in RACE_MUTANTS:
             bad = [(n, d) for n, ok, d in race_core(c, text) if not ok]
             if bad: killed += 1; detail.append((name, 'balapan: ' + bad[0][0][:60])); print('KILLED', name, '| balapan:', bad[0][0][:80], flush=True)

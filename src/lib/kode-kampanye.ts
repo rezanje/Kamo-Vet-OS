@@ -110,9 +110,26 @@ export async function bacaKodeKampanye(supabase: AnyClient, kode: string | null)
   return keKode(data as Baris);
 }
 
-/** Semua kode aktif untuk layar kasir (hanya tampilan; server memeriksa ulang). */
-export async function loadKodeKampanyeAktif(supabase: AnyClient): Promise<KodeKampanye[]> {
-  const { data, error } = await supabase.from("campaign_codes").select(kolom).eq("is_active", true).order("code").limit(1000);
+/**
+ * Semua kode aktif untuk layar kasir (hanya tampilan; server memeriksa ulang).
+ * Grooming Loyalti: kode berawalan LYL- (satu kode = satu pelanggan) TIDAK ada di daftar umum; hanya kode milik pemilik yang sedang dipilih
+ * (`pemilikLoyalti`) yang ikut. Kode semua pelanggan tidak boleh pernah dikirim ke satu layar kasir.
+ */
+export const AWALAN_KODE_LOYALTI = "LYL-";
+export async function loadKodeKampanyeAktif(supabase: AnyClient, opsi: { pemilikLoyalti?: string | null } = {}): Promise<KodeKampanye[]> {
+  const { data, error } = await supabase.from("campaign_codes").select(kolom).eq("is_active", true).not("code", "like", `${AWALAN_KODE_LOYALTI}%`).order("code").limit(1000);
+  if (error) return [];
+  const umum = ((data ?? []) as Baris[]).map(keKode);
+  if (!opsi.pemilikLoyalti) return umum;
+  return [...umum, ...(await loadKodeLoyaltiPemilik(supabase, opsi.pemilikLoyalti))];
+}
+
+/** Kode kampanye loyalti AKTIF milik satu pelanggan saja (lewat voucher yang terikat pemilik itu). Gagal baca = daftar kosong. */
+export async function loadKodeLoyaltiPemilik(supabase: AnyClient, customerId: string): Promise<KodeKampanye[]> {
+  const milik = await supabase.from("vouchers").select("id").eq("customer_id", customerId).eq("is_active", true).like("code", "LYLV-%").limit(50);
+  const ids = milik.error ? [] : ((milik.data ?? []) as { id: string }[]).map((v) => v.id);
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase.from("campaign_codes").select(kolom).in("voucher_id", ids).eq("is_active", true).like("code", `${AWALAN_KODE_LOYALTI}%`).order("code").limit(50);
   if (error) return [];
   return ((data ?? []) as Baris[]).map(keKode);
 }
