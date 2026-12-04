@@ -114,6 +114,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Opn
   return <LaporanPage siap={siap || !!error}icon="ti-clipboard-check" title="HASIL STOK OPNAME"
     desc="Rekap periode dan rincian per dokumen dari snapshot harga saat hasil diposting. HPP = nilai yang dijurnal; harga jual cabang hanya pembanding, bukan dasar jurnal atau faktur selisih."
     unduhTampilan={false}
+    aksi={<Link className="btn" href="/laporan/hasil-opname/selisih"><i className="ti ti-eye" /> Pantau selisih SO terbuka</Link>}
     filter={<>
       <div><label className="flab">Dari tanggal</label><input className="fi" name="dari" type="date" defaultValue={filters?.dari} /></div>
       <div><label className="flab">Sampai tanggal</label><input className="fi" name="sampai" type="date" defaultValue={filters?.sampai} /></div>

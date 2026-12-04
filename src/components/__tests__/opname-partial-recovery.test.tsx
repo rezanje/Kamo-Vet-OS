@@ -6,6 +6,7 @@ vi.mock('@/lib/opname-cancellation', () => ({ opnameWarehouseIds: async () => ['
 vi.mock('@/lib/shift', () => ({ getOpenShift: async () => ({ branch_id: 'branch' }) }));
 vi.mock('@/app/kasir/opname/gudang', () => ({ gudangCabang: async () => ({ id: 'wh', name: 'Fictional warehouse' }) }));
 vi.mock('@/app/kasir/opname/[id]/DaftarHitung', () => ({ DaftarHitung: () => <div>COUNT FORM</div> }));
+vi.mock('@/app/(app)/pos/opname/[id]/SelisihLangsungPanel', () => ({ SelisihLangsungPanel: () => null }));
 vi.mock('@/app/(app)/pos/opname/[id]/HasilView', () => ({ HasilView: () => <div>SOURCE RESULT</div> }));
 vi.mock('@/components/OpnameCancellationPanel', () => ({ OpnameCancellationPanel: () => null }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'actor' } } }) },

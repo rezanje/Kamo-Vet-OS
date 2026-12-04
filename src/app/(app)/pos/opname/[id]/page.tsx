@@ -1,4 +1,5 @@
 import { opnameHasResult } from "@/lib/opname-result-presence";
+import { SelisihLangsungPanel } from "./SelisihLangsungPanel";
 import { ListLoadFailure } from "@/components/ListPagination";
 import { OpnameCancellationPanel } from "@/components/OpnameCancellationPanel";
 import { opnameCancellationBlock, opnameWarehouseIds, type OpnameCancellation } from "@/lib/opname-cancellation";
@@ -59,6 +60,8 @@ export default async function OpnameDetailPage({
   try { partialResult = order!.status === "Terbuka" && await opnameHasResult(supabase, id); }
   catch (loadError) { return <ListLoadFailure error={loadError} label="Hasil opname" />; }
 
+  // Dipanggil sebagai fungsi (bukan elemen): panel ini hanya membaca dan tidak pernah boleh menjatuhkan halaman; galat apa pun menjadi pesan/tersembunyi di dalam panel.
+  const panelSelisih = order.status === "Terbuka" && !partialResult ? await SelisihLangsungPanel({ orderId: order.id }) : null;
   const blockedReason = order.status === "Terbuka" ? await opnameCancellationBlock(supabase,id) : null;
   // SO sebagian = laporan saja: perintah Selesai yang punya laporan menampilkan LAPORAN (bukan hasil posting). Kolom nilai hanya bila database mengirimkannya.
   let laporan: LaporanLengkap | null = null;
@@ -157,6 +160,9 @@ export default async function OpnameDetailPage({
           <BebanKaryawanPanel orderId={order.id} />
         </>
       ) : null}
+
+      {/* PR B (Andri 4 Des 2026): pantau selisih langsung. Blok TERPISAH dari layar hitung; database hanya menjawab Owner/Finance (peran lain: panel tidak tampil). */}
+      {panelSelisih}
     </>
   );
 }
