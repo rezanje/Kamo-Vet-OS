@@ -109,3 +109,13 @@ Rumus peramban `src/lib/opname-hitung-langsung.ts` (satu-satunya salinan sisi kl
 kurang = FIFO langkah demi langkah di atas `lap` (kekurangan lapisan memakai `kn`/`beli` persis posting) atau `avg`; lebih = `sur`. Pembuktian: bagian N/G/R suite native membandingkan nilai per nilai dengan posting nyata, dan berkas
 `src/lib/__fixtures__/opname-hitung-langsung.cases.json` (>=150 kasus, dibuat dari PostgreSQL native) dijalankan ulang oleh vitest terhadap kode TypeScript.
 Batas jujur: isian yang BELUM dikunci hidup hanya di layar petugas (tidak disimpan); "hitungan hanya tersimpan saat Kunci" tidak berubah. Stok sistem baris yang belum dikunci diperbarui tiap 20 detik; barang yang stoknya berubah ditandai kuning (angka di layar mengikuti stok terbaru; yang SUDAH dikunci membeku pada foto kunci pertama dan menampilkan "terjual sejak kunci").
+
+
+## Peringatan "posting akan ditolak" (putaran review #665) - dan batasnya
+`ringkasan.posting_akan_ditolak` / `alasan_posting_ditolak` (panel) dan `peringatan[]` + `barang[].tak_konsisten` (data hitung) memperingatkan penyebab yang DIKETAHUI posting akan menolak:
+hasil belum ada, harga modal kosong pada selisih kurang, hitungan perlu diulang, hitungan di luar lingkup, barang tidak valid, **saldo stok tidak sama dengan jumlah lapisan atau biaya lapisan minus pada barang dihitung**, **gudang tidak aktif**,
+**cabang tidak aktif**, **SO sudah punya hasil/posting parsial lama**. Stok sistem MINUS tanpa lapisan BUKAN penyebab (posting menerimanya; saldo minus = 0 lapisan).
+Batas jujur (klaim "posting berhasil <=> panel aman" TIDAK dibuat): angka memakai tanggal HARI INI sedangkan posting memakai tanggal yang diketik (biaya terakhir bisa beda atau menolak); periode tutup buku tidak diperiksa;
+tidak ada banner = tidak ada penyebab yang dikenal, bukan jaminan. Kata "perkiraan" dan batas ini tertulis di `catatan` dan di layar.
+Unduhan Excel/CSV: hanya `peran_lihat` OWNER/FINANCE (PETUGAS = 403 walau RPC mengizinkannya melihat di layar hitung).
+Layar hitung gudang non-RETAIL di POS (`pos/opname/[id]/page.tsx`) menampilkan qty sistem kepada penghitung: sesuai keputusan pemilik 4 Des 2026.
