@@ -180,10 +180,18 @@ def run_green(db, a):
     check('Admin Online: every public table (also the 4 new) carries the write fence', out.strip() == '0', out)
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the 8 new RPCs have it)', out.strip() == '0', out)
+    # combined chain: the sibling SO suites (#660 pagar, #663 tambal, #661 force) run on a fresh clone WITHOUT and WITH this candidate applied last (numeric order)
+    for s in COMBINED:
+        if not (TESTS / s).exists(): continue
+        clone(db, 'cb_old'); oko, po, wo = run_suite(db, 'cb_old', s)
+        clone(db, 'cb_new'); apply_cand(db, 'cb_new'); okn, pn, wn = run_suite(db, 'cb_new', s)
+        check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d)' % (s, oko, len(po), okn, len(pn)), oko == okn and po == pn and len(pn) > 0, (wo, wn))
     # survey: who writes opname_counts (other writers would need the same audit/guard review)
     srv = subprocess.run(['grep', '-rIl', '-E', "from\\(.opname_counts.\\)", 'src'], cwd=ROOT, capture_output=True, text=True).stdout.split()
     check('SURVEY: app code that writes opname_counts directly (kunciBaris/bukaKunci in opname/actions.ts and kasir actions) - listed for the review brief', True, sorted(srv))
 
+
+COMBINED = ['so_partial_pagar.sql', 'so_pagar_tambal.sql', 'so_force_reversal.sql']
 
 SMOKE_AFTER_ROLLBACK = r"""
 begin;
@@ -544,7 +552,8 @@ def run_conc(db, a):
 
 # ------------------------------------------------------------------ neighbours
 NEIGH = ['test-opname-posting-postgres.py', 'test-opname-posting-native-postgres.py', 'test-opname-cancel-postgres.py', 'test-f1-opname-akun-selisih-postgres.py',
-         'test-so-surplus-hpp-postgres.py', 'test-so-kasbon-neto-postgres.py', 'test-cegah-selisih-so-postgres.py', 'test-koreksi-so-per-baris-postgres.py', 'test-so-partial-pagar-postgres.py']
+         'test-so-surplus-hpp-postgres.py', 'test-so-kasbon-neto-postgres.py', 'test-cegah-selisih-so-postgres.py', 'test-koreksi-so-per-baris-postgres.py', 'test-so-partial-pagar-postgres.py',
+         'test-so-pagar-tambal-postgres.py', 'test-so-force-reversal-postgres.py']
 
 
 def run_neighbours(db, a):
