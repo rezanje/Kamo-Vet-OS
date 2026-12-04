@@ -402,15 +402,15 @@ M = [
 # Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
 EQUIVALENT = {
     # Pelindung BERLAPIS (defence in depth): melepas SATU lapis tidak mengubah apa pun yang dapat diamati; uji balapan baru gagal bila DUA lapis dilepas bersama (V74, V75: DIBUNUH).
-    'M100': 'FK customers pada buku besar = lapis kedua untuk deadlock petshop-vs-sinkron; lapis pertama (pra-kunci baris pelanggan FOR KEY SHARE) cukup sendiri; V74 (keduanya dilepas) DIBUNUH oleh RACE-F',
-    'M106': 'kunci pemilik (advisory) = lapis kedua untuk urutan kunci; pra-kunci baris pelanggan + baris kode memberi urutan sama; V75 (advisory + pra-kunci dilepas) DIBUNUH oleh RACE-F/G',
+    # putaran 6 (m5): M100/M106 TIDAK lagi dianggap setara: suite putaran 6 membedakannya (R501 kunci pemilik terlihat di pg_locks; R503 tidak ada FK ke customers). Dibunuh, bukan dikecualikan.
+    # Pelindung BERLAPIS yang tersisa: V74/V75 (dua lapis dilepas bersama) dibunuh oleh uji balapan.
     # Bukti mekanis V51: `--flagoff --cand-file` (migrasi bermutasi): 85 kasus x 4 keadaan keluaran IDENTIK dengan rantai tanpa kandidat (f-v51-flagoff.log). Pintasan itu hanya menghemat kerja:
     # bila flag mati, lg_proses_dok/lg_aktif() sendiri tidak menulis apa pun.
     'V51': 'jalan pintas flag-mati pada pemicu komit hanya optimasi; tanpa itu pun tidak ada penulisan (flagoff 85x4 identik dengan mutan)',
 }
 INSTALL_ONLY = set()  # mutan yang mati saat PASANG tidak lewat jalur crash (how sudah 'gagal terpasang')
 PRECOND_MUTANTS = {'V77'}   # dibunuh oleh precond_core (pemasangan pada rantai dengan flag lain)
-RACE_MUTANTS = {'V71', 'V72', 'V73', 'V74', 'V75', 'M100', 'M106', 'V99'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
+RACE_MUTANTS = {'V71', 'V72', 'V73', 'V74', 'V75', 'V99'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
 def run_mutations(c, a):
