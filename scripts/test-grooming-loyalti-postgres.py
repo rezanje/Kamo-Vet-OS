@@ -332,6 +332,8 @@ M = [
     ('V68 status: voucher yang sudah ditebus tetap tampil', "where lv.customer_id = p_customer and lv.status = 'aktif' and lv.berlaku_sampai >= clinic_private.lg_hari_ini()\n     and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t));", "where lv.customer_id = p_customer and lv.status = 'aktif' and lv.berlaku_sampai >= clinic_private.lg_hari_ini();", 1),
     ('V69 pasang: flag bawaan HIDUP (install)', "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', false);", "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', true);", 1),
     ('V70 pasang: trigger komit klinik bukan ditunda (install)', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially deferred', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially immediate', 1),
+    ('V71 urutan kunci: sinkron tidak mengunci baris kode lebih dulu (dibunuh uji balapan RACE-E)', "  perform 1 from public.campaign_codes cc where cc.id in (select lv.campaign_code_id from public.loyalti_grooming_voucher lv where lv.customer_id = p_customer) order by cc.id for update;\n", "", 1),
+    ('V72 urutan kunci: pembatalan tidak mengunci baris kode lebih dulu (dibunuh uji balapan RACE-D)', "  perform 1 from public.campaign_codes cc where cc.id in (select x.campaign_code_id from public.loyalti_grooming_voucher x where x.customer_id = lv.customer_id) order by cc.id for update;   -- urutan kunci: baris kode dulu (lihat lg_sinkron)\n", "", 1),
 ]
 
 
@@ -341,7 +343,7 @@ M = [
 # Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
 EQUIVALENT = {}   # diisi hanya dengan bukti mekanis (lihat BRIEF-FIFTH-REVIEW.md)
 INSTALL_ONLY = set()  # mutan yang mati saat PASANG tidak lewat jalur crash (how sudah 'gagal terpasang')
-RACE_MUTANTS = {'M100', 'M106', 'V71', 'V72'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
+RACE_MUTANTS = {'V71', 'V72'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
 def run_mutations(c, a):
@@ -402,17 +404,31 @@ def run_mutations(c, a):
     return detail, survived
 
 
+def _popen(c, db, sql):
+    env = {**os.environ, 'PSQLRC': '/dev/null', 'PGDATABASE': db, 'PGTZ': 'Asia/Jakarta'}
+    return subprocess.Popen(c.as_user + [c.psql, '-X', '-qAt', '-h', str(c.root), '-U', 'postgres'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+
+
+def _two(c, db, first, second, gap=1.0):
+    p1 = _popen(c, db, first); p1.stdin.write(first); p1.stdin.close(); time.sleep(gap)
+    p2 = _popen(c, db, second); p2.stdin.write(second); p2.stdin.close()
+    o1 = p1.communicate()[0] if p1.stdout else ''; o2 = p2.communicate()[0] if p2.stdout else ''
+    return o1, o2
+
+
 # ------------------------------------------------------------------------------------------------ race (V1: kode voucher)
 # Setiap skenario memakai DUA sesi psql nyata pada klon yang berisi data terkomit. Sesi pertama menahan transaksi (pg_sleep) SEBELUM commit; trigger kendala ditunda berjalan saat commit.
 RACE_EXTRA = r"""
 do $S$
 declare c int;
 begin
-  for c in 701, 702, 703, 704 loop perform pg_temp.cust(c); end loop;
+  foreach c in array array[701, 702, 703, 704] loop perform pg_temp.cust(c); end loop;
   perform pg_temp.g5k(701, 5);      -- A: dua kasir menebus kode yang sama
   perform pg_temp.g5k(702, 4);      -- B: dua dokumen stempel bersamaan melewati stempel ke-5
   perform pg_temp.g5k(703, 5);      -- C: tebus vs void dokumen stempel penopang
   perform pg_temp.g5k(704, 5);      -- D: tebus vs pembatalan voucher oleh Owner
+  perform pg_temp.cust(705); perform pg_temp.g5k(705, 5);   -- E: tebus vs sinkron yang membatalkan voucher (stempel penopang sudah di-void, belum disinkron)
+  update public.invoices set voided_at = now() where id = (select e.dokumen_id from public.loyalti_grooming_event e where e.customer_id = pg_temp.cid(705) and e.jenis = 'stempel' order by e.waktu limit 1);
 end $S$;
 """
 CLAIMS_STAFF = ("select set_config('request.jwt.claim.sub','fc100000-0000-4000-8000-000000000002',true), set_config('request.jwt.claims','{\"sub\":\"fc100000-0000-4000-8000-000000000002\",\"role\":\"authenticated\"}',true), set_config('request.jwt.claim.role','authenticated',true);")
@@ -470,6 +486,13 @@ def race_core(c, text):
     c.clone(nm('rs4'), nm('rtpl')); o1, o2 = _two(c, nm('rs4'), D1, D2, 1.0)
     st = c.raw("select lv.status || '/' || (select count(*) from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) from public.loyalti_grooming_voucher lv where lv.kode = '%s'" % k704, nm('rs4'))[1].strip()
     out_l.append(('RACE-D tebus vs pembatalan voucher bersamaan: tepat satu menang (status/tebus = %s), tanpa deadlock' % st, st in ('batal/0', 'aktif/1') and nodead(o1, o2), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (E) tebus (memegang baris kode, menunggu commit) vs sinkron lewat status yang harus membatalkan voucher itu karena stempel penopang sudah di-void: tanpa deadlock
+    k705, r705 = kode(705)
+    E1 = "begin;\n" + CLAIMS_STAFF + "\n" + _post_doc(705, 6, 'race-e1', k705, r705) + "\nselect 'E hold', pg_sleep(3);\ncommit;\n"
+    E2 = "begin;\n" + CLAIMS_STAFF + "\nselect 'E status', public.loyalti_grooming_status('fd550000-0000-4000-8000-000000000705')->>'stempel';\ncommit;\n"
+    c.clone(nm('rs5'), nm('rtpl')); o1, o2 = _two(c, nm('rs5'), E1, E2, 1.0)
+    st = c.raw("select lv.status || '/' || (select count(*) from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) from public.loyalti_grooming_voucher lv where lv.kode = '%s'" % k705, nm('rs5'))[1].strip()
+    out_l.append(('RACE-E tebus vs sinkron yang membatalkan voucher (stempel penopang gugur): tanpa deadlock, tidak pernah ditebus (status/tebus = %s)' % st, nodead(o1, o2) and st.endswith('/0'), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
 

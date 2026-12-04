@@ -574,6 +574,9 @@ declare st public.loyalti_grooming_setting; d record; v_n integer := 0;
 begin
   if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;
   select * into st from public.loyalti_grooming_setting where id = 1;
+  -- URUTAN KUNCI (ditemukan uji balapan V1): mesin kode kampanye lama mengunci baris campaign_codes (FOR UPDATE) SAAT dokumen berkode disimpan, lalu trigger komit meminta kunci pemilik di akhir.
+  -- Jalur yang mengunci pemilik lebih dulu lalu menyentuh campaign_codes (rekonsiliasi, pembatalan) akan saling menunggu (deadlock). Jadi SEMUA jalur mengunci baris kode milik pemilik DULU (urut id), baru kunci pemilik.
+  perform 1 from public.campaign_codes cc where cc.id in (select lv.campaign_code_id from public.loyalti_grooming_voucher lv where lv.customer_id = p_customer) order by cc.id for update;
   perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));
   for d in
     select 'klinik'::text as kind, i.id as doc, v.branch_id, v.pet_id, coalesce(i.paid_at, i.created_at) as waktu
@@ -829,6 +832,7 @@ begin
   if found then return jsonb_build_object('ulang', true, 'voucher', v_prev); end if;
   select x.* into lv from public.loyalti_grooming_voucher x where x.kode = v_kode;
   if lv.id is null then raise exception 'LG_VOUCHER_TIDAK_ADA: kode voucher loyalti tidak ditemukan' using errcode = 'P0001'; end if;
+  perform 1 from public.campaign_codes cc where cc.id in (select x.campaign_code_id from public.loyalti_grooming_voucher x where x.customer_id = lv.customer_id) order by cc.id for update;   -- urutan kunci: baris kode dulu (lihat lg_sinkron)
   perform pg_advisory_xact_lock(hashtextextended('lg:' || lv.customer_id::text, 0));
   select x.* into lv from public.loyalti_grooming_voucher x where x.id = lv.id for update;
   if lv.status = 'batal' then raise exception 'LG_VOUCHER_BATAL: voucher sudah dibatalkan' using errcode = 'P0001'; end if;
