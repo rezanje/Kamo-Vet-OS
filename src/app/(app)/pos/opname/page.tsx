@@ -4,7 +4,7 @@ import { opnameWarehouseIds } from "@/lib/opname-cancellation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
-import { DaftarLaporan } from "./DaftarLaporan";
+import { DaftarLaporan, muatDaftarLaporan } from "./DaftarLaporan";
 
 type Row = {
   id: string;
@@ -48,6 +48,7 @@ export default async function OpnamePage({
     return <ListLoadFailure error={loadError} label="Riwayat stok opname" />;
   }
   const { rows, count, pageInfo } = history;
+  const laporanDaftar = await muatDaftarLaporan(supabase);
 
   return (
     <>
@@ -141,7 +142,7 @@ export default async function OpnamePage({
         </div>
         <ListPagination path="/pos/opname" query={{ status: status ?? "" }} total={count} pageInfo={pageInfo} />
       </div>
-      <DaftarLaporan />
+      <DaftarLaporan data={laporanDaftar} />
     </>
   );
 }

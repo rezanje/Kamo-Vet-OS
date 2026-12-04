@@ -1,24 +1,32 @@
 import Link from "next/link";
 import { SecHeader } from "@/components/SecHeader";
-import { createClient } from "@/lib/supabase/server";
-import { angka, parseDaftar, rupiah, PESAN_LAPORAN_UMUM } from "@/lib/opname-laporan";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { angka, parseDaftar, rupiah, PESAN_LAPORAN_UMUM, type LaporanDaftarBaris } from "@/lib/opname-laporan";
 
 const fmtD = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
 
+export type DaftarLaporanData = { total: number; baris: LaporanDaftarBaris[] } | "gagal" | null;
+
 /**
- * Daftar laporan SO sebagian (hanya laporan). Kolom nilai muncul hanya bila database mengirimkannya (Owner dan Finance).
- * Gagal memuat ditampilkan terus terang (tidak disembunyikan); fungsi belum terpasang = bagian ini tidak tampil.
+ * Muat daftar laporan (hanya laporan; kolom nilai hanya bila database mengirim). null = tidak ada bagian ini (fungsi belum terpasang di database);
+ * "gagal" = tidak dapat dimuat (ditampilkan terus terang, tidak disembunyikan). Dipanggil dari halaman (bukan komponen async) supaya halaman tetap bisa dirender sinkron.
  */
-export async function DaftarLaporan() {
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("daftar_opname_laporan", { p_warehouse: null, p_limit: 50, p_offset: 0 });
-  if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
-  const daftar = error ? null : parseDaftar(data);
-  if (!daftar) return (
+export async function muatDaftarLaporan(supabase: Pick<SupabaseClient, "rpc">): Promise<DaftarLaporanData> {
+  try {
+    const { data, error } = await supabase.rpc("daftar_opname_laporan", { p_warehouse: null, p_limit: 50, p_offset: 0 });
+    if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
+    return (error ? null : parseDaftar(data)) ?? "gagal";
+  } catch { return "gagal"; }
+}
+
+export function DaftarLaporan({ data }: { data: DaftarLaporanData }) {
+  if (data === null) return null;
+  if (data === "gagal") return (
     <div className="p2ban" role="alert" data-daftar-laporan-gagal style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}>
       <i className="ti ti-alert-circle" /> {PESAN_LAPORAN_UMUM}
     </div>
   );
+  const daftar = data;
   if (daftar.total === 0) return null;
   const nilai = daftar.baris.some((b) => b.ringkasan_nilai !== undefined);
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { NumberInput } from "@/components/NumberInput";
 import { batalkanLaporan, ubahLaporan } from "@/app/(app)/pos/opname/actions";
 
 type Baris = { item_id: string; kode: string; nama: string; satuan: string | null; qty_fisik: number };
@@ -47,7 +48,7 @@ export function LaporanKelola({ orderId, laporanId, kembali, baris }: { orderId:
                     <td style={{ fontSize: 11.5 }}>{b.nama}<div style={{ fontSize: 10, color: "var(--tm)" }}>{b.kode} · {b.satuan ?? ""}</div></td>
                     <td style={{ textAlign: "right" }}>{b.qty_fisik}</td>
                     <td style={{ textAlign: "right" }}>
-                      <input className="fi" type="number" min={0} step="any" inputMode="decimal" aria-label={`Fisik baru ${b.nama}`} value={isian[b.item_id] ?? ""}
+                      <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" aria-label={`Fisik baru ${b.nama}`} value={isian[b.item_id] ?? ""}
                         onChange={(e) => setIsian((m) => ({ ...m, [b.item_id]: e.target.value }))} style={{ width: 100, textAlign: "right" }} />
                     </td>
                   </tr>

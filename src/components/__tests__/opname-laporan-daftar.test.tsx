@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 // Daftar laporan SO sebagian: kolom nilai hanya bila database mengirim; gagal memuat ditampilkan terus terang; fungsi belum terpasang = bagian tidak tampil.
 const s = vi.hoisted(() => ({ res: { data: null, error: null } as { data: unknown; error: null | { code: string; message: string } }, calls: [] as unknown[] }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async (n: string, p: unknown) => { s.calls.push([n, p]); return s.res; } }) }));
-import { DaftarLaporan } from "@/app/(app)/pos/opname/DaftarLaporan";
+import { DaftarLaporan, muatDaftarLaporan } from "@/app/(app)/pos/opname/DaftarLaporan";
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const qty = { jumlah_barang: 3, jumlah_dihitung: 3, jumlah_belum_dihitung: 0, jumlah_minus: 1, jumlah_plus: 1, jumlah_sama: 1, qty_minus: 2, qty_plus: 4, jumlah_bendera: 0, jumlah_bergerak_sejak_kunci: 0, jumlah_berubah: null };
@@ -15,7 +14,8 @@ const row = (n: number, nilai: boolean, status = "aktif") => ({ laporan_id: U(n)
 let root: Root, host: HTMLDivElement;
 beforeEach(() => { s.calls = []; Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-const render = async () => { const el = await DaftarLaporan(); await act(async () => root.render(el)); };
+const client = { rpc: async (n: string, p: unknown) => { s.calls.push([n, p]); return s.res; } };
+const render = async () => { const data = await muatDaftarLaporan(client as never); await act(async () => root.render(<DaftarLaporan data={data} />)); };
 
 it("Owner/Finance: baris laporan dengan Neto modal; peran lain: tanpa kolom nilai", async () => {
   s.res = { data: { total: 2, baris: [row(1, true), row(2, true, "batal")] }, error: null };
@@ -33,4 +33,9 @@ it("tidak ada laporan atau fungsi belum terpasang: bagian tidak tampil; galat la
   s.res = { data: null, error: { code: "PGRST202", message: "missing" } }; await render(); expect(host.textContent).toBe("");
   s.res = { data: null, error: { code: "XX000", message: "boom detail" } }; await render(); expect(host.querySelector("[data-daftar-laporan-gagal]")).toBeTruthy(); expect(host.textContent).not.toContain("boom detail");
   s.res = { data: { aneh: 1 }, error: null }; await render(); expect(host.querySelector("[data-daftar-laporan-gagal]")).toBeTruthy();
+});
+
+it("rpc melempar (jaringan putus) atau klien tanpa rpc: pesan terus terang, halaman tidak runtuh", async () => {
+  const d1 = await muatDaftarLaporan({ rpc: async () => { throw Error("network"); } } as never); expect(d1).toBe("gagal");
+  const d2 = await muatDaftarLaporan({} as never); expect(d2).toBe("gagal");
 });
