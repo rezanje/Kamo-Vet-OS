@@ -12,7 +12,7 @@ Dijalankan ULANG pada teks migrasi final (commit 0fe73a86; commit sesudahnya han
 | `--concurrency` | 6 balapan sesi nyata + kontrol akhir lulus (klik ganda; paksa vs jual dua arah; ACC jadi basi oleh penjualan -> baris dilewati; jual vs saldo minus -> pagar jual yang tidak diubah menolak; urutan terbaru→terlama di bawah kunci) |
 | `--neighbours` | 9 suite SQL tetangga: hasil IDENTIK dengan/tanpa migrasi (koreksi_so_per_baris 188, so_surplus_hpp 151, so_kasbon_neto 121 hijau; dua suite lain gagal sama persis di kedua sisi karena batas harness) |
 | `--mutations` | **104 mutan terbunuh semua** (98 suite, 3 pemeriksaan pasang, 2 ACL, 1 konkurensi); 8 mutan ekuivalen dilaporkan terpisah (bertahan sesuai prediksi: lihat label E1–E8 di log) |
-| `xcheck.py` | simulasi python (dry-run) == fungsi SQL: 19 baris, 12 dokumen, jurnal SCV/SCR, takes, blokir, invarian |
+| `xcheck.py` | simulasi python (dry-run) == fungsi SQL: 19 baris di 13 dokumen sama persis (kelas, nilai, stok, minus, takes, jurnal SCV/SCR), 1 dokumen ditolak beban karyawan, 2 baris terblokir dengan kode yang sama, invarian |
 | vitest 50 berkas yang membaca `supabase/migrations` | 705 lulus (termasuk penjaga `stok-kurang.test.ts` yang memaksa pesan "tidak cukup" diputuskan) |
 
 Catatan jujur: `npm test` penuh lokal tidak dituntaskan (mesin dibebani agen lain, banyak timeout 5 detik tak terkait); bukti penuh = CI "Technical checks" pada head PR.
