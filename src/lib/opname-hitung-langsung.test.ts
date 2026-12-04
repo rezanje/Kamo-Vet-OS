@@ -224,7 +224,7 @@ describe("bacaIsian", () => {
 
 describe("bacaHitungLangsung (bentuk ketat)", () => {
   const sah: DataHitung = {
-    versi: 1, order_id: ID(9), no_opname: "OPO.1", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: "PETUGAS", disaring_petugas: false, diambil_pada: "2026-12-04T08:00:00Z",
+    versi: 1, order_id: ID(9), no_opname: "OPO.1", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: "PETUGAS", disaring_petugas: false, diambil_pada: "2026-12-04T08:00:00Z", peringatan: [],
     barang: [brg({ kunci: { hitung: 3, sistem: 5, sejak: "2026-12-04T07:00:00Z", terjual: 1, masuk: 0, keluar_lain: 0 }, kn: 7, sur: 10, sur_sumber: "HPP rata-rata lapisan gudang" })],
   };
   it("jawaban sah dibaca utuh", () => {

@@ -63,7 +63,6 @@ function TombolAksi({ r, terkunci, pending, onKunci, onBuka, lebar }: { r: Baris
 }
 
 export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, onKunci, onBuka, langsung, orderId, infoBarang }: {
-  /** keterangan tambahan di bawah nama barang (mis. "Dikunci oleh ..." dari PR petugas SO); tidak diisi = tidak ada */
   /** baris yang lolos saringan pencarian/kategori/urutan milik HitungForm */
   tampil: BarisHitung[];
   kunci: Record<string, number>;
@@ -74,6 +73,8 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
   onBuka: (r: BarisHitung) => void;
   langsung: StateLangsung;
   orderId: string;
+  /** keterangan tambahan di bawah nama barang (mis. "Dikunci oleh ..." dari PR petugas SO); tidak diisi = tidak ada */
+  infoBarang?: (itemId: string, terkunci: boolean) => ReactNode;
 }) {
   const sempit = useLayarSempit();
   const [fokus, setFokus] = useState<Fokus>("semua");

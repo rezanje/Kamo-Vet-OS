@@ -119,3 +119,21 @@ describe("barisExcel", () => {
     expect(b[KOLOM_EXCEL.indexOf("Nilai HPP (perkiraan)")]).toBe("");
   });
 });
+
+describe("flag saldo tidak konsisten (review #665 M1)", () => {
+  it("diterima dari jawaban, jawaban lama tanpa kunci = false, dihitung sebagai bendera dan punya teks alasan; ringkasan jumlahnya dibaca (default 0)", async () => {
+    const { punyaBendera, alasanBendera } = await import("./opname-selisih-langsung");
+    const raw = lengkap();
+    (raw.baris[0] as Record<string, unknown>).flag_saldo_tak_konsisten = true;
+    (raw.ringkasan as Record<string, unknown>).jumlah_saldo_tak_konsisten = 1;
+    const h = bacaSelisihLangsung(raw)!;
+    expect(h.baris[0].flag_saldo_tak_konsisten).toBe(true);
+    expect(h.baris[1].flag_saldo_tak_konsisten).toBe(false);
+    expect(h.ringkasan.jumlah_saldo_tak_konsisten).toBe(1);
+    expect(punyaBendera(h.baris[0])).toBe(true);
+    expect(punyaBendera(h.baris[1])).toBe(false);
+    expect(alasanBendera(h.baris[0]).join(" ")).toContain("Saldo stok tidak sama dengan jumlah lapisan");
+    const lama = bacaSelisihLangsung(lengkap())!;
+    expect(lama.ringkasan.jumlah_saldo_tak_konsisten).toBe(0);
+  });
+});

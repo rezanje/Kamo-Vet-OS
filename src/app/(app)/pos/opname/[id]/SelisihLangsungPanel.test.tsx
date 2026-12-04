@@ -33,7 +33,7 @@ const jawaban = (ring: Record<string, unknown> = {}, rows?: unknown[]) => ({
     minus_qty: 1383, minus_hpp: 4114964, minus_jual: 15631843, plus_qty: 120, plus_hpp: 1403020, plus_jual: 1490279, neto_qty: -1263, neto_hpp: -2711944, neto_jual: -14141564,
     terjual_sejak_kunci_qty: 3, masuk_sejak_kunci_qty: 2, keluar_lain_sejak_kunci_qty: 1, jumlah_bergerak_sejak_kunci: 2, belum_dihitung_qty: 5, belum_dihitung_potensi_hpp: 300, belum_dihitung_potensi_jual: 500,
     jumlah_hpp_kosong_kurang: 0, jumlah_hpp_kosong_lebih: 0, jumlah_hpp_kosong_belum_dihitung: 0, jumlah_perlu_ulang: 0, jumlah_di_luar_lingkup: 0, jumlah_barang_tidak_valid: 0,
-    posting_akan_ditolak: false, alasan_posting_ditolak: [], ...ring },
+    posting_akan_ditolak: false, alasan_posting_ditolak: [], peran_lihat: "OWNER", ...ring },
   baris: rows ?? [baris({ kode: "A1" }), baris({ kode: "B2", arah: "lebih", selisih_qty: 1, qty_hitung: 11, nilai_hpp_estimasi: 50, nilai_jual: 80, stok_sekarang: 10, bergerak_sejak_kunci: 0, terjual_sejak_kunci: 0 }), belumBaris("D4")],
 });
 const render = async () => { const el = await SelisihLangsungPanel({ orderId: OID }); return el ? renderToStaticMarkup(el) : ""; };

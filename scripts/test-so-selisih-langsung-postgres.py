@@ -654,7 +654,7 @@ def main():
     fn = run_fixtures if a.fixtures else run_suite_only if getattr(a, 'suite_only') else run_red_prev if getattr(a, 'red_prev') else run_crosscheck if a.crosscheck else run_baseline if a.baseline else run_mutations if a.mutations else run_perf if a.perf else run_conc if a.conc else run_neighbours if a.neighbours else run_green
     if a.attach:
         global fresh
-        fresh = lambda db: None
+        fresh = lambda db, extra=(): None  # tpl_base already holds the tracked chain (incl. the crosscheck siblings numbered below the candidate)
         class Attached:
             as_user = []; root = Path(a.attach); psql = str(Path(a.pg_bin) / 'psql')
             def sql(self, source):
