@@ -42,3 +42,11 @@ it("A1: siap={false} → petunjuk kosong tampil, isi & tombol unduh disembunyika
   expect(host.querySelector("[data-report-toolbar]")!.textContent).not.toContain("CSV");
   expect(host.querySelector('form[data-report-filters] input[name="tampil"][value="1"]')).not.toBeNull();
 });
+
+it("aksi: tombol tautan tambahan tampil di toolbar, juga sebelum Tampilkan ditekan", async () => {
+  for (const siap of [true, false]) {
+    await act(async () => root.render(<LaporanPage siap={siap} icon="ti-x" title="Uji" desc="d" filter={<input name="dari" />} aksi={<a href="/x" data-aksi-uji>Laporan terkait</a>}><p>isi</p></LaporanPage>));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(host.querySelector("[data-report-toolbar] [data-aksi-uji]")?.textContent).toBe("Laporan terkait");
+  }
+});

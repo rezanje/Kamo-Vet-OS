@@ -11,7 +11,7 @@ vi.mock("@/lib/jual-bawah-modal-server", async (original) => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => <a href={href}>{children as never}</a> }));
 vi.mock("@/components/LaporanPage", () => ({
-  LaporanPage: ({ siap, children, ringkasan }: { siap: boolean; children?: unknown; ringkasan?: unknown }) => <div>{siap ? <>{ringkasan as never}{children as never}</> : "BELUM"}</div>,
+  LaporanPage: ({ siap, children, ringkasan, aksi }: { siap: boolean; children?: unknown; ringkasan?: unknown; aksi?: unknown }) => <div>{aksi as never}{siap ? <>{ringkasan as never}{children as never}</> : "BELUM"}</div>,
   KartuAngka: ({ items }: { items: { label: string; nilai: string }[] }) => <div>{items.map(i => `${i.label}=${i.nilai}`).join("|")}</div>,
   TabelKosong: ({ pesan }: { pesan: string }) => <tr><td>{pesan}</td></tr>,
 }));
@@ -40,4 +40,13 @@ it("Owner: baris, rugi, alasan, pelaku tampil; tautan struk dan unduhan", async 
   expect(html).toContain("/kasir/struk/s1");
   expect(html).toContain("Total rugi (HPP - harga neto)=Rp 17.152");
   expect(html).toContain("/laporan/jual-bawah-modal/unduh?");
+});
+it("tombol ke Anomali BMHP tampil di header, juga sebelum Tampilkan ditekan; peran tanpa akses tidak mendapat tautan", async () => {
+  for (const sp of [{}, { tampil: "1" }]) {
+    const html = await render(sp);
+    expect(html).toContain('href="/laporan/jual-bawah-modal/anomali-bmhp"');
+    expect(html).toContain("Anomali BMHP (HPP BMHP mendekati harga jual)");
+  }
+  state.role = "STAFF";
+  expect(await render({ tampil: "1" })).not.toContain("anomali-bmhp");
 });

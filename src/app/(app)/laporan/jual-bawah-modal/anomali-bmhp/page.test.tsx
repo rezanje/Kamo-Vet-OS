@@ -20,7 +20,7 @@ vi.mock("@/lib/jual-bawah-modal-server", async (original) => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => <a href={href}>{children as never}</a> }));
 vi.mock("@/components/LaporanPage", () => ({
-  LaporanPage: ({ siap, children, ringkasan, filter }: { siap: boolean; children?: unknown; ringkasan?: unknown; filter?: unknown }) => <div>{filter as never}{siap ? <>{ringkasan as never}{children as never}</> : "BELUM"}</div>,
+  LaporanPage: ({ siap, children, ringkasan, filter, aksi }: { siap: boolean; children?: unknown; ringkasan?: unknown; filter?: unknown; aksi?: unknown }) => <div>{aksi as never}{filter as never}{siap ? <>{ringkasan as never}{children as never}</> : "BELUM"}</div>,
   KartuAngka: ({ items }: { items: { label: string; nilai: string }[] }) => <div>{items.map((i) => `${i.label}=${i.nilai}`).join("|")}</div>,
   TabelKosong: ({ pesan }: { pesan: string }) => <tr><td>{pesan}</td></tr>,
 }));
@@ -95,4 +95,11 @@ it("galat pembacaan ditampilkan keras, tabel tidak tampil", async () => {
   const html = await render({ tampil: "1" });
   expect(html).toContain("Data laporan gagal dibaca: timeout");
   expect(html).not.toContain("data-anomali-bmhp-row");
+});
+it("tautan kembali ke Penjualan di Bawah Modal (Obral) tampil; ditolak = tanpa tautan", async () => {
+  const html = await render({});
+  expect(html).toContain('href="/laporan/jual-bawah-modal"');
+  expect(html).toContain("Penjualan di Bawah Modal (Obral)");
+  state.akses = false;
+  expect(await render({})).not.toContain('href="/laporan/jual-bawah-modal"');
 });

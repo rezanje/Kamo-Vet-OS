@@ -5,7 +5,7 @@ import {
   type BarisAnomali, type RingkasanKelompok,
 } from "@/lib/anomali-bmhp";
 import { HALAMAN_ANOMALI_BMHP, muatAnomaliBmhp, periksaAksesAnomaliBmhp } from "@/lib/anomali-bmhp-server";
-import { muatCabangLaporan, rentangBawahModal } from "@/lib/jual-bawah-modal-server";
+import { HALAMAN_BAWAH_MODAL, muatCabangLaporan, rentangBawahModal } from "@/lib/jual-bawah-modal-server";
 import { laporanDiminta } from "@/lib/report-gate";
 import { hrefInvoiceKlinik } from "@/lib/tautan-dokumen";
 import { createClient } from "@/lib/supabase/server";
@@ -94,6 +94,7 @@ export default async function AnomaliBmhpPage({ searchParams }: { searchParams: 
   return (
     <LaporanPage
       siap={siap} unduhTampilan={false}
+      aksi={<Link className="btn-def" href={HALAMAN_BAWAH_MODAL} data-tautan-bawah-modal><i className="ti ti-discount-2" /> Penjualan di Bawah Modal (Obral)</Link>}
       icon="ti-alert-triangle" title="ANOMALI BMHP"
       desc="Baris invoice klinik yang HPP BMHP-nya (dari komponen bahan) mendekati atau melebihi harga jual. Invoice aktif saja; % HPP = HPP baris / (qty x harga satuan, sebelum diskon)."
       filter={<>
