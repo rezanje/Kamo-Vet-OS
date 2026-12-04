@@ -24,11 +24,11 @@ describe("kodeLoyaltiPemilikKasir", () => {
   it("tidak login: kosong, database tidak disentuh", async () => {
     st.user = null;
     expect(await kodeLoyaltiPemilikKasir(UUID)).toEqual({ vouchers: [], kodeKampanye: [] });
-    expect(st.dipakai).toEqual([]);
+    expect(st.dipakai).toEqual([]); expect(st.rpc).not.toHaveBeenCalled();
   });
   it.each(["", "abc", 123 as unknown as string, "x".repeat(40)])("masukan tidak valid (%j): kosong tanpa kueri", async (id) => {
     expect(await kodeLoyaltiPemilikKasir(id)).toEqual({ vouchers: [], kodeKampanye: [] });
-    expect(st.dipakai).toEqual([]);
+    expect(st.dipakai).toEqual([]); expect(st.rpc).not.toHaveBeenCalled();
   });
   it("login + id sah: membaca voucher dan kode milik pelanggan itu saja lewat RPC (bukan select tabel; RLS)", async () => {
     st.rpc.mockResolvedValue({ data: [], error: null });
