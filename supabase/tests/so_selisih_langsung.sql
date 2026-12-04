@@ -581,7 +581,34 @@ select pg_temp.h_order() where pg_temp.sec('H');
 -- ═══ R. ACAK TERHADAP POSTING NYATA (setseed tetap): setiap kasus punya gudang sendiri; panel dibandingkan dengan posting nyata ══════
 -- Kasus: 1-4 barang, 0-3 lapisan (biaya 0/pecahan, kedaluwarsa acak), riwayat habis, harga master, harga cabang, hitungan acak (kurang/lebih/sama/belum),
 -- penjualan/terima/retur/klinik/pindah SESUDAH kunci, 30% SO sebagian. Aturan: posting berhasil <=> posting_akan_ditolak=false; bila berhasil, semua nilai sama persis.
-create function pg_temp.rcase(seed int) returns text language plpgsql as $$
+-- ═══ X. SILANG DENGAN "LAPORAN SAJA" (opname_laporan_hitung, PR #664): salinan aturan penilaian ke-2 harus tetap sama dengan panel ══════
+-- Satu-satunya selisih yang DIIZINKAN: laporan saja membulatkan nilai baris ke 2 desimal dan HPP satuan ke 6 desimal; panel (seperti posting) memberi nilai kurang tanpa pembulatan per baris. Dibandingkan sesudah pembulatan sama.
+-- Hanya berjalan bila fungsi opname_laporan_hitung(uuid,jsonb) terpasang di rantai (runner --crosscheck merakitnya dari cabang PR laporan saja, atau dari main sesudah PR itu merge).
+-- Tanpa fungsi itu bagian ini mencatat satu catatan "dilewati" dan runner --crosscheck GAGAL (tidak pernah hijau diam-diam).
+create function pg_temp.xcmp(lab text,pre jsonb,o uuid) returns text language plpgsql as $$
+declare lines jsonb;calc jsonb;e jsonb;c jsonb;wh uuid;bad text:='';n int:=0;
+begin
+ select warehouse_id into wh from public.opname_orders where id=o;
+ select coalesce(jsonb_agg(jsonb_build_object('item_id',b->>'item_id','qty_sistem',b->'qty_sistem_saat_kunci','qty_fisik',b->'qty_hitung','first_lock',b->'kunci_pertama_at')),'[]'::jsonb) into lines
+  from jsonb_array_elements(pre->'baris') b where not (b->>'belum_dihitung')::boolean;
+ calc:=public.opname_laporan_hitung(wh,lines);
+ for e in select b from jsonb_array_elements(pre->'baris') b where not (b->>'belum_dihitung')::boolean loop
+  select x into c from jsonb_array_elements(calc) x where x->>'item_id'=e->>'item_id';
+  n:=n+1;
+  if c is null then bad:=bad||' tidak ada baris laporan '||(e->>'kode');continue;end if;
+  if (e->>'selisih_qty')::numeric is distinct from (c->>'selisih')::numeric then bad:=bad||' selisih '||(e->>'kode');end if;
+  if round((e->>'nilai_hpp_estimasi')::numeric,2) is distinct from (c->>'nilai_hpp')::numeric then bad:=bad||' nilai_hpp '||(e->>'kode')||' panel='||(e->>'nilai_hpp_estimasi')||' laporan='||(c->>'nilai_hpp');end if;
+  if (e->>'selisih_qty')::numeric<>0 and round((e->>'hpp_satuan_estimasi')::numeric,6) is distinct from (c->>'hpp_satuan')::numeric then bad:=bad||' hpp_satuan '||(e->>'kode')||' panel='||(e->>'hpp_satuan_estimasi')||' laporan='||(c->>'hpp_satuan');end if;
+  if (e->>'harga_jual')::numeric is distinct from (c->>'harga_jual')::numeric then bad:=bad||' harga_jual '||(e->>'kode');end if;
+  if (e->>'nilai_jual')::numeric is distinct from (c->>'nilai_jual')::numeric then bad:=bad||' nilai_jual '||(e->>'kode');end if;
+  if (e->>'terjual_sejak_kunci')::numeric is distinct from (c->>'terjual_sejak_kunci')::numeric then bad:=bad||' terjual '||(e->>'kode');end if;
+  if (e->>'masuk_sejak_kunci')::numeric is distinct from (c->>'masuk_sejak_kunci')::numeric then bad:=bad||' masuk '||(e->>'kode');end if;
+  if (e->>'selisih_qty')::numeric<0 and (e->>'flag_hpp_kosong')::boolean is distinct from (c->'bendera' ? 'hpp_kosong') then bad:=bad||' hpp_kosong '||(e->>'kode');end if;
+ end loop;
+ insert into rnd values(lab,bad='',case when bad='' then 'cocok' else left(bad,200) end,n);
+ return case when bad='' then 'XCOCOK' else 'XBEDA' end;
+end$$;
+create function pg_temp.rcase(seed int,xmode boolean default false) returns text language plpgsql as $$
 declare spec jsonb:='[]';n int:=1+floor(random()*4)::int;i int;j int;lay jsonb;nl int;it jsonb;st numeric;part boolean:=random()<0.3;o uuid;pre jsonb;rcp jsonb;
  costs numeric[]:=array[0,25,40,55.5,100,120.25,333,12.345678,0.987654,7];sells numeric[]:=array[500,1000,1234.56,99.99,2500];
  msg text;lab text:='R'||seed;flags text;
@@ -609,6 +636,7 @@ begin
  end;
  pre:=pg_temp.sl(o);
  if pre->'ringkasan' is null then insert into rnd values(lab,false,'panel galat: '||left(pre::text,150),0);return 'ERR';end if;
+ if xmode then return pg_temp.xcmp(lab,pre,o);end if;
  if part then perform pg_temp.gate(false);end if;
  begin
   rcp:=pg_temp.post(o);
@@ -642,6 +670,23 @@ begin
  perform pg_temp.ok(lines>=nn*0.8,'R acak: baris selisih yang dibandingkan nilai per nilai >= 0,8 per kasus ('||lines||')');
 end$$;
 select pg_temp.r_all() where pg_temp.sec('R');
+
+create function pg_temp.x_all() returns void language plpgsql as $$
+declare i int;res text;cnt jsonb:='{}';nn int:=coalesce(nullif(current_setting('so.xcases',true),'')::int,150);bad text;lines int;
+begin
+ if to_regprocedure('public.opname_laporan_hitung(uuid,jsonb)') is null then
+  raise notice 'BP_NOTE X dilewati: opname_laporan_hitung belum terpasang di rantai ini (hanya runner --crosscheck mewajibkannya)';return;
+ end if;
+ delete from rnd;
+ perform setseed(0.2424);
+ for i in 1..nn loop res:=pg_temp.rcase(1000+i,true);cnt:=jsonb_set(cnt,array[res],to_jsonb(coalesce((cnt->>res)::int,0)+1));end loop;
+ select string_agg(label||': '||why,' | ' order by label) into bad from (select * from rnd where not pass order by label limit 3) x;
+ select coalesce(sum(n),0) into lines from rnd;
+ perform pg_temp.ok(not exists(select 1 from rnd where not pass),'X silang laporan saja: panel == opname_laporan_hitung nilai per nilai dalam '||nn||' kasus acak. '||coalesce(bad,'')||' ('||cnt::text||')');
+ perform pg_temp.ok(coalesce((cnt->>'XCOCOK')::int,0)>=nn*0.8,'X cakupan: kasus yang dibandingkan >= 80% ('||coalesce(cnt->>'XCOCOK','0')||' dari '||nn||')');
+ perform pg_temp.ok(lines>=nn*0.8,'X cakupan: baris yang dibandingkan >= 0,8 per kasus ('||lines||')');
+end$$;
+select pg_temp.x_all() where pg_temp.sec('X');
 
 -- ═══ Z. REKAP ═══════════════════════════════════════════════════════════════════════════
 select count(*) filter (where pass) as lulus,count(*) filter (where not pass) as gagal from rec;

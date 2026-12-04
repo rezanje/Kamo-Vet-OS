@@ -12,7 +12,11 @@ oleh agen "laporan saja" (`simpan_opname_laporan` boleh `INSERT ... SELECT` dari
 | peran lain (ADMIN, STAFF/kepala toko/kasir, DOCTOR, ADMIN_ONLINE), akun nonaktif, anon, tanpa login, cabang lain, header cabang operasional lain, id tidak ada/NULL | galat `42501`, **tanpa data apa pun** |
 | SO berstatus `Selesai`/`Batal` | galat `P0001` `OPNAME_SELISIH_BUKAN_TERBUKA` (angka dari lapisan sekarang tidak berarti lagi sesudah posting; pakai `read_opname_price_report`) |
 
-Layar hitung petugas **tidak** memanggil fungsi ini dan tetap buta terhadap stok sistem. Peran selain Owner/Finance tidak melihat qty maupun nilai dari fungsi ini
+## Di mana panel tampil
+- `/pos/opname/[id]` (Owner; SO Terbuka, bukan SO sebagian yang sudah punya hasil): blok terpisah di bawah rincian SO.
+- `/laporan/hasil-opname/selisih` (daftar SO terbuka) dan `/laporan/hasil-opname/selisih/[id]` (rincian) + `.../unduh?format=xlsx|csv&arah=&cari=` (Excel/CSV dibentuk di server dari RPC yang sama): untuk **Owner dan Finance**.
+  Finance tidak punya modul POS, jadi halaman ini di bawah modul Laporan (sub-menu `hasil-opname`); tautan "Pantau selisih SO terbuka" ada di halaman Hasil Stok Opname. Halaman mengalihkan peran selain Owner/Finance ke /laporan; database tetap penentu terakhir.
+- Panel tersembunyi bila fungsi belum terpasang (PGRST202/42883) atau peran ditolak (42501). Bukan hitung: layar hitung petugas **tidak** memanggil fungsi ini dan tetap buta terhadap stok sistem. Peran selain Owner/Finance tidak melihat qty maupun nilai dari fungsi ini
 (keputusan Andri: "Nilai HPP dan harga jual dilihat siapa: Owner dan Finance saja"; peran lain diperlakukan tidak mendapat apa pun agar layar hitung tetap buta).
 Mengizinkan kepala toko melihat qty saja = perubahan terpisah (butuh keputusan dan fungsi/kolom lain; jangan melonggarkan gerbang ini).
 
@@ -73,3 +77,16 @@ jsonb (bukan TABLE) agar tidak terkena batas 1000 baris PostgREST. Angka adalah 
 - Hanya hitungan yang sudah DIKUNCI terlihat (isian yang baru diketik ada di browser petugas).
 - Fungsi tidak mengunci baris stok (pembaca biasa): hasil = keadaan terkomit saat panggilan; pembacaan tidak menunda kasir dan tidak ditunda kasir (diuji, `--conc`).
 - Hasil SO sebagian yang SUDAH diposting (22 SO sejak 1 Nov) tidak dapat dibaca (status Selesai).
+
+## Dua salinan aturan penilaian HPP - wajib tetap sama
+Aturan nilai HPP (kurang = FIFO versi live `stock_out_fifo`, lebih = `opname_surplus_cost`, rata-rata bergerak = `inventory_effective_unit_cost`) kini ada di **dua** tempat selain posting itu sendiri:
+1. `opname_selisih_langsung(uuid)` - panel (PR ini), dibuktikan sama dengan posting nyata oleh bagian R suite (600 kasus acak, nilai per nilai + jurnal + mutasi stok).
+2. `opname_laporan_hitung(uuid,jsonb)` - snapshot "SO sebagian = laporan saja" (migrasi `20261224410000_so_partial_laporan.sql`, PR #664).
+
+Pembuktian permanen bahwa keduanya sama: `python3 -I scripts/test-so-selisih-langsung-postgres.py --pg-bin DIR --crosscheck` (bagian X di `supabase/tests/so_selisih_langsung.sql`).
+Runner merakit rantai = semua migrasi sebelum kandidat + `*_so_pagar_tambal.sql` + `*_so_partial_laporan.sql` (dari worktree bila sudah merge ke main, kalau belum dari git ref `SL_LAPORAN_REF`,
+bawaan `origin/feat/so-partial-laporan`), lalu membandingkan baris demi baris pada `SL_XCASES` (bawaan 300) kasus acak: selisih, nilai HPP, HPP satuan, harga jual, nilai jual, terjual/masuk sejak kunci, bendera HPP kosong.
+Kontrol negatif: perubahan aturan di salah satu salinan (urutan FIFO, kekurangan lapisan, rata-rata lapisan lebih, harga master) harus membuat uji MERAH.
+- Satu-satunya selisih yang diizinkan: laporan saja membulatkan nilai baris ke 2 desimal dan HPP satuan ke 6 desimal; panel (seperti posting) tidak membulatkan nilai kurang per baris. Perbandingan dilakukan sesudah pembulatan yang sama. Total laporan (jumlah nilai bulat) bisa beda di bawah Rp0,01 x jumlah baris dari total panel/posting.
+- Kedua fungsi juga menjaga diri: migrasi masing-masing menolak dipasang bila teks `stock_out_fifo` / `opname_surplus_cost` / `post_opname_atomic` berubah (jangkar teks). Bila ada PR yang mengubah aturan penilaian, jangkar itu gagal dulu; perbarui kedua salinan + jalankan `--crosscheck`, jangan hanya melonggarkan jangkar.
+- Sesudah kedua PR merge ke main, `--crosscheck` memakai file dari worktree (tanpa git ref) dan sebaiknya dijalankan oleh siapa pun yang mengubah salah satu fungsi. PR laporan menyatakan akan mengganti `opname_laporan_hitung` dengan keluaran panel ini; bila itu dilakukan, bagian X ini tidak diperlukan lagi (satu salinan saja).

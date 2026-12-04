@@ -2,7 +2,7 @@
 """SELISIH LANGSUNG SO (migrasi *_so_selisih_langsung.sql): fungsi baca opname_selisih_langsung(order).
 Native throwaway PostgreSQL only (full migration chain, fictional fixtures). Never accepts a database URL.
 
-  python3 -I scripts/test-so-selisih-langsung-postgres.py --pg-bin DIR [--json out.json] [--baseline | --mutations | --perf | --conc | --neighbours]
+  python3 -I scripts/test-so-selisih-langsung-postgres.py --pg-bin DIR [--json out.json] [--baseline | --mutations | --perf | --conc | --neighbours | --crosscheck]
   (default)     chain + candidate: SQL suite supabase/tests/so_selisih_langsung.sql (incl. 600 random cases compared with REAL posting), identity (exactly ONE new
                 function, NO existing function/trigger/policy/column/constraint/index changed; post_opname_atomic/stock_out_fifo/opname_surplus_cost byte-identical),
                 second application fails closed, ROLLBACK proof, Admin Online fence checks.
@@ -10,6 +10,8 @@ Native throwaway PostgreSQL only (full migration chain, fictional fixtures). Nev
   --mutations   every mutant of the candidate in a cloned database must be killed by the suite (structural kills are named).
   --perf        3000 counted lines (+1500 uncounted): panel in < 2 s as role authenticated; panel == posting totals on the same data; no writes.
   --conc        panel runs while a sale / a posting holds the stock rows: panel never waits for a row lock and never blocks the writers.
+  --crosscheck  chain + tambal-pagar + laporan-saja migrations (worktree, or git ref SL_LAPORAN_REF): panel == opname_laporan_hitung on SL_XCASES (300) random cases; negative controls
+                (valuation mutants) must turn it red. Keep the two valuation copies in sync: run this whenever either one changes.
   --neighbours  existing opname suites on a pristine origin/main worktree (SL_BASE_TREE) vs this worktree; differences are listed, never hidden.
 Heavy: wrap in `flock /opt/data/kamo-heavy-test.lock`.
 """
@@ -55,15 +57,18 @@ class Hook:
 DATA_FIX = [f.read_text() for f in MIGRATIONS.glob('*.sql') if any(k in f.name for k in DATA_FIX_KEYS)]
 
 
-def build_chain(db, exclude=()):
+def build_chain(db, exclude=(), extra=()):
+    """Chain = every migration numbered BEFORE the candidate (+ `extra` [(name, text)] for --crosscheck). Later-numbered stacked migrations are never applied
+    below the candidate: they may need it (fail-closed preconditions), and the candidate is the newest of the chain it proves."""
     tmp = Path(tempfile.mkdtemp(prefix='slchain.', dir='/opt/data'))
     try:
         (tmp / 'supabase/migrations').mkdir(parents=True)
         (tmp / 'supabase/tests/fixtures').mkdir(parents=True)
         (tmp / 'supabase/tests/fixtures/hosted_auth_uid.sql').write_text((ROOT / 'supabase/tests/fixtures/hosted_auth_uid.sql').read_text())
         for f in MIGRATIONS.glob('*.sql'):
-            if f.name != CAND and f.name not in exclude:
+            if f.name < CAND and f.name not in exclude and f.name not in dict(extra):
                 (tmp / 'supabase/migrations' / f.name).symlink_to(f)
+        for name, text in extra: (tmp / 'supabase/migrations' / name).write_text(text)
         old = bp.fixture.ROOT
         bp.fixture.ROOT = tmp
         try:
@@ -77,8 +82,8 @@ def build_chain(db, exclude=()):
         (tmp / 'supabase/tests/fixtures').rmdir(); (tmp / 'supabase/tests').rmdir(); (tmp / 'supabase').rmdir(); tmp.rmdir()
 
 
-def fresh(db):
-    build_chain(db)
+def fresh(db, extra=()):
+    build_chain(db, extra=extra)
     os.environ.pop('PGDATABASE', None)
     db.sql('create database tpl_base template postgres')
 
@@ -90,14 +95,15 @@ def apply_cand(db, name, text=None):
     apply(db, name, PRELUDE + (text if text is not None else cand_text()), later=False)
 
 
-def suite_text(sections='all', rcases=None):
+def suite_text(sections='all', rcases=None, xcases=None):
     pre = "select set_config('so.sections','%s',false);\n" % sections
     if rcases: pre += "select set_config('so.rcases','%s',false);\n" % rcases
+    if xcases: pre += "select set_config('so.xcases','%s',false);\n" % xcases
     return pre + (TESTS / SUITE).read_text()
 
 
-def run_sql_suite(db, dbname, sections='all', rcases=None):
-    return run_suite(db, dbname, text=suite_text(sections, rcases))
+def run_sql_suite(db, dbname, sections='all', rcases=None, xcases=None):
+    return run_suite(db, dbname, text=suite_text(sections, rcases, xcases))
 
 
 FN_Q = ("select p.oid::regprocedure::text||'|'||md5(pg_get_functiondef(p.oid))||'|'||p.prosecdef::text||'|'||coalesce(p.proconfig::text,'')||'|'||p.proowner::regrole::text||'|'||coalesce(p.proacl::text,'') "
@@ -175,6 +181,50 @@ def run_baseline(db, a):
     check('RED: the core assertions fail on the old chain (function missing)', all(any(f.startswith(k) for f in fails) for k in key), [k for k in key if not any(f.startswith(k) for f in fails)])
     rc, out, err = raw(db, "select to_regprocedure('%s') is null" % FN, 'red')
     check('RED: the function does not exist on the chain without the candidate', out.strip() == 't', out)
+
+
+# ------------------------------------------------------------------ cross-check with the "laporan saja" valuation copy
+def sibling_migrations():
+    """The two stacked migrations that must be in the chain for opname_laporan_hitung: tambal pagar + laporan saja. Taken from this worktree when merged to main, else from SL_LAPORAN_REF (git)."""
+    out = []
+    ref = os.environ.get('SL_LAPORAN_REF', 'origin/feat/so-partial-laporan')
+    for suffix in ('_so_pagar_tambal.sql', '_so_partial_laporan.sql'):
+        here = sorted(MIGRATIONS.glob('*' + suffix))
+        if here:
+            out.append((here[0].name, here[0].read_text(), 'worktree')); continue
+        names = subprocess.run(['git', 'ls-tree', '--name-only', ref, 'supabase/migrations/'], cwd=ROOT, capture_output=True, text=True).stdout.split()
+        hit = [n for n in names if n.endswith(suffix)]
+        if hit:
+            out.append((Path(hit[0]).name, subprocess.run(['git', 'show', ref + ':' + hit[0]], cwd=ROOT, capture_output=True, text=True).stdout, ref))
+    return out
+
+
+def run_crosscheck(db, a):
+    """PERMANENT sync test between the two copies of the HPP valuation rule: opname_selisih_langsung (this PR) and opname_laporan_hitung (PR 'SO sebagian laporan saja').
+    Same random scenarios as section R; every counted row must match value by value (selisih, HPP per unit, HPP total, sell price/value, sold/received since lock, empty-HPP flag)."""
+    import hashlib
+    sib = sibling_migrations()
+    check('CROSSCHECK prerequisite: tambal-pagar + laporan-saja migrations found (worktree or %s)' % os.environ.get('SL_LAPORAN_REF', 'origin/feat/so-partial-laporan'), len(sib) == 2 and all(t for _, t, _ in sib) and all(n < CAND for n, _, _ in sib), [(n, w) for n, _, w in sib])
+    if len(sib) != 2: return
+    for n, t, w in sib: check('CROSSCHECK input %s from %s md5=%s' % (n, w, hashlib.md5(t.encode()).hexdigest()), True)
+    fresh(db, extra=[(n, t) for n, t, _ in sib])
+    rc, out, err = raw(db, "select to_regprocedure('public.opname_laporan_hitung(uuid,jsonb)') is not null", 'tpl_base')
+    check('CROSSCHECK: opname_laporan_hitung exists in the chain', out.strip() == 't', out + err[-200:])
+    xn = os.environ.get('SL_XCASES', '300')
+    clone(db, 'cand'); apply_cand(db, 'cand')
+    ok, passes, why = run_sql_suite(db, 'cand', 'X', None, xn)
+    if not ok:
+        rc, out, err = raw(db, suite_text('X', None, xn), 'cand')
+        why = ' | '.join(re.sub(r'^.*BP_FAIL ', '', l) for l in err.splitlines() if 'BP_FAIL ' in l)[:1500]
+    check('CROSSCHECK GREEN: panel == opname_laporan_hitung on %s random cases (%d assertions)' % (xn, len(passes)), ok and len(passes) >= 3, why or passes[:3])
+    # negative controls: valuation drift in EITHER direction must turn the cross-check red
+    base = cand_text()
+    for name, edits in [m for m in mutants() if m[0][:3] in ('M12', 'M19', 'M24', 'M63')]:
+        mutated = base
+        for o, n in edits: mutated = mutated.replace(o, n)
+        clone(db, 'mut'); apply_cand(db, 'mut', mutated)
+        ok, passes, why = run_sql_suite(db, 'mut', 'X', None, xn)
+        check('CROSSCHECK negative control %s -> cross-check turns RED' % name, not ok, why[:100])
 
 
 # ------------------------------------------------------------------ mutants
@@ -438,9 +488,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pg-bin', required=True); ap.add_argument('--json')
     ap.add_argument('--attach', help='dev only: socket dir of a running cluster that already holds tpl_base (chain WITHOUT the candidate)')
-    for k in ('baseline', 'mutations', 'perf', 'conc', 'neighbours'): ap.add_argument('--' + k, action='store_true')
+    for k in ('baseline', 'mutations', 'perf', 'conc', 'neighbours', 'crosscheck'): ap.add_argument('--' + k, action='store_true')
     a = ap.parse_args()
-    fn = run_baseline if a.baseline else run_mutations if a.mutations else run_perf if a.perf else run_conc if a.conc else run_neighbours if a.neighbours else run_green
+    fn = run_crosscheck if a.crosscheck else run_baseline if a.baseline else run_mutations if a.mutations else run_perf if a.perf else run_conc if a.conc else run_neighbours if a.neighbours else run_green
     if a.attach:
         global fresh
         fresh = lambda db: None
