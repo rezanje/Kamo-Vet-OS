@@ -262,7 +262,7 @@ begin
    coalesce(n.selisih<0 and n.stok<n.need,false) flag_perlu_ulang,
    coalesce(n.counted and v_partial and not n.in_scope,false) flag_di_luar_lingkup,
    coalesce(n.counted and (not n.is_active or coalesce(n.item_type,'Persediaan')<>'Persediaan' or n.buy_price<0 or n.sell_price<0),false) flag_tidak_valid,
-   -- penegak posting: saldo stok harus = jumlah sisa lapisan (stok minus = 0 lapisan) dan tidak ada biaya lapisan minus (post_opname_atomic 'Saldo/lapisan stok tidak konsisten')
+   -- penegak posting: saldo stok harus = jumlah sisa lapisan (stok minus = 0 lapisan) dan tidak ada biaya lapisan minus (penegak posting 'Saldo/lapisan stok tidak konsisten')
    coalesce(n.counted and (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=n.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id))) or exists(select 1 from public.stock_layers l8 where l8.warehouse_id=v_wh.id and l8.item_id=n.item_id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))),false) flag_saldo_tak_konsisten
   from ln n left join kcost on kcost.item_id=n.item_id left join sv on sv.item_id=n.item_id left join mv on mv.item_id=n.item_id left join lv on lv.item_id=n.item_id)
  select
