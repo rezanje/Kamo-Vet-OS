@@ -14,6 +14,8 @@
 --    potongan nota harus memuat potongan itu dan (untuk peran tanpa izin diskon manual) tidak melebihi batas yang dibenarkan master + potongan itu;
 --  * tebus mengonsumsi stempel pendukung dalam transaksi yang SAMA (peristiwa 'tebus' di buku besar); baris yang ditebus bukan stempel;
 --  * void dokumen penebus membebaskan kode; refund/void baris stempel yang menopang voucher yang SUDAH ditebus dibatasi Owner/Admin dan tampak di laporan.
+--  * putaran 6: nota penebus yang DIKOREKSI / dibayar ulang diperiksa tebusnya lagi (ketat) setiap kali menjadi Lunas; event tebus yatim ditandai batal; nota berkode boleh dibuat lewat pembayaran campuran
+--    (kode harus Lunas saat KOMIT); batal penerimaan (Lunas -> bukan Lunas) memakai penjaga stempel pendukung; kode LYL dibaca per pemilik lewat RPC (RLS membatasi baca langsung); tidak ada jalur yang MENUNGGU baris kode.
 -- ROLLBACK: lihat ROLLBACK.sql (membuang semua objek baru; tidak ada fungsi lama yang perlu dipulihkan).
 set local lock_timeout = '5s';
 
@@ -273,6 +275,11 @@ create function clinic_private.lg_sah(e public.loyalti_grooming_event) returns b
                           where r.source_line_id = e.baris_id and sr.voided_at is null)))
     else true end $$;
 
+-- Voucher yang kodenya MASIH dibawa dokumen yang tidak void (mis. nota penebus yang penerimaannya dibatalkan, belum lunas lagi): bukan voucher bebas. Kecocokan persis (nilai tersimpan = kode kampanye / kode mentah).
+create function clinic_private.lg_dibawa_dok(p_lv public.loyalti_grooming_voucher) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.invoices i where i.voided_at is null and (i.campaign_code = p_lv.kode or i.voucher_code = (select v.code from public.vouchers v where v.id = p_lv.voucher_id)))
+      or exists (select 1 from public.sales s where s.voided_at is null and (s.campaign_code = p_lv.kode or s.voucher_code = (select v.code from public.vouchers v where v.id = p_lv.voucher_id))) $$;
+
 create function clinic_private.lg_events_sah(p_customer uuid)
 returns setof public.loyalti_grooming_event language sql stable security definer set search_path = '' as $$
   select e.* from public.loyalti_grooming_event e
@@ -462,7 +469,9 @@ begin
     if p_ketat then raise; end if;
     v_lv := null;
   end;
-  if v_lv.id is not null and not exists (select 1 from public.loyalti_grooming_event t where t.dokumen_id = p_dok and t.jenis = 'tebus') then
+  -- Putaran 6 (M1): yang menghalangi pemeriksaan hanya tebus yang MASIH SAH. Event tebus yatim (baris tagihan sudah diganti oleh koreksi, atau tagihan sempat dibatalkan penerimaannya) TIDAK boleh melewatkan
+  -- pemeriksaan; pada jalur ketat (setiap kali dokumen berkode menjadi Lunas) pemeriksaan tebus + jumlah SELALU dijalankan lagi (tebus sah milik dokumen ini sendiri lolos: idempoten).
+  if v_lv.id is not null and (p_ketat or not exists (select 1 from public.loyalti_grooming_event t where t.dokumen_id = p_dok and t.jenis = 'tebus' and clinic_private.lg_sah(t))) then
     if p_ketat then
       perform clinic_private.lg_tebus_cek(v_lv, p_customer, p_waktu, p_dok);
       v_tebus := true;
@@ -502,6 +511,9 @@ begin
       end;
     end if;
   end if;
+  -- Tebus yatim milik dokumen ini (tidak lagi sah) ditandai batal sebelum menulis ulang: indeks unik (voucher, dokumen) hanya memuat yang tidak batal, dan buku besar tidak menyimpan tebus hantu.
+  update public.loyalti_grooming_event ey set batal_at = clock_timestamp(), batal_oleh = auth.uid(), batal_alasan = 'tagihan dikoreksi / dibayar ulang: baris yang ditebus sudah tidak ada'
+   where ey.dokumen_id = p_dok and ey.jenis = 'tebus' and ey.batal_at is null and not clinic_private.lg_sah(ey);
   insert into public.loyalti_grooming_event(customer_id, sumber, dokumen_id, baris_id, unit_ke, branch_id, pet_id, item_id, tanggal, waktu, jenis, alasan, harga, nilai_gratis, voucher_id, dibuat_oleh)
   select p_customer, p_sumber, p_dok, k.baris::uuid, k.unit, p_branch, p_pet, k.item, v_tgl, v_w, k.jenis, k.alasan, k.harga, k.nilai_gratis, case when k.jenis = 'tebus' then v_lv.id end, auth.uid()
     from jsonb_to_recordset(v_k) as k(ord integer, baris text, item uuid, unit integer, harga numeric, jenis text, alasan text, nilai_gratis numeric)
@@ -525,6 +537,9 @@ begin
      order by lv.id for update of lv
   loop
     v_gugur := r.gugur;
+    -- m1 (putaran 6): baris kode yang sedang dipegang transaksi lain (kasir yang sedang menebus kode ini; mesin kode lama hanya mengunci baris campaign_codes, bukan vouchers) DILEWATI, tidak ditunggu (menunggu di bawah kunci pemilik = deadlock).
+    perform 1 from public.campaign_codes cc where cc.id = r.campaign_code_id for update skip locked;
+    if not found then continue; end if;
     perform clinic_private.lg_izin_pasang();
     update public.loyalti_grooming_voucher set status = 'batal', batal_at = clock_timestamp(), batal_alasan = case when v_gugur then 'stempel_gugur' else 'dinonaktifkan' end where id = r.id;
     update public.loyalti_grooming_voucher_stempel set aktif = false where voucher_id = r.id and aktif;
@@ -586,12 +601,13 @@ declare st public.loyalti_grooming_setting; d record; v_n integer := 0;
 begin
   if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;
   select * into st from public.loyalti_grooming_setting where id = 1;
-  -- URUTAN KUNCI (ditemukan uji balapan V1): mesin kode kampanye lama mengunci baris campaign_codes (FOR UPDATE) SAAT dokumen berkode disimpan, lalu trigger komit meminta kunci pemilik di akhir.
-  -- Jalur yang mengunci pemilik lebih dulu lalu menyentuh campaign_codes (rekonsiliasi, pembatalan) akan saling menunggu (deadlock). Jadi SEMUA jalur mengunci baris kode milik pemilik DULU (urut id), baru kunci pemilik.
-  -- Baris pelanggan LEBIH DULU (FOR KEY SHARE): finalize_pos_sale mengunci baris pelanggan (FOR UPDATE) dan meminta kunci pemilik baru saat komit, sedangkan penerbitan voucher di sini memasukkan baris vouchers
-  -- (FK customer_id -> customers meminta KEY SHARE). Tanpa urutan ini sinkron (kunci pemilik) dan petshop (baris pelanggan) saling menunggu. Urutan tunggal: baris pelanggan -> baris kode -> kunci pemilik.
+  -- URUTAN KUNCI (ditemukan uji balapan V1; disederhanakan putaran 6, m1): mesin kode kampanye lama mengunci baris campaign_codes (FOR UPDATE) SAAT dokumen berkode disimpan, lalu trigger komit meminta kunci
+  -- pemilik di akhir. Dulu semua jalur mengunci SEMUA baris kode pemilik lebih dulu (urut id), tetapi jalur komit sudah memegang SATU baris kode (milik kode yang dipakai) dan baru kemudian meminta baris lain
+  -- yang lebih rendah: saling menunggu dengan sinkron/status (deadlock 40P01). Aturan baru: jalur yang sudah memegang kunci pemilik TIDAK PERNAH menunggu baris kode; rekonsiliasi memakai FOR UPDATE SKIP LOCKED
+  -- (baris yang sedang dipegang transaksi lain dilewati, dievaluasi lagi pada sinkron berikutnya; tebus yang sedang berjalan memeriksa dirinya sendiri di bawah kunci pemilik), pembatalan Owner mengunci HANYA baris
+  -- kode vouchernya sebelum kunci pemilik. Baris pelanggan tetap LEBIH DULU (FOR KEY SHARE): finalize_pos_sale mengunci baris pelanggan (FOR UPDATE) dan meminta kunci pemilik baru saat komit, sedangkan
+  -- penerbitan voucher di sini memasukkan baris vouchers (FK customer_id -> customers meminta KEY SHARE). Urutan: baris pelanggan -> (baris kode milik jalur sendiri) -> kunci pemilik; tidak ada tunggu baris kode di bawah kunci pemilik.
   perform 1 from public.customers cu where cu.id = p_customer for key share;
-  perform 1 from public.campaign_codes cc where cc.id in (select lv.campaign_code_id from public.loyalti_grooming_voucher lv where lv.customer_id = p_customer) order by cc.id for update;
   perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));
   for d in
     select 'klinik'::text as kind, i.id as doc, v.branch_id, v.pet_id, coalesce(i.paid_at, i.created_at) as waktu
@@ -652,7 +668,8 @@ begin
   return null;
 end $$;
 
--- Kode loyalti tidak boleh DIPASANG belakangan pada dokumen yang sudah ada, dan tagihan klinik dengan kode loyalti harus dibuat langsung LUNAS (kode tidak boleh menggantung pada tagihan DP).
+-- Kode loyalti tidak boleh DIPASANG belakangan pada dokumen yang sudah ada. Tagihan klinik dengan kode loyalti harus LUNAS pada saat KOMIT (lg_harus_lunas, di bawah): kode tidak boleh menggantung pada tagihan DP.
+-- (Putaran 6, M2: dulu diperiksa saat INSERT, sehingga pembayaran campuran - yang menyimpan tagihan Belum Lunas dulu lalu menerima bagian-bagian pembayaran dalam transaksi yang sama - SELALU ditolak.)
 create function clinic_private.lg_kode_penjaga() returns trigger language plpgsql volatile security definer set search_path = '' as $$
 declare v_lv public.loyalti_grooming_voucher; v_vc text; v_cc text;
 begin
@@ -666,10 +683,21 @@ begin
   if tg_op = 'UPDATE' then
     raise exception 'LG_VOUCHER_TIDAK_DIPASANG: voucher loyalti % tidak dapat dipasang pada dokumen yang sudah ada.', v_lv.kode using errcode = 'P0001';
   end if;
-  if tg_argv[0] = 'klinik' and (to_jsonb(new) ->> 'paid_status') is distinct from 'Lunas' then
-    raise exception 'LG_VOUCHER_HARUS_LUNAS: voucher loyalti % hanya untuk tagihan yang langsung dibayar lunas.', v_lv.kode using errcode = 'P0001';
-  end if;
   return new;
+end $$;
+
+-- Pemeriksaan KOMIT (kendala ditunda, hanya tagihan klinik yang dibuat belum lunas dan membawa kode): bila pada saat komit tagihan itu belum Lunas, seluruh transaksi batal.
+-- Pembayaran campuran (clinic_post_split_invoice) lolos karena bagian-bagian pembayarannya membuat tagihan Lunas di transaksi yang sama; pemeriksaan tebus ketat berjalan lewat pemicu komit saat Lunas.
+create function clinic_private.lg_harus_lunas() returns trigger language plpgsql volatile security definer set search_path = '' as $$
+declare v_st text; v_void timestamptz; v_lv public.loyalti_grooming_voucher;
+begin
+  select i.paid_status, i.voided_at into v_st, v_void from public.invoices i where i.id = new.id;
+  if not found or v_void is not null or v_st = 'Lunas' then return null; end if;
+  v_lv := clinic_private.lg_voucher_dok('klinik', new.id);
+  if v_lv.id is not null then
+    raise exception 'LG_VOUCHER_HARUS_LUNAS: voucher loyalti % hanya untuk tagihan yang dibayar lunas pada saat disimpan (tidak boleh menggantung pada tagihan belum lunas/DP).', v_lv.kode using errcode = 'P0001';
+  end if;
+  return null;
 end $$;
 
 -- Pemilik kunjungan tidak boleh dipindah setelah tagihannya tercatat di kartu loyalti (tidak ada alur sah yang memindahkannya). Sebelum memeriksa, pemilik LAMA disinkron.
@@ -704,7 +732,7 @@ begin
   raise exception 'LG_VOUCHER_TERKUNCI: voucher/kode loyalti grooming dibuat dan dikelola sistem; tidak dapat diubah, dihapus, atau diberi alias lewat layar. Batalkan lewat menu loyalti.' using errcode = '42501';
 end $$;
 
--- Refund/void yang menjatuhkan stempel PENDUKUNG voucher yang SUDAH ditebus dibatasi Owner/Admin (keputusan 5); sistem (tanpa pengguna) lolos. Tampak di laporan sebagai anomali.
+-- Refund/void/BATAL PENERIMAAN (paid_status Lunas -> bukan Lunas; putaran 6, m2) yang menjatuhkan stempel PENDUKUNG voucher yang SUDAH ditebus dibatasi Owner/Admin (keputusan 5); sistem (tanpa pengguna) lolos. Tampak di laporan sebagai anomali.
 create function clinic_private.lg_batal_penjaga() returns trigger language plpgsql volatile security definer set search_path = '' as $$
 declare v_doc uuid; v_baris uuid; v_ada boolean; v_row jsonb := to_jsonb(new);
 begin
@@ -718,7 +746,7 @@ begin
      where e.jenis = 'stempel' and e.sumber = tg_argv[0] and ((v_doc is not null and e.dokumen_id = v_doc) or (v_baris is not null and e.baris_id = v_baris))
        and exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t))) into v_ada;
   if v_ada then
-    raise exception 'LG_STEMPEL_PENDUKUNG: grooming ini menopang voucher loyalti yang sudah ditebus; void/refund hanya boleh oleh Owner atau Admin.' using errcode = '42501';
+    raise exception 'LG_STEMPEL_PENDUKUNG: grooming ini menopang voucher loyalti yang sudah ditebus; void/refund/batal penerimaan hanya boleh oleh Owner atau Admin.' using errcode = '42501';
   end if;
   return new;
 end $$;
@@ -730,7 +758,7 @@ revoke all on function clinic_private.lg_tamp(), clinic_private.lg_hari_ini(), c
   clinic_private.lg_voucher_dok(text, uuid), clinic_private.lg_tebus_cek(public.loyalti_grooming_voucher, uuid, timestamptz, uuid),
   clinic_private.lg_tebus_nilai_cek(public.loyalti_grooming_voucher, text, uuid, uuid, uuid, numeric), clinic_private.lg_proses_dok(text, uuid, uuid, uuid, uuid, timestamptz, boolean),
   clinic_private.lg_rekonsiliasi(uuid), clinic_private.lg_terbit(uuid), clinic_private.lg_sinkron(uuid, uuid), clinic_private.lg_komit(), clinic_private.lg_kode_penjaga(),
-  clinic_private.lg_pemilik_kunci(), clinic_private.lg_voucher_baris(), clinic_private.lg_batal_penjaga() from public, anon, authenticated, service_role;
+  clinic_private.lg_pemilik_kunci(), clinic_private.lg_voucher_baris(), clinic_private.lg_batal_penjaga(), clinic_private.lg_harus_lunas(), clinic_private.lg_dibawa_dok(public.loyalti_grooming_voucher) from public, anon, authenticated, service_role;
 
 -- ───────────────────────── 4. RPC publik ─────────────────────────
 -- 4a. Catat dokumen yang baru disimpan (membaca dokumen dari database; idempoten). Mengembalikan voucher yang baru terbit karena dokumen ini (untuk pesan ke kasir).
@@ -772,7 +800,8 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('kode', lv.kode, 'berlaku_dari', lv.berlaku_dari, 'berlaku_sampai', lv.berlaku_sampai, 'nilai', lv.nilai) order by lv.berlaku_sampai, lv.diterbitkan_at), '[]'::jsonb) into v_voucher
     from public.loyalti_grooming_voucher lv
    where lv.customer_id = p_customer and lv.status = 'aktif' and lv.berlaku_sampai >= clinic_private.lg_hari_ini()
-     and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t));
+     and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t))
+     and not clinic_private.lg_dibawa_dok(lv);
   select coalesce(jsonb_agg(jsonb_build_object('tanggal', r.tanggal, 'jenis', r.jenis, 'sumber', r.sumber, 'cabang', b.name, 'item', it.name, 'nilai_gratis', r.nilai_gratis) order by r.waktu desc), '[]'::jsonb) into v_riwayat
     from (select x.* from clinic_private.lg_events_sah(p_customer) x
            where v_penuh or (x.branch_id is not null and public.user_can_access_branch(x.branch_id))
@@ -807,9 +836,28 @@ begin
   if lv.id is null then return jsonb_build_object('loyalti', false); end if;
   select * into st from public.loyalti_grooming_setting where id = 1;
   select v.code into v_vc from public.vouchers v where v.id = lv.voucher_id;
-  v_ditebus := exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t));
+  v_ditebus := exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) or clinic_private.lg_dibawa_dok(lv);
   return jsonb_build_object('loyalti', true, 'kode', lv.kode, 'voucher_code', v_vc, 'customer_id', lv.customer_id, 'nilai', lv.nilai, 'status', lv.status, 'ditebus', v_ditebus,
     'berlaku_dari', lv.berlaku_dari, 'berlaku_sampai', lv.berlaku_sampai, 'item_gratis', to_jsonb(st.item_gratis), 'aktif', clinic_private.lg_aktif());
+end $$;
+
+-- 4d1. Baca kode loyalti milik SATU pelanggan (putaran 6, m3): layar kasir/klinik/POS tidak lagi boleh membaca tabel vouchers/campaign_codes untuk kode LYL (RLS membatasi baca langsung pada Owner, Admin, Admin Umum, Finance).
+-- p_kode kosong = daftar kode AKTIF pemilik itu (untuk layar); p_kode terisi = satu kode (kode kampanye LYL-... ATAU voucher mentah LYLV-...) YANG MILIK pelanggan itu (status apa pun; pesan penolakan tetap dari aturan voucher biasa).
+-- Bentuk keluaran = baris yang dibaca TS dari kedua tabel itu: [{voucher: {...kolom voucher...}, kampanye: {code, voucher_code, promo_id, is_active, max_uses}}]. Kode pelanggan lain TIDAK pernah ikut.
+create function public.loyalti_grooming_kode_pemilik(p_customer uuid, p_kode text default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v_kode text := upper(btrim(coalesce(p_kode, '')));
+begin
+  perform admin_online_private.deny_admin_online();
+  if auth.uid() is null or clinic_private.lg_peran() is null then raise exception 'LG_AKSES: perlu login akun aktif' using errcode = '42501'; end if;
+  if p_customer is null then return '[]'::jsonb; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'voucher', jsonb_build_object('id', v.id, 'code', v.code, 'tipe', v.tipe, 'nilai', v.nilai, 'is_active', v.is_active, 'valid_from', v.valid_from, 'valid_until', v.valid_until,
+         'max_potongan', v.max_potongan, 'min_belanja', v.min_belanja, 'boleh_gabung_promo', v.boleh_gabung_promo, 'customer_id', v.customer_id, 'category_id', v.category_id),
+      'kampanye', jsonb_build_object('code', cc.code, 'voucher_code', v.code, 'promo_id', cc.promo_id, 'is_active', cc.is_active, 'max_uses', cc.max_uses)) order by cc.code)
+    from public.loyalti_grooming_voucher lv join public.vouchers v on v.id = lv.voucher_id join public.campaign_codes cc on cc.id = lv.campaign_code_id
+   where lv.customer_id = p_customer
+     and ((v_kode = '' and lv.status = 'aktif' and v.is_active and cc.is_active) or (v_kode <> '' and (upper(cc.code) = v_kode or upper(btrim(v.code)) = v_kode)))), '[]'::jsonb);
 end $$;
 
 -- 4d2. JUMLAH potongan kode loyalti untuk keranjang ini (aplikasi memakainya agar diskon nota PAS dengan yang diwajibkan trigger komit; satu penggolong: lg_norm_baris + lg_klasifikasi).
@@ -847,7 +895,7 @@ begin
   if found then return jsonb_build_object('ulang', true, 'voucher', v_prev); end if;
   select x.* into lv from public.loyalti_grooming_voucher x where x.kode = v_kode;
   if lv.id is null then raise exception 'LG_VOUCHER_TIDAK_ADA: kode voucher loyalti tidak ditemukan' using errcode = 'P0001'; end if;
-  perform 1 from public.campaign_codes cc where cc.id in (select x.campaign_code_id from public.loyalti_grooming_voucher x where x.customer_id = lv.customer_id) order by cc.id for update;   -- urutan kunci: baris kode dulu (lihat lg_sinkron)
+  perform 1 from public.campaign_codes cc where cc.id = lv.campaign_code_id for update;   -- urutan kunci (m1): HANYA baris kode voucher ini, sebelum kunci pemilik; tidak menunggu baris kode lain (lihat lg_sinkron)
   perform pg_advisory_xact_lock(hashtextextended('lg:' || lv.customer_id::text, 0));
   select x.* into lv from public.loyalti_grooming_voucher x where x.id = lv.id for update;
   if lv.status = 'batal' then raise exception 'LG_VOUCHER_BATAL: voucher sudah dibatalkan' using errcode = 'P0001'; end if;
@@ -1060,9 +1108,9 @@ begin
 end $$;
 
 revoke all on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_potongan(text, uuid, uuid, jsonb), public.loyalti_grooming_batalkan(text, text, text),
-  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer) from public, anon, service_role;
+  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_info(), public.loyalti_grooming_sinkron_massal(integer), public.loyalti_grooming_kode_pemilik(uuid, text) from public, anon, service_role;
 grant execute on function public.loyalti_grooming_catat(text, uuid), public.loyalti_grooming_status(uuid), public.loyalti_grooming_kode(text), public.loyalti_grooming_potongan(text, uuid, uuid, jsonb), public.loyalti_grooming_batalkan(text, text, text), public.loyalti_grooming_info(),
-  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_sinkron_massal(integer) to authenticated;
+  public.loyalti_grooming_baca_setting(), public.loyalti_grooming_simpan(jsonb, text), public.loyalti_grooming_laporan(date, date, uuid), public.loyalti_grooming_sinkron_massal(integer), public.loyalti_grooming_kode_pemilik(uuid, text) to authenticated;
 
 -- ───────────────────────── 5. Trigger baru pada tabel lama (tidak ada fungsi lama yang diubah) ─────────────────────────
 -- Dipicu saat dokumen menjadi LUNAS (INSERT langsung lunas, atau UPDATE paid_status/payments_finalized_at menjadi lunas); dijalankan saat COMMIT (semua baris dokumen sudah ada).
@@ -1074,6 +1122,15 @@ create constraint trigger lg_komit_petshop_ins after insert on public.sales defe
   when (new.payments_finalized_at is not null and new.voided_at is null) execute function clinic_private.lg_komit('petshop');
 create constraint trigger lg_komit_petshop_upd after update of payments_finalized_at on public.sales deferrable initially deferred for each row
   when (new.payments_finalized_at is not null and new.voided_at is null and old.payments_finalized_at is null) execute function clinic_private.lg_komit('petshop');
+-- Putaran 6: (M1) koreksi tagihan Lunas+correction_pending (hasil terbit ulang) yang TETAP Lunas: baris diganti tanpa perubahan paid_status, jadi pemicu 'upd' tidak jalan; pemicu ini menjalankan pemeriksaan ketat saat koreksi selesai.
+create constraint trigger lg_komit_klinik_edit after update of correction_pending on public.invoices deferrable initially deferred for each row
+  when (old.correction_pending and not new.correction_pending and new.paid_status = 'Lunas' and old.paid_status = 'Lunas' and new.voided_at is null) execute function clinic_private.lg_komit('klinik');
+-- (M2) kode loyalti pada tagihan klinik yang dibuat belum lunas: harus Lunas saat komit.
+create constraint trigger lg_harus_lunas_klinik after insert on public.invoices deferrable initially deferred for each row
+  when (new.paid_status is distinct from 'Lunas' and (new.voucher_code is not null or new.campaign_code is not null)) execute function clinic_private.lg_harus_lunas();
+-- (m2) batal penerimaan: Lunas -> bukan Lunas menjatuhkan stempel pendukung voucher yang sudah ditebus: hanya Owner/Admin.
+create trigger lg_batal_klinik_bayar before update of paid_status on public.invoices for each row
+  when (old.paid_status = 'Lunas' and new.paid_status is distinct from 'Lunas') execute function clinic_private.lg_batal_penjaga('klinik', 'dok');
 create trigger lg_pemilik_kunci before update of customer_id on public.visits for each row
   when (old.customer_id is distinct from new.customer_id) execute function clinic_private.lg_pemilik_kunci();
 create trigger lg_kode_klinik before insert or update of voucher_code, campaign_code on public.invoices for each row execute function clinic_private.lg_kode_penjaga('klinik');
@@ -1084,6 +1141,13 @@ create trigger lg_batal_klinik_void before update of voided_at on public.invoice
 create trigger lg_batal_petshop_void before update of voided_at on public.sales for each row when (old.voided_at is null and new.voided_at is not null) execute function clinic_private.lg_batal_penjaga('petshop', 'dok');
 create trigger lg_batal_klinik_refund before insert on public.clinic_refund_items for each row execute function clinic_private.lg_batal_penjaga('klinik', 'baris');
 create trigger lg_batal_petshop_retur before insert on public.sales_return_items for each row execute function clinic_private.lg_batal_penjaga('petshop', 'baris');
+
+-- m3 (putaran 6): kode LYL tidak boleh terbaca semua pengguna login lewat select langsung. Kebijakan RESTRICTIVE (menambah syarat pada kebijakan baca lama 'true'): baris LYL hanya untuk Owner, Admin, Admin Umum, Finance
+-- (halaman voucher/kampanye/laporan). Layar kasir/klinik/POS membaca kode pemilik terpilih lewat public.loyalti_grooming_kode_pemilik. Fungsi database SECURITY DEFINER (mesin kode kampanye lama, trigger komit) tidak terpengaruh.
+create policy lg_lyl_baca_vouchers on public.vouchers as restrictive for select to authenticated
+  using (code not like 'LYLV-%' or exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active and p.role::text in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE')));
+create policy lg_lyl_baca_campaign_codes on public.campaign_codes as restrictive for select to authenticated
+  using (code not like 'LYL-%' or exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active and p.role::text in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE')));
 
 -- ───────────────────────── 6. Pemeriksaan pemasangan ─────────────────────────
 do $check$
@@ -1100,22 +1164,24 @@ begin
       'clinic_private.lg_promo_cap(uuid,uuid,numeric,numeric,date,uuid[])', 'clinic_private.lg_semua_cabang()', 'clinic_private.lg_klasifikasi(jsonb,date,boolean,numeric)',
       'clinic_private.lg_norm_baris(uuid,date,uuid,numeric,numeric,numeric,numeric,numeric,text,uuid)', 'clinic_private.lg_komit()', 'clinic_private.lg_pemilik_kunci()', 'clinic_private.lg_terbit(uuid)',
       'clinic_private.lg_rekonsiliasi(uuid)', 'clinic_private.lg_tebus_cek(public.loyalti_grooming_voucher,uuid,timestamptz,uuid)', 'clinic_private.lg_tebus_nilai_cek(public.loyalti_grooming_voucher,text,uuid,uuid,uuid,numeric)',
-      'clinic_private.lg_voucher_dok(text,uuid)', 'clinic_private.lg_kode_penjaga()', 'clinic_private.lg_voucher_baris()', 'clinic_private.lg_batal_penjaga()', 'clinic_private.lg_izin_pasang()', 'clinic_private.lg_izin_hapus()'] loop
+      'clinic_private.lg_voucher_dok(text,uuid)', 'clinic_private.lg_kode_penjaga()', 'clinic_private.lg_voucher_baris()', 'clinic_private.lg_batal_penjaga()', 'clinic_private.lg_izin_pasang()', 'clinic_private.lg_izin_hapus()', 'clinic_private.lg_harus_lunas()',
+      'clinic_private.lg_dibawa_dok(public.loyalti_grooming_voucher)'] loop
     if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: fungsi internal % dapat dipanggil klien', f; end if;
   end loop;
   foreach f in array array['public.loyalti_grooming_catat(text,uuid)', 'public.loyalti_grooming_status(uuid)', 'public.loyalti_grooming_kode(text)', 'public.loyalti_grooming_potongan(text,uuid,uuid,jsonb)', 'public.loyalti_grooming_batalkan(text,text,text)', 'public.loyalti_grooming_baca_setting()',
-      'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()', 'public.loyalti_grooming_sinkron_massal(integer)'] loop
+      'public.loyalti_grooming_simpan(jsonb,text)', 'public.loyalti_grooming_laporan(date,date,uuid)', 'public.loyalti_grooming_info()', 'public.loyalti_grooming_sinkron_massal(integer)', 'public.loyalti_grooming_kode_pemilik(uuid,text)'] loop
     if has_function_privilege('anon', f::regprocedure, 'execute') or not has_function_privilege('authenticated', f::regprocedure, 'execute') then
       raise exception 'LG_CHECK: hak fungsi publik % salah', f; end if;
     if position('deny_admin_online' in pg_get_functiondef(f::regprocedure)) = 0 then raise exception 'LG_CHECK: % tanpa penjaga admin online', f; end if;
   end loop;
-  if (select count(*) from pg_trigger where tgname in ('lg_komit_klinik_ins', 'lg_komit_klinik_upd', 'lg_komit_petshop_ins', 'lg_komit_petshop_upd') and tgdeferrable and tginitdeferred and not tgisinternal) <> 4
+  if (select count(*) from pg_trigger where tgname in ('lg_komit_klinik_ins', 'lg_komit_klinik_upd', 'lg_komit_petshop_ins', 'lg_komit_petshop_upd', 'lg_komit_klinik_edit', 'lg_harus_lunas_klinik') and tgdeferrable and tginitdeferred and not tgisinternal) <> 6
      or (select count(*) from pg_trigger where tgname = 'lg_pemilik_kunci' and tgrelid = 'public.visits'::regclass) <> 1
-     or (select count(*) from pg_trigger where tgname in ('lg_kode_klinik', 'lg_kode_petshop', 'lg_voucher_baris', 'lg_batal_klinik_void', 'lg_batal_petshop_void', 'lg_batal_klinik_refund', 'lg_batal_petshop_retur') and not tgisinternal) <> 8 then
+     or (select count(*) from pg_trigger where tgname in ('lg_kode_klinik', 'lg_kode_petshop', 'lg_voucher_baris', 'lg_batal_klinik_void', 'lg_batal_petshop_void', 'lg_batal_klinik_refund', 'lg_batal_petshop_retur', 'lg_batal_klinik_bayar') and not tgisinternal) <> 9 then
     raise exception 'LG_CHECK: trigger pencatatan dalam transaksi / penjaga voucher belum terpasang'; end if;
   if position('LG_VOUCHER_TERKUNCI' in pg_get_functiondef('clinic_private.lg_voucher_baris()'::regprocedure)) = 0 or position('lg_izin' in pg_get_functiondef('clinic_private.lg_voucher_baris()'::regprocedure)) = 0 then
     raise exception 'LG_CHECK: penjaga baris voucher tidak lengkap'; end if;
+  if (select count(*) from pg_policy where polname in ('lg_lyl_baca_vouchers', 'lg_lyl_baca_campaign_codes') and not polpermissive and polcmd = 'r') <> 2 then raise exception 'LG_CHECK: kebijakan baca kode LYL belum terpasang'; end if;
   if (select enabled from public.promo_release_flags where flag = 'loyalti_grooming') is distinct from false then raise exception 'LG_CHECK: flag loyalti_grooming harus MATI saat pasang'; end if;
   if (select count(*) from public.loyalti_grooming_setting) <> 1 or exists (select 1 from public.loyalti_grooming_setting s where s.aktif or cardinality(s.item_hitung) + cardinality(s.item_gratis) + cardinality(s.promo_kecuali) > 0 or s.ambang <> 6 or s.kedaluwarsa_hari <> 180 or s.nilai_min_stempel <> 0 or s.voucher_hari is not null) then
     raise exception 'LG_CHECK: pengaturan awal salah (harus MATI, ambang 6, 180 hari, daftar kosong, masa voucher = masa kartu)'; end if;

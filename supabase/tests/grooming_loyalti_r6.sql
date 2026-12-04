@@ -133,6 +133,29 @@ begin
   r := pg_temp.tedit(6, nd, 'r6e-edit-0002', 110000, 50000, lines, raw);
   perform pg_temp.ok('R118 koreksi baris tanpa perubahan bermakna (baris sama): diterima; tebus tetap tepat satu hidup, tanpa tebus yatim hidup; stempel sah 6',
     r = 'ok' and pg_temp.tebus_hidup(nd) = 1 and pg_temp.evs(c, 'tebus') = 1 and pg_temp.evs(c, 'stempel') = 6 and pg_temp.live(c) = 0, r || ' hidup=' || pg_temp.tebus_hidup(nd) || ' stempel=' || pg_temp.evs(c, 'stempel'));
+  -- R1f: sesudah batal penerimaan, Owner MEMBATALKAN voucher (boleh: tebus tidak sah selagi nota belum lunas), lalu nota dilunasi lagi TANPA koreksi: tebus diverifikasi lagi -> ditolak LG_VOUCHER_BATAL
+  c := 6006; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
+  r := pg_temp.tpv(2, c, 6, 'r6f-tb', 110000, 50000, lines, k, raw); d := pg_temp.docof(k);
+  perform pg_temp.tbatal(1, d, 'r6f-cancel-0001');
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  r := pg_temp.try('select public.loyalti_grooming_batalkan(' || quote_literal(k) || ', ''uji batal voucher setelah batal penerimaan'', ''r6f-batalv-0001'')');
+  perform pg_temp.ok('R119 Owner membatalkan voucher yang nota penebusnya sedang belum lunas (boleh)', r = 'ok', r);
+  r := pg_temp.tbayar(1, d, 60000, 'r6f-pay-0001');
+  perform pg_temp.ok('R120 nota dilunasi lagi tanpa koreksi: tebus DIVERIFIKASI ULANG (bukan dianggap sudah pernah): ditolak LG_VOUCHER_BATAL; nota tetap belum lunas', pg_temp.pesan(r, 'LG_VOUCHER_BATAL') and (select paid_status from public.invoices where id = d) = 'Belum Lunas', r);
+
+  -- R1g: jalur malas (sinkron dari status, tanpa pemicu komit): nota dikoreksi dan dibayar ulang saat pemicu komit dimatikan; tebus yatim TIDAK boleh membuat baris gratis menjadi stempel
+  c := 6007; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
+  r := pg_temp.tpv(2, c, 6, 'r6g-tb', 110000, 50000, lines, k, raw); d := pg_temp.docof(k);
+  perform pg_temp.tbatal(1, d, 'r6g-cancel-0001');
+  alter table public.invoices disable trigger lg_komit_klinik_upd;
+  r := pg_temp.tedit(1, d, 'r6g-edit-0001', 110000, 50000, lines, raw);
+  r := r || '/' || pg_temp.tbayar(1, d, 60000, 'r6g-pay-0001');
+  alter table public.invoices enable trigger lg_komit_klinik_upd;
+  perform pg_temp.ok('R121 fixture jalur malas: koreksi + bayar ulang tanpa pemicu komit: ok dan belum ada tebus sah', r = 'ok/ok' and pg_temp.evs(c, 'tebus') = 0, r || ' tebus=' || pg_temp.evs(c, 'tebus'));
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  perform pg_temp.sync(c);
+  perform pg_temp.ok('R122 sinkron malas: tebus yatim tidak menghalangi; tebus dinilai ulang dan sah (satu tebus hidup, baris gratis bukan stempel: stempel sah 6)',
+    pg_temp.tebus_hidup(d) = 1 and pg_temp.evs(c, 'tebus') = 1 and pg_temp.evs(c, 'stempel') = 6, 'hidup=' || pg_temp.tebus_hidup(d) || ' tebus=' || pg_temp.evs(c, 'tebus') || ' stempel=' || pg_temp.evs(c, 'stempel'));
 end $r1$;
 
 -- ═════════════ R2 (M2): pembayaran campuran klinik dengan kode loyalti ═════════════
@@ -154,8 +177,8 @@ begin
   perform pg_temp.ok('R203 kode yang sama dipakai lagi lewat pembayaran campuran: ditolak; tidak ada nota baru', r like 'ERR:%' and (select count(*) from public.invoices where campaign_code = k) = 1, r);
   -- S2: diskon terlalu besar oleh STAFF
   c := 6102; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
-  r := pg_temp.tsplit(2, c, 6, 'r6s-3', 120000, 120000, lines, k, raw);
-  perform pg_temp.ok('R204 pembayaran campuran dengan diskon seluruh nota (120000) oleh STAFF: ditolak LG_VOUCHER_POTONGAN_LEBIH', pg_temp.pesan(r, 'LG_VOUCHER_POTONGAN_LEBIH'), r);
+  r := pg_temp.tsplit(2, c, 6, 'r6s-3', 120000, 110000, lines, k, raw);
+  perform pg_temp.ok('R204 pembayaran campuran dengan diskon hampir seluruh nota (110000, potongan voucher hanya 60000) oleh STAFF: ditolak LG_VOUCHER_POTONGAN_LEBIH', pg_temp.pesan(r, 'LG_VOUCHER_POTONGAN_LEBIH'), r);
   perform pg_temp.ok('R205 penolakan tidak meninggalkan nota/pembayaran/tebus', (select count(*) from public.invoices where campaign_code = k) = 0 and pg_temp.evs(c, 'tebus') = 0 and pg_temp.live(c) = 1, '');
   r := pg_temp.tsplit(2, c, 6, 'r6s-3b', 120000, 40000, lines, k, raw);
   perform pg_temp.ok('R206 pembayaran campuran dengan diskon KURANG dari potongan voucher: ditolak LG_VOUCHER_POTONGAN_KURANG', pg_temp.pesan(r, 'LG_VOUCHER_POTONGAN_KURANG'), r);
@@ -189,7 +212,7 @@ begin
   perform pg_temp.ok('R301 fixture: tebus sah, dokumen stempel 1 menopang voucher yang sudah ditebus', r = 'ok' and pg_temp.evs(c, 'tebus') = 1, r);
   r := pg_temp.tbatal(6, d1, 'r6p-fin-0001');
   perform pg_temp.ok('R302 FINANCE berizin membatalkan penerimaan nota stempel pendukung voucher TERTEBUS: DITOLAK LG_STEMPEL_PENDUKUNG', pg_temp.pesan(r, 'LG_STEMPEL_PENDUKUNG'), r);
-  perform pg_temp.ok('R303 nota itu tetap Lunas dan stempelnya masih sah', (select paid_status from public.invoices where id = d1) = 'Lunas' and pg_temp.evs(c, 'stempel') = 5, '');
+  perform pg_temp.ok('R303 nota itu tetap Lunas dan stempelnya masih sah', (select paid_status from public.invoices where id = d1) = 'Lunas' and pg_temp.evs(c, 'stempel') = 6, 'stempel=' || pg_temp.evs(c, 'stempel'));
   r := pg_temp.tbatal(1, d1, 'r6p-own-0001');
   perform pg_temp.ok('R304 Owner boleh (kontrol): batal penerimaan nota stempel pendukung diterima dan tampak sebagai anomali di laporan', r = 'ok'
     and (public.loyalti_grooming_laporan(current_date - 1, current_date + 1) -> 'anomali' ->> 'stempel_pendukung_batal')::int >= 1, r);
@@ -242,6 +265,14 @@ begin
   perform set_config('request.jwt.claim.sub', '', true); perform set_config('request.jwt.claims', '', true);
   x := pg_temp.kp(pg_temp.cid(c), null) ->> '_err';
   perform pg_temp.ok('R410 tanpa login: RPC ditolak LG_AKSES', x like '%LG_AKSES%', x);
+  -- voucher yang dibatalkan: tidak ada di daftar layar, tetapi pencarian kode tetap menemukannya (aturan voucher biasa memberi pesan 'tidak aktif')
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  x := pg_temp.try('select public.loyalti_grooming_batalkan(' || quote_literal(pg_temp.kode(6302)) || ', ''uji voucher batal di daftar'', ''r6r-batalv-0001'')');
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
+  r := pg_temp.kp(pg_temp.cid(6302), null);
+  perform pg_temp.ok('R412 voucher yang sudah dibatalkan tidak ikut daftar kode aktif pemilik', x = 'ok' and pg_temp.alen(r) = 0, x || ' ' || r::text);
+  r := pg_temp.kp(pg_temp.cid(6302), pg_temp.kode(6302));
+  perform pg_temp.ok('R413 pencarian satu kode tetap menemukan voucher yang dibatalkan (tidak aktif), supaya pesan penolakannya jelas', pg_temp.alen(r) = 1 and (r -> 0 -> 'voucher' ->> 'is_active')::boolean is false, r::text);
   -- tebus lewat kode yang dibaca dari RPC tetap bekerja (kode kampanye + voucher mentah dari RPC dipakai klinik)
   perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
   x := pg_temp.tebus(2, c, 6, 'r6r-tb', k);

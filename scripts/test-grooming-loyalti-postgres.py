@@ -20,6 +20,7 @@ CAND = sorted(p.name for p in MIGRATIONS.glob('*_grooming_loyalti.sql'))[0]
 SUITE = ROOT / 'supabase/tests/grooming_loyalti.sql'
 E2E = ROOT / 'supabase/tests/grooming_loyalti_e2e.sql'
 FLAGOFF = ROOT / 'supabase/tests/grooming_loyalti_flagoff.sql'
+R6 = ROOT / 'supabase/tests/grooming_loyalti_r6.sql'   # putaran 6: BODY saja; dirangkai dengan pembantu e2e (r6_text)
 RESULTS = []
 SCRATCH = Path('/opt/data/cache/scratch')
 
@@ -71,6 +72,12 @@ class Cluster:
 FAILFAST_OK = ("create function pg_temp.ok(p_name text, p_ok boolean, p_info text default '') returns void language plpgsql as $$ begin "
                "insert into pg_temp.res(name, ok, info) values (p_name, coalesce(p_ok, false), p_info); if not coalesce(p_ok, false) then raise exception 'FAILFAST %', p_name; end if; end $$;")
 OK_SQL = "create function pg_temp.ok(p_name text, p_ok boolean, p_info text default '') returns void language sql as $$ insert into pg_temp.res(name, ok, info) values (p_name, coalesce(p_ok, false), p_info) $$;"
+
+
+def r6_text():
+    """Suite putaran 6 = bagian pembantu e2e (sampai 'do $x1$') + body r6 (yang menutup dengan keluaran + rollback)."""
+    e2e = E2E.read_text()
+    return e2e[:e2e.index('do $x1$')] + R6.read_text()
 
 
 def failfast(text):
@@ -137,6 +144,7 @@ def with_cluster(a, fn):
 # ------------------------------------------------------------------------------------------------ modes
 MIN_ASSERT = 190
 MIN_E2E = 50
+MIN_R6 = 45
 NEW_TABLES = "('loyalti_grooming_setting','loyalti_grooming_event','loyalti_grooming_audit','loyalti_grooming_voucher','loyalti_grooming_voucher_stempel')"
 
 
@@ -146,6 +154,8 @@ def run_green(c, a):
     check('GREEN suite grooming loyalti pada kandidat (%d asersi lulus, %d gagal)' % (len(passes), len(fails)), ok and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
     ok2, passes2, fails2, why2 = c.suite('cand', E2E.read_text())
     check('GREEN e2e (posting klinik nyata sebagai STAFF): %d lulus, %d gagal' % (len(passes2), len(fails2)), ok2 and len(passes2) >= MIN_E2E, why2 or '; '.join(fails2[:3]))
+    ok3, passes3, fails3, why3 = c.suite('cand', r6_text())
+    check('GREEN putaran 6 (M1 koreksi/bayar ulang, M2 campuran, m2 batal penerimaan, m3 RLS + RPC pemilik, m5): %d lulus, %d gagal' % (len(passes3), len(fails3)), ok3 and len(passes3) >= MIN_R6, why3 or '; '.join(fails3[:3]))
     try: c.apply('cand', cand_text()); twice = False
     except RuntimeError: twice = True
     check('pemasangan kedua gagal tertutup (tidak diam-diam terpasang ulang)', twice)
@@ -384,6 +394,8 @@ def run_mutations(c, a):
     check('KONTROL (tanpa mutasi) 0 gagal, %d lulus' % len(passes), ok and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
     ok, p2, fails, why = c.suite(nm('ctrl'), E2E.read_text())
     check('KONTROL e2e 0 gagal, %d lulus' % len(p2), ok and len(p2) >= MIN_E2E, why or '; '.join(fails[:3]))
+    ok, p3, fails, why = c.suite(nm('ctrl'), r6_text())
+    check('KONTROL putaran 6 0 gagal, %d lulus' % len(p3), ok and len(p3) >= MIN_R6, why or '; '.join(fails[:3]))
     rc_ = race_core(c, base)
     check('KONTROL balapan (tanpa mutasi): %d dari %d lulus' % (sum(1 for x in rc_ if x[1]), len(rc_)), all(x[1] for x in rc_), '; '.join(x[0] for x in rc_ if not x[1]))
     killed, survived, detail, crash = 0, [], [], []
@@ -421,6 +433,9 @@ def run_mutations(c, a):
             else:
                 ok, passes, fails, why = c.suite(nm('mv'), failfast(E2E.read_text()))
                 if not ok: how = 'e2e: %s' % why[:110].replace('\n', ' ')
+                else:
+                    ok, passes, fails, why = c.suite(nm('mv'), failfast(r6_text()))
+                    if not ok: how = 'r6: %s' % why[:110].replace('\n', ' ')
             if how and 'FAILFAST' not in how:
                 if re.search(r'violates (check|unique|not-null|foreign key) constraint|ERR:2[0-9]{4}:|LG_[A-Z_]+', how):
                     how = 'DIBUNUH OLEH GALAT PRODUK (batasan DB / penjaga terlihat pemanggil, bukan galat harness): ' + how   # mutan membuat produk melempar galat di jalur uji
@@ -470,6 +485,7 @@ begin
   perform pg_temp.cust(706); perform pg_temp.g5k(706, 5);
   alter table public.invoices enable trigger lg_komit_klinik_ins;
   perform pg_temp.cust(707); alter table public.invoices disable trigger lg_komit_klinik_ins; perform pg_temp.g5k(707, 5); alter table public.invoices enable trigger lg_komit_klinik_ins;
+  perform pg_temp.cust(708); perform pg_temp.g5k(708, 10);   -- H: pemilik dengan DUA kode aktif (m1: urutan kunci baris kode)
   perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
   insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
     values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(706), 'race-p706', 60000, 0, 0, 0, 60000, 'Tunai', 60000, 0, 0, 0, 'fc100000-0000-4000-8000-000000000002'::uuid, 'fc600000-0000-4000-8000-000000000003', jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', 60000)), 'k:race-p706', repeat('a', 64)) returning id into d;
@@ -557,6 +573,30 @@ def race_core(c, text):
     c.clone(nm('rs7'), nm('rtpl')); o1, o2 = _two(c, nm('rs7'), SG, _fin(sale7, 707, 0), 1.0)
     nv = c.raw("select count(*) from public.loyalti_grooming_voucher where customer_id = 'fd550000-0000-4000-8000-000000000707'", nm('rs7'))[1].strip()
     out_l.append(('RACE-G sinkron status (kunci pemilik) lalu petshop menyusul bersamaan: TANPA deadlock, tanpa galat, tepat 1 voucher (%s)' % nv, nodead(o1, o2) and 'ERROR' not in (o1 + o2) and 'P finalize' in o2 and nv == '1', (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (H) putaran 6, m1: pemilik dengan DUA kode aktif. Sesi A menebus salah satu kode (memegang baris kodenya lewat mesin kode lama, menunggu commit); sesi B menyentuh pemilik yang sama.
+    # Dulu: sinkron mengunci SEMUA baris kode pemilik urut id lalu kunci pemilik, sedangkan jalur komit sudah memegang SATU baris kode dan baru meminta yang lebih rendah -> deadlock 40P01.
+    rows = c.raw("select cc.code || ' ' || v.code from public.loyalti_grooming_voucher lv join public.vouchers v on v.id = lv.voucher_id join public.campaign_codes cc on cc.id = lv.campaign_code_id where lv.customer_id = 'fd550000-0000-4000-8000-000000000708' and lv.status = 'aktif' order by cc.id", nm('rtpl'))[1].split('\n')
+    kodes = [r.split() for r in rows if r.strip()]
+    out_l.append(('RACE fixture H: pemilik 708 punya dua kode aktif', len(kodes) == 2, str(rows)))
+    if len(kodes) == 2:
+        (k_low, r_low), (k_high, r_high) = kodes
+        ST708 = "begin;\n" + CLAIMS_STAFF + "\nselect 'H status', public.loyalti_grooming_status('fd550000-0000-4000-8000-000000000708')->>'stempel';\ncommit;\n"
+        for tag, (kx, rx) in (('H1 kode ber-id TINGGI', (k_high, r_high)), ('H2 kode ber-id RENDAH', (k_low, r_low))):
+            A = "begin;\n" + CLAIMS_STAFF + "\n" + _post_doc(708, 11, 'race-' + tag[:2].lower(), kx, rx) + "\nselect 'H hold', pg_sleep(3);\ncommit;\n"
+            c.clone(nm('rh'), nm('rtpl')); o1, o2 = _two(c, nm('rh'), A, ST708, 1.0)
+            n = c.raw("select count(*) from public.loyalti_grooming_event where customer_id = 'fd550000-0000-4000-8000-000000000708' and jenis = 'tebus' and batal_at is null", nm('rh'))[1].strip()
+            out_l.append(('RACE-%s: tebus (menahan baris kode) vs status/sinkron pemilik yang sama bersamaan: TANPA deadlock, tanpa galat, tepat 1 tebus (%s)' % (tag, n), nodead(o1, o2) and 'ERROR' not in (o1 + o2) and n == '1', (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+        # H3: tebus kode A vs Owner membatalkan kode LAIN milik pemilik yang sama
+        A = "begin;\n" + CLAIMS_STAFF + "\n" + _post_doc(708, 11, 'race-h3', k_high, r_high) + "\nselect 'H hold', pg_sleep(3);\ncommit;\n"
+        B = "begin;\n" + CLAIMS_OWNER + "\nselect public.loyalti_grooming_batalkan('%s', 'uji balapan kode lain', 'race-h3-batal-01')::text;\ncommit;\n" % k_low
+        c.clone(nm('rh'), nm('rtpl')); o1, o2 = _two(c, nm('rh'), A, B, 1.0)
+        st = c.raw("select string_agg(cc.code || ':' || lv.status, ',' order by cc.code) || '/' || (select count(*) from public.loyalti_grooming_event t where t.customer_id = lv.customer_id and t.jenis = 'tebus' and t.batal_at is null) from public.loyalti_grooming_voucher lv join public.campaign_codes cc on cc.id = lv.campaign_code_id where lv.customer_id = 'fd550000-0000-4000-8000-000000000708' group by lv.customer_id", nm('rh'))[1].strip()
+        out_l.append(('RACE-H3 tebus kode A vs Owner membatalkan kode B (milik pemilik sama) bersamaan: TANPA deadlock; A ditebus, B batal (%s)' % st, nodead(o1, o2) and 'ERROR' not in (o1 + o2) and (k_low + ':batal') in st and (k_high + ':aktif') in st and st.endswith('/1'), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+        # H4: tebus kode A vs Owner membatalkan kode A yang sama: tepat satu menang (A menang karena memegang baris kode), B ditolak SUDAH_DIPAKAI, tanpa deadlock
+        B = "begin;\n" + CLAIMS_OWNER + "\nselect public.loyalti_grooming_batalkan('%s', 'uji balapan kode sama', 'race-h4-batal-01')::text;\ncommit;\n" % k_high
+        c.clone(nm('rh'), nm('rtpl')); o1, o2 = _two(c, nm('rh'), A.replace('race-h3', 'race-h4'), B, 1.0)
+        st = c.raw("select lv.status || '/' || (select count(*) from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) from public.loyalti_grooming_voucher lv join public.campaign_codes cc on cc.id = lv.campaign_code_id where cc.code = '%s'" % k_high, nm('rh'))[1].strip()
+        out_l.append(('RACE-H4 tebus kode A vs Owner membatalkan kode A yang sama bersamaan: tanpa deadlock; satu menang (status/tebus = %s)' % st, nodead(o1, o2) and st in ('aktif/1', 'batal/0'), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
 
