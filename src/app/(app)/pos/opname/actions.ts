@@ -12,6 +12,7 @@ import { getOpenShift } from "@/lib/shift";
 import { readCompleteList } from "@/lib/checked-list";
 import { kalimatNilaiOpname, nilaiDariKuitansi } from "@/lib/opname-nilai";
 import { jumlahTakWajar } from "@/lib/opname-jumlah-tak-wajar";
+import { PESAN_PARTIAL_SIMPAN, pagarPartialAktif, pesanPagarPartial } from "@/lib/opname-partial-gate";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -293,11 +294,20 @@ export async function simpanHasil(formData: FormData) {
     counts = parsed as Record<string, number>;
   } catch { fail("Hitungan fisik tidak terbaca. Periksa isian sebelum menyimpan."); }
   const supabase = await createClient();
+  // Pagar darurat SO partial (C0): SO sebagian hanya laporan, tidak boleh disimpan sebagai penyesuaian stok. Pemeriksaan ini hanya KENYAMANAN
+  // (pesan ramah sebelum memanggil database); pengamannya trigger database (OPNAME_PARTIAL_LAPORAN). Gagal membaca daftar barang tidak
+  // mengarang penolakan: database tetap yang memutuskan. Pagar tidak terbaca = dianggap menyala.
+  let partialDiblokir = false;
+  try {
+    const { count, error: lingkupError } = await supabase.from("opname_order_items").select("id", { count: "exact", head: true }).eq("order_id", orderId);
+    partialDiblokir = !lingkupError && typeof count === "number" && count > 0 && await pagarPartialAktif(supabase);
+  } catch { partialDiblokir = false; }
+  if (partialDiblokir) fail(PESAN_PARTIAL_SIMPAN);
   let result;
   try {
     result = await supabase.rpc("post_opname_atomic", { p_order_id: orderId, p_tanggal: tanggal, p_counts: counts });
   } catch { fail("Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi."); }
-  if (result.error) fail(result.error.code === "P0001" || result.error.code === "42501" ? result.error.message : "Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi.");
+  if (result.error) fail(result.error.code === "P0001" || result.error.code === "42501" ? (pesanPagarPartial(result.error.message) ?? result.error.message) : "Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi.");
   const receipt = result.data as { result_id?: unknown; no_hasil?: unknown; tanggal?: unknown; no_faktur?: unknown; journal_ids?: unknown; already_posted?: unknown; bergerak_sejak_hitung?: unknown } | null;
   if (!receipt || typeof receipt.result_id !== "string" || !uuid.test(receipt.result_id) || typeof receipt.no_hasil !== "string" || !receipt.no_hasil.trim()
     || receipt.tanggal !== tanggal || typeof receipt.already_posted !== "boolean" || !Array.isArray(receipt.journal_ids) || receipt.journal_ids.some(id => typeof id !== "string" || !uuid.test(id))

@@ -29,6 +29,8 @@ create function pg_temp.i05_check(p_ok boolean,p_label text) returns void
  language plpgsql as $$begin if p_ok is distinct from true then raise exception 'I05: %',p_label;end if;end$$;
 
 begin;
+-- SO sebagian memposting di bagian ini (jalur lama): pagar darurat SO partial dimatikan lewat sakelar (OFF = perilaku lama; dibuktikan di so_partial_pagar.sql).
+do $$begin if to_regclass('public.opname_partial_gate') is not null then execute 'update public.opname_partial_gate set enabled=false,note=''uji jalur posting sebagian lama''';end if;end$$;
 insert into public.opname_orders(id,no_opname,warehouse_id,penanggung_jawab)
  values(md5('i05-order')::uuid,'OPO.I05.TEST',md5('i05-wh-a')::uuid,'Fictional counter');
 insert into public.opname_order_items(order_id,item_id) values
@@ -94,6 +96,8 @@ reset role;
 rollback;
 
 begin;
+-- SO sebagian memposting di bagian ini (jalur lama): pagar darurat SO partial dimatikan lewat sakelar (OFF = perilaku lama; dibuktikan di so_partial_pagar.sql).
+do $$begin if to_regclass('public.opname_partial_gate') is not null then execute 'update public.opname_partial_gate set enabled=false,note=''uji jalur posting sebagian lama''';end if;end$$;
 insert into public.opname_orders(id,no_opname,warehouse_id,penanggung_jawab)
  values(md5('i05-order-b')::uuid,'OPO.I05.FULL',md5('i05-wh-b')::uuid,'Fictional full');
 set local role authenticated;

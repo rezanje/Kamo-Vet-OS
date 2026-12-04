@@ -225,6 +225,8 @@ select pg_temp.ok(pg_temp.n(pg_temp.gl('opname',pg_temp.ref('s9')),'170001')=240
 select pg_temp.ok((select sum(qty_left) from public.stock_layers where item_id=pg_temp.iid('neg9') and warehouse_id=pg_temp.wa())=1,'S9 hanya 1 unit fisik yang menjadi lapisan (3 unit menutup minus), stok = lapisan');
 
 -- ═════════ S10 opname sebagian (lingkup) ═════════
+-- SO sebagian memposting di bagian ini (jalur lama): pagar darurat SO partial dimatikan lewat sakelar (OFF = perilaku lama; dibuktikan di so_partial_pagar.sql).
+do $$begin if to_regclass('public.opname_partial_gate') is not null then execute 'update public.opname_partial_gate set enabled=false,note=''uji jalur posting sebagian lama''';end if;end$$;
 do $$declare o uuid:=pg_temp.ord('s10',pg_temp.wa());begin
  insert into public.opname_order_items(order_id,item_id) values(o,pg_temp.iid('q10'));
  insert into res values('s10o',jsonb_build_object('o',o));end$$;
