@@ -261,6 +261,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Stok Harus Order", icon: "ti-shopping-cart", ...A, nw: true, href: "/laporan/stok-harus-order" },
     // Obral Owner (Andri, 14 Nov 2026): barang persediaan yang dijual di bawah modal dengan alasan.
     { label: "Penjualan di Bawah Modal", icon: "ti-discount-2", ...A, nw: true, href: "/laporan/jual-bawah-modal" },
+    // Anomali BMHP (permintaan Mba Anisa, Finance, Des 2026): baris invoice klinik yang HPP BMHP-nya mendekati/melebihi harga jual. Hanya OWNER/ADMIN/ADMIN_UMUM/FINANCE (dijaga halaman).
+    { label: "Anomali BMHP", icon: "ti-alert-triangle", ...A, nw: true, href: "/laporan/jual-bawah-modal/anomali-bmhp" },
     { label: "Pelanggan Teratas", icon: "ti-trophy", ...A, nw: true, href: "/laporan/pelanggan-teratas" },
     { label: "Jadwal Anabul", icon: "ti-calendar-heart", ...A, nw: true, href: "/laporan/jadwal-anabul" },
     { label: "Rekap Absensi", icon: "ti-clock-check", ...A, nw: true, href: "/laporan/absensi" },

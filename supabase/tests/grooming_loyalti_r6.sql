@@ -53,6 +53,14 @@ end $$;
 create function pg_temp.rpcj(p_sql text) returns jsonb language plpgsql as $$ declare j jsonb; begin execute p_sql into j; return j; exception when others then return jsonb_build_object('_err', sqlstate || ':' || sqlerrm); end $$;
 create function pg_temp.kp(p_cust uuid, p_kode text) returns jsonb language sql as $$ select pg_temp.rpcj(format('select public.loyalti_grooming_kode_pemilik(%L::uuid, %L::text)', p_cust, p_kode)) $$;
 create function pg_temp.alen(j jsonb) returns integer language sql as $$ select case when jsonb_typeof(j) = 'array' then jsonb_array_length(j) else -1 end $$;
+create function pg_temp.void_dalam_txn(p_key text, c int, raw text, camp text, lines jsonb) returns void language plpgsql as $$
+declare d uuid;
+begin
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  d := clinic_post_invoice(pg_temp.vz(c, 7), p_key, jsonb_build_object('tanggal', current_date::text, 'subtotal', 60000, 'discount', 60000, 'tax', 0, 'total', 0, 'dp_amount', 0, 'dp_date', null,
+      'paid_status', 'Belum Lunas', 'metode_bayar', 'Tunai', 'shift_id', 'fc600000-0000-4000-8000-000000000001', 'voucher_code', raw, 'campaign_code', camp, 'salesperson_id', null), lines);
+  perform set_config('session_replication_role', 'replica', true); update public.invoices set voided_at = now() where id = d; perform set_config('session_replication_role', 'origin', true);   -- void langsung (jalur resmi menolak nota berkode kampanye)
+end $$;
 create function pg_temp.docof(p_kode text) returns uuid language sql as $$ select i.id from public.invoices i where i.campaign_code = p_kode and i.voided_at is null order by i.created_at desc limit 1 $$;
 create function pg_temp.berhak(c int) returns boolean language sql as $$ select (public.loyalti_grooming_status(pg_temp.cid(c)) ->> 'berhak')::boolean $$;
 create function pg_temp.tebus_hidup(p_dok uuid) returns integer language sql as $$ select count(*)::int from public.loyalti_grooming_event e where e.dokumen_id = p_dok and e.jenis = 'tebus' and e.batal_at is null $$;
@@ -195,6 +203,10 @@ begin
       'paid_status', 'Belum Lunas', 'metode_bayar', 'Tunai', 'shift_id', 'fc600000-0000-4000-8000-000000000002', 'voucher_code', %L, 'campaign_code', %L, 'salesperson_id', null), %L::jsonb)$q$,
       c, 'r6s-7', raw, k, jsonb_build_array(pg_temp.ln(1, 60000))::text));
   perform pg_temp.ok('R209 nota Belum Lunas membawa kode loyalti (bukan campuran): ditolak LG_VOUCHER_HARUS_LUNAS saat komit; tidak ada nota berkode tersisa', pg_temp.pesan(r, 'LG_VOUCHER_HARUS_LUNAS') and (select count(*) from public.invoices where campaign_code = k) = 0, r);
+  -- S6: tagihan belum lunas berkode yang di-void di transaksi yang SAMA tidak menghalangi komit (kode bebas lagi)
+  c := 6105; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
+  r := pg_temp.try2(format($q$select pg_temp.void_dalam_txn(%L, %s, %L, %L, %L::jsonb)$q$, 'r6s-8', c, raw, k, jsonb_build_array(pg_temp.ln(1, 60000))::text));
+  perform pg_temp.ok('R210 tagihan belum lunas berkode yang di-void di transaksi yang sama: komit lolos (tidak ada tagihan berkode hidup)', r = 'ok' and (select count(*) from public.invoices where campaign_code = k and voided_at is null) = 0, r);
 end $r2$;
 
 -- ═════════════ R3 (m2): batal penerimaan oleh peran berizin atas tagihan stempel pendukung voucher TERTEBUS ═════════════
