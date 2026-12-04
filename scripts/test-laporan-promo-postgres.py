@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uji migrasi 20261224300000: public.laporan_promo_diskon + public.laporan_promo_kampanye (laporan "Promo, Voucher & Diskon" cepat) di PostgreSQL sungguhan, data fiktif.
+"""Uji migrasi 20261223900000: public.laporan_promo_diskon + public.laporan_promo_kampanye (laporan "Promo, Voucher & Diskon" cepat) di PostgreSQL sungguhan, data fiktif.
 
 Babak:
   A. SKEMA PENUH — seluruh migrasi repo diputar dari nol, termasuk migrasi ini (dua kali: idempoten).
@@ -36,7 +36,7 @@ hris = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hris)
 
 MIGRATIONS = ROOT / "supabase/migrations"
-MIGRASI = MIGRATIONS / "20261224300000_laporan_promo_cepat.sql"
+MIGRASI = MIGRATIONS / "20261223900000_laporan_promo_cepat.sql"
 FN_D = "public.laporan_promo_diskon(timestamptz,timestamptz)"
 FN_K = "public.laporan_promo_kampanye(timestamptz,timestamptz)"
 

@@ -1,4 +1,4 @@
-// SALINAN HALAMAN LAMA (origin/main sebelum migrasi 20261224300000) — oracle uji emas, jangan diubah. Mengunduh seluruh struk/invoice lalu menjumlah di server.
+// SALINAN HALAMAN LAMA (origin/main sebelum migrasi 20261223900000) — oracle uji emas, jangan diubah. Mengunduh seluruh struk/invoice lalu menjumlah di server.
 // Dipakai: src/lib/__tests__/laporan-promo-emas.test.tsx.
 import { completeReportQuery, completeReportQueryParalel } from "@/lib/report-query";
 import { createClient } from "@/lib/supabase/server";

@@ -1,5 +1,5 @@
 // Laporan Promo, Voucher & Diskon (/laporan/promo): penjumlahan dilakukan database
-// (fungsi public.laporan_promo_diskon dan public.laporan_promo_kampanye, migrasi 20261224300000).
+// (fungsi public.laporan_promo_diskon dan public.laporan_promo_kampanye, migrasi 20261223900000).
 // Sebelumnya halaman mengunduh SELURUH struk (+item) dan invoice di periode lalu menjumlah di server aplikasi
 // (bulan penuh = 28+ halaman berurutan, puluhan detik, sering gagal waktu). Definisi angka sama dengan halaman lama:
 // `olahPromoDiskonLama` di bawah ADALAH rumus lama (dipakai sebagai cadangan bila fungsi belum terpasang dan sebagai

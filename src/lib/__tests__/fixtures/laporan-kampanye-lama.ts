@@ -1,4 +1,4 @@
-// SALINAN LAMA (origin/main sebelum migrasi 20261224300000) — oracle uji emas, jangan diubah.
+// SALINAN LAMA (origin/main sebelum migrasi 20261223900000) — oracle uji emas, jangan diubah.
 // Laporan Promo — bagian "Kampanye / kode kampanye" (C05).
 //
 // Definisi "satu pemakaian" sama persis dengan database (campaign_code_used, migrasi
