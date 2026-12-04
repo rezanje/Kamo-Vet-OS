@@ -196,7 +196,7 @@ with f as (select p.oid::regprocedure::text k, md5(pg_get_functiondef(p.oid)||co
 t as (select tg.tgrelid::regclass::text||'.'||tg.tgname k, md5(pg_get_triggerdef(tg.oid)) h from pg_trigger tg where not tg.tgisinternal and tg.tgrelid::regclass::text not like '%loyalti\_grooming%' and tg.tgrelid::regclass::text not like '%lg\_izin%' and tg.tgname not like 'lg\_%'),
 c as (select table_name||'.'||column_name k, md5(data_type||is_nullable||coalesce(column_default,'')) h from information_schema.columns where table_schema='public' and table_name not like 'loyalti\_grooming%'),
 k as (select conrelid::regclass::text||'.'||conname k, md5(pg_get_constraintdef(oid)) h from pg_constraint where connamespace='public'::regnamespace and conrelid::regclass::text not like '%loyalti\_grooming%' and conname <> 'promo_release_flags_flag_check' and conname not like 'lg\_%'),
-po as (select polrelid::regclass::text||'.'||polname k, md5(coalesce(pg_get_expr(polqual,polrelid),'')||coalesce(pg_get_expr(polwithcheck,polrelid),'')||polcmd::text||polpermissive::text) h from pg_policy where polrelid::regclass::text not like '%loyalti\_grooming%'),
+po as (select polrelid::regclass::text||'.'||polname k, md5(coalesce(pg_get_expr(polqual,polrelid),'')||coalesce(pg_get_expr(polwithcheck,polrelid),'')||polcmd::text||polpermissive::text) h from pg_policy where polrelid::regclass::text not like '%loyalti\_grooming%' and polname not like 'lg\_lyl\_baca%'),
 ix as (select schemaname||'.'||indexname k, md5(indexdef) h from pg_indexes where schemaname='public' and tablename not like 'loyalti\_grooming%'),
 a as (select 'F'||k k,h from f union all select 'T'||k,h from t union all select 'C'||k,h from c union all select 'K'||k,h from k union all select 'P'||k,h from po union all select 'I'||k,h from ix)
 select count(*)||' '||md5(string_agg(k||h,',' order by k)) from a;
@@ -214,6 +214,10 @@ def run_digest(c, a):
     o = ro[1].strip() or '0 ERR'; n = rn[1].strip() or '0 ERR'
     if o == '0 ERR' or n == '0 ERR': print('DIGEST SQL error:', (ro[2] or rn[2])[:400], flush=True)
     check('DIGEST fungsi, trigger, kolom, constraint, policy, index di luar objek baru (dan di luar 1 constraint flag) identik (%s | %s)' % (o, n), o == n and int(o.split()[0]) > 1000, '')
+    # putaran 6 (m3): satu-satunya perubahan RLS pada tabel lama = 2 kebijakan RESTRICTIVE baru (SELECT) di vouchers dan campaign_codes; tidak ada kebijakan lama yang berubah/hilang.
+    q = r"select coalesce(string_agg(polrelid::regclass::text||'.'||polname||':'||polcmd::text||':'||polpermissive::text, ',' order by polname),'') from pg_policy where polname like 'lg\_lyl\_baca%'"
+    ro = c.raw(q, 'old'); rn = c.raw(q, 'new')
+    check('RLS: kebijakan baru HANYA lg_lyl_baca_vouchers + lg_lyl_baca_campaign_codes (restriktif, SELECT); sebelum migrasi tidak ada: %r | %r' % (ro[1].strip(), rn[1].strip()), ro[1].strip() == '' and rn[1].strip() in ('campaign_codes.lg_lyl_baca_campaign_codes:r:false,vouchers.lg_lyl_baca_vouchers:r:false', 'public.campaign_codes.lg_lyl_baca_campaign_codes:r:false,public.vouchers.lg_lyl_baca_vouchers:r:false'), ro[2] + rn[2])
     ro = c.raw(ROWS, 'old'); rn = c.raw(ROWS, 'new')
     check('DIGEST baris data lama tidak berubah (jurnal, pengeluaran, pelanggan, profil, invoice, struk, promo, flag lain): %s | %s' % (ro[1].strip()[:60], rn[1].strip()[:60]), ro[1].strip() == rn[1].strip() and ro[1].strip() != '', ro[2])
     # V1: TIDAK ADA fungsi lama yang berubah (discount_explained_cap, assert_manual_discount, guard_sale_manual_discount ikut dalam digest di atas) dan md5 jangkar sama dengan hosted.

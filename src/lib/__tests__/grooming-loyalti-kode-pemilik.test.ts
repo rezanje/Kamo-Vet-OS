@@ -90,13 +90,34 @@ describe("kode loyalti tidak dikirim ke semua layar: hanya milik pelanggan yang 
     expect(await cekVoucherLewatKampanye(fakeDb(DATA), "LYLV-AAAAAAAAAAAA", { customerId: "cust-A" })).toMatch(/hanya bisa dipakai lewat kode kampanye/);
     expect(await cekVoucherLewatKampanye(fakeDb(DATA), "LYLV-AAAAAAAAAAAA", { customerId: "cust-B" })).toBeNull();
     const db = fakeDb(DATA); expect(await cekVoucherLewatKampanye(db, "LYLV-AAAAAAAAAAAA")).toBeNull(); expect(db.rpcDipanggil).toEqual([]);
+    const mati = { ...DATA, campaign_codes: DATA.campaign_codes.map((c) => (c.code === "LYL-AAAA-AAAA" ? { ...c, is_active: false } : c)) };
+    expect(await cekVoucherLewatKampanye(fakeDb(mati), "LYLV-AAAAAAAAAAAA", { customerId: "cust-A" })).toBeNull();   // kode kampanye nonaktif tidak mengunci voucher mentahnya
   });
   it("RPC galat / bentuk aneh = daftar kosong (kode tidak dikenali; database tetap memutuskan saat bayar)", async () => {
     expect(await bacaKodeLoyaltiPemilik({ rpc: async () => ({ data: null, error: { code: "42501", message: "LG_AKSES" } }) }, "cust-A")).toEqual([]);
     expect(await bacaKodeLoyaltiPemilik({ rpc: async () => ({ data: { x: 1 }, error: null }) }, "cust-A")).toEqual([]);
     expect(await bacaKodeLoyaltiPemilik({ rpc: async () => ({ data: [{ voucher: { code: "LYLV-X" } }, null, { voucher: null, kampanye: null }], error: null }) }, "cust-A")).toEqual([]);
     expect(await bacaKodeLoyaltiPemilik({ rpc: async () => { throw new Error("jaringan"); } }, "cust-A")).toEqual([]);
-    expect(await bacaKodeLoyaltiPemilik({ rpc: async () => { throw new Error("tidak boleh dipanggil"); } }, null)).toEqual([]);
+    const rpc = vi.fn(); expect(await bacaKodeLoyaltiPemilik({ rpc }, null)).toEqual([]); expect(await bacaKodeLoyaltiPemilik({ rpc }, "")).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();   // tanpa pelanggan tidak bertanya apa pun
+  });
+  it("jawaban RPC diterjemahkan setia: angka teks -> angka, status aktif/gabung-promo apa adanya, plafon kosong tetap null", async () => {
+    const baris = (over: Record<string, unknown>) => ({ voucher: { id: "v9", code: "LYLV-ZZZZZZZZZZZZ", tipe: "nominal", nilai: "120000.00", is_active: false, valid_from: "2026-12-01", valid_until: null, max_potongan: null, min_belanja: "0", boleh_gabung_promo: false, customer_id: "cust-A", category_id: null, ...over },
+      kampanye: { code: "LYL-ZZZZ-ZZZZ", voucher_code: "LYLV-ZZZZZZZZZZZZ", promo_id: null, is_active: false, max_uses: 1 } });
+    const [r] = await bacaKodeLoyaltiPemilik({ rpc: async () => ({ data: [baris({})], error: null }) }, "cust-A", "LYL-ZZZZ-ZZZZ");
+    expect(r.voucher).toMatchObject({ id: "v9", nilai: 120000, min_belanja: 0, is_active: false, boleh_gabung_promo: false, max_potongan: null, valid_until: null, customer_id: "cust-A" });
+    expect(r.kampanye).toMatchObject({ is_active: false, max_uses: 1 });
+    const [s] = await bacaKodeLoyaltiPemilik({ rpc: async () => ({ data: [baris({ is_active: true, boleh_gabung_promo: true, max_potongan: "50000" })], error: null }) }, "cust-A");
+    expect(s.voucher).toMatchObject({ is_active: true, boleh_gabung_promo: true, max_potongan: 50000 });
+  });
+  it("RPC yang mengembalikan beberapa baris: kode yang diketik hanya cocok dengan barisnya sendiri", async () => {
+    const dua = { rpc: async () => ({ data: [
+      { voucher: { code: "LYLV-111111111111", tipe: "nominal", nilai: 1, is_active: true, customer_id: "cust-A" }, kampanye: { code: "LYL-1111-1111", voucher_code: "LYLV-111111111111", promo_id: null, is_active: true } },
+      { voucher: { code: "LYLV-222222222222", tipe: "nominal", nilai: 2, is_active: true, customer_id: "cust-A" }, kampanye: { code: "LYL-2222-2222", voucher_code: "LYLV-222222222222", promo_id: null, is_active: true } }], error: null }) };
+    expect((await bacaKodeKampanye(dua, "LYL-2222-2222", { customerId: "cust-A" }))?.voucher_code).toBe("LYLV-222222222222");
+    expect((await bacaVoucherKode(dua, "LYLV-111111111111", "cust-A"))?.nilai).toBe(1);
+    expect(await bacaKodeKampanye(dua, "LYL-9999-9999", { customerId: "cust-A" })).toBeNull();
+    expect(await bacaVoucherKode(dua, "LYLV-999999999999", "cust-A")).toBeNull();
   });
   it("daftar kode kampanye umum: tidak ada kode LYL- siapa pun", async () => {
     const r = await loadKodeKampanyeAktif(fakeDb(DATA));
