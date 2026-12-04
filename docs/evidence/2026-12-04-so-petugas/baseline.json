@@ -6,9 +6,9 @@
  ],
  "results": [
   {
-   "case": "RED: suite fails at the baseline (171 failed assertions, 28 passed regression assertions that hold on the old chain too)",
+   "case": "RED: suite fails at the baseline (224 failed assertions, 39 passed regression assertions that hold on the old chain too)",
    "status": "PASS",
-   "detail": "(3, 171)"
+   "detail": "(3, 224)"
   },
   {
    "case": "RED: the core assertions fail on the old chain (no petugas, no log, no switch)",

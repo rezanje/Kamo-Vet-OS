@@ -2,7 +2,7 @@
  "M01 enforcer never enforces (switch ignored)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 22 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 30 kasus gagal"
  },
  "M02 enforcer enforces even when the switch is OFF": {
   "killed": true,
@@ -12,22 +12,22 @@
  "M03 enforcer: SQL-editor path (auth.uid null) is refused instead of skipped": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
  "M04 enforcer: INSERT on an existing row (ON CONFLICT DO NOTHING from posting) is checked": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
  },
  "M05 enforcer: Owner exemption removed": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 32 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 44 kasus gagal"
  },
  "M06 enforcer: Admin also exempt": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
  },
  "M07 enforcer: revoked (dicabut) petugas still allowed": {
   "killed": true,
@@ -42,12 +42,12 @@
  "M09 enforcer: category comparison inverted": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 17 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
  },
  "M10 enforcer: any petugas of the order passes (user not matched)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 27 kasus gagal"
  },
  "M11 enforcer: deactivated account still counts as petugas": {
   "killed": true,
@@ -72,7 +72,7 @@
  "M15 log: no row on lock": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 21 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 23 kasus gagal"
  },
  "M16 log: actor taken from the client-written locked_by (forgeable)": {
   "killed": true,
@@ -92,12 +92,12 @@
  "M19 log: no row on Buka (delete)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 8 kasus gagal"
  },
  "M20 log: Buka reason not recorded": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
  },
  "M21 log: cascade delete of the parent logged as Buka": {
   "killed": true,
@@ -117,22 +117,22 @@
  "M24 log: truncate protection removed": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
  },
  "M25 gate: creator exception removed": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 14 kasus gagal"
  },
  "M26 gate: ADMIN_UMUM not an assigner": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+  "why": "ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\""
  },
  "M27 gate: assigner role check dropped (any branch member may assign)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 13 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
  },
  "M28 gate: branch access not checked": {
   "killed": true,
@@ -162,22 +162,22 @@
  "M33 tugaskan: inactive target accepted": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
  },
  "M34 tugaskan: Admin Online target accepted": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
  },
- "M35 tugaskan: other-branch target accepted": {
+ "M35 tugaskan: eligibility rule (opname_petugas_layak) not applied: other-branch target accepted": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
  },
- "M36 tugaskan: central Owner/Admin not eligible without a branch row": {
+ "M36 layak: Owner not eligible without a branch row": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
  },
  "M37 tugaskan: category need not be in the SO list": {
   "killed": true,
@@ -212,7 +212,7 @@
  "M43 cabut: reason not stored": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
  "M44 wajib: gap guard removed on ON": {
   "killed": true,
@@ -247,7 +247,7 @@
  "M50 buka: reason never passed to the log/enforcer": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
  },
  "M51 buka: reason leaks to the next Buka (not reset)": {
   "killed": true,
@@ -264,25 +264,25 @@
   "how": "suite",
   "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
- "M54 calon: inactive accounts listed": {
+ "M54 layak: inactive accounts eligible (listed and assignable)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
- "M55 calon: Admin Online listed": {
+ "M55 layak: Admin Online eligible": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
- "M56 calon: other-branch accounts listed": {
+ "M56 layak: any branch membership counts (branch not matched)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
  },
- "M57 calon: central Owner/Admin omitted": {
+ "M57 calon: list ignores the eligibility rule (old predicate: every Owner/Admin listed)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
  },
  "M58 baca: locked-row count from the forgeable locked_by": {
   "killed": true,
@@ -292,7 +292,7 @@
  "M59 baca: boleh_atur always true": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
  "M60 ringkas: revoked petugas listed": {
   "killed": true,
@@ -362,7 +362,7 @@
  "M73 Admin Online fence missing on the new tables": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  },
  "M74 Admin Online guard removed from tugaskan (token kept in a comment)": {
   "killed": true,
@@ -377,11 +377,281 @@
  "M76 enforcer trigger lacks DELETE (install check disabled)": {
   "killed": true,
   "how": "suite",
-  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  "why": "ERROR:  BP_SUITE_FAILED 12 kasus gagal"
  },
  "M77 enforcer trigger lacks UPDATE (install check disabled)": {
   "killed": true,
   "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+ },
+ "N01 F1 guard trigger never created (install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+ },
+ "N02 F1 insert: created_by not stamped from auth.uid()": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+ },
+ "N03 F1 insert: client-claimed created_by kept when given": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+ },
+ "N04 F1 update: change of created_by not refused": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+ },
+ "N05 F1 update: refusal blind to NULL (old NULL -> self allowed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+ },
+ "N06 F1 update: anon not covered": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N07 F1 insert: anon not covered": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N08 F1 update: refusal also hits superuser/maintenance": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+ },
+ "N09 F1 guard function SECURITY DEFINER (current_user = owner, never a client; install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+ },
+ "N10 F1 trigger only BEFORE UPDATE (INSERT missing; install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N11 F1 trigger only BEFORE INSERT (UPDATE missing; install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N12 F3 switch: gate mode atur (creator cashier may switch)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N13 F3 switch gate: Admin Umum not allowed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N14 F3 switch gate: role check dropped": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N15 F3 revoke: protection of Owner/Admin-chosen petugas removed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 11 kasus gagal"
+ },
+ "N16 F3 revoke: petugas without a recorded assigner role not protected": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N17 F3 revoke: Admin Umum-chosen petugas not protected": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+ },
+ "N18 F3 revoke: Admin Umum cannot revoke protected petugas": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\""
+ },
+ "N19 F3 tugaskan: assigner role not stamped": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+ },
+ "N20 F3 protect: assigner role snapshot can be edited": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+ },
+ "N21 F3 baca: boleh_sakelar always true": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N22 F3 baca: boleh_cabut ignores assigner role (always as boleh_atur)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N23 F3 baca: riwayat_sakelar not returned": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N24 F3 history: log trigger never created": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+ },
+ "N25 F3 history: row on every write even without change": {
+  "killed": true,
+  "how": "suite",
   "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+ },
+ "N26 F3 history: actor not recorded": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N27 F3 history: parent-deleted cascade logged as a change": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N28 F3 history: DELETE not logged": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N29 F3 history: old/new swapped": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+ },
+ "N30 F3 history: append-only protection removed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N31 F3 history: truncate protection removed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N32 F3 history: no Admin Online fence on the history table": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N33 F3 history: table readable/writable by clients (install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N34 F5 enforcer: client roles exempt like SQL editor (v_client constant false)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+ },
+ "N35 F5 enforcer: anon not treated as client": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N36 F5 enforcer: authenticated not treated as client": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+ },
+ "N37 F5 enforcer: wrong detector (current_user inside DEFINER = owner, never a client)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+ },
+ "N38 F5 enforcer: exemption reverted to every auth.uid() null": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+ },
+ "N39 F5 enforcer: service_role/DBA also refused (exemption removed for non-clients)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 8 kasus gagal"
+ },
+ "N40 F6 layak: Admin eligible regardless of all_branches": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+ },
+ "N41 F6 layak: Admin never eligible via capability": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+ },
+ "N42 F6 layak: missing capability row defaults to no access for Admin": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N43 F6 layak: capability join missing (Admin eligible via any row)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N44 F6 layak: function callable by clients (install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N45 F6 calon: extra column returned": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N46 F7 buka: reason length not capped in the RPC": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N47 F7 buka: cap off by one (301 accepted by the RPC)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N48 F7 buka: cap counts the untrimmed text": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N49 F7 jejak: CHECK on the reason length removed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N50 F7 cabut: reason length not capped in the RPC": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N51 F7 cabut: cap off by one": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N52 F7 petugas: CHECK on dicabut_alasan removed": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+ },
+ "N53 F7 jejak: sequence usable by clients (install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+ },
+ "N54 F7 riwayat sakelar: sequence usable by clients (install check relaxed)": {
+  "killed": true,
+  "how": "suite",
+  "why": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
  }
 }

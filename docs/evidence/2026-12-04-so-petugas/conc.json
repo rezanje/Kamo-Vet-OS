@@ -13,12 +13,12 @@
   {
    "case": "CONC 2 petugas revoked (switch ON) while that petugas locks: the lock waits on the order lock, then is refused OPNAME_PETUGAS_WAJIB; no count row",
    "status": "PASS",
-   "detail": "(True, True, '', 'wajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 16 at RAISE\\n')"
+   "detail": "(True, True, '', 'wajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 18 at RAISE\\n')"
   },
   {
    "case": "CONC 3 a lock in flight (switch OFF) versus switching ON: the switch waits for the lock, the earlier lock stays (1 row), a later lock by a non-petugas is refused",
    "status": "PASS",
-   "detail": "(True, True, '', '', 'ugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 16 at RAISE\\n')"
+   "detail": "(True, True, '', '', 'ugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 18 at RAISE\\n')"
   },
   {
    "case": "CONC 4 assignment holds the order lock while a post waits: both succeed, no deadlock; stock 10 -> 7; SO Selesai",

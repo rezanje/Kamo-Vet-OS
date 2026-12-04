@@ -1,0 +1,54 @@
+{
+ "mode": "run_oldsuites",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "OLD SUITE opname_draft_cancel.sql: without=(3, 0, 0, 'ERROR:  insert or update on table \"opname_orders\" violates foreign key constraint \"opname_orders_warehouse_id_fkey\"') with=(3, 0, 0, 'ERROR:  insert or update on table \"opname_orders\" violates foreign key constraint \"opname_orders_warehouse_id_fkey\"') (rc, BP_PASS, BP_FAIL, first error) [fails on the chain WITHOUT the candidate too: harness limit, not verified]",
+   "status": "PASS",
+   "detail": "{'without': (3, 0, 0, 'ERROR:  insert or update on table \"opname_orders\" violates foreign key constraint \"opname_orders_warehouse_id_fkey\"'), 'with': (3, 0, 0, 'ERROR:  insert or update on table \"opname_orders\" violates foreign key constraint \"opname_orders_warehouse_id_fkey\"')}"
+  },
+  {
+   "case": "OLD SUITE opname_posting_atomic.sql: without=(3, 0, 0, 'ERROR:  ASSERT: mixed two distinct balanced journals') with=(3, 0, 0, 'ERROR:  ASSERT: mixed two distinct balanced journals') (rc, BP_PASS, BP_FAIL, first error) [fails on the chain WITHOUT the candidate too: harness limit, not verified]",
+   "status": "PASS",
+   "detail": "{'without': (3, 0, 0, 'ERROR:  ASSERT: mixed two distinct balanced journals'), 'with': (3, 0, 0, 'ERROR:  ASSERT: mixed two distinct balanced journals')}"
+  },
+  {
+   "case": "OLD SUITE opname_price_report.sql: without=(0, 0, 0, '') with=(0, 0, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 0, 0, ''), 'with': (0, 0, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE sales_opname_access.sql: without=(0, 0, 0, '') with=(0, 0, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 0, 0, ''), 'with': (0, 0, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE so_kasbon_neto.sql: without=(0, 121, 0, '') with=(0, 121, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 121, 0, ''), 'with': (0, 121, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE so_surplus_hpp.sql: without=(0, 151, 0, '') with=(0, 151, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 151, 0, ''), 'with': (0, 151, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE cegah_selisih_so.sql: without=(0, 196, 0, '') with=(0, 196, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 196, 0, ''), 'with': (0, 196, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE koreksi_so_per_baris.sql: without=(0, 188, 0, '') with=(0, 188, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 188, 0, ''), 'with': (0, 188, 0, '')}"
+  },
+  {
+   "case": "OLD SUITE stock_document_corrections.sql: without=(0, 0, 0, '') with=(0, 0, 0, '') (rc, BP_PASS, BP_FAIL, first error)",
+   "status": "PASS",
+   "detail": "{'without': (0, 0, 0, ''), 'with': (0, 0, 0, '')}"
+  }
+ ]
+}

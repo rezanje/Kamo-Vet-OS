@@ -1,0 +1,72 @@
+{
+ "mode": "run_neighbours",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [],
+ "results": [
+  {
+   "case": "NEIGHBOUR prerequisite: pristine origin/main worktree given (PT_BASE_TREE)",
+   "status": "PASS",
+   "detail": "/opt/data/cache/scratch/so-petugas-base"
+  },
+  {
+   "case": "NEIGHBOUR test-opname-posting-postgres.py: rc without=1 with=1; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': []}"
+  },
+  {
+   "case": "NEIGHBOUR test-opname-posting-native-postgres.py: rc without=1 with=1; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': []}"
+  },
+  {
+   "case": "NEIGHBOUR test-opname-cancel-postgres.py: rc without=1 with=1; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': []}"
+  },
+  {
+   "case": "NEIGHBOUR test-f1-opname-akun-selisih-postgres.py: rc without=1 with=1; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': []}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-surplus-hpp-postgres.py: rc without=1 with=1; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': []}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-kasbon-neto-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_kasbon_neto.sql GREEN: 121 assertions passed passes=121', 'SUMMARY mode=run_green pass=12 fail=0'], 'summary_without': ['PASS SQL suite so_kasbon_neto.sql GREEN: 121 assertions passed passes=121', 'SUMMARY mode=run_green pass=12 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-cegah-selisih-so-postgres.py: rc without=0 with=1; FAIL lines only with the candidate: 0",
+   "status": "FAIL",
+   "detail": "{'only_with': [], 'summary_with': [], 'summary_without': ['PASS SQL suite cegah_selisih_so.sql GREEN: 196 assertions passed (>= 150 required) passes=196', 'SUMMARY mode=run_green pass=16 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-koreksi-so-per-baris-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite koreksi_so_per_baris.sql GREEN: 188 assertions passed passes=188', 'SUMMARY mode=run_green pass=15 fail=0'], 'summary_without': ['PASS SQL suite koreksi_so_per_baris.sql GREEN: 188 assertions passed passes=188', 'SUMMARY mode=run_green pass=15 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-partial-pagar-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_partial_pagar.sql GREEN: 91 assertions passed (>= 85 required) passes=91', 'SUMMARY mode=run_green pass=18 fail=0'], 'summary_without': ['PASS SQL suite so_partial_pagar.sql GREEN: 91 assertions passed (>= 85 required) passes=91', 'SUMMARY mode=run_green pass=18 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-pagar-tambal-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_pagar_tambal.sql GREEN: 88 assertions passed (>= 85 required) passes=88', 'SUMMARY mode=run_green pass=14 fail=0'], 'summary_without': ['PASS SQL suite so_pagar_tambal.sql GREEN: 88 assertions passed (>= 85 required) passes=88', 'SUMMARY mode=run_green pass=14 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-force-reversal-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_force_reversal.sql GREEN: 218 assertions passed passes=218', 'SUMMARY mode=run_green pass=22 fail=0'], 'summary_without': ['PASS SQL suite so_force_reversal.sql GREEN: 218 assertions passed passes=218', 'SUMMARY mode=run_green pass=22 fail=0']}"
+  },
+  {
+   "case": "NEIGHBOUR test-so-partial-laporan-postgres.py: rc without=2 with=0; FAIL lines only with the candidate: 0",
+   "status": "FAIL",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_partial_laporan.sql GREEN: 204 assertions passed (>= 180 required) passes=204', 'SUMMARY mode=run_green pass=14 fail=0'], 'summary_without': []}"
+  }
+ ]
+}

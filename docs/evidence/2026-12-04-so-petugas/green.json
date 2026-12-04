@@ -11,9 +11,9 @@
    "detail": "([], [])"
   },
   {
-   "case": "IDENTITY: new functions are exactly the 15 petugas functions",
+   "case": "IDENTITY: new functions are exactly the 19 petugas functions (15 + penjaga pembuat + layak + 2 riwayat sakelar)",
    "status": "PASS",
-   "detail": "['opname_buka_kunci(uuid,uuid,text)', 'opname_cabut_tugas(uuid,text)', 'opname_calon_petugas(uuid)', 'opname_count_log_protect()', 'opname_counts_log()', 'opname_counts_petugas_wajib()', 'opname_dikunci_oleh(uuid)', 'opname_jejak_kunci(uuid)', 'opname_petugas_baca(uuid)', 'opname_petugas_celah(uuid)', 'opname_petugas_gerbang(uuid,text)', 'opname_petugas_protect()', 'opname_petugas_ringkas(uuid[])', 'opname_petugas_wajib(uuid,boolean)', 'opname_tugaskan(uuid,uuid,uuid)']"
+   "detail": "['opname_buka_kunci(uuid,uuid,text)', 'opname_cabut_tugas(uuid,text)', 'opname_calon_petugas(uuid)', 'opname_count_log_protect()', 'opname_counts_log()', 'opname_counts_petugas_wajib()', 'opname_dikunci_oleh(uuid)', 'opname_jejak_kunci(uuid)', 'opname_orders_beku_pembuat()', 'opname_petugas_aturan_log_isi()', 'opname_petugas_aturan_log_protect()', 'opname_petugas_baca(uuid)', 'opname_petugas_celah(uuid)', 'opname_petugas_gerbang(uuid,text)', 'opname_petugas_layak(uuid,uuid)', 'opname_petugas_protect()', 'opname_petugas_ringkas(uuid[])', 'opname_petugas_wajib(uuid,boolean)', 'opname_tugaskan(uuid,uuid,uuid)']"
   },
   {
    "case": "IDENTITY: post_opname_atomic / opname_posting_number / cancel_opname_draft / correct_stock_document / stock_out_fifo / stock_in_fifo / issue_stock_document_recorded / opname_posting_journal / guard_completed_opname_counts / opname_counts_* trigger functions byte-identical",
@@ -21,34 +21,34 @@
    "detail": "None"
   },
   {
-   "case": "IDENTITY triggers: only 2 triggers on opname_counts + triggers of the 3 new tables; none removed/changed (the 4 old opname_counts triggers byte-identical)",
+   "case": "IDENTITY triggers: ONLY 2 triggers on opname_counts + the NEW opname_orders_beku_pembuat on opname_orders + triggers of the 4 new tables (14 in all); none removed/changed (the 4 old opname_counts triggers and the 7 old opname_orders triggers byte-identical)",
    "status": "PASS",
-   "detail": "(['opname_count_log.opname_count_log_no_truncate', 'opname_count_log.opname_count_log_protect', 'opname_count_log.zz_admin_online_write_fence', 'opname_counts.opname_counts_d_petugas_wajib', 'opname_counts.opname_counts_z_log', 'opname_petugas.opname_petugas_no_truncate', 'opname_petugas.opname_petugas_protect', 'opname_petugas.zz_admin_online_write_fence', 'opname_petugas_aturan.zz_admin_online_write_fence'], [], [])"
+   "detail": "(['opname_count_log.opname_count_log_no_truncate', 'opname_count_log.opname_count_log_protect', 'opname_count_log.zz_admin_online_write_fence', 'opname_counts.opname_counts_d_petugas_wajib', 'opname_counts.opname_counts_z_log', 'opname_orders.opname_orders_beku_pembuat', 'opname_petugas.opname_petugas_no_truncate', 'opname_petugas.opname_petugas_protect', 'opname_petugas.zz_admin_online_write_fence', 'opname_petugas_aturan.opname_petugas_aturan_z_log', 'opname_petugas_aturan.zz_admin_online_write_fence', 'opname_petugas_aturan_log.opname_petugas_aturan_log_no_truncate', 'opname_petugas_aturan_log.opname_petugas_aturan_log_protect', 'opname_petugas_aturan_log.zz_admin_online_write_fence'], []"
   },
   {
-   "case": "IDENTITY policies: only the Admin Online read fence on the 3 new tables",
+   "case": "IDENTITY policies: only the Admin Online read fence on the 4 new tables",
    "status": "PASS",
-   "detail": "(['opname_count_log.admin_online_fence_r', 'opname_petugas.admin_online_fence_r', 'opname_petugas_aturan.admin_online_fence_r'], [])"
+   "detail": "(['opname_count_log.admin_online_fence_r', 'opname_petugas.admin_online_fence_r', 'opname_petugas_aturan.admin_online_fence_r', 'opname_petugas_aturan_log.admin_online_fence_r'], [])"
   },
   {
-   "case": "IDENTITY columns: only columns of the 3 new tables (13 + 4 + 11); NO column added to opname_counts / opname_orders; no existing column changed",
+   "case": "IDENTITY columns: only columns of the 4 new tables (14 + 4 + 11 + 8 = 37); NO column added to opname_counts / opname_orders; no existing column changed",
    "status": "PASS",
-   "detail": "(28, [])"
+   "detail": "(37, [])"
   },
   {
    "case": "IDENTITY constraints: only constraints of the new tables",
    "status": "PASS",
-   "detail": "(['opname_count_log.opname_count_log_aksi_check', 'opname_count_log.opname_count_log_pkey', 'opname_petugas.opname_petugas_category_id_fkey', 'opname_petugas.opname_petugas_dicabut_oleh_fkey', 'opname_petugas.opname_petugas_ditugaskan_oleh_fkey', 'opname_petugas.opname_petugas_lingkup_check', 'opname_petugas.opname_petugas_lingkup_ck', 'opname_petugas.opname_petugas_order_id_fkey', 'opname_petugas.opname_petugas_pkey', 'opname_petugas.opname_petugas_status_check', 'opname_petugas.opname_petugas_status_ck', 'opname_petugas.opname_petugas_user_id_fkey', 'opname_petugas_aturan.opname_petugas_aturan_order_id_fkey', 'opname_petugas_aturan.opname_petugas_aturan_pkey'], [])"
+   "detail": "(['opname_count_log.opname_count_log_aksi_check', 'opname_count_log.opname_count_log_alasan_ck', 'opname_count_log.opname_count_log_pkey', 'opname_petugas.opname_petugas_alasan_ck', 'opname_petugas.opname_petugas_category_id_fkey', 'opname_petugas.opname_petugas_dicabut_oleh_fkey', 'opname_petugas.opname_petugas_ditugaskan_oleh_fkey', 'opname_petugas.opname_petugas_lingkup_check', 'opname_petugas.opname_petugas_lingkup_ck', 'opname_petugas.opname_petugas_order_id_fkey', 'opname_petugas.opname_petugas_pkey', 'opname_petugas.opname_petugas_status_check', 'opname_petugas.opname_petugas_status_ck', 'opname_petugas.opname_petugas_user_id_fkey', 'opname_petugas_aturan.opname_petugas_aturan_order_i"
   },
   {
-   "case": "IDENTITY indexes: only indexes of the 3 new tables (8)",
+   "case": "IDENTITY indexes: only indexes of the 4 new tables (10)",
    "status": "PASS",
-   "detail": "(['public.opname_count_log_item_idx', 'public.opname_count_log_order_idx', 'public.opname_count_log_pkey', 'public.opname_petugas_aktif_uq', 'public.opname_petugas_aturan_pkey', 'public.opname_petugas_order_idx', 'public.opname_petugas_pkey', 'public.opname_petugas_user_idx'], [])"
+   "detail": "(['public.opname_count_log_item_idx', 'public.opname_count_log_order_idx', 'public.opname_count_log_pkey', 'public.opname_petugas_aktif_uq', 'public.opname_petugas_aturan_log_order_idx', 'public.opname_petugas_aturan_log_pkey', 'public.opname_petugas_aturan_pkey', 'public.opname_petugas_order_idx', 'public.opname_petugas_pkey', 'public.opname_petugas_user_idx'], [])"
   },
   {
-   "case": "SQL suite so_petugas.sql GREEN: 199 assertions passed (>= 150 required)",
+   "case": "SQL suite so_petugas.sql GREEN: 288 assertions passed (>= 250 required)",
    "status": "PASS",
-   "detail": "passes=199"
+   "detail": "passes=288"
   },
   {
    "case": "second application of the migration fails closed (precondition: already installed)",
@@ -76,7 +76,7 @@
    "detail": "0/0\nNOTICE:  admin_online: 0 fungsi SECURITY DEFINER diberi penjaga\n"
   },
   {
-   "case": "Admin Online: every public table (also the 3 new) carries the write fence",
+   "case": "Admin Online: every public table (also the 4 new) carries the write fence",
    "status": "PASS",
    "detail": "0\n"
   },
@@ -84,6 +84,26 @@
    "case": "Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the 8 new RPCs have it)",
    "status": "PASS",
    "detail": "0\n"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_partial_pagar.sql identical with the candidate applied last (without: ok=True 91 assertions; with: ok=True 91; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_pagar_tambal.sql identical with the candidate applied last (without: ok=True 88 assertions; with: ok=True 88; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_force_reversal.sql identical with the candidate applied last (without: ok=False 101 assertions; with: ok=False 101; same assertion list)",
+   "status": "PASS",
+   "detail": "('ERROR:  Assertion failed: S7 periode akuntansi ditutup sampai hari SO: ditolak', 'ERROR:  Assertion failed: S7 periode akuntansi ditutup sampai hari SO: ditolak', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_partial_laporan.sql identical with the candidate applied last (without: ok=True 204 assertions; with: ok=True 204; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
   },
   {
    "case": "SURVEY: app code that writes opname_counts directly (kunciBaris/bukaKunci in opname/actions.ts and kasir actions) - listed for the review brief",

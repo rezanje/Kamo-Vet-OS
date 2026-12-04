@@ -6,14 +6,14 @@
  ],
  "results": [
   {
-   "case": "CONTROL: unmutated candidate passes the suite (199 assertions)",
+   "case": "CONTROL: unmutated candidate passes the suite (288 assertions)",
    "status": "PASS",
    "detail": ""
   },
   {
-   "case": "MUTANT M01 enforcer never enforces (switch ignored) -> KILLED: ERROR:  BP_SUITE_FAILED 22 kasus gagal",
+   "case": "MUTANT M01 enforcer never enforces (switch ignored) -> KILLED: ERROR:  BP_SUITE_FAILED 30 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 22 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 30 kasus gagal"
   },
   {
    "case": "MUTANT M02 enforcer enforces even when the switch is OFF -> KILLED: ERROR:  OPNAME_PETUGAS_WAJIB: SO ini mewajibkan petugas. Akun kamu bukan petugas yang ditugaskan unt",
@@ -21,24 +21,24 @@
    "detail": "ERROR:  OPNAME_PETUGAS_WAJIB: SO ini mewajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu."
   },
   {
-   "case": "MUTANT M03 enforcer: SQL-editor path (auth.uid null) is refused instead of skipped -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M03 enforcer: SQL-editor path (auth.uid null) is refused instead of skipped -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M04 enforcer: INSERT on an existing row (ON CONFLICT DO NOTHING from posting) is checked -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
+   "case": "MUTANT M04 enforcer: INSERT on an existing row (ON CONFLICT DO NOTHING from posting) is checked -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
-   "case": "MUTANT M05 enforcer: Owner exemption removed -> KILLED: ERROR:  BP_SUITE_FAILED 32 kasus gagal",
+   "case": "MUTANT M05 enforcer: Owner exemption removed -> KILLED: ERROR:  BP_SUITE_FAILED 44 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 32 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 44 kasus gagal"
   },
   {
-   "case": "MUTANT M06 enforcer: Admin also exempt -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
+   "case": "MUTANT M06 enforcer: Admin also exempt -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
   },
   {
    "case": "MUTANT M07 enforcer: revoked (dicabut) petugas still allowed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
@@ -51,14 +51,14 @@
    "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
-   "case": "MUTANT M09 enforcer: category comparison inverted -> KILLED: ERROR:  BP_SUITE_FAILED 17 kasus gagal",
-   "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 17 kasus gagal"
-  },
-  {
-   "case": "MUTANT M10 enforcer: any petugas of the order passes (user not matched) -> KILLED: ERROR:  BP_SUITE_FAILED 18 kasus gagal",
+   "case": "MUTANT M09 enforcer: category comparison inverted -> KILLED: ERROR:  BP_SUITE_FAILED 18 kasus gagal",
    "status": "PASS",
    "detail": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+  },
+  {
+   "case": "MUTANT M10 enforcer: any petugas of the order passes (user not matched) -> KILLED: ERROR:  BP_SUITE_FAILED 27 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 27 kasus gagal"
   },
   {
    "case": "MUTANT M11 enforcer: deactivated account still counts as petugas -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
@@ -81,9 +81,9 @@
    "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M15 log: no row on lock -> KILLED: ERROR:  BP_SUITE_FAILED 21 kasus gagal",
+   "case": "MUTANT M15 log: no row on lock -> KILLED: ERROR:  BP_SUITE_FAILED 23 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 21 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 23 kasus gagal"
   },
   {
    "case": "MUTANT M16 log: actor taken from the client-written locked_by (forgeable) -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
@@ -101,14 +101,14 @@
    "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
   },
   {
-   "case": "MUTANT M19 log: no row on Buka (delete) -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
+   "case": "MUTANT M19 log: no row on Buka (delete) -> KILLED: ERROR:  BP_SUITE_FAILED 8 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 8 kasus gagal"
   },
   {
-   "case": "MUTANT M20 log: Buka reason not recorded -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M20 log: Buka reason not recorded -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
   },
   {
    "case": "MUTANT M21 log: cascade delete of the parent logged as Buka -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
@@ -126,24 +126,24 @@
    "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M24 log: truncate protection removed -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M24 log: truncate protection removed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M25 gate: creator exception removed -> KILLED: ERROR:  BP_SUITE_FAILED 9 kasus gagal",
+   "case": "MUTANT M25 gate: creator exception removed -> KILLED: ERROR:  BP_SUITE_FAILED 14 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 14 kasus gagal"
+  },
+  {
+   "case": "MUTANT M26 gate: ADMIN_UMUM not an assigner -> KILLED: ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\"",
+   "status": "PASS",
+   "detail": "ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\""
+  },
+  {
+   "case": "MUTANT M27 gate: assigner role check dropped (any branch member may assign) -> KILLED: ERROR:  BP_SUITE_FAILED 9 kasus gagal",
    "status": "PASS",
    "detail": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
-  },
-  {
-   "case": "MUTANT M26 gate: ADMIN_UMUM not an assigner -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
-   "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
-  },
-  {
-   "case": "MUTANT M27 gate: assigner role check dropped (any branch member may assign) -> KILLED: ERROR:  BP_SUITE_FAILED 13 kasus gagal",
-   "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 13 kasus gagal"
   },
   {
    "case": "MUTANT M28 gate: branch access not checked -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
@@ -171,24 +171,24 @@
    "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
   },
   {
-   "case": "MUTANT M33 tugaskan: inactive target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M33 tugaskan: inactive target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M34 tugaskan: Admin Online target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M34 tugaskan: Admin Online target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M35 tugaskan: other-branch target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M35 tugaskan: eligibility rule (opname_petugas_layak) not applied: other-branch target accepted -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
-   "case": "MUTANT M36 tugaskan: central Owner/Admin not eligible without a branch row -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "case": "MUTANT M36 layak: Owner not eligible without a branch row -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
   },
   {
    "case": "MUTANT M37 tugaskan: category need not be in the SO list -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
@@ -221,9 +221,9 @@
    "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M43 cabut: reason not stored -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M43 cabut: reason not stored -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
    "case": "MUTANT M44 wajib: gap guard removed on ON -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
@@ -256,9 +256,9 @@
    "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
   },
   {
-   "case": "MUTANT M50 buka: reason never passed to the log/enforcer -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "case": "MUTANT M50 buka: reason never passed to the log/enforcer -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
   },
   {
    "case": "MUTANT M51 buka: reason leaks to the next Buka (not reset) -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
@@ -276,24 +276,24 @@
    "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M54 calon: inactive accounts listed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M54 layak: inactive accounts eligible (listed and assignable) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M55 calon: Admin Online listed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M55 layak: Admin Online eligible -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M56 calon: other-branch accounts listed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M56 layak: any branch membership counts (branch not matched) -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
-   "case": "MUTANT M57 calon: central Owner/Admin omitted -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M57 calon: list ignores the eligibility rule (old predicate: every Owner/Admin listed) -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
    "case": "MUTANT M58 baca: locked-row count from the forgeable locked_by -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
@@ -301,9 +301,9 @@
    "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M59 baca: boleh_atur always true -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M59 baca: boleh_atur always true -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
    "case": "MUTANT M60 ringkas: revoked petugas listed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
@@ -371,9 +371,9 @@
    "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
   },
   {
-   "case": "MUTANT M73 Admin Online fence missing on the new tables -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "case": "MUTANT M73 Admin Online fence missing on the new tables -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
    "status": "PASS",
-   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
    "case": "MUTANT M74 Admin Online guard removed from tugaskan (token kept in a comment) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
@@ -386,17 +386,287 @@
    "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
   },
   {
-   "case": "MUTANT M76 enforcer trigger lacks DELETE (install check disabled) -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "case": "MUTANT M76 enforcer trigger lacks DELETE (install check disabled) -> KILLED: ERROR:  BP_SUITE_FAILED 12 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 12 kasus gagal"
+  },
+  {
+   "case": "MUTANT M77 enforcer trigger lacks UPDATE (install check disabled) -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+  },
+  {
+   "case": "MUTANT N01 F1 guard trigger never created (install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 18 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+  },
+  {
+   "case": "MUTANT N02 F1 insert: created_by not stamped from auth.uid() -> KILLED: ERROR:  BP_SUITE_FAILED 9 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+  },
+  {
+   "case": "MUTANT N03 F1 insert: client-claimed created_by kept when given -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+  },
+  {
+   "case": "MUTANT N04 F1 update: change of created_by not refused -> KILLED: ERROR:  BP_SUITE_FAILED 9 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+  },
+  {
+   "case": "MUTANT N05 F1 update: refusal blind to NULL (old NULL -> self allowed) -> KILLED: ERROR:  BP_SUITE_FAILED 7 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 7 kasus gagal"
+  },
+  {
+   "case": "MUTANT N06 F1 update: anon not covered -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N07 F1 insert: anon not covered -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N08 F1 update: refusal also hits superuser/maintenance -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+  },
+  {
+   "case": "MUTANT N09 F1 guard function SECURITY DEFINER (current_user = owner, never a client; install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 18 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 18 kasus gagal"
+  },
+  {
+   "case": "MUTANT N10 F1 trigger only BEFORE UPDATE (INSERT missing; install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
    "status": "PASS",
    "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
   },
   {
-   "case": "MUTANT M77 enforcer trigger lacks UPDATE (install check disabled) -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "case": "MUTANT N11 F1 trigger only BEFORE INSERT (UPDATE missing; install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  },
+  {
+   "case": "MUTANT N12 F3 switch: gate mode atur (creator cashier may switch) -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  },
+  {
+   "case": "MUTANT N13 F3 switch gate: Admin Umum not allowed -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  },
+  {
+   "case": "MUTANT N14 F3 switch gate: role check dropped -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  },
+  {
+   "case": "MUTANT N15 F3 revoke: protection of Owner/Admin-chosen petugas removed -> KILLED: ERROR:  BP_SUITE_FAILED 11 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 11 kasus gagal"
+  },
+  {
+   "case": "MUTANT N16 F3 revoke: petugas without a recorded assigner role not protected -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N17 F3 revoke: Admin Umum-chosen petugas not protected -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+  },
+  {
+   "case": "MUTANT N18 F3 revoke: Admin Umum cannot revoke protected petugas -> KILLED: ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\"",
+   "status": "PASS",
+   "detail": "ERROR:  duplicate key value violates unique constraint \"opname_petugas_aktif_uq\""
+  },
+  {
+   "case": "MUTANT N19 F3 tugaskan: assigner role not stamped -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+  },
+  {
+   "case": "MUTANT N20 F3 protect: assigner role snapshot can be edited -> KILLED: ERROR:  BP_SUITE_FAILED 5 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 5 kasus gagal"
+  },
+  {
+   "case": "MUTANT N21 F3 baca: boleh_sakelar always true -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N22 F3 baca: boleh_cabut ignores assigner role (always as boleh_atur) -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N23 F3 baca: riwayat_sakelar not returned -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N24 F3 history: log trigger never created -> KILLED: ERROR:  BP_SUITE_FAILED 10 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 10 kasus gagal"
+  },
+  {
+   "case": "MUTANT N25 F3 history: row on every write even without change -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
    "status": "PASS",
    "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
   },
   {
-   "case": "MUTANTS killed 77 / 77 (>= 30 required)",
+   "case": "MUTANT N26 F3 history: actor not recorded -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N27 F3 history: parent-deleted cascade logged as a change -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N28 F3 history: DELETE not logged -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N29 F3 history: old/new swapped -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+  },
+  {
+   "case": "MUTANT N30 F3 history: append-only protection removed -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N31 F3 history: truncate protection removed -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N32 F3 history: no Admin Online fence on the history table -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N33 F3 history: table readable/writable by clients (install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N34 F5 enforcer: client roles exempt like SQL editor (v_client constant false) -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+  },
+  {
+   "case": "MUTANT N35 F5 enforcer: anon not treated as client -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N36 F5 enforcer: authenticated not treated as client -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+  },
+  {
+   "case": "MUTANT N37 F5 enforcer: wrong detector (current_user inside DEFINER = owner, never a client) -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+  },
+  {
+   "case": "MUTANT N38 F5 enforcer: exemption reverted to every auth.uid() null -> KILLED: ERROR:  BP_SUITE_FAILED 6 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 6 kasus gagal"
+  },
+  {
+   "case": "MUTANT N39 F5 enforcer: service_role/DBA also refused (exemption removed for non-clients) -> KILLED: ERROR:  BP_SUITE_FAILED 8 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 8 kasus gagal"
+  },
+  {
+   "case": "MUTANT N40 F6 layak: Admin eligible regardless of all_branches -> KILLED: ERROR:  BP_SUITE_FAILED 9 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 9 kasus gagal"
+  },
+  {
+   "case": "MUTANT N41 F6 layak: Admin never eligible via capability -> KILLED: ERROR:  BP_SUITE_FAILED 4 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 4 kasus gagal"
+  },
+  {
+   "case": "MUTANT N42 F6 layak: missing capability row defaults to no access for Admin -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N43 F6 layak: capability join missing (Admin eligible via any row) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N44 F6 layak: function callable by clients (install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N45 F6 calon: extra column returned -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N46 F7 buka: reason length not capped in the RPC -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N47 F7 buka: cap off by one (301 accepted by the RPC) -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N48 F7 buka: cap counts the untrimmed text -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N49 F7 jejak: CHECK on the reason length removed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N50 F7 cabut: reason length not capped in the RPC -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N51 F7 cabut: cap off by one -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N52 F7 petugas: CHECK on dicabut_alasan removed -> KILLED: ERROR:  BP_SUITE_FAILED 2 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 2 kasus gagal"
+  },
+  {
+   "case": "MUTANT N53 F7 jejak: sequence usable by clients (install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANT N54 F7 riwayat sakelar: sequence usable by clients (install check relaxed) -> KILLED: ERROR:  BP_SUITE_FAILED 3 kasus gagal",
+   "status": "PASS",
+   "detail": "ERROR:  BP_SUITE_FAILED 3 kasus gagal"
+  },
+  {
+   "case": "MUTANTS killed 131 / 131 (>= 30 required)",
    "status": "PASS",
    "detail": ""
   }

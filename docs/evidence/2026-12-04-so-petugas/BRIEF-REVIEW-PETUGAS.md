@@ -49,7 +49,7 @@ flock /opt/data/kamo-heavy-test.lock timeout 1800 python3 -I scripts/test-so-pet
 - `--mutations`: 77 mutan teks migrasi, semua harus mati oleh suite (mutan yang membuang token cek-pasang menyimpan token dalam komentar atau mematikan cek-nya; yang gagal dipasang dicatat terpisah di `mutants-detail.json`).
 - `--conc`: 6 balapan dengan sesi independen dan kunci nyata.
 - `--neighbours`: 9 suite opname lama pada worktree origin/main murni vs worktree ini (selisih dicantumkan, tidak disembunyikan).
-- Aplikasi: 9 berkas vitest baru (pemilih/dialog di layar buat SO, panel, nama di daftar dan detail kantor+kasir, HitungForm, HasilView, server action) + semua berkas vitest bertema opname lama hijau; eslint bersih; tsc terarah (berkas saya + dependensinya) rc=0; tsc seluruh proyek dan `next build` = CI (tsc penuh di box ini dibunuh OOM).
+- Aplikasi: 8 berkas vitest baru (pemilih/dialog di layar buat SO, panel, nama di daftar dan detail kantor+kasir, HitungForm, HasilView, server action) + semua berkas vitest bertema opname lama hijau; eslint bersih; tsc terarah (berkas saya + dependensinya) rc=0; tsc seluruh proyek dan `next build` = CI (tsc penuh di box ini dibunuh OOM).
 
 ## 7. Risiko dan yang BELUM diverifikasi
 - Layar nyata (login) BELUM dicoba: semua klaim layar dari render uji. Tidak ada apply ke hosted; tidak ada pembacaan data hosted pada PR ini.
