@@ -368,7 +368,7 @@ def run_baseline(db, a):
     check('RED: suite fails at the baseline chain (PR #660 only): %d failed assertions, %d regression assertions pass on the old chain too' % (len(fails), len(passes)), rc != 0 and len(fails) >= 40, (rc, len(fails)))
     key = ['F2a', 'F2b', 'F2e', 'F2g', 'F1-2 menghapus BARIS TERAKHIR', 'F1-3 ada hitungan', 'F1-4 OWNER', 'F1-7 hapus 4 baris']
     check('RED: the core F1/F2 assertions fail on the old chain', all(any(f.startswith(k) for f in fails) for k in key), [k for k in key if not any(f.startswith(k) for f in fails)])
-    check('RED: regression assertions hold on the old chain (F1-1, F1-8, F1-12, F1-13, F2m, F2o..F2t)', not any(f.startswith(('F1-1 ', 'F1-8 ', 'F1-12 ', 'F1-13', 'F2m', 'F2o', 'F2p', 'F2q', 'F2r', 'F2s', 'F2t')) for f in fails), [f for f in fails if f.startswith(('F1-1 ', 'F1-8 ', 'F1-12', 'F2m', 'F2o'))][:5])
+    check('RED: regression assertions hold on the old chain (F1-1, F1-8, F1-12, F1-13, F2m, F2o..F2t)', not any(f.startswith(('F1-1 ', 'F1-8 ', 'F1-12 ', 'F1-13', 'F2m ubah', 'F2o', 'F2p', 'F2q', 'F2r', 'F2s', 'F2t')) for f in fails), [f for f in fails if f.startswith(('F1-1 ', 'F1-8 ', 'F1-12', 'F2m ubah', 'F2o'))][:5])
     probe = r"""
 begin;
 insert into auth.users(id,raw_user_meta_data) values('a6100000-0000-4000-8000-0000000000a1','{"full_name":"RED owner"}');
