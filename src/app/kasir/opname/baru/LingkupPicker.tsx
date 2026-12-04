@@ -8,6 +8,7 @@
 // tiap hari, tapi 30 barang sehari bisa.
 
 import { LocalTransactionDraft } from "@/components/LocalTransactionDraft";
+import { PERINGATAN_BUAT_SO_SEBAGIAN } from "@/lib/opname-partial-gate";
 import { useMemo, useState } from "react";
 
 export type ItemPilihan = { id: string; code: string; name: string; kategori: string };
@@ -77,6 +78,12 @@ export function LingkupPicker({ items, scope, defaultMode = "auto" }: { items: I
           </button>
         ))}
       </div>
+
+      {mode !== "penuh" && (
+        <div role="note" data-testid="peringatan-so-sebagian" style={{ fontSize: 11, color: "#92400e", background: "#fffbeb", border: ".5px solid #fcd34d", borderRadius: 8, padding: "7px 10px", marginTop: 8 }}>
+          <i className="ti ti-alert-triangle" /> {PERINGATAN_BUAT_SO_SEBAGIAN}
+        </div>
+      )}
 
       {mode === "auto" && (
         <div style={{ fontSize: 10, color: "var(--tm)", marginTop: 6 }}>
