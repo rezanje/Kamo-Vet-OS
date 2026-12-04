@@ -10,6 +10,7 @@ vi.mock("@/lib/opname-cancellation", () => ({ opnameWarehouseIds: async () => ["
 vi.mock("@/lib/opname-result-presence", () => ({ opnameHasResult: async () => false }));
 vi.mock("@/components/OpnameCancellationPanel", () => ({ OpnameCancellationPanel: () => null }));
 vi.mock("@/app/kasir/opname/[id]/DaftarHitung", () => ({ DaftarHitung: (p: { kembali: string }) => <div data-testid="hitung">HITUNG:{p.kembali}</div> }));
+vi.mock("@/app/(app)/pos/opname/[id]/SelisihLangsungPanel", () => ({ SelisihLangsungPanel: () => null }));
 vi.mock("@/app/(app)/pos/opname/[id]/HasilView", () => ({ HasilView: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "owner" } } }) },
