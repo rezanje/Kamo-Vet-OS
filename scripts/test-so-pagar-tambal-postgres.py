@@ -233,20 +233,20 @@ def run_diff(db, a):  # candidate must change NOTHING for posting: every class i
     fresh(db)
     clone(db, 'old'); clone(db, 'new'); apply_cand(db, 'new')
     runs = {}
-    for tag, dbname, part, gate in (('oldG', 'old', False, 'none'), ('newG_on', 'new', False, 'on'), ('newG_off', 'new', False, 'off'), ('oldP', 'old', True, 'none'), ('newP_off', 'new', True, 'off'), ('newP_on', 'new', True, 'on')):
+    for tag, dbname, part, gate in (('oldG', 'old', False, 'none'), ('oldG_off', 'old', False, 'off'), ('newG_on', 'new', False, 'on'), ('newG_off', 'new', False, 'off'), ('oldP', 'old', True, 'none'), ('oldP_off', 'old', True, 'off'), ('newP_off', 'new', True, 'off'), ('newP_on', 'new', True, 'on')):
         rc, out, err = raw(db, case_sql(cases, part, gate), dbname); runs[tag] = parse(out)
         check('DIFF %s: all %d cases executed' % (tag, len(cases)), rc == 0 and len(runs[tag]) == len(cases), (rc, len(runs[tag]), err[-300:]))
     og = runs['oldG']
     posted_g = sum(1 for v in og.values() if not v.get('err')); errs_g = len(og) - posted_g
-    for tag in ('newG_on', 'newG_off'):
-        bad = [s for s in og if runs[tag].get(s) != og[s]]
+    for tag, ref in (('newG_on', 'oldG'), ('newG_off', 'oldG_off')):
+        bad = [s for s in og if runs[tag].get(s) != runs[ref][s]]
         check('DIFF GLOBAL (%s): %d cases (%d posted, %d refused by the old rules) IDENTICAL to the chain without the candidate: outcome, error text, journals, descriptions, result items, moves, FIFO takes, layers, stock, status, receipt, OPR number' % (tag, len(og), posted_g, errs_g),
               not bad and posted_g >= 120, bad[:3])
     op = runs['oldP']
     posted_p = sum(1 for v in op.values() if not v.get('err')); errs_p = len(op) - posted_p
-    for tag in ('newP_off', 'newP_on'):
-        bad = [s for s in op if runs[tag].get(s) != op[s]]
-        check('DIFF PARTIAL (%s): %d cases (%d refused with OPNAME_PARTIAL_LAPORAN / old rules on the PR #660 chain, %d posted when the gate is OFF) IDENTICAL to the chain without the candidate' % (tag, len(op), errs_p, posted_p), not bad and len(op) == len(cases), bad[:3])
+    for tag, ref in (('newP_off', 'oldP_off'), ('newP_on', 'oldP')):
+        bad = [s for s in op if runs[tag].get(s) != runs[ref][s]]
+        check('DIFF PARTIAL (%s): %d cases (%d refused with OPNAME_PARTIAL_LAPORAN / old rules on the PR #660 chain, %d posted when the gate is OFF) IDENTICAL to the chain without the candidate' % (tag, len(op), errs_p, sum(1 for v in runs['oldP_off'].values() if not v.get('err'))), not bad and len(op) == len(cases), bad[:3])
     check('DIFF PARTIAL gate ON: %d cases refused (fence OPNAME_PARTIAL_LAPORAN) exactly as before, no OPR number used' % sum(1 for v in runs['newP_on'].values() if (v.get('err') or '').endswith(MSG)),
           sum(1 for v in runs['newP_on'].values() if (v.get('err') or '').endswith(MSG)) >= 120, None)
     check('DIFF numbering: a refused partial post never advances the OPR number; a posted global advances it', all(v.get('nopr_same') for v in runs['newP_on'].values() if v.get('err')) and all(v.get('nopr_advanced') for v in runs['newG_on'].values() if not v.get('err')), None)
