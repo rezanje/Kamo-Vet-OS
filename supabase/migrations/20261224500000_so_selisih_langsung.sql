@@ -244,6 +244,7 @@ begin
   select l.item_id,sum(l.qty_left*l.unit_cost) v from public.stock_layers l
   join ln n on n.item_id=l.item_id and not n.counted
   where l.warehouse_id=v_wh.id and l.qty_left>0 group by l.item_id),
+ lbad as (select distinct l8.item_id from public.stock_layers l8 where l8.warehouse_id=v_wh.id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity'))),
  fin as (
   select n.item_id,n.code,n.name,n.unit,n.counted,n.stok,n.qty_sistem,n.qty_fisik,n.selisih,n.need,n.harga_jual,n.first_lock,
    case when n.selisih<0 then 'kurang' when n.selisih>0 then 'lebih' when n.selisih=0 then 'sama' end arah,
@@ -263,7 +264,7 @@ begin
    coalesce(n.counted and v_partial and not n.in_scope,false) flag_di_luar_lingkup,
    coalesce(n.counted and (not n.is_active or coalesce(n.item_type,'Persediaan')<>'Persediaan' or n.buy_price<0 or n.sell_price<0),false) flag_tidak_valid,
    -- penegak posting: saldo stok harus = jumlah sisa lapisan (stok minus = 0 lapisan) dan tidak ada biaya lapisan minus (penegak posting 'Saldo/lapisan stok tidak konsisten')
-   coalesce(n.counted and (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=n.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id))) or exists(select 1 from public.stock_layers l8 where l8.warehouse_id=v_wh.id and l8.item_id=n.item_id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))),false) flag_saldo_tak_konsisten
+   coalesce(n.counted and (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=n.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id and l9.qty_left>0))) or n.item_id in(select lbad.item_id from lbad)),false) flag_saldo_tak_konsisten
   from ln n left join kcost on kcost.item_id=n.item_id left join sv on sv.item_id=n.item_id left join mv on mv.item_id=n.item_id left join lv on lv.item_id=n.item_id)
  select
   (select coalesce(jsonb_agg(jsonb_build_object(
@@ -409,12 +410,13 @@ begin
    coalesce(-sum(m.qty) filter (where m.qty<0 and m.source !~ v_sales),0) keluar_lain
   from (select c0.item_id,c0.first_lock from cnt c0 union all select b0.item_id,b0.first_lock from bl b0) cnt
   join base b on b.item_id=cnt.item_id join public.stock_moves m on m.warehouse_id=v_wh.id and m.item_id=cnt.item_id and m.created_at>cnt.first_lock
-  group by m.item_id)
+  group by m.item_id),
+ lbad as (select distinct l8.item_id from public.stock_layers l8 where l8.warehouse_id=v_wh.id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))
  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
    'item_id',b.item_id,'stok',b.stok,'harga_jual',b.harga_jual,'beli',b.buy_price,
    'valid',(b.is_active and coalesce(b.item_type,'Persediaan')='Persediaan' and b.buy_price>=0 and b.sell_price>=0),
    'nilai_lapisan',coalesce(lay.nilai,0),'lap',lay.lap,'kn',kn.unit_cost,
-   'tak_konsisten',case when (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=b.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id))) or exists(select 1 from public.stock_layers l8 where l8.warehouse_id=v_wh.id and l8.item_id=b.item_id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))) then true end,
+   'tak_konsisten',case when (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=b.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id and l9.qty_left>0))) or b.item_id in(select lbad.item_id from lbad)) then true end,
    'avg',case when v_avg then coalesce(public.inventory_effective_unit_cost(v_wh.id,b.item_id),0) end,
    'sur',sv.unit_cost,'sur_sumber',sv.source,
    'kunci',case when b.counted then jsonb_build_object('hitung',b.qty_fisik,'sistem',b.qty_sistem,'sejak',b.first_lock,
