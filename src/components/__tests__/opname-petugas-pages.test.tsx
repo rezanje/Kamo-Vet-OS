@@ -27,6 +27,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
     if (name === "opname_petugas_ringkas") return s.ringkasError ? { data: null, error: { code: "PGRST202", message: "missing" } } : { data: Object.entries(s.petugas).map(([order_id, nama]) => ({ order_id, nama })).filter((r) => (params.p_orders as string[]).includes(r.order_id)), error: null };
     if (name === "opname_petugas_baca") return s.infoError ? { data: null, error: { code: "PGRST202", message: "missing" } } : { data: s.info, error: null };
     if (name === "opname_calon_petugas") return { data: s.calon, error: null };
+    // #664: daftar laporan SO sebagian dimuat oleh halaman daftar kantor; di sini fungsi itu dianggap belum terpasang (bagian laporan tidak tampil)
+    if (name === "daftar_opname_laporan") return { data: null, error: { code: "PGRST202", message: "missing" } };
     return { data: null, error: null };
   },
   from(table: string) {
