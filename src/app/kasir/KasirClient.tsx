@@ -514,7 +514,7 @@ export function KasirClient({
   // supaya total di layar sama dengan yang ditagih server. Selama jawaban belum datang, potongan ditampilkan 0 (total lebih tinggi, bukan lebih rendah). Kode lain: tidak ada panggilan.
   const kodeLoyalti = v && !tolakVoucher && cust?.id && /^LYLV-/i.test(v.code) ? v.code : null;
   const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyalti, customerId: cust?.id ?? null, ambil: potonganKodeLoyaltiKasir,
-    lines: cartHitung.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l) })) });
+    lines: cartHitung.map((l, i) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l), promo_id: komposisi ? ((l as unknown as { promo_id?: string | null }).promo_id ?? null) : (linePromoApplied(l as never) > 0 ? ((promoPerItem.get(i) as { promoId?: string } | undefined)?.promoId ?? null) : null) })) });
   const voucherLama = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
   const voucherVal = loyaltiBatas === null ? voucherLama : Math.min(voucherLama, loyaltiBatas);
   // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.

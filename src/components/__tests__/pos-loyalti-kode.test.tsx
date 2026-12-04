@@ -14,7 +14,7 @@ vi.mock("@/app/kasir/loyalti-actions", () => ({ kodeLoyaltiPemilikKasir: aksi.ko
 import { PosClient } from "@/app/(app)/pos/transaksi/PosClient";
 
 let host: HTMLDivElement; let root: Root;
-const VOUCHER_PEMILIK = { id: "v-a", code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: false, customer_id: "customer", category_id: null };
+const VOUCHER_PEMILIK = { id: "v-a", code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: true, customer_id: "customer", category_id: null };
 const KODE_PEMILIK = { code: "LYL-AAAA-AAAA", voucher_code: "LYLV-AAAAAAAAAAAA", promo_id: null, is_active: true, max_uses: 1 };
 const STATUS = { aktif: true, ambang: 6, stempel: 5, bebas: 0, menujuVoucher: 0, berhak: true, kartuMulai: "2026-12-01", kartuBerakhir: "2027-05-30", gratisDiterima: 0, riwayat: [], voucher: [{ kode: "LYL-AAAA-AAAA", berlakuSampai: "2027-06-30" }] };
 const posProps = {

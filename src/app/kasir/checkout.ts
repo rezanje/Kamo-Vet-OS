@@ -454,7 +454,7 @@ export async function checkoutKasir(formData: FormData) {
     voucherVal = potonganVoucher(afterItems, v as VoucherRow);
     // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
     if (voucherVal > 0) {
-      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: Number(r.promo_discount) || 0, item_discount_value: r.item_discount_value ?? null, item_discount_type: r.item_discount_type ?? null })) });
+      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r, li) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: Number(r.promo_discount) || 0, promo_id: r.item_id && linePromoApplied(r) > 0 ? (promoPerItem.get(li) ?? null) : null, item_discount_value: r.item_discount_value ?? null, item_discount_type: r.item_discount_type ?? null })) });
       voucherVal = batasiVoucherLoyalti(voucherVal, kl);
     }
   }

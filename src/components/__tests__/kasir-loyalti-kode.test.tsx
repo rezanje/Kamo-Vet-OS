@@ -17,7 +17,7 @@ import { KasirClient } from "@/app/kasir/KasirClient";
 let host: HTMLDivElement; let root: Root;
 const context = "cashier:branch:shift";
 const key = `${KASIR_DRAFT_KEY}:${context}`;
-const VOUCHER_PEMILIK = { id: "v-a", code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: false, customer_id: "cust-a", category_id: null };
+const VOUCHER_PEMILIK = { id: "v-a", code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: true, customer_id: "cust-a", category_id: null };
 const KODE_PEMILIK = { code: "LYL-AAAA-AAAA", voucher_code: "LYLV-AAAAAAAAAAAA", promo_id: null, is_active: true, max_uses: 1 };
 const STATUS = { aktif: true, ambang: 6, stempel: 5, bebas: 0, menujuVoucher: 0, berhak: true, kartuMulai: "2026-12-01", kartuBerakhir: "2027-05-30", gratisDiterima: 0, riwayat: [], voucher: [{ kode: "LYL-AAAA-AAAA", berlakuSampai: "2027-06-30" }] };
 const props = {
@@ -53,7 +53,7 @@ describe("kasir petshop: kode loyalti", () => {
     expect(aksi.kodePemilik).toHaveBeenCalledWith("cust-a");
     expect(aksi.potongan).toHaveBeenCalledTimes(1);
     expect(aksi.potongan.mock.calls[0].slice(0, 2)).toEqual(["LYLV-AAAAAAAAAAAA", "cust-a"]);
-    expect(aksi.potongan.mock.calls[0][2]).toMatchObject([{ item_id: "g1", qty: 1, harga: 100000 }]);
+    expect(aksi.potongan.mock.calls[0][2]).toMatchObject([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, promo_id: null }]);
     expect(total()).toBe(40000);
   });
   it("sebelum database menjawab: potongan 0, total PENUH (aman, tidak lebih rendah dari server); sesudah jawaban: total turun", async () => {

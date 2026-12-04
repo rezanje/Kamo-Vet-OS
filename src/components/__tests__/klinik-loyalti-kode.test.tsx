@@ -14,7 +14,7 @@ import { PembayaranForm } from "@/app/(app)/klinik/pembayaran/[visitId]/Pembayar
 import { LunasiRombonganForm } from "@/app/(app)/klinik/pembayaran/[visitId]/LunasiRombonganForm";
 
 let host: HTMLDivElement; let root: Root;
-const VOUCHER = { code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: false, customer_id: "cust-a", category_id: null };
+const VOUCHER = { code: "LYLV-AAAAAAAAAAAA", tipe: "nominal" as const, nilai: 150000, is_active: true, valid_from: null, valid_until: "2027-06-30", max_potongan: null, min_belanja: 0, boleh_gabung_promo: true, customer_id: "cust-a", category_id: null };
 const KODE = { code: "LYL-AAAA-AAAA", voucher_code: "LYLV-AAAAAAAAAAAA", promo_id: null, is_active: true, max_uses: 1 };
 const bekal = { promos: [], aturanDiskon: [], golonganPersen: 0, infoBarang: {}, vouchers: [VOUCHER], kodeKampanye: [KODE], hariIni: "2026-12-10", customerId: "cust-a", categoryId: null, poinSaldo: 0, rupiahPerPoin: 1, branchId: "b1" };
 const props = { visitId: "visit", requestKey: "request", patient: { photo: null, name: "Mochi", species: "Kucing", owner: "Pemilik A", phone: "", address: "", dokter: "Dokter", jenisLayanan: "Grooming", noInvoice: "(baru)", tanggal: "2026-12-10" },
@@ -63,6 +63,21 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     await act(async () => { root.render(<PembayaranForm {...props} />); });
     await ketik("LYL-AAAA-AAAA");
     expect(teks()).not.toContain("Potongan voucher");
+  });
+  it("ada promo otomatis di keranjang: layar TIDAK dapat mempratinjau potongan loyalti (promo per baris ditentukan server): 0 + catatan, tanpa panggilan database", async () => {
+    const promo = { id: "p", name: "Member Bronze", itemIds: ["g1"], minQty: null, maxQty: null, kelipatan: false, autoApply: true, discountType: "nominal" as const, discountValue: 27000 };
+    await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, promos: [promo] }} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(aksi.potongan).not.toHaveBeenCalled();
+    expect(teks()).not.toContain("Potongan voucher");
+    expect(host.querySelector('[data-testid="catatan-kode-loyalti"]')).not.toBeNull();
+  });
+  it("pelanggan / cabang tidak diketahui: 0 + catatan (tidak pernah memotong nilai penuh voucher)", async () => {
+    await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, branchId: null }} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(aksi.potongan).not.toHaveBeenCalled();
+    expect(teks()).not.toContain("Potongan voucher");
+    expect(host.querySelector('[data-testid="catatan-kode-loyalti"]')).not.toBeNull();
   });
   it("kode tidak ada di bekal (pemilik lain / daftar umum): ditolak di layar, tanpa panggilan database", async () => {
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, vouchers: [], kodeKampanye: [] }} />); });
