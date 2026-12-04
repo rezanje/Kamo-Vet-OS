@@ -695,6 +695,24 @@ select pg_temp.su('alter table public.opname_orders enable trigger user');
 select pg_temp.ok(pg_temp.has(pg_temp.su(format($q$update public.opname_petugas_aturan_log set baru=false where order_id=%L$q$,pg_temp.oid('h1'))),'tidak boleh diubah') and pg_temp.has(pg_temp.su(format($q$delete from public.opname_petugas_aturan_log where order_id=%L$q$,pg_temp.oid('h1'))),'tidak boleh diubah') and pg_temp.has(pg_temp.su('truncate public.opname_petugas_aturan_log'),'tidak boleh diubah'),'S19 riwayat sakelar hanya-tambah: update, delete, truncate ditolak (juga superuser)');
 select pg_temp.ok(pg_temp.has(pg_temp.cl('select count(*) from public.opname_petugas_aturan_log',1),'permission denied') and pg_temp.has(pg_temp.cl(format($q$insert into public.opname_petugas_aturan_log(order_id,lama,baru) values(%L,false,true)$q$,pg_temp.oid('h1')),1),'permission denied') and pg_temp.has(pg_temp.cl('select count(*) from public.opname_petugas_aturan_log',null,'anon'),'permission denied') and pg_temp.has(pg_temp.cl('select public.opname_petugas_aturan_log_isi()',1),'permission denied'),'S19 klien (Owner, anon) tidak bisa membaca/menulis tabel riwayat sakelar, fungsi pengisinya tidak bisa dipanggil klien');
 
+-- ═════════ S20 (review 1 / #664) simpan_opname_laporan (SO sebagian = laporan) menulis hitungan baru atas nama pemanggil: sakelar ON ditegakkan ═════════
+create function pg_temp.lap(uid int,label text,counts jsonb) returns text language plpgsql as $$
+declare c jsonb;begin
+ c:=coalesce((select jsonb_object_agg(pg_temp.iid(k)::text,v) from jsonb_each(counts) e(k,v)),'{}'::jsonb);
+ return pg_temp.cl(format('select public.simpan_opname_laporan(%L,%L,%L::jsonb)::text',pg_temp.oid(label),pg_temp.today(),c),uid);end$$;
+create function pg_temp.nlap(label text) returns bigint language plpgsql as $$begin
+ return pg_temp.qn(format('select count(*) from public.opname_laporan where order_id=%L',pg_temp.oid(label)));end$$;
+select pg_temp.mkc('q1',1);select pg_temp.mkc('q2',2);
+select pg_temp.ordx('lp1',3,array['q1','q2']);select pg_temp.tg(1,'lp1',4);select pg_temp.wj(1,'lp1',true);
+select pg_temp.ok(pg_temp.qb($q$select to_regprocedure('public.simpan_opname_laporan(uuid,date,jsonb)') is not null$q$),'S20 fixture: fungsi simpan_opname_laporan (#664) ada di rantai');
+select pg_temp.ok(pg_temp.has(pg_temp.lap(11,'lp1',jsonb_build_object('q1',5,'q2',6)),'OPNAME_PETUGAS_WAJIB') and pg_temp.nlap('lp1')=0 and pg_temp.qn(format('select count(*) from public.opname_counts where order_id=%L',pg_temp.oid('lp1')))=0,'S20 SO sebagian ON: staf yang BUKAN petugas menyimpan laporan dengan hitungan baru: ditolak OPNAME_PETUGAS_WAJIB, tidak ada laporan dan tidak ada baris hitungan (gagal utuh)');
+select pg_temp.ok(pg_temp.has(pg_temp.lap(2,'lp1',jsonb_build_object('q1',5)),'OPNAME_PETUGAS_WAJIB') and pg_temp.nlap('lp1')=0,'S20 SO sebagian ON: Admin yang bukan petugas: ditolak juga');
+select pg_temp.ok(pg_temp.lap(4,'lp1',jsonb_build_object('q1',5,'q2',6))='OK' and pg_temp.nlap('lp1')=1 and pg_temp.qn(format($q$select count(distinct oleh) from public.opname_count_log where order_id=%L and oleh=%L$q$,pg_temp.oid('lp1'),pg_temp.u(4)))=1,'S20 SO sebagian ON: petugas menyimpan laporan: berhasil (1 laporan), jejak kunci atas nama petugas');
+select pg_temp.ordx('lp2',3,array['q1','q2']);select pg_temp.tg(1,'lp2',4);select pg_temp.wj(1,'lp2',true);
+select pg_temp.ok(pg_temp.lap(1,'lp2',jsonb_build_object('q1',5,'q2',6))='OK' and pg_temp.nlap('lp2')=1,'S20 SO sebagian ON: Owner (bukan petugas) menyimpan laporan: berhasil');
+select pg_temp.ordx('lp3',3,array['q1','q2']);
+select pg_temp.ok(pg_temp.lap(11,'lp3',jsonb_build_object('q1',5,'q2',6))='OK' and pg_temp.nlap('lp3')=1,'S20 SO sebagian tanpa sakelar: staf menyimpan laporan seperti dulu (perilaku #664 tidak berubah)');
+
 -- ═════════ S14 akhir ═════════
 select pg_temp.ok(pg_temp.qn('select count(*) from public.opname_count_log')>=20,'S14 jejak terkumpul ('||pg_temp.qn('select count(*) from public.opname_count_log')||' baris)');
 select pg_temp.ok((select count(*) from rec where not pass)=0,'S99 tidak ada kasus gagal di atas ('||(select count(*) from rec where not pass)||' gagal dari '||(select count(*) from rec)||')');
