@@ -185,7 +185,9 @@ def run_green(db, a):
         if not (TESTS / s).exists(): continue
         clone(db, 'cb_old'); oko, po, wo = run_suite(db, 'cb_old', s)
         clone(db, 'cb_new'); apply_cand(db, 'cb_new'); okn, pn, wn = run_suite(db, 'cb_new', s)
-        check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d)' % (s, oko, len(po), okn, len(pn)), oko == okn and po == pn and len(pn) > 0, (wo, wn))
+        # labels may quote the list of changed tables ('(berubah: ...)'): with the candidate that list also names opname_count_log (the audit trail filled by trigger); compare labels without it
+        norm_l = lambda xs: [re.sub(r'\(berubah:[^)]*\)', '', x) for x in xs]
+        check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d; same assertion list)' % (s, oko, len(po), okn, len(pn)), oko == okn and norm_l(po) == norm_l(pn) and len(pn) > 0, (wo, wn))
     # survey: who writes opname_counts (other writers would need the same audit/guard review)
     srv = subprocess.run(['grep', '-rIl', '-E', "from\\(.opname_counts.\\)", 'src'], cwd=ROOT, capture_output=True, text=True).stdout.split()
     check('SURVEY: app code that writes opname_counts directly (kunciBaris/bukaKunci in opname/actions.ts and kasir actions) - listed for the review brief', True, sorted(srv))
@@ -501,8 +503,9 @@ def run_conc(db, a):
     ra, rb = a1.done(), b1.done()
     check('CONC 1 two sessions assign the same account at once: the second waits on the order lock, then returns the same assignment (1 active row, no error)',
           ok1 and ok2 and ra[0] == 0 and rb[0] == 0 and q(f"select count(*) from opname_petugas where order_id='{OD(1)}' and status='aktif'") == '1', (ok1, ok2, ra[2][-150:], rb[2][-150:]))
+    # (review 1: the switch can only be flipped by Owner/Admin/Admin Umum, so races use U(1)=Owner for it; U(2) is the cashier creator)
     # 2. revoking a petugas while the switch is ON versus that petugas locking: the lock waits on the order lock and is refused afterwards
-    raw(db, "select set_config('request.jwt.claim.sub','%s',false); select set_config('request.jwt.claims','{\"role\":\"authenticated\"}',false); %s %s select public.opname_petugas_wajib('%s',true);" % (U(2), tug(2, 3), tug(2, 4), OD(2)), 'conc')
+    raw(db, "select set_config('request.jwt.claim.sub','%s',false); select set_config('request.jwt.claims','{\"role\":\"authenticated\"}',false); %s %s select set_config('request.jwt.claim.sub','%s',false); select public.opname_petugas_wajib('%s',true);" % (U(2), tug(2, 3), tug(2, 4), U(1), OD(2)), 'conc')
     pid = q(f"select id from opname_petugas where order_id='{OD(2)}' and user_id='{U(3)}' and status='aktif'")
     a2 = Sess(db, 'conc', AS(2) + f"begin; select public.opname_cabut_tugas('{pid}','konkurensi'); /* conc-hold2 */ select pg_sleep(2.0); commit;")
     ok1 = sleeping(db, 'conc', 'conc-hold2')
@@ -515,7 +518,7 @@ def run_conc(db, a):
     raw(db, "select set_config('request.jwt.claim.sub','%s',false); select set_config('request.jwt.claims','{\"role\":\"authenticated\"}',false); %s" % (U(2), tug(3, 3)), 'conc')
     a3 = Sess(db, 'conc', AS(4) + "begin; " + lock(3, 3) + " /* conc-hold3 */ select pg_sleep(2.0); commit;")
     ok1 = sleeping(db, 'conc', 'conc-hold3')
-    b3 = Sess(db, 'conc', AS(2) + f"/* conc-wajib3 */ select public.opname_petugas_wajib('{OD(3)}',true);")
+    b3 = Sess(db, 'conc', AS(1) + f"/* conc-wajib3 */ select public.opname_petugas_wajib('{OD(3)}',true);")
     ok2 = waiting(db, 'conc', 'conc-wajib3')
     ra, rb = a3.done(), b3.done()
     rc4 = Sess(db, 'conc', AS(4) + lock(3, 4)).done()
@@ -541,7 +544,7 @@ def run_conc(db, a):
           ok1 and ok2 and ra[0] == 0 and rb[0] == 0 and q(f"select qty::numeric(20,2)::text from stock where item_id='{IT(5)}'") == '10.00' and q(f"select qty::numeric(20,2)::text from stock where item_id='{IT(6)}'") == '6.00', (ok1, ok2, ra[2][-120:], rb[2][-150:]))
     check('CONC 5b the audit shows the lock, the Buka with its reason and the second lock', q(f"select string_agg(aksi||':'||coalesce(alasan,'-'),',' order by id) from opname_count_log where order_id='{OD(5)}' and item_id='{IT(5)}'") == 'kunci:-,buka:konkurensi uji', None)
     # 6. concurrent locks by two petugas on different items: both go through (no lock-order inversion), audit has both
-    raw(db, "select set_config('request.jwt.claim.sub','%s',false); select set_config('request.jwt.claims','{\"role\":\"authenticated\"}',false); %s %s select public.opname_petugas_wajib('%s',true);" % (U(2), tug(6, 3), tug(6, 4), OD(6)), 'conc')
+    raw(db, "select set_config('request.jwt.claim.sub','%s',false); select set_config('request.jwt.claims','{\"role\":\"authenticated\"}',false); %s %s select set_config('request.jwt.claim.sub','%s',false); select public.opname_petugas_wajib('%s',true);" % (U(2), tug(6, 3), tug(6, 4), U(1), OD(6)), 'conc')
     s3 = Sess(db, 'conc', AS(3) + "begin; " + lock(6, 7) + " select pg_sleep(1.0); commit;")
     s4 = Sess(db, 'conc', AS(4) + "begin; " + lock(6, 8) + " select pg_sleep(1.0); commit;")
     ra, rb = s3.done(), s4.done()
