@@ -17,7 +17,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from(tabel: string) {
       sesi.tabel.push(tabel);
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, or: () => q, gt: () => q, gte: () => q, order: () => q,
+        select: () => q, eq: () => q, not: () => q, or: () => q, gt: () => q, gte: () => q, order: () => q,
         maybeSingle: async () => ({ data: { role: sesi.role, is_active: true }, error: null }),
         then: (res: (v: unknown) => unknown) => Promise.resolve({ data: tabel === "branches" ? [{ id: CAB, name: "Kamo Ciawi" }] : tabel === "customers" ? [{ points: 40 }, { points: 2 }] : [], count: 3, error: null }).then(res),
       };

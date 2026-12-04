@@ -49,6 +49,13 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
         if (table !== 'profiles') rows = rows.filter((r) => r[kolom] === nilai);
         return q;
       },
+      // Voucher mentah loyalti (LYLV-...) tidak dihitung sebagai voucher aktif umum.
+      not(kolom: string, op: string, nilai: string) {
+        if (op !== 'like') throw new Error(`filter not belum didukung fixture: ${op}`);
+        const re = new RegExp('^' + nilai.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*') + '$');
+        rows = rows.filter((r) => !re.test(String(r[kolom] ?? '')));
+        return q;
+      },
       or(expr: string) { rows = rows.filter((r) => expr.split(',').some((c) => cocok(r, c))); return q; },
       gt() { rows = []; return q; },
       gte() { rows = []; return q; },

@@ -16,6 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
       select: (_columns: string, options?: { count?: string }) => { counted = options?.count === "exact"; return query; },
       eq: (column: string, value: unknown) => { rows = rows.filter(row => row[column] === value); return query; },
       is: () => query,
+      not: (column: string, op: string, value: string) => { const re = new RegExp("^" + value.replace(/%/g, ".*") + "$"); if (op !== "like") throw new Error(op); rows = rows.filter(row => !re.test(String(row[column] ?? ""))); return query; },
       lte: (column:string,value:string) => { rows=rows.filter(row=>String(row[column])<=value);return query; },
       or: (ekspresi: string) => { rows = rows.filter(row => cocokOr(row, ekspresi)); return query; },
       in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query; },
