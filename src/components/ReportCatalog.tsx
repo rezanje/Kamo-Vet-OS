@@ -4,6 +4,9 @@ import {lastPageUrl} from '@/lib/menu-last-path';
 import Link from 'next/link';
 import {REPORT_GROUPS,type CatalogReport} from '@/lib/report-catalog';
 
+// Laporan baru yang diminta Finance: tombol pintas di atas daftar. Hanya tampil bila akun ini boleh membukanya
+// (href dikosongkan buildReportCatalog untuk akun tanpa akses), jadi tidak melebarkan akses.
+const PINTASAN_BARU=[{href:'/laporan/jual-bawah-modal/anomali-bmhp',label:'Rincian BMHP (semua tindakan dengan komponen BMHP)',icon:'ti-list-details'}];
 export function ReportCatalog({entries}:{entries:CatalogReport[]}) {
   const [query,setQuery]=useState(''),[group,setGroup]=useState('');
   // Kotak laporan membuka filter terakhir yang dipakai di tab browser ini (dibaca setelah mount
@@ -15,6 +18,7 @@ export function ReportCatalog({entries}:{entries:CatalogReport[]}) {
   return <>
     <div className="pg-hd">DAFTAR LAPORAN</div>
     <p className="pg-sub">Cari nama atau kebutuhan laporan, lalu pilih kategori. Buka cakupan terkait untuk mengetahui letak rincian dan batas laporan.</p>
+    {!query.trim()&&!group&&PINTASAN_BARU.filter(p=>entries.some(row=>row.href===p.href)).map(p=><div key={p.href} data-pintasan-baru style={{margin:'0 0 10px'}}><Link className="btn-def" href={lastPageUrl(store,p.href)} prefetch={false}><i className={`ti ${p.icon}`}/> {p.label}</Link> <span style={{fontSize:11,color:'var(--tm)'}}>Laporan baru</span></div>)}
     <div className="crm-sec" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
       <div style={{flex:'1 1 220px'}}><label className="flab" htmlFor="report-query">Cari laporan</label><input id="report-query" aria-label="Cari laporan" className="fi" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Contoh: history bank, piutang, stok..."/></div>
       <div><label className="flab" htmlFor="report-category">Kategori</label><select id="report-category" aria-label="Kategori laporan" className="fi" value={group} onChange={e=>setGroup(e.target.value)}><option value="">Semua kategori</option>{REPORT_GROUPS.map(name=><option key={name}>{name}</option>)}</select></div>

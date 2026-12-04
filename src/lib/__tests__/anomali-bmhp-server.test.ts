@@ -94,10 +94,13 @@ describe("muatBarisBmhp", () => {
   });
   it("muatAnomaliBmhp menerapkan filter di atas data lengkap", async () => {
     const { client } = bikinKlienTiruan(dunia(20));
-    const r = await muatAnomaliBmhp(client as unknown as Klien, "2026-11-01", "2026-11-30", "", { persenMin: 80, denganVaksin: false, kelompok: "semua" });
+    const r = await muatAnomaliBmhp(client as unknown as Klien, "2026-11-01", "2026-11-30", "", { persenMin: 80, denganVaksin: false, kelompok: "semua", cari: "", dokter: "", urut: "persen_tinggi" });
     expect(r.totalBarisBmhp).toBe(20);
     expect(r.baris).toHaveLength(0);
-    const r2 = await muatAnomaliBmhp(client as unknown as Klien, "2026-11-01", "2026-11-30", "", { persenMin: 70, denganVaksin: false, kelompok: "semua" });
+    const r2 = await muatAnomaliBmhp(client as unknown as Klien, "2026-11-01", "2026-11-30", "", { persenMin: 70, denganVaksin: false, kelompok: "semua", cari: "", dokter: "", urut: "persen_tinggi" });
     expect(r2.baris).toHaveLength(20);
+    const semua = await muatAnomaliBmhp(client as unknown as Klien, "2026-11-01", "2026-11-30", "", { persenMin: 0, denganVaksin: true, kelompok: "semua", cari: "", dokter: "", urut: "hpp_tinggi" });
+    expect(semua.baris).toHaveLength(20); // bawaan baru: semua baris BMHP, jumlahnya sama dengan hitungan pembacaan lengkap
+    expect(semua.baris.length).toBe(semua.totalBarisBmhp);
   });
 });
