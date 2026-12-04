@@ -304,7 +304,7 @@ def run_crosscheck(db, a):
 
 # ------------------------------------------------------------------ mutants
 # sections per mutant family (default: the full control sections); gate/petugas mutants only replay the fixtures that can kill them
-MUT_SECS = {'M01': 'C,N,P', 'M02': 'C,N,P', 'M03': 'C,N,P', 'M04': 'C,N,P', 'M05': 'C,N,P', 'M06': 'C,N,P',
+MUT_SECS = {'S0': 'N', 'S1': 'N', 'M01': 'C,N,P', 'M02': 'C,N,P', 'M03': 'C,N,P', 'M04': 'C,N,P', 'M05': 'C,N,P', 'M06': 'C,N,P',
             'G': 'C,N,P', 'H20': 'C,N,P', 'H21': 'C,N,P', 'H22': 'C,N,P', 'H23': 'C,N,P', 'H24': 'C,N,P', 'H25': 'C,N,P',
             'H': 'N,P,Q,G'}
 
@@ -425,6 +425,21 @@ def mutants():
         ('H23 hitung langsung: authenticated may not execute (explicit revoke; install check neutralised)', [("grant execute on function public.opname_hitung_langsung(uuid) to authenticated;", "revoke execute on function public.opname_hitung_langsung(uuid) from authenticated;"), ("  or not has_function_privilege('authenticated','public.opname_hitung_langsung(uuid)','EXECUTE')\n", "  or false\n")]),
         ('H24 hitung langsung VOLATILE (install check neutralised)', [("create function public.opname_hitung_langsung(p_order_id uuid) returns jsonb\nlanguage plpgsql stable security definer", "create function public.opname_hitung_langsung(p_order_id uuid) returns jsonb\nlanguage plpgsql security definer"), ("if not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_hitung_langsung(uuid)'::regprocedure) then", "if false and not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_hitung_langsung(uuid)'::regprocedure) then")]),
         ('H25 gate function search_path no longer empty (install check neutralised)', [("returns record language plpgsql security definer set search_path='' set lock_timeout='8s' as $$", "returns record language plpgsql security definer set search_path='public' set lock_timeout='8s' as $$"), ("if not (select p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_selisih_gerbang(uuid)'::regprocedure) then", "if false and not (select p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_selisih_gerbang(uuid)'::regprocedure) then")]),
+
+        # ---- review #665 M1 (peringatan posting ditolak) + M4 (biaya dibalik perilaku) ----
+        ('S01 panel: saldo-vs-lapisan flag removed', [("coalesce(n.counted and (exists(select 1 from public.stock s9", "coalesce(n.counted and false and (exists(select 1 from public.stock s9")]),
+        ('S02 panel: flag also applies to uncounted items', [("coalesce(n.counted and (exists(select 1 from public.stock s9", "coalesce((exists(select 1 from public.stock s9")]),
+        ('S03 saldo flag treats negative stock as inconsistent (raw qty, both functions)', [("greatest(s9.qty,0) is distinct from", "s9.qty is distinct from")]),
+        ('S04 saldo flag ignores negative layer cost (both functions)', [("(l8.unit_cost<0 or l8.unit_cost::text", "(false or l8.unit_cost::text")]),
+        ('S05 panel: saldo reason not added to posting_akan_ditolak', [("if (v_sum->>'jumlah_saldo_tak_konsisten')::int>0 then", "if false and (v_sum->>'jumlah_saldo_tak_konsisten')::int>0 then")]),
+        ('S06 panel: inactive warehouse reason removed', [("if not coalesce(v_wh.is_active,false) then v_alasan:=", "if false and not coalesce(v_wh.is_active,false) then v_alasan:=")]),
+        ('S07 panel: old-result reason removed', [("if v_hasil_lama then v_alasan:=", "if false and v_hasil_lama then v_alasan:=")]),
+        ('S08 hitung langsung: old-result warning removed', [("if exists(select 1 from public.opname_results r where r.order_id=v_doc.id) then v_per:=", "if false and exists(select 1 from public.opname_results r where r.order_id=v_doc.id) then v_per:=")]),
+        ('S09 hitung langsung: inactive warehouse warning removed', [("if not coalesce(v_wh.is_active,false) then v_per:=", "if false and not coalesce(v_wh.is_active,false) then v_per:=")]),
+        ('S10 hitung langsung: tak_konsisten never sent', [("'tak_konsisten',case when (exists(", "'tak_konsisten',case when false and (exists(")]),
+        ('S11 panel note loses the posting-date caveat', [("memakai tanggal HARI INI; posting bertanggal lain dapat memberi biaya berbeda atau ditolak. ", "")]),
+        ('S12 hitung langsung: peringatan never sent', [("'peringatan',v_per,", "'peringatan','[]'::jsonb,")]),
+        ('S13 panel: inactive branch reason removed', [("if not coalesce(v_br_aktif,false) then v_alasan:=", "if false and not coalesce(v_br_aktif,false) then v_alasan:=")]),
     ]
 
 

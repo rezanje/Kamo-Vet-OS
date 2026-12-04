@@ -40,7 +40,7 @@ const rows = [
 ];
 const brg = (n: number, o: Partial<DataBarang>): DataBarang => ({ item_id: U(n), stok: 10, harga_jual: 1000, beli: 0, valid: true, nilai_lapisan: 1000, lap: [[10, 100]], ...o });
 const data = (barang: DataBarang[], peran: DataHitung["peran_lihat"] = "PETUGAS"): DataHitung => ({
-  versi: 1, order_id: "order", no_opname: "OPO.1", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: peran, disaring_petugas: false, diambil_pada: "2026-12-04T08:00:00Z", barang,
+  versi: 1, order_id: "order", no_opname: "OPO.1", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: peran, disaring_petugas: false, diambil_pada: "2026-12-04T08:00:00Z", peringatan: [], barang,
 });
 const dasar = () => data([
   brg(1, { stok: 10, lap: [[3, 100], [7, 120]], nilai_lapisan: 1140 }),
@@ -277,4 +277,32 @@ it("STOK SISTEM MINUS (mis. Whiskas Junior Mackarel -83): 'Sistem -83' tampil me
   expect(total("minus")).toContain("Rp 400");
   expect(total("plus")).toContain("Rp 506.300");
   expect(total("neto")).toContain("2 dihitung");
+});
+
+it("PERINGATAN posting ditolak (review #665 M1): barang dihitung dengan saldo stok tak sama dengan lapisan -> bermasalah, banner, hitungan tetap tampil; peringatan SO (gudang nonaktif / hasil lama) tampil merah", async () => {
+  const d = data([brg(1, { stok: 10, tak_konsisten: true }), brg(2, { stok: 5, harga_jual: 800, sur: 50, lap: [[5, 50]], nilai_lapisan: 250 })]);
+  d.peringatan = ["Gudang SO ini tidak aktif (posting menolak)", "SO ini sudah punya hasil/posting parsial lama (posting menolak; rekonsiliasi hasil asal)"];
+  await render({ langsungAwal: d, rows: rows.slice(0, 2), terkunci: {} });
+  expect(host.querySelector("[data-peringatan-so]")?.textContent).toContain("Posting SO ini akan ditolak: Gudang SO ini tidak aktif");
+  expect(host.querySelector("[data-peringatan-so]")?.textContent).toContain("hasil/posting parsial lama");
+  expect(host.querySelector(`[data-baris="${U(1)}"]`)?.getAttribute("data-bermasalah")).toBeNull(); // belum dihitung: belum bermasalah
+  await ketik(U(1), "7");
+  expect(host.querySelector(`[data-baris="${U(1)}"]`)?.getAttribute("data-bermasalah")).toBe("ya");
+  expect(host.querySelector(`[data-baris="${U(1)}"] [data-masalah]`)?.textContent).toContain("Saldo stok tidak sama dengan jumlah lapisan");
+  expect(host.querySelector("[data-bermasalah-banner]")?.textContent).toContain("1 dengan saldo stok tidak sama dengan jumlah lapisan");
+  expect(lencana(U(1))?.textContent).toContain("kurang"); // selisih tetap dihitung
+  await ketik(U(2), "5");
+  expect(host.querySelector("[data-bermasalah-banner]")?.textContent).toContain("1 barang bermasalah");
+});
+
+it("tanpa peringatan dan tanpa tak_konsisten: tidak ada banner peringatan; titik sambung infoBarang menampilkan keterangan per barang (tabel dan kartu)", async () => {
+  await render({ langsungAwal: dasar(), infoBarang: (id: string, terkunci: boolean) => (terkunci ? <div data-info-uji>{`info ${id.slice(-1)}`}</div> : null) });
+  expect(host.querySelector("[data-peringatan-so]")).toBeNull();
+  expect(host.querySelector(`[data-baris="${U(5)}"] [data-info-uji]`)?.textContent).toBe("info 5");
+  expect(host.querySelector(`[data-baris="${U(1)}"] [data-info-uji]`)).toBeNull();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  matchMedia(true);
+  await render({ langsungAwal: dasar(), infoBarang: (id: string, terkunci: boolean) => (terkunci ? <div data-info-uji>{`info ${id.slice(-1)}`}</div> : null) });
+  expect(host.querySelector(`[data-kartu="${U(5)}"] [data-info-uji]`)?.textContent).toBe("info 5");
 });

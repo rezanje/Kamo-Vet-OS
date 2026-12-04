@@ -1,6 +1,7 @@
 // PR B: unduhan Excel/CSV panel Selisih Langsung SO. Dibentuk di server dari jawaban RPC `opname_selisih_langsung` yang SAMA dengan panel
 // (saringan minus/plus/sama/belum/bendera/bergerak + cari dihitung ulang di server dengan fungsi yang sama dengan layar), jadi tidak bisa menyimpang dari layar
-// dan tidak mempercayai angka dari browser. Hak: database (OWNER/FINANCE aktif + cabang); peran lain 403 tanpa data. Sel teks diamankan dari rumus (amankanSel);
+// dan tidak mempercayai angka dari browser. Hak: database; PETUGAS SO (yang boleh menghitung) kini juga boleh MEMBACA RPC tetapi Excel/CSV tetap hanya Owner/Finance
+// (`peran_lihat` diperiksa di sini: PETUGAS = 403 tanpa berkas); peran lain ditolak database 403 tanpa data. Sel teks diamankan dari rumus (amankanSel);
 // sel angka tetap angka. Hanya membaca.
 import ExcelJS from "exceljs";
 import { createClient } from "@/lib/supabase/server";
@@ -34,6 +35,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const h = bacaSelisihLangsung(data);
     if (!h) return Response.json({ error: "Jawaban selisih tidak valid" }, { status: 500, headers });
     const r = h.ringkasan;
+    // Keputusan pemilik 4 Des 2026: petugas melihat angka di layar hitung, tetapi unduhan Excel/CSV tetap hanya Owner dan Finance.
+    if (r.peran_lihat !== "OWNER" && r.peran_lihat !== "FINANCE") return Response.json({ error: "Unduhan selisih hanya untuk Owner dan Finance" }, { status: 403, headers });
     const sesuai = urutkanBaris(saringBaris(h.baris, filter), "kode");
     const belum = barisBelumDihitung(h.baris);
     const t = ringkasFilter(sesuai);

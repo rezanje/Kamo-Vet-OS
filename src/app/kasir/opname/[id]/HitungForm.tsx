@@ -4,7 +4,7 @@ import { NumberInput } from "@/components/NumberInput";
 import { draftRecord, draftString } from "@/components/TransactionDraft";
 import { PreservedForm, LocalTransactionDraft } from "@/components/LocalTransactionDraft";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SecHeader } from "@/components/SecHeader";
 import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasil, simpanLaporan } from "@/app/(app)/pos/opname/actions";
@@ -48,6 +48,7 @@ export function HitungForm({
   modeLaporan = false,
   langsungAwal = null,
   muatLangsung,
+  infoBarang,
 }: {
   orderId: string;
   rows: BarisHitung[];
@@ -62,6 +63,8 @@ export function HitungForm({
   langsungAwal?: DataHitung | null;
   /** Pemuat ulang berkala (server action) untuk stok sistem dan "terjual sejak kunci". */
   muatLangsung?: PemuatLangsung;
+  /** Keterangan tambahan di bawah nama barang pada tabel/kartu langsung (titik sambung untuk PR lain, mis. "Dikunci oleh ..."). */
+  infoBarang?: (itemId: string, terkunci: boolean) => ReactNode;
 }) {
   const router = useRouter();
   const tertutup = blokirSimpan && !modeLaporan;
@@ -273,7 +276,7 @@ export function HitungForm({
         </div>
 
         {langsung ? (
-          <HitungTabelLangsung tampil={tampil} kunci={kunci} isian={isian} setIsian={setIsian} pending={pending} onKunci={kunciSatu} onBuka={bukaSatu} langsung={langsung} orderId={orderId} />
+          <HitungTabelLangsung tampil={tampil} kunci={kunci} isian={isian} setIsian={setIsian} pending={pending} onKunci={kunciSatu} onBuka={bukaSatu} langsung={langsung} orderId={orderId} infoBarang={infoBarang} />
         ) : (
         <div style={{ overflowX: "auto", maxHeight: 460, overflowY: "auto" }}>
           <table className="tbl" style={{ minWidth: 720 }}>

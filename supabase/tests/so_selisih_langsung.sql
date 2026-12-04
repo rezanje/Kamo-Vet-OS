@@ -1008,6 +1008,103 @@ begin
 end$$;
 select pg_temp.n_minus() where pg_temp.sec('N');
 
+-- ═══ S. PERINGATAN POSTING DITOLAK (review #665 M1) + perilaku biaya dibalik (M4: S5a/S5b) ═══════════════════════════════════
+-- Panel dan data hitung langsung harus memberi tahu penyebab posting menolak yang tidak tergantung angka: saldo stok != jumlah lapisan, gudang/cabang nonaktif, SO dengan hasil lama.
+create function pg_temp.s_lockc(o uuid,c text,q numeric) returns void language plpgsql as $$
+begin
+ insert into public.opname_counts(order_id,item_id,qty_fisik,qty_sistem,locked_by) values(o,pg_temp.iid(c),q,999999,pg_temp.owner()::uuid);
+ update public.opname_counts set locked_at=now()-interval '1 hour' where order_id=o and item_id=pg_temp.iid(c);
+end$$;
+create function pg_temp.s_whof(o uuid) returns uuid language sql as $$select warehouse_id from public.opname_orders where id=o$$;
+create function pg_temp.s_plant(q text) returns void language plpgsql as $$
+begin perform set_config('session_replication_role','replica',true);execute q;perform set_config('session_replication_role','origin',true);end$$;
+create function pg_temp.s_alasan(r jsonb,frag text) returns boolean language sql as $$
+ select exists(select 1 from jsonb_array_elements_text(coalesce(r->'ringkasan'->'alasan_posting_ditolak','[]'::jsonb)) a where a like '%'||frag||'%')$$;
+create function pg_temp.s_per(h jsonb,frag text) returns boolean language sql as $$
+ select exists(select 1 from jsonb_array_elements_text(coalesce(h->'peringatan','[]'::jsonb)) a where a like '%'||frag||'%')$$;
+create function pg_temp.s_cmp(label text,o uuid) returns void language plpgsql as $$
+declare pre jsonb;rcp jsonb;begin
+ pre:=pg_temp.sl(o);
+ if pre->'ringkasan' is null then perform pg_temp.ok(false,label||' PANEL GAGAL '||left(pre::text,150));return;end if;
+ begin rcp:=pg_temp.post(o);
+ exception when others then perform pg_temp.ok(false,label||' POSTING GAGAL padahal panel posting_akan_ditolak='||(pre->'ringkasan'->>'posting_akan_ditolak')||' : '||left(sqlerrm,140));return;end;
+ perform pg_temp.eqcheck(label,pre,o,rcp);
+end$$;
+
+create function pg_temp.n_peringatan() returns void language plpgsql as $$
+declare o uuid;w uuid;pre jsonb;h jsonb;t text;lid uuid;i uuid;br uuid;
+begin
+ -- S1: saldo stok 12 > lapisan 10, hitungan kurang
+ o:=pg_temp.scn('S1',$j$[{"c":"s1a","sell":1000,"layers":[{"q":10,"c":100,"d":9}]},{"c":"s1b","sell":1000,"layers":[{"q":5,"c":100,"d":9}]},{"c":"s1c","sell":1000,"layers":[{"q":5,"c":100,"d":9}]}]$j$::jsonb);
+ perform pg_temp.s_plant(format('update public.stock set qty=12 where warehouse_id=%L and item_id=%L',pg_temp.s_whof(o),pg_temp.iid('s1a')));
+ perform pg_temp.s_plant(format('update public.stock set qty=9 where warehouse_id=%L and item_id=%L',pg_temp.s_whof(o),pg_temp.iid('s1c'))); -- tidak dihitung: tidak boleh ikut ditandai
+ perform pg_temp.s_lockc(o,'s1a',5);perform pg_temp.s_lockc(o,'s1b',5);
+ pre:=pg_temp.sl(o);h:=pg_temp.hl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.ok(t<>'OK' and pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.s_alasan(pre,'Saldo stok tidak sama dengan jumlah lapisan'),'S1 saldo 12 > lapisan 10 (kurang): panel posting_akan_ditolak=true dengan alasan saldo/lapisan; posting nyata menolak ('||left(t,70)||')');
+ perform pg_temp.ok(pg_temp.bb(pre,'s1a','flag_saldo_tak_konsisten') and not pg_temp.bb(pre,'s1b','flag_saldo_tak_konsisten') and not pg_temp.bb(pre,'s1c','flag_saldo_tak_konsisten') and (pre->'ringkasan'->>'jumlah_saldo_tak_konsisten')::int=1,'S1 hanya barang DIHITUNG yang saldonya tidak sama ditandai (1 dari 3; yang tak sama tetapi belum dihitung tidak ikut)');
+ perform pg_temp.ok((pg_temp.hrow(h,'s1a')->>'tak_konsisten')::boolean is true and pg_temp.hrow(h,'s1b')->'tak_konsisten' is null and (pg_temp.hrow(h,'s1c')->>'tak_konsisten')::boolean is true,'S1 data hitung langsung: tak_konsisten=true pada barang yang saldonya tidak sama (termasuk yang belum dihitung, supaya langsung ditandai begitu diketik); barang konsisten tanpa kunci ini');
+ -- S2: saldo 8 < lapisan 10, hitungan lebih
+ o:=pg_temp.scn('S2',$j$[{"c":"s2a","sell":1000,"layers":[{"q":10,"c":100,"d":9}]}]$j$::jsonb);
+ perform pg_temp.s_plant(format('update public.stock set qty=8 where warehouse_id=%L and item_id=%L',pg_temp.s_whof(o),pg_temp.iid('s2a')));
+ perform pg_temp.s_lockc(o,'s2a',20);
+ pre:=pg_temp.sl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.ok(t<>'OK' and pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.bb(pre,'s2a','flag_saldo_tak_konsisten'),'S2 saldo 8 < lapisan 10 (lebih): panel menandai dan posting nyata menolak ('||left(t,60)||')');
+ -- S2c: biaya lapisan minus
+ o:=pg_temp.scn('S2c',$j$[{"c":"s2c","sell":1000,"layers":[{"q":10,"c":100,"d":9}]}]$j$::jsonb);
+ perform pg_temp.s_plant(format('update public.stock_layers set unit_cost=-1 where warehouse_id=%L and item_id=%L',pg_temp.s_whof(o),pg_temp.iid('s2c')));
+ perform pg_temp.s_lockc(o,'s2c',9);
+ pre:=pg_temp.sl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.ok(t<>'OK' and pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.bb(pre,'s2c','flag_saldo_tak_konsisten'),'S2c biaya lapisan minus: panel menandai dan posting nyata menolak ('||left(t,60)||')');
+ -- S3 kontrol: stok MINUS tanpa lapisan = konsisten (greatest(stok,0)=0), tidak ditandai dan posting berhasil
+ o:=pg_temp.scn('S3',$j$[{"c":"s3a","sell":1000,"master":40}]$j$::jsonb);
+ insert into public.stock(warehouse_id,item_id,qty) values(pg_temp.s_whof(o),pg_temp.iid('s3a'),-4) on conflict(warehouse_id,item_id) do update set qty=excluded.qty;
+ perform pg_temp.s_lockc(o,'s3a',0);
+ pre:=pg_temp.sl(o);
+ perform pg_temp.ok(not pg_temp.bb(pre,'s3a','flag_saldo_tak_konsisten') and not pg_temp.rb(pre,'posting_akan_ditolak'),'S3 stok minus tanpa lapisan: tidak dianggap tak konsisten (sama dengan posting)');
+ perform pg_temp.s_cmp('S3 posting nyata stok minus',o);
+ -- S5a/S5b: biaya yang DIBALIK (batal terima) tidak boleh menjadi dasar biaya; perilaku nyata (bukan regex): panel == posting
+ o:=pg_temp.scn('S5a',$j$[{"c":"s5a","sell":1000,"master":25}]$j$::jsonb);
+ w:=pg_temp.s_whof(o);i:=pg_temp.iid('s5a');
+ perform public.stock_in_fifo(w,i,5,60,'fixture','K1',pg_temp.today()-3,null);
+ perform public.stock_out_fifo(w,i,5,'sale','S1',pg_temp.today()-2);
+ perform public.stock_in_fifo(w,i,4,0,'fixture','Z1',pg_temp.today()-9,null);
+ select id into lid from public.stock_layers where warehouse_id=w and item_id=i and source_ref='K1';
+ perform pg_temp.s_plant(format($q$insert into public.purchase_receipt_cancellations(receipt_id,po_id,actor_id,request_key,payload,reason,tanggal,lines,stock_moves,layers,result) values(gen_random_uuid(),gen_random_uuid(),%L,'rv-s5a','{}','uji',current_date,'[]','[]',jsonb_build_array(jsonb_build_object('id',%L)),'{}')$q$,pg_temp.owner(),lid));
+ perform pg_temp.ok(public.stock_layer_cost_was_reversed(lid),'S5 prasyarat: lapisan K1 terbaca dibalik');
+ perform pg_temp.s_lockc(o,'s5a',1);
+ perform pg_temp.s_cmp('S5a kurang: biaya lapisan dibalik diabaikan (jatuh ke harga master 25)',o);
+ pre:=pg_temp.sl(o);
+ o:=pg_temp.scn('S5b',$j$[{"c":"s5b","sell":1000,"master":7,"layers":[{"q":4,"c":100,"d":9},{"q":4,"c":50,"d":8}]}]$j$::jsonb);
+ w:=pg_temp.s_whof(o);i:=pg_temp.iid('s5b');
+ select id into lid from public.stock_layers where warehouse_id=w and item_id=i and source_ref='FX-s5b-1';
+ perform pg_temp.s_plant(format($q$insert into public.purchase_receipt_cancellations(receipt_id,po_id,actor_id,request_key,payload,reason,tanggal,lines,stock_moves,layers,result) values(gen_random_uuid(),gen_random_uuid(),%L,'rv-s5b','{}','uji',current_date,'[]','[]',jsonb_build_array(jsonb_build_object('id',%L)),'{}')$q$,pg_temp.owner(),lid));
+ perform pg_temp.s_lockc(o,'s5b',10);
+ h:=pg_temp.hl(o);pre:=pg_temp.sl(o);
+ perform pg_temp.ok(pg_temp.hcmp('S5b data hitung',pre,h)='HCOCOK' and (pg_temp.hrow(h,'s5b')->>'sur')::numeric=50,'S5b data hitung langsung: HPP lebih memakai hanya lapisan yang tidak dibalik (50), sama dengan panel');
+ perform pg_temp.s_cmp('S5b lebih: rata-rata hanya lapisan tidak dibalik (50)',o);
+ -- W1: gudang nonaktif; W1b: cabang nonaktif; W2: SO terbuka dengan hasil lama
+ o:=pg_temp.scn('W1',$j$[{"c":"sw1","sell":1000,"layers":[{"q":10,"c":100,"d":9}],"count":4}]$j$::jsonb);
+ perform pg_temp.s_plant(format('update public.warehouses set is_active=false where id=%L',pg_temp.s_whof(o)));
+ pre:=pg_temp.sl(o);h:=pg_temp.hl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.ok(pre->'ringkasan' is not null and t<>'OK' and pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.s_alasan(pre,'Gudang SO ini tidak aktif') and pg_temp.s_per(h,'Gudang SO ini tidak aktif'),'W1 gudang nonaktif: panel dan data hitung memperingatkan; posting nyata menolak ('||left(t,50)||')');
+ o:=pg_temp.scn('W1b',$j$[{"c":"sw1b","sell":1000,"layers":[{"q":10,"c":100,"d":9}],"count":4}]$j$::jsonb);
+ select w2.branch_id into br from public.warehouses w2 where w2.id=pg_temp.s_whof(o);
+ perform pg_temp.s_plant(format('update public.branches set is_active=false where id=%L',br));
+ pre:=pg_temp.sl(o);h:=pg_temp.hl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.s_plant(format('update public.branches set is_active=true where id=%L',br));
+ perform pg_temp.ok(t<>'OK' and (pre->'ringkasan' is null or (pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.s_alasan(pre,'Cabang SO ini tidak aktif'))) and (h->'barang' is null or pg_temp.s_per(h,'Cabang SO ini tidak aktif')),'W1b cabang nonaktif: peringatan cabang bila panel/data hitung masih diizinkan database; posting nyata menolak ('||left(t,50)||')');
+ o:=pg_temp.scn('W2',$j$[{"c":"sw2","sell":1000,"layers":[{"q":10,"c":100,"d":9}],"count":4}]$j$::jsonb);
+ perform pg_temp.s_plant(format($q$insert into public.opname_results(id,no_hasil,order_id,tanggal,created_by) values(gen_random_uuid(),'OPR-S-1',%L,current_date,%L)$q$,o,pg_temp.owner()));
+ pre:=pg_temp.sl(o);h:=pg_temp.hl(o);t:=pg_temp.tryp(o);
+ perform pg_temp.ok(t<>'OK' and pg_temp.rb(pre,'posting_akan_ditolak') and pg_temp.s_alasan(pre,'sudah punya hasil') and pg_temp.s_per(h,'sudah punya hasil'),'W2 SO terbuka dengan hasil lama: panel dan data hitung memperingatkan; posting nyata menolak ('||left(t,50)||')');
+ -- kontrol: SO bersih tidak diberi peringatan apa pun
+ o:=pg_temp.scn('S0',$j$[{"c":"s0a","sell":1000,"layers":[{"q":10,"c":100,"d":9}],"count":4}]$j$::jsonb);
+ pre:=pg_temp.sl(o);h:=pg_temp.hl(o);
+ perform pg_temp.ok(not pg_temp.rb(pre,'posting_akan_ditolak') and jsonb_array_length(h->'peringatan')=0 and (pre->'ringkasan'->>'jumlah_saldo_tak_konsisten')::int=0,'S0 kontrol: SO bersih tanpa peringatan, posting_akan_ditolak=false');
+ perform pg_temp.ok(pre->'ringkasan'->>'catatan' like '%PERKIRAAN%' and pre->'ringkasan'->>'catatan' like '%tanggal HARI INI%' and pre->'ringkasan'->>'catatan' like '%tutup buku%','S0 catatan panel: perkiraan, tanggal hari ini, dan daftar alasan tidak lengkap (tutup buku) dinyatakan');
+end$$;
+select pg_temp.n_peringatan() where pg_temp.sec('N');
+
 -- ═══ P. GERBANG PETUGAS (peran x cabang x shift x sakelar wajib petugas #662) ═══════════════════════════════════════
 -- Paritas: yang boleh membaca = yang lolos gerbang simpan/posting (opname_posting_access, opname_laporan_akses 'STAF'). Sakelar #662 hanya bila tabelnya ada (runner --petugas).
 create function pg_temp.can_post(o uuid,uid text) returns boolean language plpgsql as $$

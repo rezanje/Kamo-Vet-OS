@@ -287,3 +287,20 @@ describe("kasus native: TypeScript == database", () => {
     expect(beda.slice(0, 5)).toEqual([]);
   });
 });
+
+describe("peringatan posting ditolak (review #665 M1)", () => {
+  it("saldo stok tak sama dengan lapisan: bermasalah hanya setelah dihitung; terhitung di total", () => {
+    const b = brg({ tak_konsisten: true });
+    expect(hitungBaris(b, "fifo", null)).toMatchObject({ saldoTakKonsisten: false, bermasalah: false });
+    const h = hitungBaris(b, "fifo", 5);
+    expect(h).toMatchObject({ saldoTakKonsisten: true, bermasalah: true });
+    expect(hitungTotal([h, hitungBaris(brg({ item_id: ID(2) }), "fifo", 10)])).toMatchObject({ jumlahSaldoTakKonsisten: 1, jumlahBermasalah: 1 });
+  });
+  it("pembaca menerima tak_konsisten dan daftar peringatan; peringatan hilang = daftar kosong; yang bukan teks dibuang", () => {
+    const j = (extra: Record<string, unknown>) => ({ versi: 1, order_id: ID(9), no_opname: "x", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: "PETUGAS", disaring_petugas: false, diambil_pada: "",
+      barang: [{ item_id: ID(1), stok: 3, harga_jual: 1, beli: 0, valid: true, nilai_lapisan: 0, tak_konsisten: true }], ...extra });
+    expect(bacaHitungLangsung(j({}))?.peringatan).toEqual([]);
+    expect(bacaHitungLangsung(j({}))?.barang[0].tak_konsisten).toBe(true);
+    expect(bacaHitungLangsung(j({ peringatan: ["a", 5, "b"] }))?.peringatan).toEqual(["a", "b"]);
+  });
+});

@@ -37,6 +37,8 @@ export type DataBarang = {
   sur_sumber?: string;
   kunci?: KunciData;
   foto?: FotoData;
+  /** saldo stok != jumlah lapisan atau biaya lapisan minus: posting menolak barang ini bila dihitung (hanya dikirim bila benar) */
+  tak_konsisten?: boolean;
 };
 
 export type DataHitung = {
@@ -49,6 +51,8 @@ export type DataHitung = {
   peran_lihat: "OWNER" | "FINANCE" | "PETUGAS";
   disaring_petugas: boolean;
   diambil_pada: string;
+  /** alasan posting akan menolak yang tidak tergantung hitungan (gudang/cabang nonaktif, SO dengan hasil lama); daftar kosong = tidak ada */
+  peringatan: string[];
   barang: DataBarang[];
 };
 
@@ -83,6 +87,7 @@ function bacaBarang(raw: unknown): DataBarang | null {
     out[k] = v;
   }
   if (r.sur_sumber !== undefined) out.sur_sumber = str(r.sur_sumber) ?? undefined;
+  if (r.tak_konsisten === true) out.tak_konsisten = true;
   if (r.kunci !== undefined) {
     if (!r.kunci || typeof r.kunci !== "object") return null;
     const k = r.kunci as Record<string, unknown>;
@@ -115,7 +120,8 @@ export function bacaHitungLangsung(raw: unknown): DataHitung | null {
   }
   return {
     versi: 1, order_id: r.order_id, no_opname: str(r.no_opname) ?? "", status: r.status, cakupan: r.cakupan, metode_biaya: str(r.metode_biaya),
-    peran_lihat: r.peran_lihat, disaring_petugas: r.disaring_petugas === true, diambil_pada: str(r.diambil_pada) ?? "", barang,
+    peran_lihat: r.peran_lihat, disaring_petugas: r.disaring_petugas === true, diambil_pada: str(r.diambil_pada) ?? "",
+    peringatan: Array.isArray(r.peringatan) ? r.peringatan.filter((x): x is string => typeof x === "string") : [], barang,
   };
 }
 
@@ -201,6 +207,8 @@ export type HasilBaris = {
   hppKosong: boolean;
   perluUlang: boolean;
   tidakValid: boolean;
+  /** saldo stok tidak sama dengan jumlah lapisan (posting menolak); hanya berarti bila barang sudah dihitung */
+  saldoTakKonsisten: boolean;
   /** satu penanda bila baris bermasalah (HPP kosong / hitungan perlu diulang / barang tidak valid) */
   bermasalah: boolean;
 };
@@ -215,7 +223,7 @@ export function hitungBaris(b: DataBarang, metode: string | null, ketik: number 
   const beku = b.kunci ?? b.foto ?? null; // foto kunci pertama (beku) bila pernah dikunci, walau sekarang dibuka
   const sistem = beku ? beku.sistem : b.stok;
   const dasar = {
-    terkunci, stok: b.stok, sistem, hargaJual: b.harga_jual, tidakValid: !b.valid,
+    terkunci, stok: b.stok, sistem, hargaJual: b.harga_jual, tidakValid: !b.valid, saldoTakKonsisten: false,
     bergerak: beku ? b.stok - beku.sistem : null, terjual: beku ? beku.terjual : null,
   };
   if (hitungan === null) {
@@ -242,7 +250,8 @@ export function hitungBaris(b: DataBarang, metode: string | null, ketik: number 
   }
   return {
     ...dasar, dihitung: true, hitungan, selisih, arah, hppSatuan, hppSumber, nilaiHpp, nilaiJual: selisih * b.harga_jual,
-    potensiHpp: null, potensiJual: null, hppKosong, perluUlang, bermasalah: hppKosong || perluUlang || !b.valid,
+    potensiHpp: null, potensiJual: null, hppKosong, perluUlang, saldoTakKonsisten: b.tak_konsisten === true,
+    bermasalah: hppKosong || perluUlang || !b.valid || b.tak_konsisten === true,
   };
 }
 
@@ -254,6 +263,8 @@ export type TotalLangsung = {
   netoQty: number; netoHpp: number; netoJual: number;
   belumQty: number; belumPotensiHpp: number; belumPotensiJual: number;
   jumlahBermasalah: number; jumlahHppKosong: number; jumlahPerluUlang: number; jumlahStokBergerak: number;
+  /** barang dihitung yang saldo stoknya tidak sama dengan jumlah lapisan (posting menolak) */
+  jumlahSaldoTakKonsisten: number;
   /** barang yang stok SISTEMnya sendiri minus (mis. sesudah pembalikan); selisih dihitung terhadap angka minus itu */
   jumlahSistemMinus: number;
 };
@@ -262,12 +273,13 @@ export type TotalLangsung = {
 export function hitungTotal(hasil: Iterable<HasilBaris>): TotalLangsung {
   const t: TotalLangsung = {
     jumlahDihitung: 0, jumlahKurang: 0, jumlahLebih: 0, jumlahSama: 0, jumlahBelum: 0, minusQty: 0, minusHpp: 0, minusJual: 0, plusQty: 0, plusHpp: 0, plusJual: 0,
-    netoQty: 0, netoHpp: 0, netoJual: 0, belumQty: 0, belumPotensiHpp: 0, belumPotensiJual: 0, jumlahBermasalah: 0, jumlahHppKosong: 0, jumlahPerluUlang: 0, jumlahStokBergerak: 0, jumlahSistemMinus: 0,
+    netoQty: 0, netoHpp: 0, netoJual: 0, belumQty: 0, belumPotensiHpp: 0, belumPotensiJual: 0, jumlahBermasalah: 0, jumlahHppKosong: 0, jumlahPerluUlang: 0, jumlahStokBergerak: 0, jumlahSaldoTakKonsisten: 0, jumlahSistemMinus: 0,
   };
   for (const h of hasil) {
     if (h.bermasalah) t.jumlahBermasalah++;
     if (h.hppKosong && h.dihitung) t.jumlahHppKosong++;
     if (h.perluUlang) t.jumlahPerluUlang++;
+    if (h.dihitung && h.saldoTakKonsisten) t.jumlahSaldoTakKonsisten++;
     if (h.sistem < 0) t.jumlahSistemMinus++;
     if (h.bergerak !== null && h.bergerak !== 0) t.jumlahStokBergerak++;
     if (!h.dihitung) {

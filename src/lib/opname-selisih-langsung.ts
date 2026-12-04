@@ -20,6 +20,8 @@ export type BarisSelisih = {
   kunci_pertama_at: string | null; hpp_satuan_estimasi: number | null; hpp_sumber: string | null; nilai_hpp_estimasi: number | null;
   harga_jual: number; nilai_jual: number | null; potensi_nilai_hpp: number | null; potensi_nilai_jual: number | null;
   flag_hpp_kosong: boolean; flag_perlu_ulang: boolean; flag_di_luar_lingkup: boolean; flag_barang_tidak_valid: boolean;
+  /** saldo stok != jumlah lapisan / biaya lapisan minus pada barang yang dihitung: posting menolak (jawaban lama tanpa kunci ini = false) */
+  flag_saldo_tak_konsisten: boolean;
 };
 
 export type RingkasanSelisih = {
@@ -32,7 +34,7 @@ export type RingkasanSelisih = {
   terjual_sejak_kunci_qty: number; masuk_sejak_kunci_qty: number; keluar_lain_sejak_kunci_qty: number; jumlah_bergerak_sejak_kunci: number;
   belum_dihitung_qty: number; belum_dihitung_potensi_hpp: number; belum_dihitung_potensi_jual: number;
   jumlah_hpp_kosong_kurang: number; jumlah_hpp_kosong_lebih: number; jumlah_hpp_kosong_belum_dihitung: number; jumlah_perlu_ulang: number;
-  jumlah_di_luar_lingkup: number; jumlah_barang_tidak_valid: number; posting_akan_ditolak: boolean; alasan_posting_ditolak: string[];
+  jumlah_di_luar_lingkup: number; jumlah_barang_tidak_valid: number; jumlah_saldo_tak_konsisten: number; posting_akan_ditolak: boolean; alasan_posting_ditolak: string[];
 };
 
 export type HasilSelisih = { versi: 1; ringkasan: RingkasanSelisih; baris: BarisSelisih[] };
@@ -68,6 +70,7 @@ function bacaBaris(raw: unknown): BarisSelisih | null {
     item_id: r.item_id, kode: r.kode, nama: r.nama, satuan: r.satuan, belum_dihitung: r.belum_dihitung, arah, ...n, stok_sekarang: stok, harga_jual: harga,
     kunci_pertama_at: str(r.kunci_pertama_at), hpp_sumber: str(r.hpp_sumber),
     flag_hpp_kosong: r.flag_hpp_kosong as boolean, flag_perlu_ulang: r.flag_perlu_ulang as boolean, flag_di_luar_lingkup: r.flag_di_luar_lingkup as boolean, flag_barang_tidak_valid: r.flag_barang_tidak_valid as boolean,
+    flag_saldo_tak_konsisten: r.flag_saldo_tak_konsisten === true,
   };
 }
 
@@ -87,7 +90,7 @@ export function bacaSelisihLangsung(raw: unknown): HasilSelisih | null {
   for (const b of r.baris) { const x = bacaBaris(b); if (!x) return null; baris.push(x); }
   return {
     versi: 1,
-    ringkasan: { ...(nums as Record<(typeof NUM_RINGKASAN)[number], number>), cakupan: g.cakupan, status: g.status, order_id: g.order_id, no_opname: g.no_opname, tanggal_mulai: str(g.tanggal_mulai), gudang_id: g.gudang_id,
+    ringkasan: { ...(nums as Record<(typeof NUM_RINGKASAN)[number], number>), jumlah_saldo_tak_konsisten: num(g.jumlah_saldo_tak_konsisten) ?? 0, cakupan: g.cakupan, status: g.status, order_id: g.order_id, no_opname: g.no_opname, tanggal_mulai: str(g.tanggal_mulai), gudang_id: g.gudang_id,
       gudang: g.gudang, cabang_id: g.cabang_id, metode_biaya: str(g.metode_biaya), dihitung_pada: g.dihitung_pada, perkiraan: g.perkiraan, catatan: g.catatan, peran_lihat: str(g.peran_lihat),
       posting_akan_ditolak: g.posting_akan_ditolak, alasan_posting_ditolak: g.alasan_posting_ditolak as string[] },
     baris,
@@ -107,7 +110,7 @@ export function filterDariQuery(q: { arah?: string | null; cari?: string | null 
   return { arah, cari: (q.cari ?? "").trim().slice(0, 80) };
 }
 
-export const punyaBendera = (b: BarisSelisih) => b.flag_hpp_kosong || b.flag_perlu_ulang || b.flag_di_luar_lingkup || b.flag_barang_tidak_valid;
+export const punyaBendera = (b: BarisSelisih) => b.flag_hpp_kosong || b.flag_perlu_ulang || b.flag_di_luar_lingkup || b.flag_barang_tidak_valid || b.flag_saldo_tak_konsisten;
 
 export function saringBaris(rows: BarisSelisih[], f: FilterSelisih): BarisSelisih[] {
   const kata = f.cari.trim().toLowerCase();
@@ -163,6 +166,7 @@ export const alasanBendera = (b: BarisSelisih): string[] => [
   ...(b.flag_perlu_ulang ? ["Hitungan bertentangan dengan transaksi sesudah kunci (perlu diulang)"] : []),
   ...(b.flag_di_luar_lingkup ? ["Di luar daftar barang SO sebagian"] : []),
   ...(b.flag_barang_tidak_valid ? ["Barang nonaktif / bukan persediaan"] : []),
+  ...(b.flag_saldo_tak_konsisten ? ["Saldo stok tidak sama dengan jumlah lapisan (posting akan ditolak)"] : []),
 ];
 
 // ── Excel / CSV ──────────────────────────────────────────────────────────────────────────────

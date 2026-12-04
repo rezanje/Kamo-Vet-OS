@@ -95,7 +95,12 @@ begin
  if position('opname_surplus_cost' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
   or position('issue_stock_document_recorded' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
   or position('coalesce(b.qty_sistem,c.qty_sistem,s.qty)' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
-  or position('round(r.selisih*sur_cost,2)' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0 then
+  or position('round(r.selisih*sur_cost,2)' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
+  -- penegak yang dicerminkan peringatan panel/layar hitung (saldo vs lapisan, hasil lama): harus masih ada dengan bunyi yang sama
+  or position('greatest(s.qty,0) is distinct from (select coalesce(sum(l.qty_left),0) from public.stock_layers l where l.warehouse_id=wh.id and l.item_id=s.item_id)' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
+  or position('(l.unit_cost<0 or l.unit_cost::text in(''NaN'',''Infinity'',''-Infinity''))' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
+  or position('if exists(select 1 from public.opname_results where order_id=doc.id) then raise exception' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0
+  or position('perform public.opname_posting_access(doc.warehouse_id)' in pg_get_functiondef('public.post_opname_atomic(uuid,date,jsonb)'::regprocedure))=0 then
   raise exception 'SO_SELISIH_SOURCE_CHANGED: post_opname_atomic berubah; tinjau ulang rumus selisih/nilai';
  end if;
 end $pre$;
@@ -138,7 +143,7 @@ declare
  v_partial boolean; v_method text; v_avg boolean;
  v_today date:=(now() at time zone 'Asia/Jakarta')::date;
  v_sales text:='^(sale|sales-|wholesale|retur-jual|retur-klinik|klinik|pesanan-selesai)';
- v_rows jsonb; v_sum jsonb; v_alasan jsonb:='[]'::jsonb; v_stok_nol bigint;
+ v_rows jsonb; v_sum jsonb; v_alasan jsonb:='[]'::jsonb; v_stok_nol bigint; v_br_aktif boolean; v_hasil_lama boolean;
 begin
  perform admin_online_private.deny_admin_online();
  select * into g from public.opname_selisih_gerbang(p_order_id);
@@ -256,7 +261,9 @@ begin
         when n.selisih=0 then false else n.stok>0 and coalesce(lv.v,0)=0 end flag_hpp_kosong,
    coalesce(n.selisih<0 and n.stok<n.need,false) flag_perlu_ulang,
    coalesce(n.counted and v_partial and not n.in_scope,false) flag_di_luar_lingkup,
-   coalesce(n.counted and (not n.is_active or coalesce(n.item_type,'Persediaan')<>'Persediaan' or n.buy_price<0 or n.sell_price<0),false) flag_tidak_valid
+   coalesce(n.counted and (not n.is_active or coalesce(n.item_type,'Persediaan')<>'Persediaan' or n.buy_price<0 or n.sell_price<0),false) flag_tidak_valid,
+   -- penegak posting: saldo stok harus = jumlah sisa lapisan (stok minus = 0 lapisan) dan tidak ada biaya lapisan minus (post_opname_atomic 'Saldo/lapisan stok tidak konsisten')
+   coalesce(n.counted and (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=n.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id))) or exists(select 1 from public.stock_layers l8 where l8.warehouse_id=v_wh.id and l8.item_id=n.item_id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))),false) flag_saldo_tak_konsisten
   from ln n left join kcost on kcost.item_id=n.item_id left join sv on sv.item_id=n.item_id left join mv on mv.item_id=n.item_id left join lv on lv.item_id=n.item_id)
  select
   (select coalesce(jsonb_agg(jsonb_build_object(
@@ -266,7 +273,7 @@ begin
     'kunci_pertama_at',case when f.counted then f.first_lock end,
     'hpp_satuan_estimasi',f.hpp_unit,'hpp_sumber',f.hpp_sumber,'nilai_hpp_estimasi',f.nilai_hpp,
     'harga_jual',f.harga_jual,'nilai_jual',f.nilai_jual,'potensi_nilai_hpp',f.potensi_hpp,'potensi_nilai_jual',f.potensi_jual,
-    'flag_hpp_kosong',f.flag_hpp_kosong,'flag_perlu_ulang',f.flag_perlu_ulang,'flag_di_luar_lingkup',f.flag_di_luar_lingkup,'flag_barang_tidak_valid',f.flag_tidak_valid)
+    'flag_hpp_kosong',f.flag_hpp_kosong,'flag_perlu_ulang',f.flag_perlu_ulang,'flag_di_luar_lingkup',f.flag_di_luar_lingkup,'flag_barang_tidak_valid',f.flag_tidak_valid,'flag_saldo_tak_konsisten',f.flag_saldo_tak_konsisten)
     order by (not f.counted),f.code collate "C",f.item_id),'[]'::jsonb) from fin f),
   (select jsonb_build_object(
     'jumlah_dihitung',count(*) filter (where f.counted),
@@ -293,7 +300,8 @@ begin
     'jumlah_hpp_kosong_belum_dihitung',count(*) filter (where not f.counted and f.flag_hpp_kosong),
     'jumlah_perlu_ulang',count(*) filter (where f.flag_perlu_ulang),
     'jumlah_di_luar_lingkup',count(*) filter (where f.flag_di_luar_lingkup),
-    'jumlah_barang_tidak_valid',count(*) filter (where f.flag_tidak_valid)) from fin f)
+    'jumlah_barang_tidak_valid',count(*) filter (where f.flag_tidak_valid),
+    'jumlah_saldo_tak_konsisten',count(*) filter (where f.flag_saldo_tak_konsisten)) from fin f)
  into v_rows,v_sum;
 
  if (v_sum->>'jumlah_dihitung')::int=0 then v_alasan:=v_alasan||to_jsonb('Belum ada barang yang dihitung'::text);end if;
@@ -301,13 +309,19 @@ begin
  if (v_sum->>'jumlah_perlu_ulang')::int>0 then v_alasan:=v_alasan||to_jsonb('Hitungan bertentangan dengan transaksi sesudah kunci (perlu diulang)'::text);end if;
  if (v_sum->>'jumlah_di_luar_lingkup')::int>0 then v_alasan:=v_alasan||to_jsonb('Ada hitungan di luar daftar barang SO sebagian'::text);end if;
  if (v_sum->>'jumlah_barang_tidak_valid')::int>0 then v_alasan:=v_alasan||to_jsonb('Ada barang nonaktif / bukan persediaan / harga tidak valid'::text);end if;
+ if (v_sum->>'jumlah_saldo_tak_konsisten')::int>0 then v_alasan:=v_alasan||to_jsonb('Saldo stok tidak sama dengan jumlah lapisan stok pada barang yang dihitung (posting menolak; rekonsiliasi sumber dahulu)'::text);end if;
+ select b.is_active into v_br_aktif from public.branches b where b.id=v_wh.branch_id;
+ if not coalesce(v_wh.is_active,false) then v_alasan:=v_alasan||to_jsonb('Gudang SO ini tidak aktif (posting menolak)'::text);end if;
+ if not coalesce(v_br_aktif,false) then v_alasan:=v_alasan||to_jsonb('Cabang SO ini tidak aktif (posting menolak)'::text);end if;
+ v_hasil_lama:=exists(select 1 from public.opname_results r where r.order_id=v_doc.id);
+ if v_hasil_lama then v_alasan:=v_alasan||to_jsonb('SO ini sudah punya hasil/posting parsial lama (posting menolak; rekonsiliasi hasil asal)'::text);end if;
 
  return jsonb_build_object('versi',1,
   'ringkasan',v_sum||jsonb_build_object(
    'cakupan',case when v_partial then 'sebagian' else 'global' end,'status',v_doc.status::text,'order_id',v_doc.id,'no_opname',v_doc.no_opname,
    'tanggal_mulai',v_doc.tanggal_mulai,'gudang_id',v_wh.id,'gudang',v_wh.name,'cabang_id',v_wh.branch_id,'metode_biaya',v_method,
    'dihitung_pada',now(),'perkiraan',true,'peran_lihat',g.kelas,'disaring_petugas',g.saring,
-   'catatan','PERKIRAAN: nilai HPP dihitung dari lapisan stok saat ini dengan aturan penilaian posting; angka final = kuitansi saat SO diposting. Belum dihitung tidak dianggap nol.',
+   'catatan','PERKIRAAN: nilai HPP dihitung dari lapisan stok saat ini dengan aturan penilaian posting, memakai tanggal HARI INI; posting bertanggal lain dapat memberi biaya berbeda atau ditolak. Angka final = kuitansi saat SO diposting. Belum dihitung tidak dianggap nol. Daftar alasan penolakan posting tidak lengkap (mis. periode tutup buku tidak diperiksa).',
    'jumlah_belum_dihitung_stok_nol',v_stok_nol,
    'posting_akan_ditolak',jsonb_array_length(v_alasan)>0,'alasan_posting_ditolak',v_alasan),
   'baris',v_rows);
@@ -325,7 +339,7 @@ declare
  v_partial boolean; v_method text; v_avg boolean;
  v_today date:=(now() at time zone 'Asia/Jakarta')::date;
  v_sales text:='^(sale|sales-|wholesale|retur-jual|retur-klinik|klinik|pesanan-selesai)';
- v_rows jsonb;
+ v_rows jsonb; v_per jsonb:='[]'::jsonb; v_br_aktif boolean;
 begin
  perform admin_online_private.deny_admin_online();
  select * into g from public.opname_selisih_gerbang(p_order_id);
@@ -400,6 +414,7 @@ begin
    'item_id',b.item_id,'stok',b.stok,'harga_jual',b.harga_jual,'beli',b.buy_price,
    'valid',(b.is_active and coalesce(b.item_type,'Persediaan')='Persediaan' and b.buy_price>=0 and b.sell_price>=0),
    'nilai_lapisan',coalesce(lay.nilai,0),'lap',lay.lap,'kn',kn.unit_cost,
+   'tak_konsisten',case when (exists(select 1 from public.stock s9 where s9.warehouse_id=v_wh.id and s9.item_id=b.item_id and (s9.qty::text in('NaN','Infinity','-Infinity') or greatest(s9.qty,0) is distinct from (select coalesce(sum(l9.qty_left),0) from public.stock_layers l9 where l9.warehouse_id=v_wh.id and l9.item_id=s9.item_id))) or exists(select 1 from public.stock_layers l8 where l8.warehouse_id=v_wh.id and l8.item_id=b.item_id and (l8.unit_cost<0 or l8.unit_cost::text in('NaN','Infinity','-Infinity')))) then true end,
    'avg',case when v_avg then coalesce(public.inventory_effective_unit_cost(v_wh.id,b.item_id),0) end,
    'sur',sv.unit_cost,'sur_sumber',sv.source,
    'kunci',case when b.counted then jsonb_build_object('hitung',b.qty_fisik,'sistem',b.qty_sistem,'sejak',b.first_lock,
@@ -409,8 +424,13 @@ begin
    order by b.item_id),'[]'::jsonb) into v_rows
  from base b left join lay on lay.item_id=b.item_id left join kn on kn.item_id=b.item_id left join sv on sv.item_id=b.item_id left join mv on mv.item_id=b.item_id;
 
+ -- peringatan tingkat SO (alasan posting akan menolak yang tidak bergantung pada hitungan; teks sama dengan panel)
+ select b.is_active into v_br_aktif from public.branches b where b.id=v_wh.branch_id;
+ if not coalesce(v_wh.is_active,false) then v_per:=v_per||to_jsonb('Gudang SO ini tidak aktif (posting menolak)'::text);end if;
+ if not coalesce(v_br_aktif,false) then v_per:=v_per||to_jsonb('Cabang SO ini tidak aktif (posting menolak)'::text);end if;
+ if exists(select 1 from public.opname_results r where r.order_id=v_doc.id) then v_per:=v_per||to_jsonb('SO ini sudah punya hasil/posting parsial lama (posting menolak; rekonsiliasi hasil asal)'::text);end if;
  return jsonb_build_object('versi',1,'order_id',v_doc.id,'no_opname',v_doc.no_opname,'status',v_doc.status::text,'cakupan',case when v_partial then 'sebagian' else 'global' end,
-  'metode_biaya',v_method,'gudang_id',v_wh.id,'cabang_id',v_wh.branch_id,'peran_lihat',g.kelas,'disaring_petugas',g.saring,'diambil_pada',now(),'perkiraan',true,
+  'peringatan',v_per,'metode_biaya',v_method,'gudang_id',v_wh.id,'cabang_id',v_wh.branch_id,'peran_lihat',g.kelas,'disaring_petugas',g.saring,'diambil_pada',now(),'perkiraan',true,
   'barang',v_rows);
 end$$;
 revoke all on function public.opname_selisih_langsung(uuid) from public,anon,authenticated,service_role;

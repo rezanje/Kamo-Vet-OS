@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { NumberInput } from "@/components/NumberInput";
 import { PetunjukSatuan, SatuanBesar } from "@/components/SatuanHitung";
 import { teksKemasan } from "@/lib/opname-jumlah-tak-wajar";
@@ -62,7 +62,8 @@ function TombolAksi({ r, terkunci, pending, onKunci, onBuka, lebar }: { r: Baris
     : <button type="button" onClick={() => onKunci(r)} disabled={pending} data-aksi="kunci" style={{ ...tombolKunci, ...gaya }}><i className="ti ti-lock" /> Kunci</button>;
 }
 
-export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, onKunci, onBuka, langsung, orderId }: {
+export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, onKunci, onBuka, langsung, orderId, infoBarang }: {
+  /** keterangan tambahan di bawah nama barang (mis. "Dikunci oleh ..." dari PR petugas SO); tidak diisi = tidak ada */
   /** baris yang lolos saringan pencarian/kategori/urutan milik HitungForm */
   tampil: BarisHitung[];
   kunci: Record<string, number>;
@@ -107,7 +108,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
     <div data-hitung-langsung data-peran={langsung.data.peran_lihat} data-tata-letak={sempit ? "kartu" : "tabel"}>
       <KotakTotal total={total} />
       <div role="note" data-langsung-catatan style={{ fontSize: 11, color: "#1e3a8a", background: "#eff6ff", border: ".5px solid #93c5fd", borderRadius: 8, padding: "6px 10px", marginBottom: 8 }}>
-        <i className="ti ti-bolt" /> <strong>Selisih dihitung langsung saat Anda mengetik</strong> (perkiraan: nilai HPP dari lapisan stok sekarang; angka final = kuitansi saat SO diposting).
+        <i className="ti ti-bolt" /> <strong>Selisih dihitung langsung saat Anda mengetik</strong> (perkiraan: nilai HPP dari lapisan stok sekarang dengan tanggal hari ini; angka final = kuitansi saat SO diposting, tanggal posting yang lain bisa memberi biaya berbeda).
         Isian yang <strong>belum ditekan Kunci hanya ada di layar ini</strong> dan hilang bila halaman ditutup; yang tersimpan hanya hitungan yang sudah dikunci.
         Barang yang sudah dikunci memakai stok sistem saat dikunci pertama (tidak berubah walau ada penjualan).
       </div>
@@ -135,7 +136,13 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
       {total.jumlahBermasalah > 0 && (
         <div role="alert" data-bermasalah-banner style={{ fontSize: 11.5, color: "#b91c1c", background: "#fef2f2", border: ".5px solid #fca5a5", borderRadius: 8, padding: "6px 10px", marginBottom: 8 }}>
           <i className="ti ti-alert-circle" /> {total.jumlahBermasalah} barang bermasalah{total.jumlahHppKosong > 0 ? `, ${total.jumlahHppKosong} dengan HPP kosong (SO tidak dapat diposting sampai harga modal ada)` : ""}
-          {total.jumlahPerluUlang > 0 ? `, ${total.jumlahPerluUlang} hitungan perlu diulang (stok sudah berkurang lebih dari selisih)` : ""}. Baris bermasalah ditaruh di atas.
+          {total.jumlahPerluUlang > 0 ? `, ${total.jumlahPerluUlang} hitungan perlu diulang (stok sudah berkurang lebih dari selisih)` : ""}
+          {total.jumlahSaldoTakKonsisten > 0 ? `, ${total.jumlahSaldoTakKonsisten} dengan saldo stok tidak sama dengan jumlah lapisan (SO tidak dapat diposting; rekonsiliasi dahulu)` : ""}. Baris bermasalah ditaruh di atas.
+        </div>
+      )}
+      {langsung.data.peringatan.length > 0 && (
+        <div role="alert" data-peringatan-so style={{ fontSize: 11.5, color: "#b91c1c", background: "#fef2f2", border: ".5px solid #fca5a5", borderRadius: 8, padding: "6px 10px", marginBottom: 8 }}>
+          <i className="ti ti-alert-circle" /> Posting SO ini akan ditolak: {langsung.data.peringatan.join("; ")}.
         </div>
       )}
       {total.jumlahSistemMinus > 0 && (
@@ -148,7 +155,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
       <div id="hl-bermasalah" />
       {sempit ? (
         <div data-daftar-kartu style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {lihat.map((r) => <KartuBarang key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} />)}
+          {lihat.map((r) => <KartuBarang key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
         </div>
       ) : (
         <div style={{ overflowX: "auto", maxHeight: 560, overflowY: "auto" }} data-daftar-tabel>
@@ -162,7 +169,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
               </tr>
             </thead>
             <tbody>
-              {lihat.map((r) => <BarisTabel key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} />)}
+              {lihat.map((r) => <BarisTabel key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
               {lihat.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 12 }}>{tampil.length === 0 ? "Tidak ada barang cocok saringan." : "Tidak ada baris untuk pilihan ini."}</td></tr>}
             </tbody>
           </table>
@@ -225,7 +232,7 @@ function BlokBelum({ belum, hasil, total, onPilih }: { belum: BarisHitung[]; has
   );
 }
 
-type Aksi = { r: BarisHitung; h: HasilBaris; locked: boolean; berubah: boolean; nilai: string; ubah: (id: string, v: string) => void; pending: boolean; onKunci: (r: BarisHitung) => void; onBuka: (r: BarisHitung) => void };
+type Aksi = { info?: ReactNode; r: BarisHitung; h: HasilBaris; locked: boolean; berubah: boolean; nilai: string; ubah: (id: string, v: string) => void; pending: boolean; onKunci: (r: BarisHitung) => void; onBuka: (r: BarisHitung) => void };
 
 function warnaBaris(h: HasilBaris, locked: boolean, berubah: boolean): string | undefined {
   if (h.bermasalah && h.dihitung) return "#fef2f2";
@@ -253,11 +260,12 @@ function Masalah({ h }: { h: HasilBaris }) {
       {h.hppKosong ? (h.dihitung ? "HPP kosong: SO tidak dapat diposting" : "HPP kosong (stok ada, harga modal belum ada)") : ""}
       {h.perluUlang ? " Hitungan perlu diulang (stok sudah lebih kecil dari selisih)" : ""}
       {h.tidakValid ? " Barang nonaktif/bukan persediaan" : ""}
+      {h.dihitung && h.saldoTakKonsisten ? " Saldo stok tidak sama dengan jumlah lapisan: SO tidak dapat diposting (rekonsiliasi dahulu)" : ""}
     </div>
   );
 }
 
-function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka }: Aksi) {
+function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
   const unit = r.unit.trim();
   const kemasan = teksKemasan(unit, r.turunan);
   const lat = warnaBaris(h, locked, berubah);
@@ -268,6 +276,7 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
         <div style={{ fontSize: 10, color: "var(--tm)" }}>{r.code} · {r.kategori}</div>
         {kemasan && <div data-isi-kemasan style={{ fontSize: 10, color: "var(--tm)" }}>Isi kemasan: {kemasan}</div>}
         <Masalah h={h} />
+        {info}
       </td>
       <td style={{ textAlign: "right", minWidth: 104 }}><SelSistem h={h} unit={unit} /></td>
       <td style={{ textAlign: "right" }}>
@@ -297,7 +306,7 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
   );
 }
 
-function KartuBarang({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka }: Aksi) {
+function KartuBarang({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
   const unit = r.unit.trim();
   const kemasan = teksKemasan(unit, r.turunan);
   const lat = warnaBaris(h, locked, berubah);
@@ -313,6 +322,7 @@ function KartuBarang({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onB
         <LencanaSelisih h={h} unit={unit} />
       </div>
       <Masalah h={h} />
+      {info}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10, alignItems: "end" }}>
         <div><div style={{ fontSize: 10.5, color: "var(--tm)", fontWeight: 700 }}>SISTEM</div><SelSistem h={h} unit={unit} /></div>
         <div>
