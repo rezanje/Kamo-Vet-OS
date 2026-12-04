@@ -6,7 +6,7 @@ import {REPORT_GROUPS,type CatalogReport} from '@/lib/report-catalog';
 
 // Laporan baru yang diminta Finance: tombol pintas di atas daftar. Hanya tampil bila akun ini boleh membukanya
 // (href dikosongkan buildReportCatalog untuk akun tanpa akses), jadi tidak melebarkan akses.
-const PINTASAN_BARU=[{href:'/laporan/jual-bawah-modal/anomali-bmhp',label:'Anomali BMHP (HPP BMHP mendekati harga jual)',icon:'ti-alert-triangle'}];
+const PINTASAN_BARU=[{href:'/laporan/jual-bawah-modal/anomali-bmhp',label:'Rincian BMHP (semua tindakan dengan komponen BMHP)',icon:'ti-list-details'}];
 export function ReportCatalog({entries}:{entries:CatalogReport[]}) {
   const [query,setQuery]=useState(''),[group,setGroup]=useState('');
   // Kotak laporan membuka filter terakhir yang dipakai di tab browser ini (dibaca setelah mount

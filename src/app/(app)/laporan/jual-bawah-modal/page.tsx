@@ -29,7 +29,7 @@ export default async function JualBawahModalPage({ searchParams }: { searchParam
   return (
     <LaporanPage
       siap={siap} unduhTampilan={false}
-      aksi={<Link className="btn-def" href={HALAMAN_ANOMALI_BMHP} data-tautan-anomali-bmhp><i className="ti ti-alert-triangle" /> Anomali BMHP (HPP BMHP mendekati harga jual)</Link>}
+      aksi={<Link className="btn-def" href={HALAMAN_ANOMALI_BMHP} data-tautan-anomali-bmhp><i className="ti ti-list-details" /> Rincian BMHP (semua tindakan dengan komponen BMHP)</Link>}
       icon="ti-discount-2" title="PENJUALAN DI BAWAH MODAL (OBRAL)"
       desc="Barang persediaan yang dijual di bawah HPP oleh Owner atau peran berizin, dengan alasan. Struk aktif saja (yang dibatalkan/diubah tidak dihitung dua kali)."
       filter={<>

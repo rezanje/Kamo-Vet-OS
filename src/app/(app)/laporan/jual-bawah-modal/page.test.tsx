@@ -41,11 +41,12 @@ it("Owner: baris, rugi, alasan, pelaku tampil; tautan struk dan unduhan", async 
   expect(html).toContain("Total rugi (HPP - harga neto)=Rp 17.152");
   expect(html).toContain("/laporan/jual-bawah-modal/unduh?");
 });
-it("tombol ke Anomali BMHP tampil di header, juga sebelum Tampilkan ditekan; peran tanpa akses tidak mendapat tautan", async () => {
-  for (const sp of [{}, { tampil: "1" }]) {
+it("tombol ke Rincian BMHP tampil di header, juga sebelum Tampilkan ditekan; peran tanpa akses tidak mendapat tautan", async () => {
+  const daftarSp: Record<string, string>[] = [{}, { tampil: "1" }];
+  for (const sp of daftarSp) {
     const html = await render(sp);
     expect(html).toContain('href="/laporan/jual-bawah-modal/anomali-bmhp"');
-    expect(html).toContain("Anomali BMHP (HPP BMHP mendekati harga jual)");
+    expect(html).toContain("Rincian BMHP (semua tindakan dengan komponen BMHP)");
   }
   state.role = "STAFF";
   expect(await render({ tampil: "1" })).not.toContain("anomali-bmhp");

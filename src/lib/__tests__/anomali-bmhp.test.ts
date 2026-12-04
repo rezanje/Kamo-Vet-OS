@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  adalahRugi, adalahVaksin, bacaFilterAnomali, bacaKomponenBmhp, barisExcelAnomali, bentukBaris, jumlahHari, median, namaPelaksana,
+  adalahRugi, adalahVaksin, bacaFilterAnomali, bacaModeTampilan, barisExcelItem, barisExcelKomponen, KOLOM_ITEM_BMHP, KOLOM_KOMPONEN_BMHP, OPSI_URUTAN_BMHP, potongHalaman, ringkasPerItem, bacaKomponenBmhp, barisExcelAnomali, bentukBaris, jumlahHari, median, namaPelaksana,
   penandaHppBedaKomponen, penandaKemasanUtuh, ringkasAnomali, susunAnomali, warnaPersen, KOLOM_ANOMALI_BMHP,
   type BarisSumberBmhp, type FilterAnomali,
 } from "@/lib/anomali-bmhp";
@@ -17,7 +17,8 @@ function baris(over: Partial<BarisSumberBmhp> & { komp?: Komp[]; item?: string }
     servicePerformers: { doctor_name: "DRH DIAN", staff_name: null }, ...over,
   };
 }
-const F: FilterAnomali = { persenMin: 70, denganVaksin: false, kelompok: "semua" };
+// Filter ketat gaya lama (anomali saja, urut % menurun) supaya aturan penanda/ambang tetap teruji; bawaan layar baru = semua baris.
+const F: FilterAnomali = { persenMin: 70, denganVaksin: false, kelompok: "semua", cari: "", dokter: "", urut: "persen_tinggi" };
 
 describe("bacaKomponenBmhp / baris BMHP", () => {
   it("bukan baris BMHP: null, '[]', teks, objek tanpa components", () => {
@@ -83,10 +84,25 @@ describe("filter", () => {
   it("ringkasan total baris BMHP dihitung sebelum filter", () => {
     expect(susunAnomali(sumber, { ...F, persenMin: 100 }).totalBarisBmhp).toBe(8);
   });
-  it("parameter URL: nilai tak dikenal kembali ke bawaan", () => {
-    expect(bacaFilterAnomali({})).toEqual({ persenMin: 70, denganVaksin: false, kelompok: "semua" });
-    expect(bacaFilterAnomali({ min: "85", vaksin: "1", kelompok: "rugi" })).toEqual({ persenMin: 70, denganVaksin: true, kelompok: "rugi" });
-    expect(bacaFilterAnomali({ min: "90", vaksin: "0", kelompok: "x" })).toEqual({ persenMin: 90, denganVaksin: false, kelompok: "semua" });
+  it("parameter URL: bawaan = SEMUA baris (0%), vaksin ikut, urut HPP tertinggi; nilai tak dikenal kembali ke bawaan", () => {
+    const bawaan = { persenMin: 0, denganVaksin: true, kelompok: "semua", cari: "", dokter: "", urut: "hpp_tinggi" };
+    expect(bacaFilterAnomali({})).toEqual(bawaan);
+    expect(bacaFilterAnomali({ min: "85", vaksin: "1", kelompok: "x", urut: "ngawur" })).toEqual(bawaan);
+    expect(bacaFilterAnomali({ min: "0", vaksin: "" })).toEqual(bawaan);
+    expect(bacaFilterAnomali({ min: "90", vaksin: "0", kelompok: "rugi", cari: "  Kastrasi ", dokter: " dian ", urut: "nama" }))
+      .toEqual({ persenMin: 90, denganVaksin: false, kelompok: "rugi", cari: "Kastrasi", dokter: "dian", urut: "nama" });
+    expect(bacaModeTampilan(undefined)).toBe("baris"); expect(bacaModeTampilan("item")).toBe("item"); expect(bacaModeTampilan("x")).toBe("baris");
+  });
+  it("Semua (0%) memuat baris murah juga; cari nama item dan dokter menyaring tanpa membedakan huruf besar/kecil", () => {
+    expect(nama({ persenMin: 0 })).toHaveLength(6);
+    expect(nama({ persenMin: 0, denganVaksin: true })).toHaveLength(8);
+    expect(nama({ persenMin: 0, cari: "a8" })).toEqual(["A85"]);
+    expect(nama({ persenMin: 0, cari: "VAKS", denganVaksin: true })).toEqual(["Vaksin Rabies"]);
+    expect(nama({ persenMin: 0, cari: "VAKS", denganVaksin: false })).toEqual([]);
+    const dua = [baris({ item: "X", servicePerformers: { doctor_name: "DRH BUDI" } }), baris({ item: "Y" })];
+    expect(susunAnomali(dua, { ...F, persenMin: 0, dokter: "budi" }).baris.map((b) => b.item)).toEqual(["X"]);
+    expect(susunAnomali(dua, { ...F, persenMin: 0, dokter: "dian" }).baris.map((b) => b.item)).toEqual(["Y"]);
+    expect(susunAnomali(dua, { ...F, persenMin: 0, dokter: "budi" }).totalBarisBmhp).toBe(2);
   });
   it("jumlah hari inklusif", () => { expect(jumlahHari("2026-11-01", "2026-11-30")).toBe(30); expect(jumlahHari("2026-11-05", "2026-11-05")).toBe(1); });
   it("warna: >=100 merah, >=80 oranye, >=70 kuning, lainnya tanpa", () => {
@@ -219,5 +235,90 @@ describe("baris Excel", () => {
     expect(row[3]).toBe("'=HYPERLINK(\"x\")");
     expect(row[8]).toBe(90);
     expect(String(row[14])).toContain("Obat A");
+  });
+});
+
+describe("urutan (Urutkan)", () => {
+  const sumber = [
+    baris({ item: "Cuci Luka", harga: 100000, hpp: 40000, tanggal: "2026-11-03" }), baris({ item: "Bedah", harga: 500000, hpp: 300000, tanggal: "2026-11-01" }),
+    baris({ item: "Antibiotik", harga: 50000, hpp: 45000, tanggal: "2026-11-09" }), baris({ item: "Zebra", harga: 1000000, hpp: 100000, tanggal: "2026-11-05" }),
+  ];
+  const urut = (u: FilterAnomali["urut"]) => susunAnomali(sumber, { ...F, persenMin: 0, urut: u }).baris.map((b) => b.item);
+  it("semua enam pilihan terdaftar dan bawaan = HPP tertinggi", () => {
+    expect(OPSI_URUTAN_BMHP.map((o) => o.nilai)).toEqual(["hpp_tinggi", "hpp_rendah", "persen_tinggi", "persen_rendah", "tanggal", "nama"]);
+    expect(OPSI_URUTAN_BMHP.map((o) => o.label)).toEqual(["HPP BMHP tertinggi", "HPP BMHP terendah", "% HPP tertinggi", "% HPP terendah", "Tanggal terbaru", "Nama item A-Z"]);
+  });
+  it("HPP BMHP tertinggi / terendah", () => {
+    expect(urut("hpp_tinggi")).toEqual(["Bedah", "Zebra", "Antibiotik", "Cuci Luka"]);
+    expect(urut("hpp_rendah")).toEqual(["Cuci Luka", "Antibiotik", "Zebra", "Bedah"]);
+  });
+  it("% HPP tertinggi / terendah", () => {
+    expect(urut("persen_tinggi")).toEqual(["Antibiotik", "Bedah", "Cuci Luka", "Zebra"]); // 90, 60, 40, 10
+    expect(urut("persen_rendah")).toEqual(["Zebra", "Cuci Luka", "Bedah", "Antibiotik"]);
+  });
+  it("tanggal terbaru dan nama item A-Z", () => {
+    expect(urut("tanggal")).toEqual(["Antibiotik", "Zebra", "Cuci Luka", "Bedah"]);
+    expect(urut("nama")).toEqual(["Antibiotik", "Bedah", "Cuci Luka", "Zebra"]);
+  });
+  it("seri dipecah tanggal terbaru, lalu nomor invoice, lalu id (stabil, tidak bergantung urutan masuk)", () => {
+    const a = baris({ item: "Sama", hpp: 5000, tanggal: "2026-11-01", invoiceNo: "INV-B", id: "2" });
+    const b = baris({ item: "Sama", hpp: 5000, tanggal: "2026-11-08", invoiceNo: "INV-Z", id: "1" });
+    const c = baris({ item: "Sama", hpp: 5000, tanggal: "2026-11-01", invoiceNo: "INV-A", id: "3" });
+    for (const u of ["hpp_tinggi", "hpp_rendah", "persen_tinggi", "persen_rendah", "nama"] as const) {
+      const x = susunAnomali([a, b, c], { ...F, persenMin: 0, urut: u }).baris.map((r) => r.invoiceNo);
+      const y = susunAnomali([c, b, a], { ...F, persenMin: 0, urut: u }).baris.map((r) => r.invoiceNo);
+      expect(x, u).toEqual(["INV-Z", "INV-A", "INV-B"]); expect(y, u).toEqual(x);
+    }
+    const t1 = susunAnomali([a, b, c], { ...F, persenMin: 0, urut: "tanggal" }).baris.map((r) => r.invoiceNo);
+    expect(t1).toEqual(["INV-Z", "INV-A", "INV-B"]);
+  });
+  it("Per item mengikuti urutan: rata-rata HPP, rata-rata %, nama, tanggal terakhir", () => {
+    const dua = [...sumber, baris({ item: "Bedah", harga: 500000, hpp: 100000, tanggal: "2026-11-12" })]; // Bedah rata HPP 200000, rata % 40
+    const item = (u: FilterAnomali["urut"]) => ringkasPerItem(susunAnomali(dua, { ...F, persenMin: 0, urut: u }).baris, u).map((r) => r.item);
+    expect(item("hpp_tinggi")).toEqual(["Bedah", "Zebra", "Antibiotik", "Cuci Luka"]);
+    expect(item("hpp_rendah")).toEqual(["Cuci Luka", "Antibiotik", "Zebra", "Bedah"]);
+    expect(item("persen_tinggi")).toEqual(["Antibiotik", "Bedah", "Cuci Luka", "Zebra"]); // 90, 40, 40, 10 (seri Bedah/Cuci Luka: jumlah baris lebih banyak dulu)
+    expect(item("persen_rendah")[0]).toBe("Zebra"); expect(item("persen_rendah")[3]).toBe("Antibiotik");
+    expect(item("nama")).toEqual(["Antibiotik", "Bedah", "Cuci Luka", "Zebra"]);
+    expect(item("tanggal")).toEqual(["Bedah", "Antibiotik", "Zebra", "Cuci Luka"]);
+  });
+});
+
+describe("Per item tindakan", () => {
+  it("jumlah, rata/min/maks HPP, rata/min/maks %, komposisi lazim dengan median qty per 1 qty baris", () => {
+    const k = (name: string, qty: number, cost: number): Komp => ({ name, qty, unit: "PCS", cost, item_id: name });
+    const s = [
+      baris({ item: "Infus", qty: 1, harga: 100000, hpp: 30000, komp: [k("Spuit", 1, 1000), k("Cairan", 2, 29000)] }),
+      baris({ item: "infus ", qty: 2, harga: 100000, hpp: 70000, komp: [k("Spuit", 2, 2000), k("Cairan", 8, 68000)] }),
+      baris({ item: "Infus", qty: 1, harga: 100000, hpp: 50000, komp: [k("Cairan", 4, 50000)] }),
+    ];
+    const r = ringkasPerItem(susunAnomali(s, { ...F, persenMin: 0 }).baris);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ jumlah: 3, totalHpp: 150000, rataHpp: 50000, minHpp: 30000, maxHpp: 70000, minPersen: 30, maxPersen: 50 });
+    expect(r[0].rataPersen).toBe(38.3); // (30 + 35 + 50) / 3
+    const cairan = r[0].komposisi.find((x) => x.nama === "Cairan")!;
+    expect(cairan).toMatchObject({ muncul: 3, medianQtyPerUnit: 4 }); // qty per 1: 2, 4, 4
+    expect(r[0].komposisi.find((x) => x.nama === "Spuit")).toMatchObject({ muncul: 2, medianQtyPerUnit: 1 });
+    expect(r[0].komposisi[0].nama).toBe("Cairan"); // muncul terbanyak dulu
+    const row = barisExcelItem(r[0]); expect(row).toHaveLength(KOLOM_ITEM_BMHP.length); expect(String(row[10])).toContain("Cairan — median 4 PCS (muncul di 3 dari 3 baris)");
+  });
+  it("potong halaman: dijepit, jumlah pasti", () => {
+    const d = Array.from({ length: 205 }, (_, i) => i);
+    expect(potongHalaman(d, 1, 100)).toMatchObject({ halaman: 1, totalHalaman: 3, dari: 1, sampai: 100 });
+    expect(potongHalaman(d, 3, 100)).toMatchObject({ dari: 201, sampai: 205 });
+    expect(potongHalaman(d, 99, 100).halaman).toBe(3); expect(potongHalaman(d, NaN, 100).halaman).toBe(1);
+    expect(potongHalaman([], 1, 100)).toMatchObject({ dari: 0, sampai: 0, totalHalaman: 1 });
+  });
+});
+
+describe("Excel rata per komponen", () => {
+  it("satu baris per komponen dengan kolom induk diulang; jumlah baris = jumlah komponen", () => {
+    const b = susunAnomali([baris({ item: "Kastrasi", qty: 2, harga: 100000, hpp: 3000, komp: [{ name: "Spuit", qty: 2, unit: "PCS", cost: 1000, item_id: "s" }, { name: "=Obat", qty: 1, unit: "ML", cost: 2000, item_id: "o" }] })], { ...F, persenMin: 0 }).baris[0];
+    const rows = barisExcelKomponen(b);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toHaveLength(KOLOM_KOMPONEN_BMHP.length);
+    expect(rows[0].slice(0, 10)).toEqual(rows[1].slice(0, 10));
+    expect(rows[0][10]).toBe("'=Obat"); // biaya terbesar dulu, awalan rumus diberi petik
+    expect(rows[1].slice(10)).toEqual(["Spuit", 2, "PCS", 1000, 33.3]);
   });
 });
