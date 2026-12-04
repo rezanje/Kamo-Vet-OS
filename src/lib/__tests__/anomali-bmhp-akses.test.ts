@@ -23,8 +23,8 @@ describe("akses Anomali BMHP", () => {
     state.ok = false;
     for (const r of ["OWNER", "FINANCE"]) { state.role = r; expect(await cek(), r).toBe(false); }
   });
-  it("ada di menu Daftar Laporan dan memakai sub-menu Akses Grup 'Penjualan di Bawah Modal' (tanpa katalog sub-menu baru)", () => {
-    expect(TILES.laporan.some((t) => t.href === HALAMAN_ANOMALI_BMHP && t.label === "Anomali BMHP")).toBe(true);
+  it("ada di menu Daftar Laporan (Rincian BMHP) dan memakai sub-menu Akses Grup 'Penjualan di Bawah Modal' (tanpa katalog sub-menu baru)", () => {
+    expect(TILES.laporan.some((t) => t.href === HALAMAN_ANOMALI_BMHP && t.label === "Rincian BMHP")).toBe(true);
     expect(submenuOfPath(HALAMAN_ANOMALI_BMHP)?.id).toBe("laporan.jual-bawah-modal");
     expect(submenuOfPath(`${HALAMAN_ANOMALI_BMHP}/unduh`)?.id).toBe("laporan.jual-bawah-modal");
     // ADMIN dengan daftar sub-menu terbatas yang berisi Penjualan di Bawah Modal boleh; tanpa itu ditolak.

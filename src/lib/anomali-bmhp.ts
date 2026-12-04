@@ -1,5 +1,6 @@
-// Laporan Anomali BMHP (permintaan Mba Anisa, Finance, Des 2026): baris invoice klinik yang HPP BMHP-nya
-// mendekati atau melebihi harga jual. Murni (tanpa database) supaya semua aturan bisa dites.
+// Laporan Rincian BMHP (permintaan Mba Anisa, Finance, Des 2026; awalnya "Anomali BMHP"): SEMUA baris invoice klinik ber-BMHP beserta
+// komponennya, supaya setiap BMHP bisa ditinjau; penanda anomali (HPP mendekati/melebihi harga jual dll.) hanya sorotan opsional.
+// Murni (tanpa database) supaya semua aturan bisa dites.
 //
 // Definisi baris: invoice_items dengan `bmhp_components` berisi objek {version, cost, components:[...]}, harga > 0, pada invoice
 // yang tidak dibatalkan. `hpp` adalah HPP TOTAL baris (untuk seluruh qty); total jual = qty x harga satuan (sebelum diskon).
@@ -11,12 +12,23 @@
 import { amankanSel } from "./laporan-kategori-penjualan";
 
 /** Pilihan batas % HPP minimal di layar. */
-export const OPSI_PERSEN_HPP = [50, 60, 70, 80, 90, 100] as const;
-export const PERSEN_HPP_BAWAAN = 70;
+export const OPSI_PERSEN_HPP = [0, 50, 60, 70, 80, 90, 100] as const;
+/** 0 = "Semua" (tanpa batas). */
+export const PERSEN_HPP_BAWAAN = 0;
 /** Rentang tanggal maksimal (hari) supaya pembacaan tetap lengkap dan tidak melewati batas waktu database. */
 export const HARI_MAKS_ANOMALI_BMHP = 93;
 
 export type KelompokAnomali = "semua" | "rugi";
+export type UrutanBmhp = "hpp_tinggi" | "hpp_rendah" | "persen_tinggi" | "persen_rendah" | "tanggal" | "nama";
+export const OPSI_URUTAN_BMHP: readonly { nilai: UrutanBmhp; label: string }[] = [
+  { nilai: "hpp_tinggi", label: "HPP BMHP tertinggi" }, { nilai: "hpp_rendah", label: "HPP BMHP terendah" },
+  { nilai: "persen_tinggi", label: "% HPP tertinggi" }, { nilai: "persen_rendah", label: "% HPP terendah" },
+  { nilai: "tanggal", label: "Tanggal terbaru" }, { nilai: "nama", label: "Nama item A-Z" },
+];
+export const URUTAN_BAWAAN: UrutanBmhp = "hpp_tinggi";
+export type ModeTampilan = "baris" | "item";
+export const BARIS_PER_HALAMAN = 100;
+export const ITEM_PER_HALAMAN = 50;
 
 export type KomponenBmhp = {
   nama: string; itemId: string | null; qty: number; satuan: string; qtyDasar: number; faktor: number; biaya: number;
@@ -191,21 +203,40 @@ export function bentukBaris(sumber: BarisSumberBmhp): Omit<BarisAnomali, "penand
   };
 }
 
-export type FilterAnomali = { persenMin: number; denganVaksin: boolean; kelompok: KelompokAnomali };
+export type FilterAnomali = { persenMin: number; denganVaksin: boolean; kelompok: KelompokAnomali; cari: string; dokter: string; urut: UrutanBmhp };
 
 /** Rugi = HPP >= harga jual. Selisih di bawah Rp 1 dianggap sama (HPP disimpan 2 desimal, harga rupiah bulat). */
 const TOLERANSI_RUPIAH = 1;
 export const adalahRugi = (b: { hpp: number; totalJual: number }): boolean => b.hpp >= b.totalJual - TOLERANSI_RUPIAH;
 
-export function lolosFilter(b: Pick<BarisAnomali, "item" | "persen" | "hpp" | "totalJual">, f: FilterAnomali): boolean {
+const kecil = (t: string) => t.trim().toLowerCase();
+export function lolosFilter(b: Pick<BarisAnomali, "item" | "persen" | "hpp" | "totalJual"> & { dokter?: string }, f: FilterAnomali): boolean {
   if (!f.denganVaksin && adalahVaksin(b.item)) return false;
+  if (kecil(f.cari) && !kecil(b.item).includes(kecil(f.cari))) return false;
+  if (kecil(f.dokter) && !kecil(b.dokter ?? "").includes(kecil(f.dokter))) return false;
   // Ambang dihitung dari angka asli (bukan persen yang dibulatkan), dengan toleransi pembulatan Rp 1 yang sama seperti `adalahRugi`.
   if (b.hpp + TOLERANSI_RUPIAH < b.totalJual * f.persenMin / 100) return false;
   if (f.kelompok === "rugi" && !adalahRugi(b)) return false;
   return true;
 }
 
-/** Semua baris BMHP periode -> baris yang lolos filter, lengkap dengan penanda. Urut % HPP menurun, lalu tanggal, lalu nomor invoice. */
+const tanggalTurun = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+/** Pembanding urutan baris; seri selalu dipecah tanggal (terbaru dulu), nomor invoice, lalu id supaya urutan stabil. */
+export function pembandingUrutan(urut: UrutanBmhp): (a: BarisAnomali, b: BarisAnomali) => number {
+  const utama = ((): ((a: BarisAnomali, b: BarisAnomali) => number) => {
+    switch (urut) {
+      case "hpp_rendah": return (a, b) => a.hpp - b.hpp;
+      case "persen_tinggi": return (a, b) => b.persen - a.persen;
+      case "persen_rendah": return (a, b) => a.persen - b.persen;
+      case "tanggal": return (a, b) => tanggalTurun(a.tanggal, b.tanggal);
+      case "nama": return (a, b) => a.item.localeCompare(b.item, "id");
+      default: return (a, b) => b.hpp - a.hpp;
+    }
+  })();
+  return (a, b) => utama(a, b) || tanggalTurun(a.tanggal, b.tanggal) || a.invoiceNo.localeCompare(b.invoiceNo) || a.id.localeCompare(b.id);
+}
+
+/** Semua baris BMHP periode -> baris yang lolos filter, lengkap dengan penanda, diurut menurut `f.urut`. */
 export function susunAnomali(sumber: readonly BarisSumberBmhp[], f: FilterAnomali): { baris: BarisAnomali[]; totalBarisBmhp: number } {
   const semua = sumber.map(bentukBaris).filter((b): b is NonNullable<ReturnType<typeof bentukBaris>> => b !== null);
   const pembanding = bangunPembanding(semua);
@@ -217,7 +248,7 @@ export function susunAnomali(sumber: readonly BarisSumberBmhp[], f: FilterAnomal
     const beda = penandaHppBedaKomponen(b.hpp, b.jumlahKomponen); if (beda) penanda.push(beda);
     return { ...b, penanda };
   });
-  baris.sort((a, b) => b.persen - a.persen || (a.tanggal < b.tanggal ? 1 : a.tanggal > b.tanggal ? -1 : 0) || a.invoiceNo.localeCompare(b.invoiceNo) || a.id.localeCompare(b.id));
+  baris.sort(pembandingUrutan(f.urut));
   return { baris, totalBarisBmhp: semua.length };
 }
 
@@ -252,6 +283,58 @@ export function ringkasAnomali(baris: readonly BarisAnomali[]): RingkasanAnomali
   };
 }
 
+// ── Tampilan per item tindakan ──────────────────────────────────────────────────────────────────────────────────────
+export type KomposisiItem = { nama: string; satuan: string; muncul: number; medianQtyPerUnit: number; rataBiayaPerUnit: number };
+export type RingkasItem = {
+  item: string; jumlah: number; totalHpp: number; rataHpp: number; minHpp: number; maxHpp: number;
+  rataPersen: number; minPersen: number; maxPersen: number; terakhir: string; komposisi: KomposisiItem[];
+};
+
+/** Per item tindakan: jumlah baris, rata/min/maks HPP baris, rata % HPP, dan komposisi komponen lazim (median qty komponen per 1 qty baris). */
+export function ringkasPerItem(baris: readonly BarisAnomali[], urut: UrutanBmhp = URUTAN_BAWAAN): RingkasItem[] {
+  const peta = new Map<string, BarisAnomali[]>();
+  for (const b of baris) { const k = kunciItem(b.item); const d = peta.get(k) ?? []; d.push(b); peta.set(k, d); }
+  const hasil: RingkasItem[] = [...peta.values()].map((d) => {
+    const hpp = d.map((b) => b.hpp); const pct = d.map((b) => b.persen);
+    const komp = new Map<string, { nama: string; satuan: string; qty: number[]; biaya: number[] }>();
+    for (const b of d) for (const k of b.komponen) {
+      const kk = kunciKomponen(k); const per = b.qty > 0 ? b.qty : 1;
+      const x = komp.get(kk) ?? { nama: k.nama, satuan: k.satuan, qty: [], biaya: [] };
+      x.qty.push(k.qty / per); x.biaya.push(k.biaya / per); komp.set(kk, x);
+    }
+    return {
+      item: d[0].item, jumlah: d.length, totalHpp: bulat2(hpp.reduce((s, n) => s + n, 0)),
+      rataHpp: bulat2(hpp.reduce((s, n) => s + n, 0) / d.length), minHpp: Math.min(...hpp), maxHpp: Math.max(...hpp),
+      rataPersen: persen1(pct.reduce((s, n) => s + n, 0) / d.length), minPersen: Math.min(...pct), maxPersen: Math.max(...pct),
+      terakhir: d.reduce((m, b) => (b.tanggal > m ? b.tanggal : m), ""),
+      komposisi: [...komp.values()].map((x) => ({
+        nama: x.nama, satuan: x.satuan, muncul: x.qty.length, medianQtyPerUnit: bulat2(median(x.qty)),
+        rataBiayaPerUnit: bulat2(x.biaya.reduce((s, n) => s + n, 0) / x.biaya.length),
+      })).sort((a, b) => b.muncul - a.muncul || b.rataBiayaPerUnit - a.rataBiayaPerUnit || a.nama.localeCompare(b.nama, "id")),
+    };
+  });
+  const utama = ((): ((a: RingkasItem, b: RingkasItem) => number) => {
+    switch (urut) {
+      case "hpp_rendah": return (a, b) => a.rataHpp - b.rataHpp;
+      case "persen_tinggi": return (a, b) => b.rataPersen - a.rataPersen;
+      case "persen_rendah": return (a, b) => a.rataPersen - b.rataPersen;
+      case "tanggal": return (a, b) => tanggalTurun(a.terakhir, b.terakhir);
+      case "nama": return (a, b) => a.item.localeCompare(b.item, "id");
+      default: return (a, b) => b.rataHpp - a.rataHpp;
+    }
+  })();
+  return hasil.sort((a, b) => utama(a, b) || b.jumlah - a.jumlah || a.item.localeCompare(b.item, "id"));
+}
+
+/** Potongan halaman 1-based; halaman di luar jangkauan dijepit. */
+export function potongHalaman<T>(daftar: readonly T[], halaman: number, perHalaman: number): { isi: T[]; halaman: number; totalHalaman: number; dari: number; sampai: number } {
+  const totalHalaman = Math.max(1, Math.ceil(daftar.length / perHalaman));
+  const h = Math.min(Math.max(1, Math.floor(halaman) || 1), totalHalaman);
+  const awal = (h - 1) * perHalaman;
+  const isi = daftar.slice(awal, awal + perHalaman);
+  return { isi, halaman: h, totalHalaman, dari: isi.length ? awal + 1 : 0, sampai: awal + isi.length };
+}
+
 /** Warna sel % HPP: >=100 merah, >=80 oranye, >=70 kuning, selain itu tanpa warna. */
 export function warnaPersen(persen: number): { latar: string; teks: string } | null {
   if (persen >= 100) return { latar: "#fee2e2", teks: "#b91c1c" };
@@ -261,11 +344,17 @@ export function warnaPersen(persen: number): { latar: string; teks: string } | n
 }
 
 // ── Parameter layar/unduhan ─────────────────────────────────────────────────────────────────────────────────────────
-export function bacaFilterAnomali(params: { min?: string | null; vaksin?: string | null; kelompok?: string | null }): FilterAnomali {
+export function bacaFilterAnomali(params: { min?: string | null; vaksin?: string | null; kelompok?: string | null; cari?: string | null; dokter?: string | null; urut?: string | null }): FilterAnomali {
   const min = Number(params.min);
   const persenMin = (OPSI_PERSEN_HPP as readonly number[]).includes(min) ? min : PERSEN_HPP_BAWAAN;
-  return { persenMin, denganVaksin: params.vaksin === "1", kelompok: params.kelompok === "rugi" ? "rugi" : "semua" };
+  const urut = OPSI_URUTAN_BMHP.find((o) => o.nilai === params.urut)?.nilai ?? URUTAN_BAWAAN;
+  // Vaksin ikut BAWAAN (Mba Anisa ingin meninjau semua BMHP); hanya "0" yang mengecualikannya.
+  return {
+    persenMin, denganVaksin: params.vaksin !== "0", kelompok: params.kelompok === "rugi" ? "rugi" : "semua",
+    cari: (params.cari ?? "").trim().slice(0, 80), dokter: (params.dokter ?? "").trim().slice(0, 80), urut,
+  };
 }
+export const bacaModeTampilan = (mode?: string | null): ModeTampilan => (mode === "item" ? "item" : "baris");
 
 /** Jumlah hari inklusif antara dua tanggal YYYY-MM-DD. */
 export function jumlahHari(dari: string, sampai: string): number {
@@ -281,6 +370,32 @@ export const KOLOM_ANOMALI_BMHP = [
   "Tanggal", "No. Invoice", "Cabang", "Item", "Qty", "Harga satuan (Rp)", "Total jual (Rp)", "HPP BMHP (Rp)", "% HPP",
   "Jumlah komponen (Rp)", "Dokter pelaksana", "Komponen terbesar", "Porsi terbesar (%)", "Dugaan (bukan kesimpulan)", "Rincian komponen", "Hasil cek dokter",
 ] as const;
+
+/** Lembar rata: SATU BARIS PER KOMPONEN (kolom induk diulang) supaya bisa di-pivot/difilter di Excel. */
+export const KOLOM_KOMPONEN_BMHP = [
+  "Tanggal", "No. Invoice", "Cabang", "Item", "Dokter pelaksana", "Qty baris", "Harga satuan (Rp)", "Total jual (Rp)", "HPP baris (Rp)", "% HPP",
+  "Komponen", "Qty komponen", "Satuan", "Biaya komponen (Rp)", "Porsi biaya (%)",
+] as const;
+
+export function barisExcelKomponen(b: BarisAnomali): (string | number)[][] {
+  // Baris tanpa komponen tetap muncul (satu baris kosong) supaya jumlah baris nota di Excel sama dengan di layar.
+  const komponen = b.komponen.length ? b.komponen : [{ nama: "(tanpa komponen)", qty: 0, satuan: "", biaya: 0, porsi: 0 }];
+  return komponen.map((k) => [
+    b.tanggal, b.invoiceNo, b.cabang, b.item, b.dokter, b.qty, b.harga, b.totalJual, b.hpp, b.persen, k.nama, k.qty, k.satuan, k.biaya, k.porsi,
+  ].map((v) => (typeof v === "string" ? amankanSel(v) : v)));
+}
+
+export const KOLOM_ITEM_BMHP = [
+  "Item", "Jumlah baris", "Total HPP (Rp)", "Rata-rata HPP baris (Rp)", "HPP terendah (Rp)", "HPP tertinggi (Rp)", "Rata-rata % HPP", "% HPP terendah", "% HPP tertinggi",
+  "Terakhir dipakai", "Komposisi lazim (median qty per 1 qty baris)",
+] as const;
+
+export function barisExcelItem(r: RingkasItem): (string | number)[] {
+  return [
+    r.item, r.jumlah, r.totalHpp, r.rataHpp, r.minHpp, r.maxHpp, r.rataPersen, r.minPersen, r.maxPersen, r.terakhir,
+    r.komposisi.map((k) => `${k.nama} — median ${k.medianQtyPerUnit} ${k.satuan}`.trim() + ` (muncul di ${k.muncul} dari ${r.jumlah} baris)`).join("\n"),
+  ].map((v) => (typeof v === "string" ? amankanSel(v) : v));
+}
 
 export function barisExcelAnomali(b: BarisAnomali): (string | number)[] {
   return [

@@ -11,7 +11,7 @@ import { reportFilterDefaults } from "@/lib/report-filter-defaults";
 import { InputTampil, LaporanBelumDitampilkan } from "./GerbangLaporan";
 
 export function LaporanPage({
-  icon, title, desc, filter, ringkasan, children, siap, unduhTampilan = true, pilihKolom = false,
+  icon, title, desc, filter, ringkasan, children, siap, unduhTampilan = true, pilihKolom = false, aksi,
 }: {
   icon: string;
   title: string;
@@ -29,6 +29,8 @@ export function LaporanPage({
   unduhTampilan?: boolean;
   /** Allow saved column choices even when this report has its own full export. */
   pilihKolom?: boolean;
+  /** Tombol tautan tambahan di baris toolbar (mis. laporan terkait); selalu tampil, tidak ikut tercetak. */
+  aksi?: ReactNode;
 }) {
   const pilihanKolom = siap && (unduhTampilan || pilihKolom);
   return (
@@ -48,6 +50,7 @@ export function LaporanPage({
           besar yang makan setengah layar sebelum filter (keluhan Andri 29 Okt). */}
       <div data-report-toolbar className="no-print" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         {siap && unduhTampilan && <UnduhLaporan judul={title} inline />}
+        {aksi}
         <Suspense fallback={null}><ReportPresets title={title} appliedDefaults={reportFilterDefaults(filter)} compact /></Suspense>
       </div>
 
