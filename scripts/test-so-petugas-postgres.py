@@ -8,6 +8,7 @@
   --diff        240 randomised GLOBAL opnames on the chain WITHOUT and WITH the candidate (no petugas / petugas + switch OFF / petugas + switch ON with the poster = Owner): posting identical.
   --mutations   every mutant of the candidate in a cloned database must be killed by the suite.
   --conc        independent sessions, real locks: assignment races, cabut vs lock, switch vs lock, posting vs assignment, Buka vs posting (no deadlock).
+  --oldsuites   the older SQL suites under supabase/tests (cancel, posting, price report, kasbon, surplus, cegah-selisih, koreksi, stock corrections) on clones without vs with the candidate: identical outcome.
   --neighbours  existing opname suites on a pristine origin/main worktree (PT_BASE_TREE) vs this worktree; differences are listed, never hidden.
 Heavy: wrap in `flock /opt/data/kamo-heavy-test.lock`.
 """
@@ -576,13 +577,35 @@ def run_neighbours(db, a):
               dict(only_with=only_with[:6], summary_with=res['with'][1][-3:], summary_without=res['without'][1][-3:]))
 
 
+# ------------------------------------------------------------------ older opname SQL suites on the chain WITHOUT vs WITH the candidate
+OLD_SUITES = ['opname_draft_cancel.sql', 'opname_posting_atomic.sql', 'opname_price_report.sql', 'sales_opname_access.sql', 'so_kasbon_neto.sql', 'so_surplus_hpp.sql',
+              'cegah_selisih_so.sql', 'koreksi_so_per_baris.sql', 'stock_document_corrections.sql']
+
+
+def run_oldsuites(db, a):
+    """Each older SQL suite on a fresh clone without and with the candidate: same rc, same number of BP_PASS/BP_FAIL notices, same first error line (a suite that fails on both sides is a harness limit and is reported as such)."""
+    fresh(db)
+    for s in OLD_SUITES:
+        if not (TESTS / s).exists(): continue
+        res = {}
+        for tag in ('without', 'with'):
+            clone(db, 'os_' + tag)
+            if tag == 'with': apply_cand(db, 'os_with')
+            rc, out, err = raw(db, (TESTS / s).read_text(), 'os_' + tag)
+            lines = err.splitlines()
+            first = next((re.sub(r'psql:\S+:\d+: ', '', l)[:160] for l in lines if 'ERROR' in l and 'BP_' not in l), '')
+            res[tag] = (rc, sum('BP_PASS ' in l for l in lines), sum('BP_FAIL ' in l for l in lines), first)
+        check('OLD SUITE %s: without=%s with=%s (rc, BP_PASS, BP_FAIL, first error)%s' % (s, res['without'], res['with'], '' if res['without'][0] == 0 else ' [fails on the chain WITHOUT the candidate too: harness limit, not verified]'),
+              res['without'] == res['with'], res)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pg-bin', required=True); ap.add_argument('--json')
     ap.add_argument('--attach', help='dev only: socket dir of a running cluster that already holds tpl_base (chain WITHOUT the candidate)')
-    for k in ('baseline', 'diff', 'mutations', 'conc', 'neighbours'): ap.add_argument('--' + k, action='store_true')
+    for k in ('baseline', 'diff', 'mutations', 'conc', 'neighbours', 'oldsuites'): ap.add_argument('--' + k, action='store_true')
     a = ap.parse_args()
-    fn = run_baseline if a.baseline else run_diff if a.diff else run_mutations if a.mutations else run_conc if a.conc else run_neighbours if a.neighbours else run_green
+    fn = run_baseline if a.baseline else run_diff if a.diff else run_mutations if a.mutations else run_conc if a.conc else run_neighbours if a.neighbours else run_oldsuites if a.oldsuites else run_green
     if a.attach:
         global fresh
         fresh = lambda db: None
