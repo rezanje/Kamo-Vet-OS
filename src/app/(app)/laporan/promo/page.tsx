@@ -1,20 +1,17 @@
-import { completeReportQuery, completeReportQueryParalel } from "@/lib/report-query";
+import { completeReportQuery } from "@/lib/report-query";
 import { createClient } from "@/lib/supabase/server";
 import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { voucherStatus, type VoucherRow } from "@/lib/voucher";
-import { diskonSale, muatKampanye, ringkasKampanye } from "@/lib/laporan-kampanye";
+import { bentukKampanye, muatKampanye } from "@/lib/laporan-kampanye";
+import { muatKampanyeCepat, muatPromoDiskon, type KampanyeCepat, type PromoDiskon } from "@/lib/laporan-promo";
 import { rentangBulan } from "@/lib/pertumbuhan";
-import { hariIniWIB, tanggalWIB } from "@/lib/tanggal";
+import { hariIniWIB } from "@/lib/tanggal";
 import { tanggalIndo } from "@/lib/followup";
-import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
 import { laporanDiminta } from "@/lib/report-gate";
 
 // Promo, Voucher & Diskon — permintaan Kamo Group 24 Agu 2026:
 // "voucher: diterbitkan, ditukarkan, redemption rate per program per cabang" dan
 // "diskon: dipakai dan rasio terhadap target".
-
-type Rel<T> = T | T[] | null;
-const one = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 const persen = (x: number) => `${Math.round(x * 100)}%`;
@@ -40,18 +37,16 @@ export default async function PromoPage({
 
   const supabase = await createClient();
   // A1 (meeting 12 Nov 2026): sebelum Tampilkan ditekan hanya daftar promo (isian
-  // filter "Promo otomatis") yang dibaca; struk, invoice, voucher, target, dan
-  // kampanye baru ditarik setelahnya.
+  // filter "Promo otomatis") yang dibaca; voucher, target, diskon, dan kampanye
+  // baru ditarik setelahnya.
+  // Laju (4 Des 2026, "ngelag"): struk/invoice/kode kampanye TIDAK lagi diunduh baris demi baris lalu dijumlah di server
+  // aplikasi; penjumlahan dilakukan database (laporan_promo_diskon, laporan_promo_kampanye): dua panggilan kecil bersamaan.
   const belumDibaca = Promise.resolve({ data: [] as unknown[] });
-  const kampanyeKosong: Awaited<ReturnType<typeof muatKampanye>> = { tersedia: true, kode: [], sales: [], invoices: [] };
-  const [{ data: salesData }, { data: invData }, { data: voucherData }, { data: promoData }, { data: targetData }, kampanyeData] =
+  const diskonKosong: PromoDiskon = { salesN: 0, invoicesN: 0, strukTerlama: null, promoTercatat: 0, cabang: [], voucher: [], promo: [] };
+  const kampanyeKosong: KampanyeCepat = { tersedia: true, kode: [], akum: [] };
+  const [diskonData, { data: voucherData }, { data: promoData }, { data: targetData }, kampanyeData] =
     await Promise.all([
-      siap ? completeReportQueryParalel(() => supabase.from("sales")
-        .select("id, total, subtotal, discount, diskon_kategori, poin_digunakan, voucher_code, created_at, branch_id, payment_plan, payments_finalized_at, voided_at, branches(name), sale_items(qty, harga, item_discount_type, item_discount_value, promo_id, promo_discount)", { count: "exact" })
-        .gte("created_at", mulai).lte("created_at", akhir)) : belumDibaca,
-      siap ? completeReportQueryParalel(() => supabase.from("invoices")
-        .select("id, total, subtotal, discount, voucher_code, created_at, visits(branch_id, branches(name))", { count: "exact" })
-        .is("voided_at", null).gte("created_at", mulai).lte("created_at", akhir)) : belumDibaca,
+      siap ? muatPromoDiskon(supabase as never, mulai, akhir) : Promise.resolve(diskonKosong),
       siap ? completeReportQuery(supabase.from("vouchers")
         .select("id, code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id", { count: "exact" })) : belumDibaca,
       completeReportQuery(supabase.from("promos").select("id, name, promo_type, valid_until", { count: "exact" })),
@@ -61,95 +56,26 @@ export default async function PromoPage({
       siap ? completeReportQuery(supabase.from("sales_targets")
         .select("id, periode, branch_id, basis, target", { count: "exact" })
         .is("employee_id", null).is("category_id", null)) : belumDibaca,
-      // Kode kampanye (C05) dibaca seumur hidup supaya sisa kuota benar; rentang disaring di ringkasKampanye.
-      siap ? muatKampanye(supabase as never) : Promise.resolve(kampanyeKosong),
+      // Kode kampanye (C05): kuota dihitung seumur hidup di database, rentang disaring di sana juga.
+      siap ? muatKampanyeCepat(supabase as never, mulai, akhir, undefined, muatKampanye as never) : Promise.resolve(kampanyeKosong),
     ]);
 
-  type SaleItem = {
-    qty: number; harga: number; item_discount_type: string | null; item_discount_value: number | null;
-    promo_id: string | null; promo_discount: number | null;
-  };
-  type Sale = SaleCompletion & {
-    id: string; total: number; subtotal: number; discount: number; diskon_kategori: number | null;
-    poin_digunakan: number | null; voucher_code: string | null; created_at: string;
-    branch_id: string | null; branches: Rel<{ name: string }>; sale_items: SaleItem[] | null;
-  };
-  type Inv = {
-    total: number; subtotal: number; discount: number; voucher_code: string | null; created_at: string;
-    visits: Rel<{ branch_id: string | null; branches: Rel<{ name: string }> }>;
-  };
-
-  const sales = ((salesData ?? []) as unknown as Sale[]).filter(isCompletedSale);
-  const invoices = (invData ?? []) as unknown as Inv[];
-
-  // ── Diskon per cabang ──────────────────────────────────────────────────────
-  type Diskon = {
-    cabang: string; branchId: string | null;
-    kotor: number; item: number; golongan: number; poin: number; lain: number; total: number;
-    omzet: number; trx: number;
-  };
-  const perCabang = new Map<string, Diskon>();
-  const kosong = (cabang: string, branchId: string | null): Diskon => ({
-    cabang, branchId, kotor: 0, item: 0, golongan: 0, poin: 0, lain: 0, total: 0, omzet: 0, trx: 0,
-  });
-
-  let promoTercatat = 0;
-  const promoPakai = new Map<string, { baris: number; potongan: number; nilaiBaris: number }>();
-
-  for (const s of sales) {
-    const cabang = one(s.branches)?.name ?? "—";
-    const row = perCabang.get(cabang) ?? kosong(cabang, s.branch_id);
-    const items = s.sale_items ?? [];
-    const { item: diskonItem, golongan, poin, lain } = diskonSale(s);
-
-    row.kotor += Number(s.subtotal) || 0;
-    row.item += diskonItem;
-    row.golongan += golongan;
-    row.poin += poin;
-    row.lain += lain;
-    row.total += diskonItem + golongan + poin + lain;
-    row.omzet += Number(s.total) || 0;
-    row.trx++;
-    perCabang.set(cabang, row);
-
-    for (const l of items) {
-      const nilai = Number(l.promo_discount) || 0;
-      promoTercatat += nilai;
-      if (!l.promo_id) continue;
-      const cur = promoPakai.get(l.promo_id) ?? { baris: 0, potongan: 0, nilaiBaris: 0 };
-      cur.baris++;
-      cur.potongan += nilai;
-      cur.nilaiBaris += (Number(l.qty) || 0) * (Number(l.harga) || 0);
-      promoPakai.set(l.promo_id, cur);
-    }
-  }
-
-  for (const inv of invoices) {
-    const v = one(inv.visits);
-    const cabang = one(v?.branches ?? null)?.name ?? "—";
-    const row = perCabang.get(cabang) ?? kosong(cabang, v?.branch_id ?? null);
-    const d = Number(inv.discount) || 0;
-    row.kotor += Number(inv.subtotal) || 0;
-    row.lain += d;
-    row.total += d;
-    row.omzet += Number(inv.total) || 0;
-    row.trx++;
-    perCabang.set(cabang, row);
-  }
-
-  const diskonRows = [...perCabang.values()].sort((a, b) => b.total - a.total);
+  // ── Diskon per cabang (dijumlah database) ──────────────────────────────────
+  const promoTercatat = diskonData.promoTercatat;
+  const promoPakai = new Map(diskonData.promo.map((p) => [p.id, { baris: p.baris, potongan: p.potongan, nilaiBaris: p.nilaiBaris }]));
+  const diskonRows = diskonData.cabang;
   const tot = diskonRows.reduce((a, r) => ({
     kotor: a.kotor + r.kotor, item: a.item + r.item, golongan: a.golongan + r.golongan,
     poin: a.poin + r.poin, lain: a.lain + r.lain, total: a.total + r.total, omzet: a.omzet + r.omzet,
   }), { kotor: 0, item: 0, golongan: 0, poin: 0, lain: 0, total: 0, omzet: 0 });
 
   // ── Kampanye / kode kampanye ───────────────────────────────────────────────
-  const kampanyeRows = ringkasKampanye({
+  const kampanyeRows = bentukKampanye({
+    akum: kampanyeData.akum,
     kode: kampanyeData.kode,
     vouchers: (voucherData ?? []) as unknown as { id: string; code: string; valid_until: string | null }[],
     promos: (promoData ?? []) as unknown as { id: string; name: string; valid_until: string | null }[],
-    sales: kampanyeData.sales, invoices: kampanyeData.invoices,
-    mulai, akhir, hariIni: hariIniWIB(),
+    hariIni: hariIniWIB(),
   });
 
   // ── Target penjualan ───────────────────────────────────────────────────────
@@ -164,19 +90,7 @@ export default async function PromoPage({
 
   // ── Voucher ────────────────────────────────────────────────────────────────
   const hariIni = hariIniWIB();
-  const pakaiVoucher = new Map<string, { trx: number; nilai: number; cabang: Set<string> }>();
-  const catatVoucher = (kode: string | null, nilai: number, cabang: string) => {
-    if (!kode) return;
-    const cur = pakaiVoucher.get(kode) ?? { trx: 0, nilai: 0, cabang: new Set<string>() };
-    cur.trx++;
-    cur.nilai += nilai;
-    cur.cabang.add(cabang);
-    pakaiVoucher.set(kode, cur);
-  };
-  for (const s of sales) catatVoucher(s.voucher_code, Number(s.total) || 0, one(s.branches)?.name ?? "—");
-  for (const inv of invoices) {
-    catatVoucher(inv.voucher_code, Number(inv.total) || 0, one(one(inv.visits)?.branches ?? null)?.name ?? "—");
-  }
+  const pakaiVoucher = new Map(diskonData.voucher.map((v) => [v.kode, { trx: v.trx, nilai: v.nilai, cabang: v.cabang }]));
 
   const vouchers = ((voucherData ?? []) as unknown as VoucherRow[]).map((v) => {
     const pakai = pakaiVoucher.get(v.code);
@@ -186,7 +100,7 @@ export default async function PromoPage({
       sasaran: v.customer_id ? "1 pelanggan" : v.category_id ? "1 golongan" : "umum",
       dipakai: pakai?.trx ?? 0,
       nilaiTrx: pakai?.nilai ?? 0,
-      cabang: pakai ? [...pakai.cabang].join(", ") : "—",
+      cabang: pakai ? pakai.cabang.join(", ") : "—",
     };
   }).sort((a, b) => b.dipakai - a.dipakai || a.code.localeCompare(b.code));
 
@@ -214,9 +128,7 @@ export default async function PromoPage({
 
   // Struk paling lama di rentang — dipakai memberi tahu kalau datanya dari masa
   // sebelum nilai promo mulai dicatat (migrasi 0127, 25 Agustus 2026).
-  const strukTerlama = sales.length
-    ? sales.map((s) => tanggalWIB(s.created_at)).sort()[0]
-    : null;
+  const strukTerlama = diskonData.strukTerlama;
   const adaDataLama = !!strukTerlama && strukTerlama < "2026-08-25" && promoTercatat === 0;
 
   return (
@@ -298,7 +210,7 @@ export default async function PromoPage({
                   <td colSpan={3} style={{ fontSize: 10.5, color: "var(--td)" }}>kodenya tidak ada lagi di master voucher</td>
                   <td style={{ textAlign: "center", fontSize: 11.5, fontWeight: 700 }}>{v.trx}x</td>
                   <td style={{ textAlign: "right", fontSize: 11 }}>{rp(v.nilai)}</td>
-                  <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{[...v.cabang].join(", ")}</td>
+                  <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{v.cabang.join(", ")}</td>
                 </tr>
               ))}
               {vouchers.length === 0 && kodeYatim.length === 0 && (
