@@ -174,6 +174,8 @@ create function pg_temp.reject_post(sql text,label text) returns void language p
  if not rejected then raise exception 'Expected rejection: %',label;end if;
 end$$;
 begin;
+-- SO sebagian memposting di bagian ini (jalur lama): pagar darurat SO partial dimatikan lewat sakelar (OFF = perilaku lama; dibuktikan di so_partial_pagar.sql).
+do $$begin if to_regclass('public.opname_partial_gate') is not null then execute 'update public.opname_partial_gate set enabled=false,note=''uji jalur posting sebagian lama''';end if;end$$;
 select pg_temp.order_doc('i02-guards');
 set local role authenticated;
 select set_config('request.jwt.claim.sub',md5('i02-owner')::uuid::text,true);

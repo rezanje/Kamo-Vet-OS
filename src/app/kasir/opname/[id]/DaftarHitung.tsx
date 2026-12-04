@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readCompleteList, ListLoadError } from "@/lib/checked-list";
 import { HitungForm, type BarisHitung } from "./HitungForm";
 import { loadItemUnits } from "@/lib/satuan";
+import { pagarPartialAktif } from "@/lib/opname-partial-gate";
 
 // Penyedia data layar hitung. Yang dikirim ke peramban hanya identitas barang dan
 // harga jualnya — angka stok sistem TIDAK ikut, supaya petugas hitung tidak bisa
@@ -58,5 +59,12 @@ export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: 
     kunciRows.map((r) => [r.item_id, Number(r.qty_fisik)]),
   );
 
-  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} />;
+  // Pagar darurat SO partial: perintah dengan daftar barang = SO sebagian -> tombol simpan/sesuaikan stok dinonaktifkan (hitung dan Kunci tetap jalan).
+  // Pagar tidak terbaca = dianggap menyala; database tetap yang memutuskan.
+  let blokirSimpan = false;
+  if (lingkupRows.length > 0) {
+    try { blokirSimpan = await pagarPartialAktif(supabase); } catch { blokirSimpan = true; }
+  }
+
+  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} blokirSimpan={blokirSimpan} />;
 }

@@ -11,6 +11,7 @@ import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasi
 import { KonfirmasiJumlah, PetunjukSatuan, SatuanBesar, type ButirKonfirmasi } from "@/components/SatuanHitung";
 import { teksKemasan, type SatuanTurunan } from "@/lib/opname-jumlah-tak-wajar";
 import { hariIniWIB } from "@/lib/tanggal";
+import { PESAN_PARTIAL_TOMBOL, PETUNJUK_PARTIAL_HITUNG } from "@/lib/opname-partial-gate";
 
 // Layar hitung untuk petugas toko.
 //
@@ -38,12 +39,15 @@ export function HitungForm({
   rows,
   terkunci,
   kembali = "kasir",
+  blokirSimpan = false,
 }: {
   orderId: string;
   rows: BarisHitung[];
   terkunci: Record<string, number>;
   /** Layar asal: kasir petshop, atau modul Persediaan (gudang klinik / DC). */
   kembali?: "kasir" | "pos";
+  /** Pagar darurat SO partial: SO sebagian hanya laporan, tombol "Simpan semua & sesuaikan stok" dinonaktifkan; hitung dan Kunci tetap jalan. */
+  blokirSimpan?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -166,6 +170,7 @@ export function HitungForm({
   // "Simpan semua": periksa dulu hitungan yang belum diperiksa (termasuk yang terkunci sebelum fitur ini ada).
   // Server yang menilai (stok sistem tidak dikirim ke layar). Ada yang janggal -> satu dialog untuk semuanya.
   const sebelumSimpan = (e: FormEvent<HTMLFormElement>) => {
+    if (blokirSimpan) { e.preventDefault(); lolos.current = false; setPesan(PESAN_PARTIAL_TOMBOL); return; }
     if (lolos.current) { lolos.current = false; return; }
     e.preventDefault();
     if (pending) return;
@@ -234,9 +239,15 @@ export function HitungForm({
           misalnya barang bersatuan <strong>1L</strong>: satu botol 1 liter ditulis <strong>1</strong>, bukan 1000.
         </div>
 
+        {blokirSimpan && (
+          <div className="p2ban" role="note" data-partial-laporan style={{ background: "#eff6ff", border: ".5px solid #93c5fd", color: "#1e3a8a" }}>
+            <i className="ti ti-report" /> <strong>{PESAN_PARTIAL_TOMBOL}</strong> {PETUNJUK_PARTIAL_HITUNG}
+          </div>
+        )}
+
         <div style={{ display: "flex", gap: 10, marginBottom: 8, fontSize: 10.5, flexWrap: "wrap" }}>
           <span style={{ fontWeight: 700, color: "#15803d" }}>{jumlahKunci} terkunci</span>
-          <span style={{ color: "#b45309" }}>{jumlahIsi} terisi belum dikunci</span>
+          <span style={{ color: "#b45309" }}>{jumlahIsi} terisi belum dikunci{blokirSimpan && jumlahIsi > 0 ? " — Tekan Kunci agar tersimpan" : ""}</span>
           <span style={{ color: belum ? "#b91c1c" : "var(--tm)" }}>{belum} belum dihitung</span>
         </div>
 
@@ -329,13 +340,20 @@ export function HitungForm({
             <label className="flab" style={{ margin: 0 }}>Tanggal hasil</label>
             <input className="fi" type="date" name="tanggal" defaultValue={hariIniWIB()} style={{ width: 150 }} />
           </div>
-          <button type="submit" className="btn-acc" disabled={pending || Object.keys(dikirim).length === 0}>
+          <button type="submit" className="btn-acc" disabled={blokirSimpan || pending || Object.keys(dikirim).length === 0}
+            aria-disabled={blokirSimpan ? "true" : undefined} title={blokirSimpan ? PESAN_PARTIAL_TOMBOL : undefined}>
             <i className="ti ti-clipboard-check" /> Simpan semua & sesuaikan stok
           </button>
         </div>
+        {blokirSimpan ? (
+          <div data-partial-laporan-ket style={{ fontSize: 10.5, color: "#1e3a8a", marginTop: 6 }}>
+            {PESAN_PARTIAL_TOMBOL} Hitungan yang sudah dikunci tetap tersimpan; barang yang hanya diisi tanpa ditekan Kunci belum tersimpan.
+          </div>
+        ) : (
         <div style={{ fontSize: 10, color: "var(--tm)", marginTop: 6 }}>
           Barang yang tidak dihitung dilewat — stoknya tidak diubah. Barang yang laku atau masuk sesudah dikunci otomatis diperhitungkan: jangan mengubah hitungan hanya karena ada penjualan. Kunci tiap barang tepat sesudah dihitung; barang yang belum dikunci dan stoknya sudah bergerak sejak opname dimulai tidak bisa disimpan. Laporan selisih keluar setelah disimpan.
         </div>
+        )}
       </div>
       {konfirmasi && (
         <KonfirmasiJumlah

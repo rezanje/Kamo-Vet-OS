@@ -383,6 +383,8 @@ do $$begin delete from public.opname_orders where id=pg_temp.oid('s15');end$$;
 select pg_temp.ok(not exists(select 1 from public.opname_counts where order_id=pg_temp.oid('s15')) and not exists(select 1 from public.opname_count_baselines where order_id=pg_temp.oid('s15')),'S15 menghapus perintah (cascade) menghapus kunci dan baseline tanpa galat FK');
 
 -- ═════════ S16 barang di luar lingkup / tak dikenal tetap ditolak (regresi) ═════════
+-- SO sebagian memposting di bagian ini (jalur lama): pagar darurat SO partial dimatikan lewat sakelar (OFF = perilaku lama; dibuktikan di so_partial_pagar.sql).
+do $$begin if to_regclass('public.opname_partial_gate') is not null then execute 'update public.opname_partial_gate set enabled=false,note=''uji jalur posting sebagian lama''';end if;end$$;
 do $$declare o uuid:=pg_temp.ord('s16');begin insert into public.opname_order_items(order_id,item_id) values(o,pg_temp.iid('sp'));end$$;
 select pg_temp.ok(pg_temp.tryp('s16','{"sp":10,"sq1":3}') like '%di luar lingkup%','S16 barang di luar lingkup ditolak (aturan lama utuh)');
 select pg_temp.ok(pg_temp.tryp('s16','{"sp":10}')='OK','S16 barang dalam lingkup diterima');
