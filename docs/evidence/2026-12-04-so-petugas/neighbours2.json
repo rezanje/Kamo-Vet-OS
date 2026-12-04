@@ -1,0 +1,17 @@
+{
+ "mode": "run_neighbours",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [],
+ "results": [
+  {
+   "case": "NEIGHBOUR prerequisite: pristine origin/main worktree given (PT_BASE_TREE)",
+   "status": "PASS",
+   "detail": "/opt/data/cache/scratch/so-petugas-base"
+  },
+  {
+   "case": "NEIGHBOUR test-so-partial-laporan-postgres.py: rc without=0 with=0; FAIL lines only with the candidate: 0",
+   "status": "PASS",
+   "detail": "{'only_with': [], 'summary_with': ['PASS SQL suite so_partial_laporan.sql GREEN: 204 assertions passed (>= 180 required) passes=204', 'SUMMARY mode=run_green pass=14 fail=0'], 'summary_without': ['PASS SQL suite so_partial_laporan.sql GREEN: 204 assertions passed (>= 180 required) passes=204', 'SUMMARY mode=run_green pass=14 fail=0']}"
+  }
+ ]
+}

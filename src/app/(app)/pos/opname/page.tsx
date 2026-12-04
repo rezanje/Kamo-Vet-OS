@@ -5,12 +5,14 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { DaftarLaporan, muatDaftarLaporan } from "./DaftarLaporan";
+import { dikerjakanOleh, ringkasPetugas } from "@/lib/opname-petugas";
 
 type Row = {
   id: string;
   no_opname: string;
   tanggal_mulai: string;
   penanggung_jawab: string;
+  dikerjakan_oleh: string | null;
   keterangan: string | null;
   status: string;
   warehouses: { name: string } | null;
@@ -36,7 +38,7 @@ export default async function OpnamePage({
     const warehouses = user ? await opnameWarehouseIds(supabase, user.id) : [];
     history = await readListPage<Row>(async (from, to) => {
       let query = supabase.from("opname_orders")
-        .select("id, no_opname, tanggal_mulai, penanggung_jawab, keterangan, status, warehouses(name), opname_results(no_hasil), opname_order_items(item_id)", { count: "exact" })
+        .select("id, no_opname, tanggal_mulai, penanggung_jawab, dikerjakan_oleh, keterangan, status, warehouses(name), opname_results(no_hasil), opname_order_items(item_id)", { count: "exact" })
         .in("warehouse_id", warehouses)
         .order("created_at", { ascending: false }).order("id");
       if (["Terbuka", "Selesai", "Batal"].includes(status ?? "")) query = query.eq("status", status);
@@ -49,6 +51,8 @@ export default async function OpnamePage({
   }
   const { rows, count, pageInfo } = history;
   const laporanDaftar = await muatDaftarLaporan(supabase);
+  // Nama petugas akun per SO (satu panggilan untuk satu halaman). Gagal baca = kosong: kolom jatuh ke teks bebas lama.
+  const petugasPerSo = await ringkasPetugas(supabase, rows.map((r) => r.id));
 
   return (
     <>
@@ -95,13 +99,14 @@ export default async function OpnamePage({
         </form>
 
         <div style={{ overflowX: "auto" }}>
-          <table className="tbl" style={{ minWidth: 820 }}>
+          <table className="tbl" style={{ minWidth: 960 }}>
             <thead>
               <tr>
                 <th>Nomor #</th>
                 <th>Tanggal Mulai</th>
                 <th>Gudang</th>
                 <th>Penanggung Jawab</th>
+                <th>Dikerjakan oleh</th>
                 <th>Keterangan</th>
                 <th>Hasil</th>
                 <th>Status</th>
@@ -121,6 +126,7 @@ export default async function OpnamePage({
                     )}
                   </td>
                   <td style={{ fontSize: 11.5 }}>{r.penanggung_jawab}</td>
+                  <td style={{ fontSize: 11.5 }} data-dikerjakan-oleh>{dikerjakanOleh(petugasPerSo[r.id] ?? [], r.dikerjakan_oleh, true)}</td>
                   <td style={{ fontSize: 11, color: "var(--tm)" }}>{r.keterangan ?? ""}</td>
                   <td style={{ fontSize: 11.5 }}>{r.opname_results?.length
                     ? <Link href={`/pos/opname/${r.id}#hasil`}>{r.opname_results.map(result => result.no_hasil).join(", ")}</Link>
@@ -132,7 +138,7 @@ export default async function OpnamePage({
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
+                  <td colSpan={8} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
                     Belum ada perintah stok opname.
                   </td>
                 </tr>

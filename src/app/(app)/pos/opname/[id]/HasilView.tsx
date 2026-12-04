@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { StockCorrectionPanel } from "../../koreksi-stok/StockCorrectionPanel";
 import { kalimatNilaiOpname, nilaiDariLaporanHarga } from "@/lib/opname-nilai";
+import { dikunciOleh } from "@/lib/opname-petugas";
 
 // Hasil opname yang sudah tersimpan. Dipakai modul Persediaan DAN layar kasir,
 // jadi isinya sengaja tanpa harga — kasir tidak perlu melihat modal barang.
@@ -51,6 +52,9 @@ export async function HasilView({ orderId, allowCorrections = false }: { orderId
       Math.abs(Number(b.selisih)) - Math.abs(Number(a.selisih)) ||
       (a.items?.name ?? "").localeCompare(b.items?.name ?? ""));
   const beda = items.filter((r) => Number(r.selisih) !== 0);
+  // Siapa mengunci tiap barang (jejak server; baris lama: locked_by). Kolom hanya muncul bila datanya ada; gagal baca = kolom tidak tampil (tampilan lama).
+  const pengunci = await dikunciOleh(supabase, orderId);
+  const adaPengunci = Object.keys(pengunci).length > 0;
 
   // Hanya kantor (allowCorrections) dan hanya bila hasil belum dikoreksi: nilai kurang/lebih/neto dari foto laporan harga
   // (HPP rata-rata untuk selisih lebih). Peran tanpa izin laporan menerima penolakan dan banner ini tidak tampil.
@@ -92,6 +96,7 @@ export async function HasilView({ orderId, allowCorrections = false }: { orderId
               <th style={{ textAlign: "right" }}>Fisik</th>
               <th style={{ textAlign: "right" }}>Selisih</th>
               <th>Satuan</th>
+              {adaPengunci && <th>Dikunci oleh</th>}
             </tr>
           </thead>
           <tbody>
@@ -105,11 +110,12 @@ export async function HasilView({ orderId, allowCorrections = false }: { orderId
                   {Number(r.selisih) > 0 ? "+" : ""}{Number(r.selisih)}
                 </td>
                 <td style={{ fontSize: 11 }}>{r.items?.unit ?? ""}</td>
+                {adaPengunci && <td style={{ fontSize: 11 }} data-dikunci-oleh>{pengunci[r.item_id] ?? "—"}</td>}
               </tr>
             ))}
             {items.length === 0 && (
               <tr>
-                <td colSpan={6} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
+                <td colSpan={adaPengunci ? 7 : 6} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
                   Tidak ada rincian hasil.
                 </td>
               </tr>

@@ -71,6 +71,13 @@ describe("pesan", () => {
     expect(t).toContain("belum dapat dipastikan");
     expect(pesanGalatRpc(null)).toContain("belum dapat dipastikan");
   });
+  it("PR #662: simpan laporan oleh akun yang bukan petugas saat SO mewajibkan petugas: kalimat petugas diteruskan, bukan kalimat umum 'tidak punya hak'", () => {
+    const wajib = "OPNAME_PETUGAS_WAJIB: SO ini mewajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.";
+    expect(pesanLaporan(wajib)).toBe("SO ini mewajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.");
+    expect(pesanGalatRpc({ code: "42501", message: wajib })).toContain("SO ini mewajibkan petugas");
+    expect(pesanGalatRpc({ code: "42501", message: wajib })).not.toContain("tidak punya hak");
+    expect(pesanGalatRpc({ code: "23514", message: "OPNAME_BUKA_ALASAN: alasan wajib" })).toContain("belum dapat dipastikan");
+  });
 });
 
 describe("bacaLaporanOrder", () => {

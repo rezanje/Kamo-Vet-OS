@@ -1,0 +1,54 @@
+{
+ "mode": "run_diff",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "DIFF old: all 240 cases executed",
+   "status": "PASS",
+   "detail": "(0, 240, '')"
+  },
+  {
+   "case": "DIFF new_plain: all 240 cases executed",
+   "status": "PASS",
+   "detail": "(0, 240, '')"
+  },
+  {
+   "case": "DIFF new_assigned_off: all 240 cases executed",
+   "status": "PASS",
+   "detail": "(0, 240, '')"
+  },
+  {
+   "case": "DIFF new_on_owner: all 240 cases executed",
+   "status": "PASS",
+   "detail": "(0, 240, '')"
+  },
+  {
+   "case": "DIFF GLOBAL (new_plain): 240 cases (203 posted, 37 refused by the old rules) IDENTICAL to the chain without the candidate: outcome, error text, journals, descriptions, result items, moves, FIFO takes, layers, stock, status, receipt, OPR number",
+   "status": "PASS",
+   "detail": "[]"
+  },
+  {
+   "case": "DIFF GLOBAL (new_assigned_off): 240 cases (203 posted, 37 refused by the old rules) IDENTICAL to the chain without the candidate: outcome, error text, journals, descriptions, result items, moves, FIFO takes, layers, stock, status, receipt, OPR number",
+   "status": "PASS",
+   "detail": "[]"
+  },
+  {
+   "case": "DIFF GLOBAL (new_on_owner): 240 cases (203 posted, 37 refused by the old rules) IDENTICAL to the chain without the candidate: outcome, error text, journals, descriptions, result items, moves, FIFO takes, layers, stock, status, receipt, OPR number",
+   "status": "PASS",
+   "detail": "[]"
+  },
+  {
+   "case": "DIFF numbering: a refused post never advances the OPR number; a posted one does (candidate chain)",
+   "status": "PASS",
+   "detail": "None"
+  },
+  {
+   "case": "DIFF digest: money-path table counts identical on both clusters after the runs (everything rolled back)",
+   "status": "PASS",
+   "detail": "('f58745342e5e9a4796aabd87a4f450ab\\n', 'f58745342e5e9a4796aabd87a4f450ab\\n')"
+  }
+ ]
+}

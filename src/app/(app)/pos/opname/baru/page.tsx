@@ -9,6 +9,8 @@ import { hariIniWIB } from "@/lib/tanggal";
 import { opnameWarehouseIds } from "@/lib/opname-cancellation";
 import { readCompleteList } from "@/lib/checked-list";
 import { ListLoadFailure } from "@/components/ListPagination";
+import { PetugasPicker } from "@/components/PetugasPicker";
+import { calonPetugas } from "@/lib/opname-petugas";
 
 // Perintah opname dari modul Persediaan — untuk gudang yang TIDAK punya layar kasir petshop:
 // gudang klinik (VET) dan gudang DC. Gudang toko (RETAIL) tetap boleh dibuatkan perintah di sini,
@@ -64,6 +66,12 @@ export default async function OpnameBaruPage({
     }
   }
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
+  // Pemilih petugas (akun aktif cabang gudang ini + Owner/Admin pusat). Gagal baca = daftar kosong: SO tetap bisa dibuat tanpa petugas.
+  const calon = wh ? await calonPetugas(supabase, wh.id) : [];
+  let kategoriPilihan: { id: string; name: string }[] = [];
+  if (wh) {
+    try { const { data } = await supabase.from("item_categories").select("id,name").order("name").limit(500); kategoriPilihan = (data ?? []) as { id: string; name: string }[]; } catch { kategoriPilihan = []; }
+  }
   const cabangOf = (g: Gudang) => (Array.isArray(g.branches) ? g.branches[0] : g.branches)?.name ?? "";
 
   return (
@@ -117,9 +125,10 @@ export default async function OpnameBaruPage({
               </div>
             </div>
             <div className="fg">
-              <label className="flab">Dikerjakan oleh</label>
-              <input className="fi" name="dikerjakan_oleh" placeholder="Nama petugas yang menghitung (opsional)" />
+              <label className="flab">Dikerjakan oleh (teks bebas, opsional)</label>
+              <input className="fi" name="dikerjakan_oleh" placeholder="Catatan nama pengerja bila bukan akun (opsional)" />
             </div>
+            <PetugasPicker calon={calon} kategori={kategoriPilihan} />
 
             <LingkupPicker key={wh.id} scope={`opname-create:${wh.id}`} items={items} defaultMode={wh.type === "RETAIL" ? "auto" : "penuh"} />
 

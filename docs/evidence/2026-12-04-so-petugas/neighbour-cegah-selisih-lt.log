@@ -1,0 +1,25 @@
+Applied 483 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS IDENTITY existing functions that changed == exactly post_opname_atomic (definer/config/ACL included in the digest) (['post_opname_atomic(uuid,date,jsonb)'], [])
+PASS IDENTITY new functions are exactly the 3 trigger functions ['opname_counts_beku_foto()', 'opname_counts_simpan_baseline()', 'opname_counts_tetapkan_baseline()']
+PASS IDENTITY opname_surplus_cost / opname_posting_journal / opname_variance_charge_basis / stock_out_fifo / stock_in_fifo / issue_stock_document_recorded / capture_opname_price_report / guard_completed_opname_counts byte-identical None
+PASS IDENTITY triggers: only 3 new on opname_counts + the Admin Online write fence on the new table; none removed/changed (['opname_count_baselines.zz_admin_online_write_fence', 'opname_counts.opname_counts_a_tetapkan_baseline', 'opname_counts.opname_counts_b_simpan_baseline', 'opname_counts.opname_counts_c_beku_foto'], [], [])
+PASS IDENTITY policies: only the Admin Online read fence on the new table (['opname_count_baselines.admin_online_fence_r'], [])
+PASS IDENTITY columns: only the 5 columns of the new table; no existing column changed (['public.opname_count_baselines.first_locked_at', 'public.opname_count_baselines.item_id', 'public.opname_count_baselines.order_id', 'public.opname_count_baselines.qty_sistem', 'public.opname_count_baselines.recorded_at'], [])
+PASS IDENTITY constraints: only constraints of the new table (['opname_count_baselines.opname_count_baselines_item_id_fkey', 'opname_count_baselines.opname_count_baselines_order_id_fkey', 'opname_count_baselines.opname_count_baselines_pkey', 'opname_count_baselines.opname_count_baselines_qty_sistem_check'], [])
+PASS SQL suite cegah_selisih_so.sql GREEN: 196 assertions passed (>= 150 required) passes=196
+PASS second application of the migration fails closed (precondition: already installed) 
+PASS ROLLBACK native: every function digest (definition + ACL + config + owner) equals the pre-candidate chain []
+PASS ROLLBACK native: triggers, policies, columns, constraints equal the pre-candidate chain; baseline table gone None
+PASS ROLLBACK native: tabel baseline tidak ada lagi t
+
+PASS ROLLBACK native: definisi posting kembali tanpa tanda baru t
+
+PASS Admin Online: guard_all()/fence_all() on the candidate chain add nothing (0/0) 0/0
+NOTICE:  admin_online: 0 fungsi SECURITY DEFINER diberi penjaga
+
+PASS Admin Online: every public table (also opname_count_baselines) carries the write fence 0
+
+PASS Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (post_opname_atomic keeps its guard) 0
+
+Stopped and removed the throwaway PostgreSQL cluster.
+SUMMARY mode=run_green pass=16 fail=0

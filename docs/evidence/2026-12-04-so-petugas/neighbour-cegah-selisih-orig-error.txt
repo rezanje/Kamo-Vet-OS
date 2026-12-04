@@ -1,0 +1,3 @@
+RuntimeError: 20261224410000_so_partial_laporan.sql: ERROR:  LAPORAN_SO_SOURCE_CHANGED: kontrak posting/penilaian opname tidak lengkap
+CONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE
+

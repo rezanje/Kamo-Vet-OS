@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getOpenShift } from "@/lib/shift";
 import { gudangCabang } from "./gudang";
+import { dikerjakanOleh, ringkasPetugas } from "@/lib/opname-petugas";
 
 // Stok Opname di dunia kasir: hitung fisik rak sendiri tanpa menutup toko.
 // Sengaja tidak menampilkan harga apa pun — kasir cukup tahu jumlah.
@@ -12,6 +13,7 @@ type Order = {
   no_opname: string;
   tanggal_mulai: string;
   penanggung_jawab: string;
+  dikerjakan_oleh: string | null;
   status: string;
   opname_order_items: { item_id: string }[] | null;
 };
@@ -37,7 +39,7 @@ export default async function OpnameKasirPage({
   const { data } = wh
     ? await supabase
         .from("opname_orders")
-        .select("id, no_opname, tanggal_mulai, penanggung_jawab, status, opname_order_items(item_id)")
+        .select("id, no_opname, tanggal_mulai, penanggung_jawab, dikerjakan_oleh, status, opname_order_items(item_id)")
         .eq("warehouse_id", wh.id)
         .in("status",status === "Batal" ? ["Batal"] : ["Terbuka","Selesai"])
         .order("created_at", { ascending: false })
@@ -45,6 +47,7 @@ export default async function OpnameKasirPage({
     : { data: [] };
 
   const orders = (data ?? []) as unknown as Order[];
+  const petugasPerSo = await ringkasPetugas(supabase, orders.map((o) => o.id));
 
   return (
     <>
@@ -82,12 +85,13 @@ export default async function OpnameKasirPage({
       <div style={{marginBottom:10,display:"flex",gap:12,flexWrap:"wrap"}}><Link href="/kasir/opname">Aktif &amp; selesai</Link><Link href="/kasir/opname?status=Batal">Riwayat pembatalan</Link></div>
       <div className="crm-sec">
         <div style={{ overflowX: "auto" }}>
-          <table className="tbl" style={{ minWidth: 620 }}>
+          <table className="tbl" style={{ minWidth: 740 }}>
             <thead>
               <tr>
                 <th>No. Opname</th>
                 <th>Tanggal</th>
                 <th>Penanggung jawab</th>
+                <th>Dikerjakan oleh</th>
                 <th>Lingkup</th>
                 <th>Status</th>
               </tr>
@@ -104,6 +108,7 @@ export default async function OpnameKasirPage({
                     </td>
                     <td style={{ fontSize: 11.5 }}>{fmtD(o.tanggal_mulai)}</td>
                     <td style={{ fontSize: 11.5 }}>{o.penanggung_jawab}</td>
+                    <td style={{ fontSize: 11.5 }} data-dikerjakan-oleh>{dikerjakanOleh(petugasPerSo[o.id] ?? [], o.dikerjakan_oleh, true)}</td>
                     <td style={{ fontSize: 11.5 }}>
                       {lingkup > 0
                         ? <><span className="bge o">Sebagian</span> {lingkup} barang</>
@@ -117,7 +122,7 @@ export default async function OpnameKasirPage({
               })}
               {orders.length === 0 && (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: "center", color: "var(--td)", padding: "24px 0", fontSize: 11.5 }}>
+                  <td colSpan={6} style={{ textAlign: "center", color: "var(--td)", padding: "24px 0", fontSize: 11.5 }}>
                     Belum ada hitungan stok di cabang ini.
                   </td>
                 </tr>
