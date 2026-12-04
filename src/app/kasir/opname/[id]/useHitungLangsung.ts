@@ -49,8 +49,16 @@ export function useHitungLangsung({ awal, muat, kunci, isian, intervalMs = INTER
     setMemuat(true);
     try {
       const r = await muat();
-      if (r.ok) { setData(r.data); setGalat(null); setTerakhir(new Date()); setDitolak(false); }
-      else if (r.ditolak) { setDitolak(true); setGalat(r.pesan); }
+      if (r.ok) {
+        // barang yang baru muncul memakai stok pertama yang terlihat sebagai pembanding sorotan (di callback async, bukan di effect)
+        setStokAwal((prev) => {
+          let ubah = false;
+          const next = { ...prev };
+          for (const b of r.data.barang) if (next[b.item_id] === undefined) { next[b.item_id] = b.stok; ubah = true; }
+          return ubah ? next : prev;
+        });
+        setData(r.data); setGalat(null); setTerakhir(new Date()); setDitolak(false);
+      } else if (r.ditolak) { setDitolak(true); setGalat(r.pesan); }
       else setGalat(r.pesan);
     } catch {
       setGalat("Angka hitung langsung belum dapat dimuat. Coba lagi.");
@@ -59,16 +67,6 @@ export function useHitungLangsung({ awal, muat, kunci, isian, intervalMs = INTER
       setMemuat(false);
     }
   }, [muat]);
-
-  useEffect(() => {
-    if (!data) return;
-    setStokAwal((prev) => {
-      let ubah = false;
-      const next = { ...prev };
-      for (const b of data.barang) if (next[b.item_id] === undefined) { next[b.item_id] = b.stok; ubah = true; }
-      return ubah ? next : prev;
-    });
-  }, [data]);
 
   // polling berkala (hanya saat tab terlihat) + segarkan saat tab kembali terlihat
   useEffect(() => {

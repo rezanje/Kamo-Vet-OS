@@ -93,6 +93,10 @@ begin
    n:=n+1;
    perform public.stock_in_fifo(w,iid,(l->>'q')::numeric,(l->>'c')::numeric,'fixture','FX-'||c||'-'||n,pg_temp.today()-coalesce((l->>'d')::int,10-n),nullif(l->>'exp','')::date);
   end loop;
+  -- stok SISTEM MINUS (mis. sesudah pembalikan: stok -83 tanpa lapisan): baris stok dibuat langsung negatif
+  if it->'neg' is not null then
+   insert into public.stock(warehouse_id,item_id,qty) values(w,iid,-(it->>'neg')::numeric) on conflict(warehouse_id,item_id) do update set qty=excluded.qty;
+  end if;
   update public.stock_moves set created_at=now()-interval '10 days' where item_id=iid;
   if it->'bp' is not null then insert into public.item_branch_prices(item_id,branch_id,unit,sell_price) select iid,wh2.branch_id,'PCS',(it->>'bp')::numeric from public.warehouses wh2 where wh2.id=w;end if;
   if part and coalesce((it->>'nolist')::boolean,false)=false then insert into public.opname_order_items(order_id,item_id) values(o,iid);end if;
@@ -188,7 +192,8 @@ declare st text;begin
  begin perform pg_temp.post(o);raise exception 'TRY_OK';
  exception when others then get stacked diagnostics st=returned_sqlstate;return case when sqlerrm='TRY_OK' then 'OK' else st||'|'||sqlerrm end;end;end$$;
 create temp table eqd(label text primary key,bad text,n int);grant all on eqd to public;
-create temp table rnd(label text,pass boolean,why text,n int);grant all on rnd to public;
+create temp table rnd(label text,pass boolean,why text,n int);
+create temp table rneg(label text,item text,minus numeric,dipost boolean);grant all on rneg to public;grant all on rnd to public;
 create function pg_temp.eqcheck(label text,pre jsonb,o uuid,rcp jsonb,allow_zero boolean default false,quiet boolean default false) returns void language plpgsql as $$
 declare bad text:='';e jsonb;x jsonb;rep jsonb;v numeric;n int:=0;mv numeric;rid uuid:=(rcp->>'result_id')::uuid;k text;
  sh numeric:=0;su numeric:=0;jl numeric;
@@ -729,7 +734,7 @@ declare hl0 jsonb;spec jsonb:='[]';n int:=1+floor(random()*4)::int;i int;j int;l
  msg text;lab text:='R'||seed;flags text;
 begin
  for i in 1..n loop
-  nl:=floor(random()*4)::int;lay:='[]';st:=0;
+  nl:=case when (seed*7+i)%8=0 then 0 else floor(random()*4)::int end;lay:='[]';st:=0;
   for j in 1..nl loop
    lay:=lay||jsonb_build_array(jsonb_build_object('q',1+floor(random()*9)::int,'c',costs[1+floor(random()*10)::int],'d',20-j*2,'exp',case when random()<0.4 then (pg_temp.today()+floor(random()*400)::int)::text else '' end));
    st:=st+(lay->(j-1)->>'q')::numeric;
@@ -737,6 +742,8 @@ begin
   it:=jsonb_build_object('c','r'||seed||'-'||i,'sell',sells[1+floor(random()*5)::int],'layers',lay,'master',(array[0,0,25,55])[1+floor(random()*4)::int]);
   if random()<0.2 then it:=it||jsonb_build_object('hist',jsonb_build_object('q',1+floor(random()*6)::int,'c',costs[1+floor(random()*10)::int]));end if;
   if random()<0.2 then it:=it||jsonb_build_object('bp',sells[1+floor(random()*5)::int]);end if;
+  -- ~12% barang: stok sistem MINUS (tanpa lapisan) (deterministik dari seed, supaya urutan acak lainnya tidak bergeser)
+  if nl=0 and it->'hist' is null and (seed*7+i)%8=0 then it:=it||jsonb_build_object('neg',1+((seed*13+i*17)%90));end if;
   if random()>=0.1 then it:=it||jsonb_build_object('count',greatest(st+floor(random()*13)::int-6,0));end if;
   if st>0 and random()<0.3 then it:=it||jsonb_build_object('sold',1+floor(random()*st)::int);end if;
   if random()<0.15 then it:=it||jsonb_build_object('recv',1+floor(random()*5)::int,'recvcost',costs[1+floor(random()*10)::int]);end if;
@@ -749,6 +756,7 @@ begin
   o:=pg_temp.scn(lab,spec,part);
  exception when others then return 'SKIP '||left(sqlerrm,60);
  end;
+ insert into rneg select lab,z->>'c',(z->>'neg')::numeric,null from jsonb_array_elements(spec) z where z->'neg' is not null and not xmode and not hmode;
  pre:=pg_temp.sl(o);
  if pre->'ringkasan' is null then insert into rnd values(lab,false,'panel galat: '||left(pre::text,150),0);return 'ERR';end if;
  if xmode then return pg_temp.xcmp(lab,pre,o);end if;
@@ -763,6 +771,7 @@ begin
  if part then perform pg_temp.gate(true);end if;
  if msg is null then
   if (pre->'ringkasan'->>'posting_akan_ditolak')::boolean then insert into rnd values(lab,false,'posting berhasil tetapi panel bilang akan ditolak: '||(pre->'ringkasan'->>'alasan_posting_ditolak'),0);return 'MISMATCH';end if;
+  update rneg set dipost=true where rneg.label=lab;
   perform pg_temp.eqcheck(lab,pre,o,rcp,true,true);
   -- rumus peramban dari data hitung langsung (diambil SEBELUM posting) == kuitansi/jurnal/mutasi posting nyata
   perform pg_temp.eqcheck(lab||'H',pg_temp.panel_dari_hl(pre,hl0),o,rcp,true,true);return 'POSTED';
@@ -788,6 +797,7 @@ begin
  perform pg_temp.ok(posted>=nn*0.45,'R acak: cakupan cukup - kasus yang berhasil diposting dan dibandingkan >= 45% ('||posted||' dari '||nn||')');
  perform pg_temp.ok(refused>=nn*0.03,'R acak: cakupan cukup - kasus yang ditolak posting >= 3% ('||refused||')');
  perform pg_temp.ok(lines>=nn*0.8,'R acak: baris selisih yang dibandingkan nilai per nilai >= 0,8 per kasus ('||lines||')');
+ perform pg_temp.ok((select count(*) from rneg)>=nn*0.08 and (select count(*) from rneg where dipost)>=nn*0.04,'R acak: cakupan cukup - barang bersistem MINUS di matriks: '||(select count(*) from rneg)||' barang, '||(select count(*) from rneg where dipost)||' di antaranya SO-nya diposting nyata dan dicocokkan nilai per nilai');
 end$$;
 select pg_temp.r_all() where pg_temp.sec('R');
 
