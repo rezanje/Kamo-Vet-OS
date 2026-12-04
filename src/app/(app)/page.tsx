@@ -352,7 +352,7 @@ async function DashboardLain({ sudut, role, parameter }: { sudut: Sudut; role?: 
       // menjanjikan promo yang di kasir sudah tidak memotong apa pun.
       supabase.from("promos").select("*", { count: "exact", head: true }).eq("is_active", true)
         .or(`valid_until.is.null,valid_until.gte.${hariIni}`),
-      supabase.from("vouchers").select("*", { count: "exact", head: true }).eq("is_active", true)
+      supabase.from("vouchers").select("*", { count: "exact", head: true }).eq("is_active", true).not("code", "like", "LYLV-%")
         .or(`valid_until.is.null,valid_until.gte.${hariIni}`),
       supabase.from("customers").select("*", { count: "exact", head: true }).gte("created_at", `${awalBulan}T00:00:00+07:00`),
       supabase.from("customers").select("points").gt("points", 0),

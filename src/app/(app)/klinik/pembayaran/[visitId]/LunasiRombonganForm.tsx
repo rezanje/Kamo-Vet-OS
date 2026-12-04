@@ -57,7 +57,10 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
       dasar: total, adaPromoOtomatis: promoTotal > 0,
       customerId: bekal.customerId, categoryId: bekal.categoryId,
     });
-  const voucherVal = voucherRow && !tolakVoucher ? potonganVoucher(total, voucherRow) : 0;
+  // GROOMING LOYALTI V1: kode loyalti memotong SATU baris grooming termurah di antara semua hewan; jumlahnya ditentukan server/database saat bayar.
+  // Layar ini tidak punya baris per hewan, jadi TIDAK memotong apa pun (total di layar lebih tinggi, tidak pernah lebih rendah dari yang ditagih) dan memberi tahu kasir.
+  const kodeLoyalti = !!voucherRow && !tolakVoucher && /^LYLV-/i.test(voucherRow.code);
+  const voucherVal = voucherRow && !tolakVoucher && !kodeLoyalti ? potonganVoucher(total, voucherRow) : 0;
 
   const setelahVoucher = Math.max(0, total - voucherVal);
   const poinMaks = Math.min(bekal.poinSaldo, setelahVoucher);
@@ -145,6 +148,10 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
           style={{ width: 150, textTransform: "uppercase", borderColor: tolakVoucher ? "#fca5a5" : undefined }} />
         {tolakVoucher
           ? <span style={{ fontSize: 10, color: "#b91c1c" }}>{tolakVoucher}</span>
+          : kodeLoyalti
+          ? <span style={{ fontSize: 10, color: "#166534" }} data-testid="catatan-kode-loyalti">
+              Kode grooming gratis: potongannya (satu grooming termurah milik pemilik ini) dihitung saat disimpan; total di layar belum memotongnya.
+            </span>
           : kampanye?.promo_id
           ? <span style={{ fontSize: 10, color: "var(--td)" }}>
               Promo kode {kampanye.code} dihitung saat bayar untuk hewan yang memenuhi syarat — dipakai sekali untuk kedatangan ini.

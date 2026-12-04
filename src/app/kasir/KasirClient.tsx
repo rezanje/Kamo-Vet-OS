@@ -35,6 +35,11 @@ import type { SyaratHasilDef } from "@/lib/promo-syarat-hasil";
 import { ServicePerformersField } from "@/components/ServicePerformersField";
 import { bulkFillServicePerformers, emptyServicePerformers, type ServicePerformersInput } from "@/lib/service-performers";
 import { KasirQuantityInput } from "./KasirQuantityInput";
+import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiKasir, statusLoyaltiKasir } from "./loyalti-actions";
+import { usePotonganKodeLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
+import { chipLoyalti } from "@/lib/grooming-loyalti";
+import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
 import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 import { stokKurangKasir } from "@/lib/stok-kasir";
@@ -114,7 +119,7 @@ const TIER_BADGE: Record<string, { bg: string; color: string }> = {
 };
 
 export function KasirClient({
-  branchName, items, customers = TANPA_PELANGGAN, vouchers, kodeKampanye = [], hariIni, draftContext, shiftId, promos = [], promoHitung = [], syaratHasil,
+  branchName, items, customers = TANPA_PELANGGAN, vouchers: vouchersUmum, kodeKampanye: kodeKampanyeUmum = [], hariIni, draftContext, shiftId, promos = [], promoHitung = [], syaratHasil,
   aturanDiskon = {}, infoBarang = {}, salespeople = [], cashierName = "Akun login", error, replacementDraft, replacementId,
   groomingDoctorRequired = false, groomingApplies = true, bolehDiskon = true, bolehBawahModal = false, batasMundur = null,
 }: {
@@ -387,6 +392,10 @@ export function KasirClient({
   // Promo otomatis (migrasi 0079): dihitung ulang tiap isi keranjang berubah.
   // Angka di sini cuma untuk DITAMPILKAN — server menghitung ulang saat bayar.
   // Kode kampanye (C05) yang terikat promo membuat promo itu ikut dipotong di sini.
+  // Daftar umum dari server TIDAK memuat kode loyalti siapa pun; kode milik pelanggan yang dipilih ditambahkan begitu pelanggan dipilih.
+  const milikLoyalti = useKodeLoyaltiPemilik(cust?.id, kodeLoyaltiPemilikKasir);
+  const kodeKampanye = useMemo(() => (milikLoyalti.kodeKampanye.length ? [...kodeKampanyeUmum, ...milikLoyalti.kodeKampanye] : kodeKampanyeUmum), [kodeKampanyeUmum, milikLoyalti]);
+  const vouchers = useMemo(() => (milikLoyalti.vouchers.length ? [...vouchersUmum, ...milikLoyalti.vouchers] : vouchersUmum), [vouchersUmum, milikLoyalti]);
   const kodeTerbaca = useMemo(() => bacaKode(voucher, kodeKampanye), [voucher, kodeKampanye]);
   const promoKodeId = kodeTerbaca.promoId;
   const promoEfektif = useMemo(() => promoDenganKode(promoHitung, kodeTerbaca.promoId), [promoHitung, kodeTerbaca]);
@@ -501,7 +510,22 @@ export function KasirClient({
     customerId: cust?.id ?? null,
     categoryId: cust?.golonganId ?? null,
   }));
-  const voucherVal = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
+  // GROOMING LOYALTI V1: kode voucher LYLV-... (di balik kode kampanye LYL-...) hanya memotong SATU baris grooming termurah; jumlahnya dari database (RPC baca)
+  // supaya total di layar sama dengan yang ditagih server. Selama jawaban belum datang, potongan ditampilkan 0 (total lebih tinggi, bukan lebih rendah). Kode lain: tidak ada panggilan.
+  const kodeLoyalti = v && !tolakVoucher && cust?.id && /^LYLV-/i.test(v.code) ? v.code : null;
+  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyalti, customerId: cust?.id ?? null, ambil: potonganKodeLoyaltiKasir,
+    lines: cartHitung.map((l, i) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l), promo_id: komposisi ? ((l as unknown as { promo_id?: string | null }).promo_id ?? null) : (linePromoApplied(l as never) > 0 ? ((promoPerItem.get(i) as { promoId?: string } | undefined)?.promoId ?? null) : null) })) });
+  const voucherLama = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
+  const voucherVal = loyaltiBatas === null ? voucherLama : Math.min(voucherLama, loyaltiBatas);
+  // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.
+  const [kartuLoyalti, setKartuLoyalti] = useState<{ id: string; s: StatusLoyalti } | null>(null);
+  useEffect(() => {
+    if (!cust?.id) return;
+    const id = cust.id; let batal = false;
+    statusLoyaltiKasir(id).then((s) => { if (!batal) setKartuLoyalti({ id, s }); }).catch(() => { if (!batal) setKartuLoyalti(null); });
+    return () => { batal = true; };
+  }, [cust?.id]);
+  const chipKartu = cust?.id && kartuLoyalti?.id === cust.id ? chipLoyalti(kartuLoyalti.s) : null;
   const voucherInvalid = tolakVoucher !== null;
   const totals = computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, 0);
   const maxPoin = cust ? Math.min(cust.points, Math.floor(totals.total)) : 0;
@@ -618,6 +642,7 @@ export function KasirClient({
         {cust ? (
           <>
             <CustStat icon="ti-user" label={cust.name} sub={cust.phone} />
+            {chipKartu ? <div style={{ flexBasis: "100%" }}><ChipGroomingLoyalti chip={chipKartu} /></div> : null}
             <CustStat icon="ti-star" label={`${cust.points.toLocaleString("id-ID")} Poin`} sub="Jumlah poin" accent />
             <div style={{ textAlign: "center" }}>
               <span className="bge" style={{ ...(TIER_BADGE[cust.tier ?? "New"] ?? { bg: "#f3f4f6", color: "#6b7280" }), fontSize: 11, padding: "3px 12px" }}>

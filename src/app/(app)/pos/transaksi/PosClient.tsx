@@ -26,6 +26,11 @@ import { bacaKode, pesanKampanyeDitolak, promoDenganKode, type KodeKampanye } fr
 import { pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/voucher";
 import { muatPelanggan, useCariPelanggan } from "@/components/useCariPelanggan";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
+import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiCabang, statusLoyaltiKasir } from "@/app/kasir/loyalti-actions";
+import { usePotonganKodeLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
+import { chipLoyalti } from "@/lib/grooming-loyalti";
+import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 
 export type Item = { id: string; code?: string; name: string; item_type?: string; tindakan_kategori?: string | null; sell_price: number; target_species: string; units: ItemUnit[] };
 export type Pet = { id: string; name: string; species: string | null };
@@ -55,7 +60,7 @@ export type HargaPerCabang = Record<string, Record<string, number>>; // branchId
 const TANPA_PELANGGAN: Cust[] = [];
 const NO_SH_DEFS: SyaratHasilDef[] = [];
 
-export function PosClient({ items, customers = TANPA_PELANGGAN, branches, serviceStaffByBranch = {}, groomingDoctorByBranch = {}, groomingAppliesByBranch = {}, hargaPerCabang = {}, promoPerCabang = {}, syaratHasilPerCabang, promoPickerPerCabang, aturanDiskon = {}, infoBarang = {}, kodeKampanye = [], voucherKampanye = [], hariIni = "", hppWarning = null, hppSignature = null, batasMundurPerCabang = {}, tanggalAwal = "", alasanAwal = "", bolehDiskon = true, bolehBawahModal = false }: {
+export function PosClient({ items, customers = TANPA_PELANGGAN, branches, serviceStaffByBranch = {}, groomingDoctorByBranch = {}, groomingAppliesByBranch = {}, hargaPerCabang = {}, promoPerCabang = {}, syaratHasilPerCabang, promoPickerPerCabang, aturanDiskon = {}, infoBarang = {}, kodeKampanye: kodeKampanyeUmum = [], voucherKampanye: voucherKampanyeUmum = [], hariIni = "", hppWarning = null, hppSignature = null, batasMundurPerCabang = {}, tanggalAwal = "", alasanAwal = "", bolehDiskon = true, bolehBawahModal = false }: {
   items: Item[];
   /** Pelanggan yang sudah diketahui (opsional). Daftar lengkap tidak lagi dikirim — dicari di server. */
   customers?: Cust[]; branches: Branch[]; serviceStaffByBranch?: Record<string, ServiceStaff[]>; groomingDoctorByBranch?: Record<string, boolean>; groomingAppliesByBranch?: Record<string, boolean>; hargaPerCabang?: HargaPerCabang;
@@ -243,6 +248,10 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
   // Pakai rumus dan master yang sama dengan checkout, termasuk promo cabang
   // serta pengecualian diskon golongan per produk/kategori.
   // C05: kode kampanye terikat promo → promo itu ikut dipotong; terikat voucher → rumus voucher itu.
+  // Daftar umum dari server TIDAK memuat kode loyalti siapa pun; kode milik pelanggan yang dipilih ditambahkan begitu pelanggan dipilih.
+  const milikLoyalti = useKodeLoyaltiPemilik(cust?.id, kodeLoyaltiPemilikKasir);
+  const kodeKampanye = useMemo(() => (milikLoyalti.kodeKampanye.length ? [...kodeKampanyeUmum, ...milikLoyalti.kodeKampanye] : kodeKampanyeUmum), [kodeKampanyeUmum, milikLoyalti]);
+  const voucherKampanye = useMemo(() => (milikLoyalti.vouchers.length ? [...voucherKampanyeUmum, ...milikLoyalti.vouchers] : voucherKampanyeUmum), [voucherKampanyeUmum, milikLoyalti]);
   const kode = bacaKode(voucher, kodeKampanye);
   const promoCabang = promoDenganKode(promoPerCabang[branchId] ?? [], kode.promoId);
   const legacyBaris = (lines: typeof cart, only?: string) => serviceLinePromos(only === undefined ? promoCabang : promoCabang.filter((p) => p.id === only), lines.map(line => {
@@ -292,6 +301,21 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
       if (!tolakKode && voucherRow) voucherVal = potonganVoucher(dasarVoucher, voucherRow);
     }
   }
+  // GROOMING LOYALTI V1: kode loyalti hanya memotong SATU baris grooming termurah; jumlahnya dari database (sama dengan yang diwajibkan server saat bayar). Belum dijawab / gagal = 0 (total lebih tinggi, tidak lebih rendah).
+  const kodeLoyaltiPos = voucher.trim() && !tolakKode && cust?.id && branchId && kode.voucherCode && /^LYLV-/i.test(kode.voucherCode) ? kode.voucherCode : null;
+  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyaltiPos, customerId: cust?.id ?? null,
+    ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, branchId, l),
+    lines: cart.map((l, i) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: rincianPromo.find((h) => h.lineIndex === i)?.potongan ?? 0, promo_id: rincianPromo.find((h) => h.lineIndex === i)?.promoId ?? null })) });
+  if (loyaltiBatas !== null) voucherVal = Math.min(voucherVal, loyaltiBatas);
+  // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.
+  const [kartuLoyalti, setKartuLoyalti] = useState<{ id: string; s: StatusLoyalti } | null>(null);
+  useEffect(() => {
+    if (!cust?.id) return;
+    const id = cust.id; let batal = false;
+    statusLoyaltiKasir(id).then((s) => { if (!batal) setKartuLoyalti({ id, s }); }).catch(() => { if (!batal) setKartuLoyalti(null); });
+    return () => { batal = true; };
+  }, [cust?.id]);
+  const chipKartu = cust?.id && kartuLoyalti?.id === cust.id ? chipLoyalti(kartuLoyalti.s) : null;
   const total = posNetTotal(subtotal, promoDiscount, diskonKategori, discount, voucherVal);
   const kembali = Math.max(0, bayar - total);
   const poin = cust ? poinDidapat(total, cust.golongan?.rupiah_per_poin) : 0;
@@ -401,6 +425,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
               </div>
             )}
           </div>
+          {chipKartu ? <ChipGroomingLoyalti chip={chipKartu} /> : null}
           {cust && (
             <div style={{ fontSize: 10, color: "var(--tm)" }}>
               {cust.points.toLocaleString("id-ID")} poin

@@ -6,6 +6,7 @@
 // otomatis"). Batas pemakaian dijaga database saat struk/invoice disimpan, jadi
 // dua kasir yang bersamaan tidak bisa melewati batas.
 import { normalizeKode } from "./voucher";
+import { bacaKodeLoyaltiPemilik } from "./grooming-loyalti-server";
 import type { PromoHitung } from "./promo-hitung";
 
 export type KodeKampanye = {
@@ -71,8 +72,13 @@ export function pesanVoucherLewatKampanye(terbaca: KodeTerbaca, daftarAktif: Kod
  * Server: periksa langsung ke master apakah voucher mentah ini milik kampanye aktif.
  * Gagal baca = tolak dengan pesan jelas (tidak diam-diam meloloskan; database juga menjaga).
  */
-export async function cekVoucherLewatKampanye(supabase: AnyClient, voucherCode: string | null): Promise<string | null> {
+export async function cekVoucherLewatKampanye(supabase: AnyClient, voucherCode: string | null, opsi: { customerId?: string | null } = {}): Promise<string | null> {
   if (!voucherCode) return null;
+  // Voucher mentah loyalti (LYLV-) tidak terbaca lewat select (RLS, putaran 6): cari lewat RPC pemilik. Tanpa pemilik = tidak diketahui; database menolak voucher mentah tanpa kode kampanye saat simpan.
+  if (/^LYLV-/i.test(voucherCode)) {
+    const milik = await bacaKodeLoyaltiPemilik(supabase, opsi.customerId, voucherCode);
+    return milik.some((b) => b.kampanye.is_active && b.voucher.code.toUpperCase() === voucherCode.toUpperCase()) ? PESAN_VOUCHER_LEWAT_KAMPANYE : null;
+  }
   const { data, error } = await supabase.from("campaign_codes")
     .select("code, vouchers!inner(code)").eq("is_active", true).eq("vouchers.code", voucherCode).limit(1);
   if (error || !Array.isArray(data)) return "Kode voucher belum dapat diperiksa. Coba lagi.";
@@ -103,16 +109,32 @@ function keKode(r: Baris): KodeKampanye {
  * biasa dan ditolak bila tidak ada — tidak pernah memberi potongan yang salah, dan
  * voucher biasa tetap jalan sebelum langkah database C05 diterapkan.
  */
-export async function bacaKodeKampanye(supabase: AnyClient, kode: string | null): Promise<KodeKampanye | null> {
+export async function bacaKodeKampanye(supabase: AnyClient, kode: string | null, opsi: { customerId?: string | null } = {}): Promise<KodeKampanye | null> {
   if (!kode) return null;
+  // Kode loyalti (LYL-) tidak terbaca lewat select (RLS, putaran 6): hanya yang MILIK pelanggan transaksi ini, lewat RPC. Tanpa pelanggan = tidak ditemukan.
+  if (kode.toUpperCase().startsWith(AWALAN_KODE_LOYALTI)) {
+    return (await bacaKodeLoyaltiPemilik(supabase, opsi.customerId, kode)).find((b) => b.kampanye.code.toUpperCase() === kode.toUpperCase())?.kampanye ?? null;
+  }
   const { data, error } = await supabase.from("campaign_codes").select(kolom).eq("code", kode).maybeSingle();
   if (error || !data) return null;
   return keKode(data as Baris);
 }
 
-/** Semua kode aktif untuk layar kasir (hanya tampilan; server memeriksa ulang). */
-export async function loadKodeKampanyeAktif(supabase: AnyClient): Promise<KodeKampanye[]> {
-  const { data, error } = await supabase.from("campaign_codes").select(kolom).eq("is_active", true).order("code").limit(1000);
+/**
+ * Semua kode aktif untuk layar kasir (hanya tampilan; server memeriksa ulang).
+ * Grooming Loyalti: kode berawalan LYL- (satu kode = satu pelanggan) TIDAK ada di daftar umum; hanya kode milik pemilik yang sedang dipilih
+ * (`pemilikLoyalti`) yang ikut. Kode semua pelanggan tidak boleh pernah dikirim ke satu layar kasir.
+ */
+export const AWALAN_KODE_LOYALTI = "LYL-";
+export async function loadKodeKampanyeAktif(supabase: AnyClient, opsi: { pemilikLoyalti?: string | null } = {}): Promise<KodeKampanye[]> {
+  const { data, error } = await supabase.from("campaign_codes").select(kolom).eq("is_active", true).not("code", "like", `${AWALAN_KODE_LOYALTI}%`).order("code").limit(1000);
   if (error) return [];
-  return ((data ?? []) as Baris[]).map(keKode);
+  const umum = ((data ?? []) as Baris[]).map(keKode);
+  if (!opsi.pemilikLoyalti) return umum;
+  return [...umum, ...(await loadKodeLoyaltiPemilik(supabase, opsi.pemilikLoyalti))];
+}
+
+/** Kode kampanye loyalti AKTIF milik satu pelanggan saja. Putaran 6 (m3): lewat RPC loyalti_grooming_kode_pemilik (bukan select langsung; RLS). Gagal baca = daftar kosong. */
+export async function loadKodeLoyaltiPemilik(supabase: AnyClient, customerId: string): Promise<KodeKampanye[]> {
+  return (await bacaKodeLoyaltiPemilik(supabase, customerId)).map((b) => b.kampanye);
 }

@@ -70,7 +70,12 @@ export type KampanyeRow = {
   diskonDokumen: number;
   cabang: { nama: string; n: number }[];
   note: string | null;
+  /** Kode voucher LOYALTI grooming (terbit otomatis, sekali pakai, terikat pemilik): ditandai 'loyalti' di laporan; tidak dikelola lewat layar kampanye. */
+  loyalti: boolean;
 };
+
+/** Kode kampanye milik program Grooming Loyalti (diterbitkan sistem). */
+export const kodeLoyalti = (code: string, note?: string | null) => /^LYL-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) && (note ?? "").includes("loyalti grooming");
 
 /** Rumus potongan per struk — sama dengan tabel "Diskon per cabang". */
 export function diskonSale(s: Pick<KampanyeSale, "discount" | "diskon_kategori" | "poin_digunakan" | "sale_items">) {
@@ -188,6 +193,7 @@ export function bentukKampanye(input: {
       potongan, diskonDokumen: a.diskon,
       cabang: [...a.cabang].sort((x, y) => y.n - x.n || x.nama.localeCompare(y.nama, "id")),
       note: k?.note ?? null,
+      loyalti: kodeLoyalti(code, k?.note),
     };
   };
 

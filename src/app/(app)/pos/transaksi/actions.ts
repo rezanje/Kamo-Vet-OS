@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PESAN_PELANGGAN_DISEMBUNYIKAN, pelangganDisembunyikan } from "@/lib/pelanggan-server";
 import { hariIniWIB } from "@/lib/tanggal";
+import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
+import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { cekPeriode } from "@/lib/jurnal-guard";
 import { stockOut } from "@/lib/inventory";
@@ -25,6 +27,7 @@ import { posSubtotal, posNetTotal, roundPosMoney } from "@/lib/pos-money";
 import { recomputeCustomerTier } from "@/lib/customer-tier";
 import { processQuestProgress } from "@/lib/quest-hook";
 import { normalizeKode, pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/voucher";
+import { bacaVoucherKode } from "@/lib/voucher-loader";
 import { bacaKodeKampanye, pesanGagalKampanye, pesanKampanyeDitolak, promoDenganKode } from "@/lib/kode-kampanye";
 import { priceFloorFindings } from "@/lib/cashier-price-floor";
 import { buildPromoSelection, composedToLine, composeHppSafe, composeSyaratHasilCart, loadSyaratHasilKasir, pesanPromoSyaratHasil, type ShClaimMeta } from "@/lib/promo-syarat-hasil-checkout";
@@ -137,7 +140,7 @@ export async function checkoutSale(formData: FormData) {
   // dengan layar kasir. Sengaja dipasang di KEDUA jalur POS: diskon golongan
   // dulu sempat hanya jalan di sini dan tidak di /kasir, dan selisih diam-diam
   // antara dua layar yang sama-sama menagih uang itu mahal ketahuannya.
-  const kampanye = kodeMasuk ? await bacaKodeKampanye(supabase, kodeMasuk) : null;
+  const kampanye = kodeMasuk ? await bacaKodeKampanye(supabase, kodeMasuk, { customerId }) : null;
   if (kodeMasuk && !kampanye) {
     redirect(`/pos/transaksi?error=${encodeURIComponent(`Kode kampanye ${kodeMasuk} tidak ditemukan`)}`);
   }
@@ -282,16 +285,18 @@ export async function checkoutSale(formData: FormData) {
   const voucherCode = kampanye?.voucher_code ?? null;
   let voucherVal = 0;
   if (kampanye && !kampanye.promo_id) {
-    const { data: v } = voucherCode ? await supabase
-      .from("vouchers")
-      .select("code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id")
-      .eq("code", voucherCode).maybeSingle() : { data: null };
+    const v = voucherCode ? await bacaVoucherKode(supabase, voucherCode, customerId) : null;
     const dasarVoucher = posNetTotal(subtotal, potonganPromo);
     const tolak = pesanVoucherDitolak((v ?? null) as VoucherRow | null, hariIniWIB(), {
       dasar: dasarVoucher, adaPromoOtomatis: composed ? composed.hitCount > 0 : rincianPromo.length > 0, customerId, categoryId,
     });
     if (tolak) redirect(`/pos/transaksi?error=${encodeURIComponent(tolak)}`);
     voucherVal = potonganVoucher(dasarVoucher, v as VoucherRow);
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
+    if (voucherVal > 0) {
+      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r, i) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: promoPerLine.get(i)?.potongan ?? 0, promo_id: promoPerLine.get(i)?.promoId ?? null })) });
+      voucherVal = batasiVoucherLoyalti(voucherVal, kl);
+    }
   }
 
   const total = posNetTotal(subtotal, potonganPromo, diskonKategori, discount, voucherVal);

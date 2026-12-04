@@ -123,6 +123,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Penyetuju Transaksi", icon: "ti-user-check", ...A, nw: true, href: "/pengaturan/penyetuju" },
     { label: "Cabang & gudang", icon: "ti-building-store", ...B, href: "/pengaturan/cabang" },
     { label: "Konfigurasi loyalty", icon: "ti-star", ...B, href: "/pengaturan/tier" },
+    { label: "Grooming Loyalti", icon: "ti-scissors", ...B, nw: true, href: "/pengaturan/grooming-loyalti" },
     { label: "Aturan gaji", icon: "ti-adjustments-dollar", ...B, href: "/pengaturan/gaji" },
     { label: "Operasional Klinik", icon: "ti-activity-heartbeat", ...A, nw: true, href: "/pengaturan/operasional-klinik" },
     { label: "Alert Operasional", icon: "ti-bell-ringing", ...R, nw: true, href: "/pengaturan/alert-operasional" },
@@ -279,6 +280,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Daftar Anamnesa & Penyakit", icon: "ti-report-medical", ...A, nw: true, href: "/laporan/anamnesa" },
     { label: "Retensi Pelanggan", icon: "ti-user-exclamation", ...A, nw: true, href: "/laporan/retensi" },
     { label: "Promo, Voucher & Diskon", icon: "ti-discount", ...A, nw: true, href: "/laporan/promo" },
+    { label: "Grooming Loyalti", icon: "ti-scissors", ...A, nw: true, href: "/laporan/grooming-loyalti" },
     { label: "Rekap Klinik", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/rekap-klinik" },
     // A4 (meeting 12 Nov 2026): dasar insentif visit dokter/paramedis rawat inap.
     { label: "Laporan Visit Rawat Inap", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/visit" },

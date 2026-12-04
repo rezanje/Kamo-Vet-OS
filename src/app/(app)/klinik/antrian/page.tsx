@@ -77,7 +77,7 @@ export default async function AntrianPage({
   // tidak tahu harus menawarkannya.
   const voucherAktifP = mulai(supabase.from("vouchers")
     .select("code, tipe, nilai, valid_from, valid_until, customer_id, category_id, customers(name), customer_categories(nama)")
-    .eq("is_active", true));
+    .eq("is_active", true).not("code", "like", "LYLV-%"));
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   // Peran dibaca sejajar dengan pembacaan cabang di bawah (satu putaran, bukan tambahan). Tab dan tombol arsip hanya untuk

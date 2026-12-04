@@ -32,6 +32,8 @@ import { diskonGolonganKeranjang } from "@/lib/harga-golongan";
 import { pesanVoucherDitolak, potonganVoucher } from "@/lib/voucher";
 import { bacaKode, pesanKampanyeDitolak, pesanVoucherLewatKampanye, promoDenganKode } from "@/lib/kode-kampanye";
 import { hargaNetto, nilaiBaris, type BekalPotongan } from "@/lib/tagihan-klinik";
+import { potonganKodeLoyaltiCabang } from "@/app/kasir/loyalti-actions";
+import { usePotonganKodeLoyalti } from "@/lib/use-loyalti-layar";
 import { pecahPaket, type ResepPaket } from "@/lib/paket-klinik";
 import { pulihkanMetodeDraf } from "@/lib/metode-bayar";
 import { hargaMinimumUntuk, paketDiBawahHpp, parsePriceFloorRows, type PriceFloorRow } from "@/lib/price-floor-message";
@@ -600,7 +602,15 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
     dasar: dasarVoucher, adaPromoOtomatis: promoVal > 0,
     customerId: bekal.customerId, categoryId: bekal.categoryId,
   }));
-  const voucherVal = !editMode && voucherRow && !tolakVoucher ? potonganVoucher(dasarVoucher, voucherRow) : 0;
+  // GROOMING LOYALTI V1: kode loyalti hanya memotong SATU baris grooming termurah; jumlahnya dari database (sama dengan yang diwajibkan server saat bayar). Belum dijawab / gagal / tidak dapat dipratinjau
+  // (ada promo otomatis di keranjang, atau pelanggan/cabang tidak diketahui) = 0: total di layar lebih TINGGI, tidak pernah lebih rendah dari yang ditagih; kasir diberi catatan.
+  const adalahKodeLoyalti = !editMode && !!voucherRow && !tolakVoucher && /^LYLV-/i.test(voucherRow.code);
+  const kodeLoyalti = adalahKodeLoyalti && bekal.customerId && bekal.branchId && promoVal === 0 && voucherRow ? voucherRow.code : null;
+  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyalti, customerId: bekal.customerId ?? null, ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, bekal.branchId ?? "", l),
+    lines: [...obat, ...jasa].filter((row) => row.deskripsi.trim() && row.qty > 0 && row.item_id).map((row) => ({ item_id: row.item_id ?? null, qty: row.qty, harga: hargaNetto(row), promo: 0 })) });   // sama dengan server: harga bersih setelah diskon baris
+  const voucherLama = !editMode && voucherRow && !tolakVoucher ? potonganVoucher(dasarVoucher, voucherRow) : 0;
+  const voucherVal = adalahKodeLoyalti ? Math.min(voucherLama, loyaltiBatas ?? 0) : voucherLama;
+
   const potonganOtomatis = Math.min(subtotal, promoVal + golonganVal + voucherVal);
 
   const dppSebelumPoin = Math.max(0, subtotal - discount - potonganOtomatis);
@@ -814,6 +824,11 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
                 <div style={{ fontSize: 10, color: "#b91c1c", textAlign: "right", marginTop: -2 }}>{tolakVoucher}</div>
               )}
               {voucherVal > 0 && <SumRow label="Potongan voucher" value={`- ${rp(voucherVal)}`} />}
+              {adalahKodeLoyalti && voucherVal === 0 && (
+                <div data-testid="catatan-kode-loyalti" style={{ fontSize: 10, color: "#166534", textAlign: "right" }}>
+                  Kode grooming gratis: potongannya (satu grooming termurah milik pemilik ini) dihitung saat disimpan; total di layar belum memotongnya.
+                </div>
+              )}
 
               {/* Poin loyalty — sama seperti kasir petshop: 1 poin = Rp1, hanya
                   terpotong kalau tagihan dilunasi sekarang. */}

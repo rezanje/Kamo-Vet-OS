@@ -240,3 +240,23 @@ describe("muatKampanye", () => {
     await expect(muatKampanye(s as never, async () => { throw Object.assign(new Error("putus"), { code: "08006" }); })).rejects.toThrow("putus");
   });
 });
+
+describe("kode voucher loyalti grooming di laporan kampanye (V1, keputusan 6): tampil, ditandai 'loyalti'", () => {
+  it("kodeLoyalti: hanya LYL-XXXX-XXXX berkatalog loyalti grooming", async () => {
+    const { kodeLoyalti } = await import("../laporan-kampanye");
+    expect(kodeLoyalti("LYL-AB12-CD34", "Voucher loyalti grooming (otomatis)")).toBe(true);
+    expect(kodeLoyalti("LYL-AB12-CD34", "kampanye biasa")).toBe(false);       // kode buatan orang berawalan sama tidak ditandai
+    expect(kodeLoyalti("LYL-AB12-CD3", "Voucher loyalti grooming (otomatis)")).toBe(false);
+    expect(kodeLoyalti("PROMO10", null)).toBe(false);
+  });
+  it("ringkasKampanye menandai baris loyalti dan tidak menandai kode biasa", async () => {
+    const { ringkasKampanye } = await import("../laporan-kampanye");
+    const kode = [
+      { id: "1", code: "LYL-AB12-CD34", voucher_id: "v1", promo_id: null, max_uses: 1, is_active: true, note: "Voucher loyalti grooming (otomatis)" },
+      { id: "2", code: "PROMO10", voucher_id: "v2", promo_id: null, max_uses: null, is_active: true, note: null },
+    ];
+    const r = ringkasKampanye({ kode, vouchers: [{ id: "v1", code: "LYLV-X", valid_until: null }, { id: "v2", code: "H", valid_until: null }], promos: [], sales: [], invoices: [], mulai: "2026-01-01T00:00:00+07:00", akhir: "2026-12-31T23:59:59+07:00", hariIni: "2026-12-04" });
+    expect(r.find((x) => x.code === "LYL-AB12-CD34")?.loyalti).toBe(true);
+    expect(r.find((x) => x.code === "PROMO10")?.loyalti).toBe(false);
+  });
+});

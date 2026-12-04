@@ -8,6 +8,7 @@ import { bolehKelolaMaster } from "@/lib/master-guard";
 import { simpanKodeKampanye, aturStatusKodeKampanye } from "./actions";
 import { nonaktifkanPromoKadaluarsa } from "@/lib/promo-kadaluarsa";
 import { hariIniWIB } from "@/lib/tanggal";
+import { kodeLoyalti } from "@/lib/laporan-kampanye";
 
 type Kode = {
   id: string; code: string; voucher_id: string | null; promo_id: string | null;
@@ -137,7 +138,7 @@ export default async function KodeKampanyePage({
           <tbody>
             {kode.map((k) => (
               <tr key={k.id} style={{ opacity: k.is_active && !kadaluarsa(k) ? 1 : 0.55 }}>
-                <td style={{ fontWeight: 600 }}>{k.code}</td>
+                <td style={{ fontWeight: 600 }}>{k.code}{kodeLoyalti(k.code, k.note) ? <span className="bge x" style={{ marginLeft: 6 }} data-testid="tanda-loyalti">loyalti</span> : null}</td>
                 <td>{tujuan(k)}</td>
                 <td>{bolehKelola ? `${terpakai.get(k.code) ?? 0}${k.max_uses ? ` / ${k.max_uses}` : " (tanpa batas)"}` : k.max_uses ? `maks ${k.max_uses}` : "tanpa batas"}</td>
                 <td>{kadaluarsa(k)
@@ -146,7 +147,7 @@ export default async function KodeKampanyePage({
                 <td style={{ fontSize: 11 }}>{k.note ?? ""}</td>
                 {bolehKelola && (
                   <td style={{ whiteSpace: "nowrap" }}>
-                    <Link href={`/crm/kampanye?edit=${k.id}`} className="btn-def" style={{ textDecoration: "none" }}>Ubah</Link>{" "}
+                    {kodeLoyalti(k.code, k.note) ? null : <><Link href={`/crm/kampanye?edit=${k.id}`} className="btn-def" style={{ textDecoration: "none" }}>Ubah</Link>{" "}</>}
                     <form action={aturStatusKodeKampanye} style={{ display: "inline" }}>
                       <input type="hidden" name="id" value={k.id} />
                       <input type="hidden" name="is_active" value={k.is_active ? "0" : "1"} />
