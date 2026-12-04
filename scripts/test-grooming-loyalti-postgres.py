@@ -404,6 +404,9 @@ EQUIVALENT = {
     # Pelindung BERLAPIS (defence in depth): melepas SATU lapis tidak mengubah apa pun yang dapat diamati; uji balapan baru gagal bila DUA lapis dilepas bersama (V74, V75: DIBUNUH).
     # putaran 6 (m5): M100/M106 TIDAK lagi dianggap setara: suite putaran 6 membedakannya (R501 kunci pemilik terlihat di pg_locks; R503 tidak ada FK ke customers). Dibunuh, bukan dikecualikan.
     # Pelindung BERLAPIS yang tersisa: V74/V75 (dua lapis dilepas bersama) dibunuh oleh uji balapan.
+    # putaran 6: V68b melepas SATU dari dua penyaring 'voucher yang sudah ditebus tidak tampil bebas' di status. Penyaring tebus-sah dan penyaring lg_dibawa_dok (kode masih dibawa dokumen tidak void) saling menutup: tebus sah mensyaratkan
+    # dokumen Lunas, tidak void, dan masih membawa kode itu (lg_sah), jadi setiap voucher dengan tebus sah JUGA lolos lg_dibawa_dok; tidak ada keadaan terjangkau yang membedakan. V68 (KEDUA penyaring dilepas) DIBUNUH (R103/R108), V84 (lg_dibawa_dok dilepas saja) DIBUNUH.
+    'V68b': 'berlapis: tebus-sah dan lg_dibawa_dok saling menutup; V68 (keduanya dilepas) dan V84 (hanya lg_dibawa_dok dilepas) DIBUNUH',
     # Bukti mekanis V51: `--flagoff --cand-file` (migrasi bermutasi): 85 kasus x 4 keadaan keluaran IDENTIK dengan rantai tanpa kandidat (f-v51-flagoff.log). Pintasan itu hanya menghemat kerja:
     # bila flag mati, lg_proses_dok/lg_aktif() sendiri tidak menulis apa pun.
     'V51': 'jalan pintas flag-mati pada pemicu komit hanya optimasi; tanpa itu pun tidak ada penulisan (flagoff 85x4 identik dengan mutan)',

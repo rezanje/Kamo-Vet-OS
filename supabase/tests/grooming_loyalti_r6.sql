@@ -141,6 +141,15 @@ begin
   r := pg_temp.tedit(6, nd, 'r6e-edit-0002', 110000, 50000, lines, raw);
   perform pg_temp.ok('R118 koreksi baris tanpa perubahan bermakna (baris sama): diterima; tebus tetap tepat satu hidup, tanpa tebus yatim hidup; stempel sah 6',
     r = 'ok' and pg_temp.tebus_hidup(nd) = 1 and pg_temp.evs(c, 'tebus') = 1 and pg_temp.evs(c, 'stempel') = 6 and pg_temp.live(c) = 0, r || ' hidup=' || pg_temp.tebus_hidup(nd) || ' stempel=' || pg_temp.evs(c, 'stempel'));
+  -- R1e2: batal penerimaan lalu bayar ulang TANPA mengubah baris: tebus yang sah dinilai ulang dan DIPERTAHANKAN (id sama), tidak digulirkan / tidak ada tebus batal
+  c := 6107; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
+  r := pg_temp.tpv(2, c, 6, 'r6e2-tb', 110000, 50000, lines, k, raw); d := pg_temp.docof(k);
+  perform set_config('r6.tid', (select e.id::text from public.loyalti_grooming_event e where e.dokumen_id = d and e.jenis = 'tebus' and e.batal_at is null), true);
+  perform pg_temp.tbatal(1, d, 'r6e2-cancel-0001');
+  r := pg_temp.tbayar(1, d, 60000, 'r6e2-pay-0001');
+  perform pg_temp.ok('R119b bayar ulang tanpa koreksi: ok; tebus sah yang sama (id sama) dipertahankan, tidak ada tebus batal pada nota ini (membedakan tanda-batal-semua)',
+    r = 'ok' and (select count(*) from public.loyalti_grooming_event e where e.dokumen_id = d and e.jenis = 'tebus' and e.batal_at is not null) = 0
+    and (select e.id::text from public.loyalti_grooming_event e where e.dokumen_id = d and e.jenis = 'tebus' and e.batal_at is null) = current_setting('r6.tid'), r);
   -- R1f: sesudah batal penerimaan, Owner MEMBATALKAN voucher (boleh: tebus tidak sah selagi nota belum lunas), lalu nota dilunasi lagi TANPA koreksi: tebus diverifikasi lagi -> ditolak LG_VOUCHER_BATAL
   c := 6006; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c); raw := pg_temp.raw(k);
   r := pg_temp.tpv(2, c, 6, 'r6f-tb', 110000, 50000, lines, k, raw); d := pg_temp.docof(k);
@@ -262,6 +271,11 @@ begin
   perform pg_temp.as_('fc100000-0000-4000-8000-000000000006'); set local role authenticated; select count(*) into v_fin from public.campaign_codes where code like 'LYL-%'; reset role;
   perform pg_temp.as_('fc100000-0000-4000-8000-000000000008'); set local role authenticated; select count(*) into v_adm from public.vouchers where code like 'LYLV-%'; reset role;
   perform pg_temp.ok('R405 FINANCE dan ADMIN_UMUM (peran laporan/pengelola) tetap melihat kode LYL', v_fin >= 2 and v_adm >= 2, v_fin || '/' || v_adm);
+  -- akun pengelola yang DINONAKTIFKAN tidak lagi melihat kode LYL (kebijakan memeriksa is_active)
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001'); update public.profiles set is_active = false where id = 'fc100000-0000-4000-8000-000000000006';
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000006'); set local role authenticated; select count(*) into v_fin from public.campaign_codes where code like 'LYL-%'; select count(*) + v_fin into v_fin from public.vouchers where code like 'LYLV-%'; reset role;
+  perform pg_temp.ok('R405b FINANCE yang dinonaktifkan: tidak melihat satu pun kode/voucher LYL (0 baris)', v_fin = 0, v_fin::text);
+  update public.profiles set is_active = true where id = 'fc100000-0000-4000-8000-000000000006';
   -- pembacaan per pemilik lewat RPC (dipakai layar kasir/klinik): hanya milik pelanggan yang dipilih
   perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
   r := pg_temp.kp(pg_temp.cid(c), null);
