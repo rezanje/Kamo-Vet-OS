@@ -25,6 +25,8 @@ export type BarisSelisih = {
 export type RingkasanSelisih = {
   cakupan: "sebagian" | "global"; status: string; order_id: string; no_opname: string; tanggal_mulai: string | null; gudang_id: string; gudang: string; cabang_id: string;
   metode_biaya: string | null; dihitung_pada: string; perkiraan: boolean; catatan: string;
+  /** OWNER | FINANCE | PETUGAS (gerbang database); petugas melihat angka di layar hitung langsung, bukan di panel ini. Kosong pada server lama. */
+  peran_lihat?: string | null;
   jumlah_dihitung: number; jumlah_kurang: number; jumlah_lebih: number; jumlah_sama: number; jumlah_belum_dihitung: number; jumlah_belum_dihitung_stok_nol: number;
   minus_qty: number; minus_hpp: number; minus_jual: number; plus_qty: number; plus_hpp: number; plus_jual: number; neto_qty: number; neto_hpp: number; neto_jual: number;
   terjual_sejak_kunci_qty: number; masuk_sejak_kunci_qty: number; keluar_lain_sejak_kunci_qty: number; jumlah_bergerak_sejak_kunci: number;
@@ -86,7 +88,7 @@ export function bacaSelisihLangsung(raw: unknown): HasilSelisih | null {
   return {
     versi: 1,
     ringkasan: { ...(nums as Record<(typeof NUM_RINGKASAN)[number], number>), cakupan: g.cakupan, status: g.status, order_id: g.order_id, no_opname: g.no_opname, tanggal_mulai: str(g.tanggal_mulai), gudang_id: g.gudang_id,
-      gudang: g.gudang, cabang_id: g.cabang_id, metode_biaya: str(g.metode_biaya), dihitung_pada: g.dihitung_pada, perkiraan: g.perkiraan, catatan: g.catatan,
+      gudang: g.gudang, cabang_id: g.cabang_id, metode_biaya: str(g.metode_biaya), dihitung_pada: g.dihitung_pada, perkiraan: g.perkiraan, catatan: g.catatan, peran_lihat: str(g.peran_lihat),
       posting_akan_ditolak: g.posting_akan_ditolak, alasan_posting_ditolak: g.alasan_posting_ditolak as string[] },
     baris,
   };

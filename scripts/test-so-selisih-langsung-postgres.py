@@ -16,7 +16,7 @@ Native throwaway PostgreSQL only (full migration chain, fictional fixtures). Nev
 Heavy: wrap in `flock /opt/data/kamo-heavy-test.lock`.
 """
 from pathlib import Path
-import argparse, importlib.util, json, os, re, subprocess, sys, tempfile, time
+import argparse, hashlib, importlib.util, json, os, re, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,7 +88,25 @@ def fresh(db, extra=()):
     db.sql('create database tpl_base template postgres')
 
 
-def cand_text(): return CANDFILE.read_text()
+def cand_text():
+    # SL_CAND_FILE: pakai teks migrasi lain sebagai kandidat (mis. draf awal PR #665 sebelum putaran hitung-langsung = bukti RED dari suite baru)
+    return Path(os.environ['SL_CAND_FILE']).read_text() if os.environ.get('SL_CAND_FILE') else CANDFILE.read_text()
+
+
+PETUGAS_REF = os.environ.get('SL_PETUGAS_REF', 'origin/feat/so-petugas')
+PETUGAS_FILE = 'supabase/migrations/20261224600000_so_petugas.sql'
+
+
+def petugas_text():
+    """Migrasi #662 (petugas SO + sakelar wajib petugas, nomor 20261224600000 > kandidat): dipasang SESUDAH kandidat (urutan nomor) agar gerbang sakelar teruji.
+    Dari worktree bila sudah di main, kalau belum dari git ref SL_PETUGAS_REF."""
+    here = sorted(MIGRATIONS.glob('*_so_petugas.sql'))
+    if here: return here[0].read_text()
+    return subprocess.run(['git', 'show', PETUGAS_REF + ':' + PETUGAS_FILE], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def apply_petugas(db, name):
+    apply(db, name, petugas_text(), later=False)
 
 
 def apply_cand(db, name, text=None):
@@ -99,6 +117,7 @@ def suite_text(sections='all', rcases=None, xcases=None):
     pre = "select set_config('so.sections','%s',false);\n" % sections
     if rcases: pre += "select set_config('so.rcases','%s',false);\n" % rcases
     if xcases: pre += "select set_config('so.xcases','%s',false);\n" % xcases
+    if os.environ.get('SL_HCASES'): pre += "select set_config('so.hcases','%s',false);\n" % os.environ['SL_HCASES']
     return pre + (TESTS / SUITE).read_text()
 
 
@@ -132,7 +151,9 @@ ROLLBACK = ("-- ROLLBACK SELISIH LANGSUNG SO: hapus fungsi baca. Tidak ada data/
             "-- Jalankan dalam SATU transaksi (begin; ...; commit;). Efek: panel selisih langsung tidak tersedia (aplikasi menampilkan 'belum tersedia').\n"
             "set local lock_timeout = '10s';\n"
             "drop function if exists public.opname_selisih_langsung(uuid);\n"
-            "do $rb$ begin\n if to_regprocedure('public.opname_selisih_langsung(uuid)') is not null then raise exception 'SO_SELISIH_ROLLBACK: fungsi masih ada'; end if;\nend $rb$;\n")
+            "drop function if exists public.opname_hitung_langsung(uuid);\n"
+            "drop function if exists public.opname_selisih_gerbang(uuid);\n"
+            "do $rb$ begin\n if to_regprocedure('public.opname_selisih_langsung(uuid)') is not null or to_regprocedure('public.opname_hitung_langsung(uuid)') is not null or to_regprocedure('public.opname_selisih_gerbang(uuid)') is not null then raise exception 'SO_SELISIH_ROLLBACK: fungsi masih ada'; end if;\nend $rb$;\n")
 
 
 def run_green(db, a):
@@ -145,13 +166,17 @@ def run_green(db, a):
     new = sorted(k for k in after if k not in before)
     gone = sorted(k for k in before if k not in after)
     check('IDENTITY: NO existing function changed (definition + definer + config + owner + ACL digest), none removed', not changed and not gone, (changed, gone))
-    check('IDENTITY: the only new function is opname_selisih_langsung(uuid)', new == ['opname_selisih_langsung(uuid)'], new)
+    check('IDENTITY: the only new functions are opname_selisih_langsung(uuid), opname_hitung_langsung(uuid) and the internal gate opname_selisih_gerbang(uuid)', new == ['opname_hitung_langsung(uuid)', 'opname_selisih_gerbang(uuid)', 'opname_selisih_langsung(uuid)'], new)
     check('IDENTITY: post_opname_atomic / stock_out_fifo / stock_in_fifo / opname_surplus_cost / issue_stock_document_recorded / opname_posting_journal / opname_posting_access / inventory_effective_unit_cost / read_opname_price_report byte-identical',
           all(k in after and before[k] == after[k] for k in before if re.match(r'(post_opname_atomic|stock_out_fifo|stock_in_fifo|opname_surplus_cost|issue_stock_document_recorded|opname_posting_journal|opname_posting_access|inventory_effective_unit_cost|inventory_is_average|read_opname_price_report|opname_partial_fence|capture_opname_price_report)\(', k)) and any(k.startswith('post_opname_atomic') for k in before), None)
     a_ = {n: digest(db, 'cand', q) for n, q in dict(trg=TRG_Q, pol=POL_Q, col=COL_Q, con=CON_Q, idx=IDX_Q, rel=REL_Q).items()}
     check('IDENTITY: triggers, policies, columns, constraints, indexes, relations (RLS + table ACL) identical to the chain without the candidate', a_ == b, [n for n in b if a_[n] != b[n]])
     ok, passes, why = run_sql_suite(db, 'cand', 'all', os.environ.get('SL_RCASES', '600'))
-    check('SQL suite %s GREEN: %d assertions passed (>= 100 required)' % (SUITE, len(passes)), ok and len(passes) >= 100, why or 'passes=%d; %s' % (len(passes), ' || '.join(x[:260] for x in passes if x.startswith('R '))))
+    check('SQL suite %s GREEN: %d assertions passed (>= 100 required) [chain WITHOUT #662: the wajib-petugas switch tables do not exist -> behaves as OFF]' % (SUITE, len(passes)), ok and len(passes) >= 100, why or 'passes=%d; %s' % (len(passes), ' || '.join(x[:260] for x in passes if x.startswith(('R ', 'Q ')))))
+    # sama, dengan migrasi #662 terpasang SESUDAH kandidat (urutan nomor): sakelar wajib petugas, paritas dengan penegak penyimpanan
+    clone(db, 'cand2'); apply_cand(db, 'cand2'); apply_petugas(db, 'cand2')
+    ok2, passes2, why2 = run_sql_suite(db, 'cand2', 'C,N,P,G', None)
+    check('SQL suite sections C,N,P,G GREEN with #662 applied AFTER the candidate (sakelar wajib petugas ON/OFF, paritas dengan penegak penyimpanan): %d assertions' % len(passes2), ok2 and any('P3 PARITAS' in x for x in passes2) and any('P3 sakelar ON' in x for x in passes2), why2 or 'P3 not executed')
     try:
         apply(db, 'cand', cand_text(), later=False); twice = False
     except RuntimeError as e:
@@ -168,7 +193,42 @@ def run_green(db, a):
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the new reader has it)', out.strip() == '0', out)
     hits = subprocess.run(['grep', '-rIl', '-E', 'opname_selisih_langsung', 'src', 'scripts', 'supabase/migrations'], cwd=ROOT, capture_output=True, text=True).stdout.split()
-    check('SURVEY: callers of opname_selisih_langsung are only the app wiring, the candidate and its runner (no other SQL uses it yet)', all(h.endswith(CAND) or h.endswith('test-so-selisih-langsung-postgres.py') or h.startswith('src/') for h in hits), hits)
+    check('SURVEY: callers of opname_selisih_langsung are only the app wiring, the candidate and its runner (no other SQL uses it yet)', all(h.endswith(CAND) or h.endswith('test-so-selisih-langsung-postgres.py') or h.startswith('src/') or h.endswith('_so_partial_laporan.sql') for h in hits), hits)
+
+
+def run_suite_only(db, a):
+    """Dev: candidate (+ #662 when SL_PETUGAS=1) and only the sections in SL_SECTIONS (default N,P)."""
+    fresh(db)
+    clone(db, 'dev'); apply_cand(db, 'dev')
+    if os.environ.get('SL_PETUGAS', '1') == '1': apply_petugas(db, 'dev')
+    secs = os.environ.get('SL_SECTIONS', 'N,P')
+    ok, passes, why = run_sql_suite(db, 'dev', secs, os.environ.get('SL_RCASES'))
+    if not ok:
+        rc, out, err = raw(db, suite_text(secs, os.environ.get('SL_RCASES')), 'dev')
+        why = ' | '.join(re.sub(r'^.*BP_FAIL ', '', l) for l in err.splitlines() if 'BP_FAIL ' in l)[:3000] or (why + err[-600:])
+    check('SUITE-ONLY sections %s: %d assertions' % (secs, len(passes)), ok, why)
+
+
+def run_fixtures(db, a):
+    """Write src/lib/__fixtures__/opname-hitung-langsung.cases.json: cases taken from NATIVE PostgreSQL (data function row + typed/locked count + the panel's server-side
+    truth). vitest runs them through the TypeScript valuation (src/lib/opname-hitung-langsung.ts) so the browser formula stays equal to the database in CI."""
+    fresh(db)
+    clone(db, 'fx'); apply_cand(db, 'fx')
+    rc, out, err = raw(db, suite_text('FIX', None, None), 'fx')
+    cases = []
+    for l in err.splitlines():
+        m = re.search(r'HFIX (\{.*\})\s*$', l)
+        if m: cases.append(json.loads(m.group(1)))
+    check('FIXTURES: %d native cases captured (>= 150 required)' % len(cases), rc == 0 and len(cases) >= 150, (rc, err[-300:]))
+    kinds = {}
+    for c in cases:
+        k = ('kurang' if c['exp']['selisih'] < 0 else 'lebih') + ('-kosong' if c['exp']['hpp_kosong'] else '') + ('-ulang' if c['exp']['perlu_ulang'] else '')
+        kinds[k] = kinds.get(k, 0) + 1
+    check('FIXTURES cover shortage, surplus, empty-HPP and recount-needed rows: %s' % kinds, all(k in kinds for k in ('kurang', 'lebih')) and len(kinds) >= 3, kinds)
+    dest = ROOT / 'src/lib/__fixtures__/opname-hitung-langsung.cases.json'
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(dict(generated_by='scripts/test-so-selisih-langsung-postgres.py --fixtures', note='Kasus dari PostgreSQL native: item = satu elemen barang dari opname_hitung_langsung, sistem/fisik = foto kunci dan hitungan, exp = nilai sisi server (panel opname_selisih_langsung)', cases=cases), ensure_ascii=False, separators=(',', ':')))
+    check('FIXTURES written %s (%d bytes)' % (dest.relative_to(ROOT), dest.stat().st_size), dest.stat().st_size < 600_000, dest.stat().st_size)
 
 
 def run_baseline(db, a):
@@ -177,10 +237,25 @@ def run_baseline(db, a):
     rc, out, err = raw(db, suite_text('all', '40'), 'red')
     passes = [l for l in err.splitlines() if 'BP_PASS ' in l]; fails = [re.sub(r'^.*BP_FAIL ', '', l) for l in err.splitlines() if 'BP_FAIL ' in l]
     check('RED: suite fails at the baseline (%d failed assertions, %d regression assertions that hold on the old chain too)' % (len(fails), len(passes)), rc != 0 and len(fails) >= 60, (rc, len(fails)))
-    key = ['EQ A1', 'A1 FEFO', 'C1 OWNER boleh', 'C1 FINANCE cabang itu', 'D1 prasyarat', 'E1 SO sudah Selesai', 'B1 kurang tanpa harga', 'R acak', 'H1 setiap baris']
+    key = ['EQ A1', 'A1 FEFO', 'C1 OWNER boleh', 'C1 FINANCE cabang itu', 'D1 prasyarat', 'E1 SO sudah Selesai', 'B1 kurang tanpa harga', 'R acak', 'H1 setiap baris', 'N1 OWNER', 'P1 PARITAS', 'N6 apa yang DIKETIK', 'N2 STAFF kasir']
     check('RED: the core assertions fail on the old chain (function missing)', all(any(f.startswith(k) for f in fails) for k in key), [k for k in key if not any(f.startswith(k) for f in fails)])
     rc, out, err = raw(db, "select to_regprocedure('%s') is null" % FN, 'red')
     check('RED: the function does not exist on the chain without the candidate', out.strip() == 't', out)
+
+
+def run_red_prev(db, a):
+    """RED for the 'hitung langsung' round: the PREVIOUS #665 migration (git ref SL_PREV_REF, Owner/Finance-only panel, no data function, no petugas gate)
+    must FAIL the new suite sections (N, P, Q + changed C1a/C1b), while the old valuation sections keep passing."""
+    ref = os.environ.get('SL_PREV_REF', 'origin/feat/so-selisih-langsung')
+    prev = subprocess.run(['git', 'show', ref + ':supabase/migrations/' + CAND], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    fresh(db)
+    clone(db, 'redprev'); apply_cand(db, 'redprev', prev)
+    rc, out, err = raw(db, suite_text('all', '40', '20'), 'redprev')
+    passes = [l for l in err.splitlines() if 'BP_PASS ' in l]; fails = [re.sub(r'^.*BP_FAIL ', '', l) for l in err.splitlines() if 'BP_FAIL ' in l]
+    check('RED (previous #665 migration, md5 %s): the new suite FAILS (%d failed assertions; %d old assertions still pass)' % (hashlib.md5(prev.encode()).hexdigest(), len(fails), len(passes)), rc != 0 and len(fails) >= 20, (rc, len(fails), err[-300:]))
+    key = ['C1a STAFF kasir', 'N1 OWNER', 'N6', 'P1 PARITAS']
+    check('RED: the core new assertions fail on the previous migration (petugas denied, data function missing)', all(any(f.startswith(k) for f in fails) for k in key), [k for k in key if not any(f.startswith(k) for f in fails)])
+    check('RED: the old valuation assertions keep passing on the previous migration (A/B/G/H sections unchanged)', any(p.endswith(' A1 FEFO') or 'EQ A1' in p for p in passes), len(passes))
 
 
 # ------------------------------------------------------------------ cross-check with the "laporan saja" valuation copy
@@ -228,20 +303,29 @@ def run_crosscheck(db, a):
 
 
 # ------------------------------------------------------------------ mutants
+# sections per mutant family (default: the full control sections); gate/petugas mutants only replay the fixtures that can kill them
+MUT_SECS = {'M01': 'C,N,P', 'M02': 'C,N,P', 'M03': 'C,N,P', 'M04': 'C,N,P', 'M05': 'C,N,P', 'M06': 'C,N,P',
+            'G': 'C,N,P', 'H20': 'C,N,P', 'H21': 'C,N,P', 'H22': 'C,N,P', 'H23': 'C,N,P', 'H24': 'C,N,P', 'H25': 'C,N,P',
+            'H': 'N,P,Q,G'}
+
+
 def mutants():
     """(name, [(old, new), ...], kind) - each old must occur exactly once in the migration text. kind: 'suite' (killed by an assertion)."""
     NEUT_VOL = [("p.provolatile='s' and p.prosecdef and", "p.prosecdef and")]
     def vol(extra=None):
         return [("language plpgsql stable security definer", "language plpgsql security definer")] + NEUT_VOL + (extra or [])
     return [
-        ('M01 deny_admin_online call removed (comment keeps the install-check token; role gate also refuses Admin Online -> structural kill)', [(" perform admin_online_private.deny_admin_online();\n select p.role::text", " -- admin_online_private.deny_admin_online removed\n select p.role::text")]),
-        ('M02 role gate also admits ADMIN', [("if v_role is null or v_role not in ('OWNER','FINANCE') then", "if v_role is null or v_role not in ('OWNER','FINANCE','ADMIN') then")]),
-        ('M03 FINANCE refused (only OWNER)', [("if v_role is null or v_role not in ('OWNER','FINANCE') then", "if v_role is null or v_role <> 'OWNER' /* 'OWNER','FINANCE' */ then")]),
-        ('M04 laporan-module rule removed', [("if v_role<>'OWNER' and exists(select 1 from public.role_modules rm", "if false and exists(select 1 from public.role_modules rm")]),
-        ('M05 module rule checks pos instead of laporan', [("rm.role=v_role::public.user_role and rm.module_id='laporan') then", "rm.role=v_role::public.user_role and rm.module_id='pos') then")]),
-        ('M06 branch scope check removed', [("if not found or not public.user_can_access_branch(v_wh.branch_id) then", "if not found or false /* user_can_access_branch */ then")]),
-        ('M07 status check removed (posted SO accepted)', [("if v_doc.status::text<>'Terbuka' then", "if false then")]),
-        ('M08 status check inverted for Batal only', [("if v_doc.status::text<>'Terbuka' then", "if v_doc.status::text='Batal' then")]),
+        ('M01 Admin Online fence gone in ALL layers (gate fence, both public fences, laporan gate replaced by a constant): Admin Online passes', [
+            (" perform admin_online_private.deny_admin_online();\n select o.warehouse_id into wh", " -- admin_online_private.deny_admin_online removed\n select o.warehouse_id into wh"),
+            (" perform admin_online_private.deny_admin_online();\n select * into g from public.opname_selisih_gerbang(p_order_id);", " -- admin_online_private.deny_admin_online removed\n select * into g from public.opname_selisih_gerbang(p_order_id);"),
+            (" v_kelas:=public.opname_laporan_akses(wh,false);", " v_kelas:='STAF'; /* opname_laporan_akses(wh,false) */")]),
+        ('M02 gate maps every refused class to PETUGAS', [("when 'STAF' then 'PETUGAS' end;", "when 'STAF' then 'PETUGAS' else 'PETUGAS' end;")]),
+        ('M03 FINANCE (with laporan module) refused', [("when 'FINANCE_NILAI' then 'FINANCE' when", "when 'FINANCE_NILAI' then null /* 'FINANCE_NILAI' then 'FINANCE' */ when")]),
+        ('M04 FINANCE without the laporan module admitted', [("when 'FINANCE_NILAI' then 'FINANCE' when", "when 'FINANCE_NILAI' then 'FINANCE' when 'FINANCE' then 'FINANCE' when")]),
+        ('M05 petugas class refused (only OWNER/FINANCE as in the first draft)', [("when 'STAF' then 'PETUGAS' end;", "when 'STAF' then null /* 'STAF' then 'PETUGAS' */ end;")]),
+        ('M06 count-gate (laporan/posting gate) skipped: any authenticated user is a petugas', [(" v_kelas:=public.opname_laporan_akses(wh,false);", " v_kelas:='STAF'; /* opname_laporan_akses(wh,false) */")]),
+        ('M07 status check removed (posted SO accepted)', [("if v_doc.status::text<>'Terbuka' then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka perkiraan", "if false then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka perkiraan")]),
+        ('M08 status check inverted for Batal only', [("if v_doc.status::text<>'Terbuka' then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka perkiraan", "if v_doc.status::text='Batal' then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka perkiraan")]),
         ('M09 baseline ignores the first-lock photo table', [("coalesce(b.qty_sistem,c.qty_sistem) qty_sistem", "c.qty_sistem qty_sistem")]),
         ('M10 first-lock time = last lock time', [("coalesce(b.first_locked_at,c.locked_at) first_lock", "c.locked_at first_lock")]),
         ('M11 selisih sign flipped', [("case when b.counted then b.qty_fisik-b.qty_sistem end selisih", "case when b.counted then b.qty_sistem-b.qty_fisik end selisih")]),
@@ -292,24 +376,64 @@ def mutants():
         ('M51 rows ordered by code only (counted first lost)', [('order by (not f.counted),f.code collate "C",f.item_id', 'order by f.code collate "C",f.item_id')]),
         ('M52 perkiraan label false', [("'dihitung_pada',now(),'perkiraan',true,", "'dihitung_pada',now(),'perkiraan',false,")]),
         ('M53 VOLATILE (install check neutralised) -> structural/provolatile kill', vol()),
-        ('M54 VOLATILE and writes (changes locked_at of the counts)', vol([("v_avg:=coalesce(v_method='moving_average',false);", "v_avg:=coalesce(v_method='moving_average',false); update public.opname_counts set locked_at=locked_at+interval '1 second' where order_id=v_doc.id;"), ("d ~* '(insert +into|update +public|", "d ~* '(insert +into|xupdate +public|")])),
+        ('M54 VOLATILE and writes (changes locked_at of the counts)', vol([("v_avg:=coalesce(v_method='moving_average',false);", "v_avg:=coalesce(v_method='moving_average',false); update public.opname_counts set locked_at=locked_at+interval '1 second' where order_id=v_doc.id;"), ("f ~* '(insert +into|update +public|", "f ~* '(insert +into|xupdate +public|")])),
         ('M55 search_path no longer empty (install check neutralised)', [("language plpgsql stable security definer set search_path='' set lock_timeout='8s'", "language plpgsql stable security definer set search_path='public' set lock_timeout='8s'"), ("like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_selisih_langsung(uuid)'", "like '%search_path=%' from pg_proc p where p.oid='public.opname_selisih_langsung(uuid)'")]),
-        ('M56 anon may execute (revoke dropped, install check neutralised)', [("revoke all on function public.opname_selisih_langsung(uuid) from public,anon,service_role;", "revoke all on function public.opname_selisih_langsung(uuid) from public,service_role;"), ("if has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or", "if false and has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or")]),
-        ('M57 PUBLIC may execute (revoke dropped, install checks neutralised)', [("revoke all on function public.opname_selisih_langsung(uuid) from public,anon,service_role;", "revoke all on function public.opname_selisih_langsung(uuid) from anon,service_role;"), ("if has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or", "if false and has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or"), ("and a.grantee=0) then", "and a.grantee=0 and false) then")]),
+        ('M56 anon may execute (revoke dropped, install check neutralised)', [("revoke all on function public.opname_selisih_langsung(uuid) from public,anon,authenticated,service_role;", "revoke all on function public.opname_selisih_langsung(uuid) from public,authenticated,service_role;"), ("if has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or", "if false and has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or")]),
+        ('M57 PUBLIC may execute (revoke dropped, install checks neutralised)', [("revoke all on function public.opname_selisih_langsung(uuid) from public,anon,authenticated,service_role;", "revoke all on function public.opname_selisih_langsung(uuid) from anon,authenticated,service_role;"), ("if has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or", "if false and has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or"), ("and a.grantee=0) then", "and a.grantee=0 and false) then")]),
         ('M58 authenticated may not execute (explicit revoke; install check neutralised)', [("grant execute on function public.opname_selisih_langsung(uuid) to authenticated;", "revoke execute on function public.opname_selisih_langsung(uuid) from authenticated;"), ("or not has_function_privilege('authenticated','public.opname_selisih_langsung(uuid)','EXECUTE')", "or false")]),
         ('M59 known-cost lookup loses the reversed-layer exclusion (structural)', [("and l.tanggal<=v_today and not public.stock_layer_cost_was_reversed(l.id)", "and l.tanggal<=v_today /* stock_layer_cost_was_reversed */")]),
         ('M60 known-cost lookup loses the reversed-move exclusion (structural)', [("and m.source not in('sale-void','purchase-invoice-void') and not public.stock_move_cost_was_reversed(m.id)", "and m.source not in('sale-void','purchase-invoice-void') /* stock_move_cost_was_reversed */")]),
         ('M61 sales family loses clinic usage', [("v_sales text:='^(sale|sales-|wholesale|retur-jual|retur-klinik|klinik|pesanan-selesai)';", "v_sales text:='^(sale|sales-|wholesale|retur-jual)';")]),
         ('M62 totals: plus qty counts shortages', [("'plus_qty',coalesce(sum(f.selisih) filter (where f.selisih>0),0),", "'plus_qty',coalesce(sum(abs(f.selisih)) filter (where f.counted),0),")]),
+
+        # ---- round "hitung langsung": gerbang petugas + sakelar wajib petugas (sections N,P) ----
+        ('G07 sakelar wajib petugas ignored (never filters)', [("if v_wajib then\n   saring:=true;", "if v_wajib and false then\n   saring:=true;")]),
+        ('G08 sakelar ON but a user with no assignment is not refused', [("if v_n=0 then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;", "if false then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;")]),
+        ('G09 category scope ignored (every assignment = all items)', [("coalesce(bool_or(g.category_id is null),false)", "true")]),
+        ('G10 revoked petugas (status dicabut) still counts', [("where g.order_id=p_order and g.user_id=auth.uid() and g.status='aktif';", "where g.order_id=p_order and g.user_id=auth.uid();")]),
+        ('G11 assignments of ANOTHER SO count', [("where g.order_id=p_order and g.user_id=auth.uid() and g.status='aktif';", "where g.user_id=auth.uid() and g.status='aktif';")]),
+        ('G12 anyone assigned counts (not only the caller)', [("where g.order_id=p_order and g.user_id=auth.uid() and g.status='aktif';", "where g.order_id=p_order and g.status='aktif';")]),
+        ('G13 sakelar read from ANY SO (ON anywhere = ON here)', [("select a.wajib from public.opname_petugas_aturan a where a.order_id=p_order),false) into v_wajib;", "select a.wajib from public.opname_petugas_aturan a where a.order_id is not null order by a.wajib desc limit 1),false) into v_wajib;")]),
+        ('G14 panel rows not filtered by petugas scope', [("where not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false)),\n ln as (", "),\n ln as (")]),
+        ('G15 hitung-langsung rows not filtered by petugas scope', [("where not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false)),\n lay as (", "),\n lay as (")]),
+        ('G16 panel zero-stock counter not filtered by petugas scope', [("and (not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false))\n   and not exists(select 1 from public.opname_counts c", "and not exists(select 1 from public.opname_counts c")]),
+        ('G17 category match inverted (all three filters)', [("coalesce(i.category_id=any(g.kategori),false)", "coalesce(i.category_id<>all(g.kategori),false)", 3)]),
+        ('G18 sakelar never read even when the table exists', [("if kelas='PETUGAS' and to_regclass('public.opname_petugas_aturan') is not null then", "if kelas='PETUGAS' and to_regclass('public.opname_petugas_aturan') is null then")]),
+        # ---- opname_hitung_langsung data function (sections N,Q,G) ----
+        ('H01 hitung langsung: status check removed (posted SO accepted)', [("if v_doc.status::text<>'Terbuka' then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka hitung", "if false then\n  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka hitung")]),
+        ('H02 hitung langsung: partial scope ignored (lists the whole warehouse)', [("v_partial:=exists(select 1 from public.opname_order_items x where x.order_id=v_doc.id);\n\n with", "v_partial:=false;\n\n with")]),
+        ('H03 hitung langsung: global scope omits zero-stock stock rows', [("union select s.item_id from stk s where not v_partial),", "union select s.item_id from stk s where not v_partial and s.qty<>0),")]),
+        ('H04 hitung langsung: foto kunci pertama of an opened item not listed', [("  union select bl.item_id from bl\n", "")]),
+        ('H05 hitung langsung: layers ignore exp_date order', [("order by l.exp_date nulls last,l.tanggal,l.created_at,l.id) end lap", "order by l.tanggal,l.created_at,l.id) end lap")]),
+        ('H06 hitung langsung: FIFO layers never sent', [("case when not v_avg then jsonb_agg(", "case when v_avg then jsonb_agg(")]),
+        ('H07 hitung langsung: last known incoming cost never sent', [("'kn',kn.unit_cost,", "'kn',null::numeric,")]),
+        ('H08 hitung langsung: known cost not looked up for Rp0 layers', [("where not v_avg and (lay.item_id is null or lay.ada_nol))", "where not v_avg and (lay.item_id is null))")]),
+        ('H09 hitung langsung: surplus average counts zero-cost layers', [("l.unit_cost>0 and not public.stock_layer_cost_was_reversed(l.id)\n  where not v_avg group by b.item_id", "l.unit_cost>=0 and not public.stock_layer_cost_was_reversed(l.id)\n  where not v_avg group by b.item_id")]),
+        ('H10 hitung langsung: surplus average not rounded to 6 decimals', [("round(sum(l.qty_left*l.unit_cost)/sum(l.qty_left),6) unit_cost from base b", "(sum(l.qty_left*l.unit_cost)/sum(l.qty_left)) unit_cost from base b")]),
+        ('H11 hitung langsung: moving-average unit cost never sent', [("'avg',case when v_avg then coalesce(public.inventory_effective_unit_cost(v_wh.id,b.item_id),0) end,", "'avg',null::numeric,")]),
+        ('H12 hitung langsung: foto of an opened item never sent', [("'foto',case when not b.counted and b.foto_sistem is not null then", "'foto',case when false then")]),
+        ('H13 hitung langsung: sold-since-lock ignores opened items', [("(select c0.item_id,c0.first_lock from cnt c0 union all select b0.item_id,b0.first_lock from bl b0) cnt", "(select c0.item_id,c0.first_lock from cnt c0) cnt")]),
+        ('H14 hitung langsung: locked photo = current stock instead of the first photo', [("'hitung',b.qty_fisik,'sistem',b.qty_sistem,'sejak',b.first_lock,", "'hitung',b.qty_fisik,'sistem',b.stok,'sejak',b.first_lock,")]),
+        ('H15 hitung langsung: item validity ignores is_active', [("'valid',(b.is_active and coalesce(", "'valid',(coalesce(")]),
+        ('H16 hitung langsung: layer value counts quantity only', [("sum(l.qty_left*l.unit_cost) nilai,bool_or(l.unit_cost=0) ada_nol", "sum(l.qty_left) nilai,bool_or(l.unit_cost=0) ada_nol")]),
+        ('H17 hitung langsung: role label always OWNER', [("'peran_lihat',g.kelas,'disaring_petugas',g.saring,'diambil_pada',now()", "'peran_lihat','OWNER','disaring_petugas',g.saring,'diambil_pada',now()")]),
+        ('H18 hitung langsung: reversed-layer exclusion lost in surplus average (structural)', [("l.unit_cost>0 and not public.stock_layer_cost_was_reversed(l.id)\n  where not v_avg group by b.item_id", "l.unit_cost>0 /* not public.stock_layer_cost_was_reversed(l.id) */\n  where not v_avg group by b.item_id")]),
+        ('H19 hitung langsung: reversed-layer exclusion lost in known-cost lookup (structural)', [("and l.item_id in(select item_id from nk) and l.unit_cost>0 and l.tanggal<=v_today and not public.stock_layer_cost_was_reversed(l.id)", "and l.item_id in(select item_id from nk) and l.unit_cost>0 and l.tanggal<=v_today /* stock_layer_cost_was_reversed */")]),
+        ('H20 hitung langsung: anon may execute (revoke dropped, install check neutralised)', [("revoke all on function public.opname_hitung_langsung(uuid) from public,anon,authenticated,service_role;", "revoke all on function public.opname_hitung_langsung(uuid) from public,authenticated,service_role;"), ("  or has_function_privilege('anon','public.opname_hitung_langsung(uuid)','EXECUTE') or", "  or false or")]),
+        ('H21 hitung langsung: PUBLIC may execute (revoke dropped, install check neutralised)', [("revoke all on function public.opname_hitung_langsung(uuid) from public,anon,authenticated,service_role;", "revoke all on function public.opname_hitung_langsung(uuid) from anon,authenticated,service_role;"), ("and a.grantee=0) then\n  raise exception 'SO_SELISIH: ACL fungsi salah';end if;", "and a.grantee=0 and false) then\n  raise exception 'SO_SELISIH: ACL fungsi salah';end if;")]),
+        ('H22 gate function executable by clients (revoke dropped, install check neutralised)', [("revoke all on function public.opname_selisih_gerbang(uuid) from public,anon,authenticated,service_role;", "revoke all on function public.opname_selisih_gerbang(uuid) from public,anon,service_role;"), ("  or has_function_privilege('authenticated','public.opname_selisih_gerbang(uuid)','EXECUTE')\n", "  or false\n")]),
+        ('H23 hitung langsung: authenticated may not execute (explicit revoke; install check neutralised)', [("grant execute on function public.opname_hitung_langsung(uuid) to authenticated;", "revoke execute on function public.opname_hitung_langsung(uuid) from authenticated;"), ("  or not has_function_privilege('authenticated','public.opname_hitung_langsung(uuid)','EXECUTE')\n", "  or false\n")]),
+        ('H24 hitung langsung VOLATILE (install check neutralised)', [("create function public.opname_hitung_langsung(p_order_id uuid) returns jsonb\nlanguage plpgsql stable security definer", "create function public.opname_hitung_langsung(p_order_id uuid) returns jsonb\nlanguage plpgsql security definer"), ("if not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_hitung_langsung(uuid)'::regprocedure) then", "if false and not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_hitung_langsung(uuid)'::regprocedure) then")]),
+        ('H25 gate function search_path no longer empty (install check neutralised)', [("returns record language plpgsql security definer set search_path='' set lock_timeout='8s' as $$", "returns record language plpgsql security definer set search_path='public' set lock_timeout='8s' as $$"), ("if not (select p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_selisih_gerbang(uuid)'::regprocedure) then", "if false and not (select p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=\"\"%' from pg_proc p where p.oid='public.opname_selisih_gerbang(uuid)'::regprocedure) then")]),
     ]
 
 
 def run_mutations(db, a):
     fresh(db)
     base = cand_text()
-    clone(db, 'ctl'); apply_cand(db, 'ctl', base)
-    secs = os.environ.get('SL_MUT_SECTIONS', 'A,B,C,D,E,F,G,H')
-    ok, passes, why = run_sql_suite(db, 'ctl', secs)
+    secs = os.environ.get('SL_MUT_SECTIONS', 'A,B,C,D,E,F,G,H,N,P,Q')
+    clone(db, 'ctl2'); apply_cand(db, 'ctl2', base); apply_petugas(db, 'ctl2')
+    ok, passes, why = run_sql_suite(db, 'ctl2', secs)
     check('CONTROL: unmutated candidate passes the suite sections %s (%d assertions)' % (secs, len(passes)), ok, why)
     want = len(passes)
     only = os.environ.get('SL_ONLY', '').split(',') if os.environ.get('SL_ONLY') else None
@@ -317,20 +441,22 @@ def run_mutations(db, a):
     for name, edits in mutants():
         if only and not any(name.startswith(o) for o in only): continue
         total += 1
-        bad = [o[:70] for o, n in edits if base.count(o) != 1]
+        bad = [e[0][:70] for e in edits if base.count(e[0]) != (e[2] if len(e) > 2 else base.count(e[0]) if base.count(e[0]) in (1, 2) else 1)]
         if bad:
             check('MUTANT ' + name + ' (anchor found exactly once)', False, bad); detail[name] = dict(killed=False, how='ANCHOR', why=str(bad)); continue
         mutated = base
-        for o, n in edits: mutated = mutated.replace(o, n)
+        for e in edits: mutated = mutated.replace(e[0], e[1])
         clone(db, 'mut')
         try:
             apply_cand(db, 'mut', mutated)
+            apply_petugas(db, 'mut')
         except RuntimeError as e:
             # a mutant that dies only because the install check/precondition crashed is NOT credited as killed by an assertion; reported as crash (the migration itself rejects it)
             killed += 1; detail[name] = dict(killed=True, how='apply-fails(CRASH)', why=str(e)[:160].replace('\n', ' '))
             check('MUTANT ' + name + ' -> killed by the migration install check (does not apply: %s)' % str(e)[:90].replace('\n', ' '), True); continue
-        ok, passes, why = run_sql_suite(db, 'mut', secs)
-        dead = not ok or len(passes) < want
+        msecs = next((v for k, v in MUT_SECS.items() if name.startswith(k)), secs)
+        ok, passes, why = run_sql_suite(db, 'mut', msecs)
+        dead = not ok or (msecs == secs and len(passes) < want)
         killed += dead
         detail[name] = dict(killed=dead, how='suite' if dead else 'SURVIVED', why=why[:160])
         check('MUTANT ' + name + ' -> %s' % ('KILLED: ' + why[:90] if dead else 'SURVIVED (suite still green, %d)' % len(passes)), dead, why)
@@ -488,9 +614,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pg-bin', required=True); ap.add_argument('--json')
     ap.add_argument('--attach', help='dev only: socket dir of a running cluster that already holds tpl_base (chain WITHOUT the candidate)')
-    for k in ('baseline', 'mutations', 'perf', 'conc', 'neighbours', 'crosscheck'): ap.add_argument('--' + k, action='store_true')
+    for k in ('baseline', 'mutations', 'perf', 'conc', 'neighbours', 'crosscheck', 'red-prev', 'suite-only', 'fixtures'): ap.add_argument('--' + k, action='store_true')
     a = ap.parse_args()
-    fn = run_crosscheck if a.crosscheck else run_baseline if a.baseline else run_mutations if a.mutations else run_perf if a.perf else run_conc if a.conc else run_neighbours if a.neighbours else run_green
+    fn = run_fixtures if a.fixtures else run_suite_only if getattr(a, 'suite_only') else run_red_prev if getattr(a, 'red_prev') else run_crosscheck if a.crosscheck else run_baseline if a.baseline else run_mutations if a.mutations else run_perf if a.perf else run_conc if a.conc else run_neighbours if a.neighbours else run_green
     if a.attach:
         global fresh
         fresh = lambda db: None

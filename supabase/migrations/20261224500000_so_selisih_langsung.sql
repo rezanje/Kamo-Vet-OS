@@ -1,14 +1,27 @@
 -- SELISIH LANGSUNG SO (PR B), perintah Andri 4 Des 2026 "GO SISTEM SO TERBARU SO ACC SEMUA": tampilkan LANGSUNG kondisi selisih stok opname
 -- (minus qty, minus nilai HPP, minus nilai harga jual, plus, neto, "terjual sejak kunci", "belum dihitung" terpisah) saat hitungan masuk, sebelum/tanpa posting.
--- Apply as ONE transaction (seluruh file satu transaksi; file ini sengaja tanpa begin/commit sendiri). Migrasi ini HANYA menambah SATU fungsi baca.
+-- Apply as ONE transaction (seluruh file satu transaksi; file ini sengaja tanpa begin/commit sendiri). Migrasi ini HANYA menambah TIGA fungsi (dua baca + satu gerbang internal).
+--
+-- PUTARAN "HITUNG LANGSUNG / REAL TIME" (keputusan pemilik, Andri 4 Des 2026 "Saya minta SO nya real time"): (1) petugas yang boleh MENGHITUNG di SO itu melihat stok
+-- sistem, HPP dan harga jual di layar hitung; (2) nilai (HPP, harga jual) terlihat untuk SEMUA petugas SO, bukan hanya Owner/Finance; (3) berlaku untuk SEMUA SO (sebagian
+-- dan global). Ini MELEBARKAN keterlihatan HPP ke petugas secara sadar (keputusan pemilik). Yang berubah dibanding draf awal PR ini (daftar lengkap: DELTA-REAL-TIME.md):
+--   a. gerbang SATU fungsi internal opname_selisih_gerbang(order): OWNER, FINANCE (aturan lama), dan PETUGAS = pemakai yang lolos gerbang SIMPAN LAPORAN SO (#664)
+--      opname_laporan_akses = stock_document_access(cabang,'pos') ATAU shift petshop terbuka miliknya di cabang gudang itu (gerbang yang sama dengan opname_posting_access
+--      dan cancel_opname_draft); cabang lain, Admin Online, akun nonaktif, anon, peran tanpa hak hitung ditolak. Bila sakelar "wajib petugas" (#662, tabel opname_petugas_aturan)
+--      MENYALA untuk SO itu: hanya OWNER atau petugas aktif yang ditugaskan (dan hanya barang dalam kategori tugasnya) yang melihat; sakelar mati / tabel belum ada = semua yang boleh menghitung.
+--   b. opname_selisih_langsung memakai gerbang itu (nilai baris dan total hanya untuk barang yang boleh dilihat pemakai); isi/rumus nilai TIDAK berubah.
+--   c. opname_hitung_langsung(order): data layar hitung (stok sekarang atau foto kunci pertama, lapisan sisa urut FIFO, harga jual, HPP lebih/rata-rata) agar peramban menghitung
+--      selisih dan nilai per ketukan tanpa menunggu server (rumus FIFO sama dengan posting; dibuktikan uji terhadap posting nyata dan terhadap panel).
 --
 -- ATURAN
 --  1. public.opname_selisih_langsung(p_order_id uuid) returns jsonb: STABLE, SECURITY DEFINER, search_path kosong, tanpa satu pun pernyataan tulis. Mengembalikan
 --       { versi:1, ringkasan:{...}, baris:[...] }.  jsonb (bukan TABLE) agar tidak terkena batas 1000 baris PostgREST. (Laporan "SO sebagian = laporan saja", PR #664,
 --     memakai salinan aturan penilaian sendiri opname_laporan_hitung; kesamaannya dijaga uji --crosscheck, lihat KONTRAK.md.) Kontrak kolom: lihat docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md.
---  2. Gerbang nilai: hanya OWNER dan FINANCE aktif (+ FINANCE yang peran-modulnya terdaftar wajib punya modul laporan; sama dengan read_opname_price_report), cabang gudang
---     lewat user_can_access_branch SEKALI, deny_admin_online. Peran lain (kepala toko, kasir, admin, dokter, Admin Online), anon, dan akun nonaktif DITOLAK (42501)
---     dan tidak menerima data apa pun: layar hitung petugas tetap BUTA terhadap stok sistem (keputusan meeting 14 Agu); fungsi ini bukan untuk layar itu.
+--  2. Gerbang nilai (opname_selisih_gerbang, dipakai KEDUA fungsi baca): OWNER; FINANCE aktif (+ FINANCE yang peran-modulnya terdaftar wajib punya modul laporan; sama dengan
+--     read_opname_price_report); PETUGAS = yang lolos opname_laporan_akses 'STAF' (stock_document_access 'pos' atau shift petshop terbuka sendiri di cabang gudang itu);
+--     cabang gudang lewat user_can_access_branch, deny_admin_online. Anon, tanpa login, akun nonaktif, Admin Online, cabang lain dan peran tanpa hak hitung DITOLAK (42501)
+--     tanpa data apa pun. Sakelar wajib petugas MENYALA (#662): hanya OWNER / petugas yang ditugaskan (per kategori). (Keputusan pemilik 4 Des 2026 menggantikan "layar
+--     hitung buta stok sistem" dari meeting 14 Agustus: petugas kini melihat stok sistem, HPP dan harga jual.)
 --  3. Hanya SO berstatus Terbuka. SO Selesai/Batal ditolak (OPNAME_SELISIH_BUKAN_TERBUKA): angka dari lapisan SEKARANG tidak berarti lagi sesudah posting; yang dijurnal
 --     dibaca lewat read_opname_price_report / Laporan Hasil Opname.
 --  4. Selisih = hitungan terkunci - foto kunci PERTAMA (coalesce(opname_count_baselines.qty_sistem, opname_counts.qty_sistem)), persis rumus post_opname_atomic.
@@ -37,11 +50,33 @@ begin
   or to_regprocedure('public.stock_layer_cost_was_reversed(uuid)') is null or to_regprocedure('public.stock_move_cost_was_reversed(uuid)') is null
   or to_regprocedure('public.user_can_access_branch(uuid)') is null or to_regprocedure('admin_online_private.deny_admin_online()') is null
   or to_regclass('public.opname_counts') is null or to_regclass('public.opname_count_baselines') is null or to_regclass('public.opname_order_items') is null
-  or to_regclass('public.inventory_costing_settings') is null or to_regclass('public.item_branch_prices') is null then
+  or to_regclass('public.inventory_costing_settings') is null or to_regclass('public.item_branch_prices') is null
+  or to_regprocedure('public.opname_laporan_akses(uuid,boolean)') is null or to_regprocedure('public.opname_posting_access(uuid)') is null
+  or to_regprocedure('public.cancel_opname_draft(uuid,text)') is null or to_regprocedure('public.stock_document_access(uuid,text)') is null
+  or to_regclass('public.items') is null or to_regclass('public.profiles') is null then
   raise exception 'SO_SELISIH_SOURCE_CHANGED: kontrak penilaian/posting opname tidak lengkap';
  end if;
- if to_regprocedure('public.opname_selisih_langsung(uuid)') is not null then
+ if to_regprocedure('public.opname_selisih_langsung(uuid)') is not null or to_regprocedure('public.opname_hitung_langsung(uuid)') is not null
+  or to_regprocedure('public.opname_selisih_gerbang(uuid)') is not null then
   raise exception 'SO_SELISIH_SOURCE_CHANGED: migrasi sudah terpasang';
+ end if;
+ -- Kesamaan gerbang (paritas "siapa boleh menghitung"): gerbang laporan #664, gerbang posting dan gerbang batal draf harus MASIH berbunyi sama; bila salah satu berubah,
+ -- tinjau ulang siapa yang boleh melihat nilai sebelum memasang.
+ if position('perform public.stock_document_access(v_branch,''pos'')' in pg_get_functiondef('public.opname_laporan_akses(uuid,boolean)'::regprocedure))=0
+  or position('cs.opened_by=auth.uid() and cs.branch_id=v_branch and cs.status=''open'' and cs.shift_type=''petshop''' in pg_get_functiondef('public.opname_laporan_akses(uuid,boolean)'::regprocedure))=0
+  or position('FINANCE_NILAI' in pg_get_functiondef('public.opname_laporan_akses(uuid,boolean)'::regprocedure))=0
+  or position('admin_online_private.deny_admin_online' in pg_get_functiondef('public.opname_laporan_akses(uuid,boolean)'::regprocedure))=0
+  or position('perform public.stock_document_access(branch,''pos'')' in pg_get_functiondef('public.opname_posting_access(uuid)'::regprocedure))=0
+  or position('shift_type=''petshop''' in pg_get_functiondef('public.opname_posting_access(uuid)'::regprocedure))=0
+  or position('perform public.stock_document_access(branch,''pos'')' in pg_get_functiondef('public.cancel_opname_draft(uuid,text)'::regprocedure))=0
+  or position('shift_type=''petshop''' in pg_get_functiondef('public.cancel_opname_draft(uuid,text)'::regprocedure))=0 then
+  raise exception 'SO_SELISIH_SOURCE_CHANGED: gerbang hitung/posting/laporan berubah; samakan siapa yang boleh melihat nilai';
+ end if;
+ -- Sakelar wajib petugas (#662) opsional: bila tabelnya sudah ada, kolom yang dibaca harus ada (fungsi membacanya secara dinamis; tabel belum ada = sakelar dianggap mati).
+ if to_regclass('public.opname_petugas_aturan') is not null and (to_regclass('public.opname_petugas') is null
+  or (select count(*) from pg_attribute a where a.attrelid=to_regclass('public.opname_petugas_aturan') and a.attname in('order_id','wajib') and not a.attisdropped)<>2
+  or (select count(*) from pg_attribute a where a.attrelid=to_regclass('public.opname_petugas') and a.attname in('order_id','user_id','category_id','status') and not a.attisdropped)<>4) then
+  raise exception 'SO_SELISIH_SOURCE_CHANGED: tabel petugas SO (#662) berubah bentuk';
  end if;
  -- Aturan penilaian yang DISALIN harus masih seperti saat fungsi ini ditulis; bila salah satu berubah, tinjau ulang penyalinan sebelum memasang.
  if position('order by exp_date nulls last, tanggal, created_at, id' in pg_get_functiondef('public.stock_out_fifo(uuid,uuid,numeric,text,text,date)'::regprocedure))=0
@@ -65,29 +100,51 @@ begin
  end if;
 end $pre$;
 
+create function public.opname_selisih_gerbang(p_order uuid,out kelas text,out wh uuid,out branch uuid,out saring boolean,out semua boolean,out kategori uuid[])
+returns record language plpgsql security definer set search_path='' set lock_timeout='8s' as $$
+-- Gerbang SATU-SATUNYA bagi opname_selisih_langsung dan opname_hitung_langsung (tidak untuk klien: tanpa EXECUTE).
+-- kelas OWNER | FINANCE | PETUGAS; saring/semua/kategori = barang yang boleh dilihat PETUGAS saat sakelar wajib petugas (#662) menyala (kategori tugas; semua = ditugaskan "semua barang").
+declare v_kelas text;v_n bigint;v_wajib boolean:=false;
+begin
+ if auth.uid() is null or auth.role() is distinct from 'authenticated' or p_order is null then
+  raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
+ perform admin_online_private.deny_admin_online();
+ select o.warehouse_id into wh from public.opname_orders o where o.id=p_order;
+ if wh is null then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
+ v_kelas:=public.opname_laporan_akses(wh,false);
+ kelas:=case v_kelas when 'OWNER' then 'OWNER' when 'FINANCE_NILAI' then 'FINANCE' when 'STAF' then 'PETUGAS' end;
+ if kelas is null then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
+ select w.branch_id into branch from public.warehouses w where w.id=wh;
+ saring:=false;semua:=true;kategori:='{}'::uuid[];
+ -- Sakelar #662 dibaca hanya bila tabelnya ada. Dua IF bersarang (bukan satu ekspresi): PostgreSQL merencanakan SATU ekspresi utuh, jadi rujukan ke tabel yang belum ada
+ -- harus berada di pernyataan yang tidak dijalankan.
+ if kelas='PETUGAS' and to_regclass('public.opname_petugas_aturan') is not null then
+  select coalesce((select a.wajib from public.opname_petugas_aturan a where a.order_id=p_order),false) into v_wajib;
+  if v_wajib then
+   saring:=true;
+   select count(*),coalesce(bool_or(g.category_id is null),false),coalesce(array_agg(distinct g.category_id) filter (where g.category_id is not null),'{}'::uuid[]) into v_n,semua,kategori
+    from public.opname_petugas g join public.profiles gp on gp.id=g.user_id and gp.is_active
+    where g.order_id=p_order and g.user_id=auth.uid() and g.status='aktif';
+   if v_n=0 then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
+  end if;
+ end if;
+end$$;
+revoke all on function public.opname_selisih_gerbang(uuid) from public,anon,authenticated,service_role;
+
 create function public.opname_selisih_langsung(p_order_id uuid) returns jsonb
 language plpgsql stable security definer set search_path='' set lock_timeout='8s' as $$
 declare
- v_role text; v_doc public.opname_orders%rowtype; v_wh public.warehouses%rowtype;
+ g record; v_doc public.opname_orders%rowtype; v_wh public.warehouses%rowtype;
  v_partial boolean; v_method text; v_avg boolean;
  v_today date:=(now() at time zone 'Asia/Jakarta')::date;
  v_sales text:='^(sale|sales-|wholesale|retur-jual|retur-klinik|klinik|pesanan-selesai)';
  v_rows jsonb; v_sum jsonb; v_alasan jsonb:='[]'::jsonb; v_stok_nol bigint;
 begin
- if auth.uid() is null or auth.role() is distinct from 'authenticated' or p_order_id is null then
-  raise exception 'Akses panel selisih opname ditolak' using errcode='42501';end if;
  perform admin_online_private.deny_admin_online();
- select p.role::text into v_role from public.profiles p where p.id=auth.uid() and p.is_active;
- if v_role is null or v_role not in ('OWNER','FINANCE') then
-  raise exception 'Akses panel selisih opname ditolak' using errcode='42501';end if;
- if v_role<>'OWNER' and exists(select 1 from public.role_modules rm where rm.role=v_role::public.user_role)
-  and not exists(select 1 from public.role_modules rm where rm.role=v_role::public.user_role and rm.module_id='laporan') then
-  raise exception 'Akses modul laporan ditolak' using errcode='42501';end if;
+ select * into g from public.opname_selisih_gerbang(p_order_id);
  select * into v_doc from public.opname_orders o where o.id=p_order_id;
- if not found then raise exception 'Perintah opname tidak ditemukan atau tidak dapat diakses' using errcode='42501';end if;
- select * into v_wh from public.warehouses w where w.id=v_doc.warehouse_id;
- if not found or not public.user_can_access_branch(v_wh.branch_id) then
-  raise exception 'Perintah opname tidak ditemukan atau tidak dapat diakses' using errcode='42501';end if;
+ select * into v_wh from public.warehouses w where w.id=g.wh;
+ if v_doc.id is null or v_wh.id is null then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
  if v_doc.status::text<>'Terbuka' then
   raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka perkiraan hanya untuk SO yang masih terbuka; lihat Laporan Hasil Opname untuk angka yang dijurnal.',v_doc.status::text using errcode='P0001';end if;
  select c.method into v_method from public.inventory_costing_settings c where c.id;
@@ -95,6 +152,7 @@ begin
  v_partial:=exists(select 1 from public.opname_order_items x where x.order_id=v_doc.id);
  select count(*) into v_stok_nol from public.stock s join public.items i on i.id=s.item_id
   where not v_partial and s.warehouse_id=v_wh.id and s.qty=0 and i.is_active and coalesce(i.item_type,'Persediaan')='Persediaan'
+   and (not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false))
    and not exists(select 1 from public.opname_counts c where c.order_id=v_doc.id and c.item_id=s.item_id);
 
  with
@@ -115,7 +173,8 @@ begin
    coalesce(st.qty,0) stok,
    coalesce((select bp.sell_price from public.item_branch_prices bp where bp.item_id=i.id and bp.branch_id=v_wh.branch_id and bp.unit=i.unit),i.sell_price) harga_jual
   from cand join public.items i on i.id=cand.item_id
-  left join cnt on cnt.item_id=i.id left join stk st on st.item_id=i.id left join scope sc on sc.item_id=i.id),
+  left join cnt on cnt.item_id=i.id left join stk st on st.item_id=i.id left join scope sc on sc.item_id=i.id
+  where not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false)),
  ln as (
   select b.*,case when b.counted then b.qty_fisik-b.qty_sistem end selisih,
    case when b.counted and b.qty_fisik-b.qty_sistem<0 then b.qty_sistem-b.qty_fisik end need
@@ -247,28 +306,148 @@ begin
   'ringkasan',v_sum||jsonb_build_object(
    'cakupan',case when v_partial then 'sebagian' else 'global' end,'status',v_doc.status::text,'order_id',v_doc.id,'no_opname',v_doc.no_opname,
    'tanggal_mulai',v_doc.tanggal_mulai,'gudang_id',v_wh.id,'gudang',v_wh.name,'cabang_id',v_wh.branch_id,'metode_biaya',v_method,
-   'dihitung_pada',now(),'perkiraan',true,
+   'dihitung_pada',now(),'perkiraan',true,'peran_lihat',g.kelas,'disaring_petugas',g.saring,
    'catatan','PERKIRAAN: nilai HPP dihitung dari lapisan stok saat ini dengan aturan penilaian posting; angka final = kuitansi saat SO diposting. Belum dihitung tidak dianggap nol.',
    'jumlah_belum_dihitung_stok_nol',v_stok_nol,
    'posting_akan_ditolak',jsonb_array_length(v_alasan)>0,'alasan_posting_ditolak',v_alasan),
   'baris',v_rows);
 end$$;
-revoke all on function public.opname_selisih_langsung(uuid) from public,anon,service_role;
+
+-- ═══ opname_hitung_langsung: data layar hitung (peramban menghitung selisih/nilai per ketukan) ═══════════════════════════════
+-- Per barang yang boleh dilihat pemakai: stok sekarang, hitungan terkunci + foto kunci pertama + terjual/masuk sejak kunci (bila sudah dikunci), harga jual cabang,
+-- lapisan sisa urut FIFO [qty_left, biaya] (bukan rata-rata bergerak), harga masuk terakhir yang diketahui (kn, hanya bila lapisan kosong/ada lapisan Rp0), harga beli master,
+-- HPP rata-rata bergerak (avg), HPP satuan untuk selisih LEBIH (sur, sumber sama dengan opname_selisih_langsung). Peramban menjalankan rumus penilaian yang SAMA dengan
+-- jalur posting (src/lib/opname-hitung-langsung.ts); uji native membandingkan hasilnya dengan opname_selisih_langsung dan posting nyata.
+create function public.opname_hitung_langsung(p_order_id uuid) returns jsonb
+language plpgsql stable security definer set search_path='' set lock_timeout='8s' as $$
+declare
+ g record; v_doc public.opname_orders%rowtype; v_wh public.warehouses%rowtype;
+ v_partial boolean; v_method text; v_avg boolean;
+ v_today date:=(now() at time zone 'Asia/Jakarta')::date;
+ v_sales text:='^(sale|sales-|wholesale|retur-jual|retur-klinik|klinik|pesanan-selesai)';
+ v_rows jsonb;
+begin
+ perform admin_online_private.deny_admin_online();
+ select * into g from public.opname_selisih_gerbang(p_order_id);
+ select * into v_doc from public.opname_orders o where o.id=p_order_id;
+ select * into v_wh from public.warehouses w where w.id=g.wh;
+ if v_doc.id is null or v_wh.id is null then raise exception 'Akses selisih opname ditolak' using errcode='42501';end if;
+ if v_doc.status::text<>'Terbuka' then
+  raise exception 'OPNAME_SELISIH_BUKAN_TERBUKA: SO ini sudah % . Angka hitung langsung hanya untuk SO yang masih terbuka.',v_doc.status::text using errcode='P0001';end if;
+ select c.method into v_method from public.inventory_costing_settings c where c.id;
+ v_avg:=coalesce(v_method='moving_average',false);
+ v_partial:=exists(select 1 from public.opname_order_items x where x.order_id=v_doc.id);
+
+ with
+ cnt as (
+  select c.item_id,c.qty_fisik,coalesce(b.qty_sistem,c.qty_sistem) qty_sistem,coalesce(b.first_locked_at,c.locked_at) first_lock
+  from public.opname_counts c left join public.opname_count_baselines b on b.order_id=c.order_id and b.item_id=c.item_id
+  where c.order_id=v_doc.id),
+ scope as (select x.item_id from public.opname_order_items x where x.order_id=v_doc.id),
+ -- foto kunci PERTAMA yang bertahan sesudah Buka kunci (hitungan dihapus, foto tetap): hitungan berikutnya tetap dibandingkan dengan foto itu (trigger opname_counts_tetapkan_baseline)
+ bl as (
+  select b.item_id,b.qty_sistem,b.first_locked_at first_lock from public.opname_count_baselines b
+  where b.order_id=v_doc.id and not exists(select 1 from public.opname_counts c where c.order_id=b.order_id and c.item_id=b.item_id)),
+ stk as (select s.item_id,s.qty from public.stock s where s.warehouse_id=v_wh.id),
+ cand as (
+  select cnt.item_id from cnt
+  union select scope.item_id from scope
+  union select bl.item_id from bl
+  union select s.item_id from stk s where not v_partial),
+ base as (
+  select i.id item_id,i.buy_price,i.sell_price,i.is_active,i.item_type,
+   cnt.qty_fisik,cnt.qty_sistem,cnt.first_lock,(cnt.item_id is not null) counted,(sc.item_id is not null) in_scope,
+   bl.qty_sistem foto_sistem,bl.first_lock foto_sejak,
+   coalesce(st.qty,0) stok,
+   coalesce((select bp.sell_price from public.item_branch_prices bp where bp.item_id=i.id and bp.branch_id=v_wh.branch_id and bp.unit=i.unit),i.sell_price) harga_jual
+  from cand join public.items i on i.id=cand.item_id
+  left join cnt on cnt.item_id=i.id left join bl on bl.item_id=i.id left join stk st on st.item_id=i.id left join scope sc on sc.item_id=i.id
+  where not g.saring or g.semua or coalesce(i.category_id=any(g.kategori),false)),
+ lay as (
+  select l.item_id,sum(l.qty_left*l.unit_cost) nilai,bool_or(l.unit_cost=0) ada_nol,
+   case when not v_avg then jsonb_agg(jsonb_build_array(l.qty_left,l.unit_cost) order by l.exp_date nulls last,l.tanggal,l.created_at,l.id) end lap
+  from public.stock_layers l join base b on b.item_id=l.item_id
+  where l.warehouse_id=v_wh.id and l.qty_left>0 group by l.item_id),
+ nk as (select b.item_id from base b left join lay on lay.item_id=b.item_id where not v_avg and (lay.item_id is null or lay.ada_nol)),
+ kn as (
+  select distinct on (x.item_id) x.item_id,x.unit_cost from (
+   select l.item_id,l.unit_cost,l.tanggal,l.created_at,0 priority,l.id,l.source,l.source_ref from public.stock_layers l
+    where l.warehouse_id=v_wh.id and l.item_id in(select item_id from nk) and l.unit_cost>0 and l.tanggal<=v_today and not public.stock_layer_cost_was_reversed(l.id)
+   union all
+   select m.item_id,m.unit_cost,m.tanggal,m.created_at,1 priority,m.id,m.source,m.source_ref from public.stock_moves m
+    where m.warehouse_id=v_wh.id and m.item_id in(select item_id from nk) and m.qty>0 and m.unit_cost>0 and m.tanggal<=v_today
+     and m.source not in('sale-void','purchase-invoice-void') and not public.stock_move_cost_was_reversed(m.id)
+  ) x
+  where not exists(select 1 from public.purchase_invoices pi where x.source='faktur-langsung' and pi.no_faktur=x.source_ref and pi.voided_at is not null)
+  order by x.item_id,x.tanggal desc,x.created_at desc,x.priority,x.id desc),
+ sv0 as (
+  select b.item_id,round(sum(l.qty_left*l.unit_cost)/sum(l.qty_left),6) unit_cost from base b
+  join public.stock_layers l on l.warehouse_id=v_wh.id and l.item_id=b.item_id and l.qty_left>0 and l.unit_cost>0 and not public.stock_layer_cost_was_reversed(l.id)
+  where not v_avg group by b.item_id having sum(l.qty_left*l.unit_cost)/sum(l.qty_left)>0),
+ sv as (
+  select b.item_id,coalesce(s0.unit_cost,(c.j->>'unit_cost')::numeric) unit_cost,case when s0.unit_cost is not null then 'HPP rata-rata lapisan gudang' else c.j->>'source' end source
+  from base b left join sv0 s0 on s0.item_id=b.item_id
+  left join lateral (select case when s0.unit_cost is null then (select to_jsonb(f) from public.opname_surplus_cost(v_wh.id,b.item_id,b.buy_price) f) end j) c on true),
+ mv as (
+  select m.item_id,
+   coalesce(-sum(m.qty) filter (where m.source ~ v_sales),0) terjual,
+   coalesce(sum(m.qty) filter (where m.qty>0 and m.source !~ v_sales),0) masuk,
+   coalesce(-sum(m.qty) filter (where m.qty<0 and m.source !~ v_sales),0) keluar_lain
+  from (select c0.item_id,c0.first_lock from cnt c0 union all select b0.item_id,b0.first_lock from bl b0) cnt
+  join base b on b.item_id=cnt.item_id join public.stock_moves m on m.warehouse_id=v_wh.id and m.item_id=cnt.item_id and m.created_at>cnt.first_lock
+  group by m.item_id)
+ select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+   'item_id',b.item_id,'stok',b.stok,'harga_jual',b.harga_jual,'beli',b.buy_price,
+   'valid',(b.is_active and coalesce(b.item_type,'Persediaan')='Persediaan' and b.buy_price>=0 and b.sell_price>=0),
+   'nilai_lapisan',coalesce(lay.nilai,0),'lap',lay.lap,'kn',kn.unit_cost,
+   'avg',case when v_avg then coalesce(public.inventory_effective_unit_cost(v_wh.id,b.item_id),0) end,
+   'sur',sv.unit_cost,'sur_sumber',sv.source,
+   'kunci',case when b.counted then jsonb_build_object('hitung',b.qty_fisik,'sistem',b.qty_sistem,'sejak',b.first_lock,
+      'terjual',coalesce(mv.terjual,0),'masuk',coalesce(mv.masuk,0),'keluar_lain',coalesce(mv.keluar_lain,0)) end,
+   'foto',case when not b.counted and b.foto_sistem is not null then jsonb_build_object('sistem',b.foto_sistem,'sejak',b.foto_sejak,
+      'terjual',coalesce(mv.terjual,0),'masuk',coalesce(mv.masuk,0),'keluar_lain',coalesce(mv.keluar_lain,0)) end))
+   order by b.item_id),'[]'::jsonb) into v_rows
+ from base b left join lay on lay.item_id=b.item_id left join kn on kn.item_id=b.item_id left join sv on sv.item_id=b.item_id left join mv on mv.item_id=b.item_id;
+
+ return jsonb_build_object('versi',1,'order_id',v_doc.id,'no_opname',v_doc.no_opname,'status',v_doc.status::text,'cakupan',case when v_partial then 'sebagian' else 'global' end,
+  'metode_biaya',v_method,'gudang_id',v_wh.id,'cabang_id',v_wh.branch_id,'peran_lihat',g.kelas,'disaring_petugas',g.saring,'diambil_pada',now(),'perkiraan',true,
+  'barang',v_rows);
+end$$;
+revoke all on function public.opname_selisih_langsung(uuid) from public,anon,authenticated,service_role;
+revoke all on function public.opname_hitung_langsung(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.opname_selisih_langsung(uuid) to authenticated;
+grant execute on function public.opname_hitung_langsung(uuid) to authenticated;
 comment on function public.opname_selisih_langsung(uuid) is
- 'Panel selisih langsung SO (hanya baca; OWNER/FINANCE): selisih qty, perkiraan nilai HPP (aturan penilaian posting), nilai jual, terjual sejak kunci, belum dihitung terpisah. Kontrak: docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md';
+ 'Panel selisih langsung SO (hanya baca; OWNER/FINANCE/PETUGAS yang boleh menghitung di SO itu): selisih qty, perkiraan nilai HPP (aturan penilaian posting), nilai jual, terjual sejak kunci, belum dihitung terpisah. Kontrak: docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md';
+comment on function public.opname_hitung_langsung(uuid) is
+ 'Data layar hitung SO (hanya baca; gerbang sama dengan panel selisih langsung): stok sekarang/foto kunci, lapisan FIFO, HPP lebih, harga jual per barang agar peramban menghitung selisih dan nilai per ketukan. Kontrak: docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md';
+comment on function public.opname_selisih_gerbang(uuid) is
+ 'Gerbang internal (tanpa EXECUTE klien): OWNER | FINANCE | PETUGAS yang boleh menghitung di SO itu (gerbang simpan laporan #664) + penyaringan sakelar wajib petugas (#662).';
 
 do $check$
-declare d text:=pg_get_functiondef('public.opname_selisih_langsung(uuid)'::regprocedure);
+declare d text:=pg_get_functiondef('public.opname_selisih_langsung(uuid)'::regprocedure);h text:=pg_get_functiondef('public.opname_hitung_langsung(uuid)'::regprocedure);
+ gg text:=pg_get_functiondef('public.opname_selisih_gerbang(uuid)'::regprocedure);f text;
 begin
  if not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=""%' from pg_proc p where p.oid='public.opname_selisih_langsung(uuid)'::regprocedure) then
   raise exception 'SO_SELISIH: fungsi harus STABLE SECURITY DEFINER dengan search_path kosong';end if;
- if position('admin_online_private.deny_admin_online' in d)=0 or position('user_can_access_branch' in d)=0 or position('''OWNER'',''FINANCE''' in d)=0 or position('OPNAME_SELISIH_BUKAN_TERBUKA' in d)=0 then
+ if not (select p.provolatile='s' and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=""%' from pg_proc p where p.oid='public.opname_hitung_langsung(uuid)'::regprocedure) then
+  raise exception 'SO_SELISIH: opname_hitung_langsung harus STABLE SECURITY DEFINER dengan search_path kosong';end if;
+ if not (select p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=""%' from pg_proc p where p.oid='public.opname_selisih_gerbang(uuid)'::regprocedure) then
+  raise exception 'SO_SELISIH: gerbang harus SECURITY DEFINER dengan search_path kosong';end if;
+ if position('admin_online_private.deny_admin_online' in d)=0 or position('opname_selisih_gerbang' in d)=0 or position('OPNAME_SELISIH_BUKAN_TERBUKA' in d)=0
+  or position('admin_online_private.deny_admin_online' in h)=0 or position('opname_selisih_gerbang' in h)=0 or position('OPNAME_SELISIH_BUKAN_TERBUKA' in h)=0
+  or position('admin_online_private.deny_admin_online' in gg)=0 or position('opname_laporan_akses(wh,false)' in gg)=0 or position('''STAF'' then ''PETUGAS''' in gg)=0 or position('''FINANCE_NILAI'' then ''FINANCE''' in gg)=0 then
   raise exception 'SO_SELISIH: gerbang peran/cabang/status tidak lengkap';end if;
- if d ~* '(insert +into|update +public|delete +from|stock_out_fifo\(|stock_in_fifo\(|issue_stock_document_recorded|opname_posting_journal|set_config\()' then
-  raise exception 'SO_SELISIH: fungsi baca tidak boleh memuat pernyataan tulis';end if;
+ foreach f in array array[d,h,gg] loop
+  if f ~* '(insert +into|update +public|delete +from|stock_out_fifo\(|stock_in_fifo\(|issue_stock_document_recorded|opname_posting_journal|set_config\()' then
+   raise exception 'SO_SELISIH: fungsi baca tidak boleh memuat pernyataan tulis';end if;
+ end loop;
  if has_function_privilege('anon','public.opname_selisih_langsung(uuid)','EXECUTE') or has_function_privilege('service_role','public.opname_selisih_langsung(uuid)','EXECUTE')
   or not has_function_privilege('authenticated','public.opname_selisih_langsung(uuid)','EXECUTE')
-  or exists(select 1 from pg_proc p,aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid='public.opname_selisih_langsung(uuid)'::regprocedure and a.grantee=0) then
+  or has_function_privilege('anon','public.opname_hitung_langsung(uuid)','EXECUTE') or has_function_privilege('service_role','public.opname_hitung_langsung(uuid)','EXECUTE')
+  or not has_function_privilege('authenticated','public.opname_hitung_langsung(uuid)','EXECUTE')
+  or has_function_privilege('anon','public.opname_selisih_gerbang(uuid)','EXECUTE') or has_function_privilege('service_role','public.opname_selisih_gerbang(uuid)','EXECUTE')
+  or has_function_privilege('authenticated','public.opname_selisih_gerbang(uuid)','EXECUTE')
+  or exists(select 1 from pg_proc p,aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid in('public.opname_selisih_langsung(uuid)'::regprocedure,'public.opname_hitung_langsung(uuid)'::regprocedure,'public.opname_selisih_gerbang(uuid)'::regprocedure) and a.grantee=0) then
   raise exception 'SO_SELISIH: ACL fungsi salah';end if;
 end $check$;

@@ -2,10 +2,13 @@ import { createClient } from "@/lib/supabase/server";
 import { readCompleteList, ListLoadError } from "@/lib/checked-list";
 import { HitungForm, type BarisHitung } from "./HitungForm";
 import { loadItemUnits } from "@/lib/satuan";
+import { bacaHitungLangsung, type DataHitung } from "@/lib/opname-hitung-langsung";
+import { muatHitungLangsung } from "./hitung-langsung-actions";
 
-// Penyedia data layar hitung. Yang dikirim ke peramban hanya identitas barang dan
-// harga jualnya — angka stok sistem TIDAK ikut, supaya petugas hitung tidak bisa
-// menyesuaikan hitungannya dengan angka sistem (keputusan meeting 14 Agustus).
+// Penyedia data layar hitung. Keputusan pemilik 4 Des 2026 ("SO real time seperti Excel", berlaku untuk SEMUA SO): petugas yang BOLEH menghitung di SO itu
+// (gerbang database `opname_selisih_gerbang`: sama dengan gerbang simpan/posting; sakelar wajib petugas ikut) menerima stok sistem, HPP dan harga jual lewat
+// `opname_hitung_langsung` dan melihat selisih/nilai dihitung langsung. Yang tidak diizinkan database (42501), atau bila fungsinya belum terpasang / gagal
+// dimuat, menerima layar lama: hanya identitas barang dan harga jual, TANPA stok sistem (layar buta seperti keputusan meeting 14 Agustus).
 export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: { orderId: string; warehouseId: string; kembali?: "kasir" | "pos" }) {
   const supabase = await createClient();
 
@@ -62,5 +65,13 @@ export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: 
   // Pagar #660 di database tetap menolak posting SO sebagian; layar tidak perlu membaca sakelar darurat lagi.
   const modeLaporan = lingkupRows.length > 0;
 
-  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan} />;
+  // Data hitung langsung: gagal/ditolak apa pun = null (tampilan lama). Database penentu hak; kegagalan tidak boleh menghalangi petugas menghitung.
+  let langsungAwal: DataHitung | null = null;
+  try {
+    const { data, error } = await supabase.rpc("opname_hitung_langsung", { p_order_id: orderId });
+    if (!error) langsungAwal = bacaHitungLangsung(data);
+  } catch { /* tampilan lama */ }
+
+  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan}
+    langsungAwal={langsungAwal} muatLangsung={langsungAwal ? muatHitungLangsung.bind(null, orderId) : undefined} />;
 }

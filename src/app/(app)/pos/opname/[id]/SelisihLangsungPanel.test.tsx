@@ -1,6 +1,7 @@
 // PR B: panel pantau selisih langsung + unduhan. Aturan: hanya Owner/Finance (database menjawab 42501 untuk peran lain -> panel tidak tampil),
 // total minus/plus/neto/belum dihitung/terjual sejak kunci tampil terpisah, peringatan posting-akan-ditolak, label PERKIRAAN, saringan + Excel,
-// dan layar hitung petugas TIDAK memuat panel atau fungsi ini (tetap buta terhadap stok sistem).
+// Keputusan pemilik 4 Des 2026: petugas yang boleh menghitung melihat angka langsung di LAYAR HITUNG (opname_hitung_langsung, HitungLangsung.test.tsx); panel Owner/Finance ini
+// tidak ditampilkan untuk peran PETUGAS dan layar hitung tidak memuat panel/pustaka panel ini.
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -172,9 +173,22 @@ describe("unduhan", () => {
   });
 });
 
-describe("layar hitung tetap buta", () => {
+describe("layar hitung dan panel Owner/Finance terpisah", () => {
+  it("peran PETUGAS (gerbang database mengizinkan menghitung): panel Owner/Finance tidak tampil (angkanya ada di layar hitung)", async () => {
+    st.rpc = { data: jawaban({ peran_lihat: "PETUGAS" }), error: null };
+    expect(await render()).toBe("");
+    st.rpc = { data: jawaban({ peran_lihat: "OWNER" }), error: null };
+    expect(await render()).toContain("PANTAU SELISIH (PERKIRAAN)");
+    st.rpc = { data: jawaban({ peran_lihat: "FINANCE" }), error: null };
+    expect(await render()).toContain("PANTAU SELISIH (PERKIRAAN)");
+  });
+  it("layar hitung memanggil HANYA opname_hitung_langsung (lewat DaftarHitung dan server action), tidak fungsi panel", () => {
+    const d = path.resolve(__dirname, "../../../../kasir/opname/[id]");
+    expect(readFileSync(path.join(d, "DaftarHitung.tsx"), "utf8")).toContain('rpc("opname_hitung_langsung"');
+    expect(readFileSync(path.join(d, "hitung-langsung-actions.ts"), "utf8")).toContain('rpc("opname_hitung_langsung"');
+  });
   const dir = path.resolve(__dirname, "../../../../kasir/opname/[id]");
-  it("tidak satu pun berkas layar hitung kasir/petugas memuat panel, fungsi, atau pustaka selisih langsung", () => {
+  it("tidak satu pun berkas layar hitung kasir/petugas memuat panel, fungsi panel, atau pustaka panel selisih langsung", () => {
     const files = readdirSync(dir).filter((f) => /\.(tsx?|ts)$/.test(f) && !f.endsWith(".test.tsx") && !f.endsWith(".test.ts"));
     expect(files.length).toBeGreaterThan(2);
     for (const f of files) {

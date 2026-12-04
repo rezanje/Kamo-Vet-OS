@@ -4,8 +4,9 @@ import { bacaSelisihLangsung, qtyTeks, rupiahSelisih } from "@/lib/opname-selisi
 import { SelisihLangsungTabel } from "./SelisihLangsungTabel";
 
 // PR B (Andri 4 Des 2026): PANTAU SELISIH LANGSUNG — kondisi hasil hitung saat ini (minus/plus qty, HPP, harga jual, neto, terjual sejak kunci, belum dihitung).
-// Blok TERPISAH dari layar hitung (DaftarHitung/HitungForm tetap buta terhadap stok sistem; keputusan meeting 14 Agu). Hanya Owner/Finance:
-// database menolak peran lain dengan 42501 dan panel tidak tampil; sebelum migrasi terpasang (fungsi belum ada) panel juga tidak tampil.
+// Blok TERPISAH dari layar hitung. Panel ini untuk Owner/Finance (rekap seluruh SO, Excel/CSV): petugas yang boleh menghitung (peran_lihat PETUGAS, keputusan pemilik
+// 4 Des 2026) kini melihat angka langsung di layar hitung sendiri (HitungTabelLangsung), jadi panel tidak ditampilkan lagi untuknya. Database menolak peran tanpa hak hitung
+// dengan 42501 dan panel tidak tampil; sebelum migrasi terpasang (fungsi belum ada) panel juga tidak tampil.
 // Angka HPP = PERKIRAAN dari lapisan stok saat ini; angka final = kuitansi saat SO diposting. Hanya membaca; tidak ada tombol yang mengubah stok.
 
 const SEMBUNYI = new Set(["42501", "PGRST202", "42883"]);
@@ -25,6 +26,7 @@ export async function SelisihLangsungPanel({ orderId }: { orderId: string }) {
   const h = bacaSelisihLangsung(data);
   if (!h) return <div id="selisih-langsung" className="p2ban" role="status">Pantau selisih tidak valid. Muat ulang halaman; bila berulang hubungi pengelola sistem.</div>;
   const r = h.ringkasan;
+  if (r.peran_lihat === "PETUGAS") return null;
   const jam = new Date(r.dihitung_pada).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   return (
