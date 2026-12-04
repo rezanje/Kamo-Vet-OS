@@ -1639,35 +1639,39 @@ describe("batch kelima belas: nominal Hematologi Surken, alias Promo Vaccine Pen
   });
 });
 
-describe("batch keenam belas: alias Rawat Inap Anjing 0-5Kg (Mba Anisa 4 Des 2026)", () => {
+describe("batch keenam belas: alias Rawat Inap Anjing 0-5Kg dan 5-10Kg (Mba Anisa 4 Des 2026)", () => {
   const nominal = (nama: string) => INSENTIF_ITEM_NOMINAL.filter((i) => normalisasiItem(i.item) === normalisasiItem(nama));
   const dok = (rows: BarisPenjual[]) => hitungInsentifDokter({ atribusi: atribusiPenjual(rows), karyawan: KARYAWAN, daftarDokter: DAFTAR_DOKTER });
   const SISTEM = "Rawat Inap Anjing 0-5Kg";
+  const SISTEM2 = "Rawat Inap Anjing 5-10Kg";
 
   it("konfigurasi nyata: satu alias global ke daftar 0-5 kg (A 6.665,8 / B 9.998,7); tetangga tidak ikut; indeks bersih", () => {
     expect(INSENTIF_ALIAS_ITEM.filter((a) => normalisasiItem(a.sistem) === normalisasiItem(SISTEM)).map((a) => a.daftar)).toEqual(["Rawat Inap Anjing 0-5 kg"]);
     expect(nominal("Rawat Inap Anjing 0-5 kg")).toEqual([expect.objectContaining({ A: 6665.8, B: 9998.7 })]);
-    for (const tetangga of ["Rawat Inap Anjing 5-10Kg", "Rawat Inap Anjing Intensive 0-5Kg"]) {
+    expect(INSENTIF_ALIAS_ITEM.filter((a) => normalisasiItem(a.sistem) === normalisasiItem(SISTEM2)).map((a) => a.daftar)).toEqual(["Rawat Inap Anjing 5-10 kg"]);
+    expect(nominal("Rawat Inap Anjing 5-10 kg")).toEqual([expect.objectContaining({ A: 10808, B: 16212 })]);
+    for (const tetangga of ["Rawat Inap Anjing Intensive 0-5Kg", "Rawat Inap Anjing Intensive 5-10Kg", "Rawat Inap Anjing 10Kg + 10"]) {
       expect(INSENTIF_ALIAS_ITEM.some((a) => normalisasiItem(a.sistem) === normalisasiItem(tetangga))).toBe(false);
     }
-    expect(INSENTIF_ALIAS_ITEM_CABANG.some((a) => normalisasiItem(a.sistem) === normalisasiItem(SISTEM))).toBe(false);
+    expect(INSENTIF_ALIAS_ITEM_CABANG.some((a) => [normalisasiItem(SISTEM), normalisasiItem(SISTEM2)].includes(normalisasiItem(a.sistem)))).toBe(false);
     expect(nominal("Rawat Inap Anjing Intensive 0-5Kg")).toEqual([expect.objectContaining({ A: 16808, B: 25212 })]);
     expect(bangunIndeksItem().aliasBermasalah).toEqual([]);
     expect(bangunIndeksItem().kembar).toEqual([]);
   });
 
-  it("A dan B per qty sekali per baris di cabang mana pun; nama dinormalisasi; 5-10Kg dan Intensive tetap menurut nama persis", () => {
+  it("A dan B per qty sekali per baris di cabang mana pun; nama dinormalisasi; 5-10Kg ikut alias; Intensive tetap menurut nama persis", () => {
     const h = dok([
       baris({ id: "1", item: SISTEM, qty: 2, cabangId: "surken" }),
       baris({ id: "2", item: "  RAWAT INAP  ANJING 0-5KG ", cabangId: null, dokterId: "rah" }),
-      baris({ id: "3", item: "Rawat Inap Anjing 5-10Kg" }),
+      baris({ id: "3", item: SISTEM2, qty: 2 }),
       baris({ id: "4", item: "Rawat Inap Anjing Intensive 0-5Kg" }),
     ]);
     expect(blok(h, "anl").baris.map((r) => [r.dokumen, r.tarif, r.insentif, r.alasan])).toEqual([
       ["INV-1", 9998.7, 19997, alasanAlias("Rawat Inap Anjing 0-5 kg")],
+      ["INV-3", 16212, 32424, alasanAlias("Rawat Inap Anjing 5-10 kg")],
       ["INV-4", 25212, 25212, ALASAN_NOMINAL],
     ]);
     expect(blok(h, "rah").baris.map((r) => [r.tarif, r.insentif])).toEqual([[6665.8, 6666]]);
-    expect(blok(h, "anl").tidakAda.map((r) => r.item)).toEqual(["Rawat Inap Anjing 5-10Kg"]);
+    expect(blok(h, "anl").tidakAda).toEqual([]);
   });
 });
