@@ -1,0 +1,49 @@
+{
+ "mode": "run_conc",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "CONC 1 two sessions assign the same account at once: the second waits on the order lock, then returns the same assignment (1 active row, no error)",
+   "status": "PASS",
+   "detail": "(True, True, '', '')"
+  },
+  {
+   "case": "CONC 2 petugas revoked (switch ON) while that petugas locks: the lock waits on the order lock, then is refused OPNAME_PETUGAS_WAJIB; no count row",
+   "status": "PASS",
+   "detail": "(True, True, '', 'wajibkan petugas. Akun kamu bukan petugas yang ditugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 16 at RAISE\\n')"
+  },
+  {
+   "case": "CONC 3 a lock in flight (switch OFF) versus switching ON: the switch waits for the lock, the earlier lock stays (1 row), a later lock by a non-petugas is refused",
+   "status": "PASS",
+   "detail": "(True, True, '', '', 'ugaskan untuk barang ini; minta penanggung jawab menugaskanmu dulu.\\nCONTEXT:  PL/pgSQL function public.opname_counts_petugas_wajib() line 16 at RAISE\\n')"
+  },
+  {
+   "case": "CONC 4 assignment holds the order lock while a post waits: both succeed, no deadlock; stock 10 -> 7; SO Selesai",
+   "status": "PASS",
+   "detail": "(True, True, '', '')"
+  },
+  {
+   "case": "CONC 5 Buka in flight versus a post: the post waits on the order lock (no deadlock), then posts only the remaining locked item: item 5 stays 10, item 6 10 -> 6",
+   "status": "PASS",
+   "detail": "(True, True, '', '')"
+  },
+  {
+   "case": "CONC 5b the audit shows the lock, the Buka with its reason and the second lock",
+   "status": "PASS",
+   "detail": "None"
+  },
+  {
+   "case": "CONC 6 two petugas lock different items at the same time (switch ON): both succeed, 2 rows, 2 audit rows with their own actors",
+   "status": "PASS",
+   "detail": "('', '')"
+  },
+  {
+   "case": "CONC after all races: every stock row equals its layers; trial balance zero",
+   "status": "PASS",
+   "detail": "None"
+  }
+ ]
+}

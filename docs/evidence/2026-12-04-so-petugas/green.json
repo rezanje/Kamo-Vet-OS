@@ -1,0 +1,94 @@
+{
+ "mode": "run_green",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "IDENTITY: NO existing function changed (definition + definer + config + owner + ACL digest), none removed; post_opname_atomic byte-identical",
+   "status": "PASS",
+   "detail": "([], [])"
+  },
+  {
+   "case": "IDENTITY: new functions are exactly the 15 petugas functions",
+   "status": "PASS",
+   "detail": "['opname_buka_kunci(uuid,uuid,text)', 'opname_cabut_tugas(uuid,text)', 'opname_calon_petugas(uuid)', 'opname_count_log_protect()', 'opname_counts_log()', 'opname_counts_petugas_wajib()', 'opname_dikunci_oleh(uuid)', 'opname_jejak_kunci(uuid)', 'opname_petugas_baca(uuid)', 'opname_petugas_celah(uuid)', 'opname_petugas_gerbang(uuid,text)', 'opname_petugas_protect()', 'opname_petugas_ringkas(uuid[])', 'opname_petugas_wajib(uuid,boolean)', 'opname_tugaskan(uuid,uuid,uuid)']"
+  },
+  {
+   "case": "IDENTITY: post_opname_atomic / opname_posting_number / cancel_opname_draft / correct_stock_document / stock_out_fifo / stock_in_fifo / issue_stock_document_recorded / opname_posting_journal / guard_completed_opname_counts / opname_counts_* trigger functions byte-identical",
+   "status": "PASS",
+   "detail": "None"
+  },
+  {
+   "case": "IDENTITY triggers: only 2 triggers on opname_counts + triggers of the 3 new tables; none removed/changed (the 4 old opname_counts triggers byte-identical)",
+   "status": "PASS",
+   "detail": "(['opname_count_log.opname_count_log_no_truncate', 'opname_count_log.opname_count_log_protect', 'opname_count_log.zz_admin_online_write_fence', 'opname_counts.opname_counts_d_petugas_wajib', 'opname_counts.opname_counts_z_log', 'opname_petugas.opname_petugas_no_truncate', 'opname_petugas.opname_petugas_protect', 'opname_petugas.zz_admin_online_write_fence', 'opname_petugas_aturan.zz_admin_online_write_fence'], [], [])"
+  },
+  {
+   "case": "IDENTITY policies: only the Admin Online read fence on the 3 new tables",
+   "status": "PASS",
+   "detail": "(['opname_count_log.admin_online_fence_r', 'opname_petugas.admin_online_fence_r', 'opname_petugas_aturan.admin_online_fence_r'], [])"
+  },
+  {
+   "case": "IDENTITY columns: only columns of the 3 new tables (13 + 4 + 11); NO column added to opname_counts / opname_orders; no existing column changed",
+   "status": "PASS",
+   "detail": "(28, [])"
+  },
+  {
+   "case": "IDENTITY constraints: only constraints of the new tables",
+   "status": "PASS",
+   "detail": "(['opname_count_log.opname_count_log_aksi_check', 'opname_count_log.opname_count_log_pkey', 'opname_petugas.opname_petugas_category_id_fkey', 'opname_petugas.opname_petugas_dicabut_oleh_fkey', 'opname_petugas.opname_petugas_ditugaskan_oleh_fkey', 'opname_petugas.opname_petugas_lingkup_check', 'opname_petugas.opname_petugas_lingkup_ck', 'opname_petugas.opname_petugas_order_id_fkey', 'opname_petugas.opname_petugas_pkey', 'opname_petugas.opname_petugas_status_check', 'opname_petugas.opname_petugas_status_ck', 'opname_petugas.opname_petugas_user_id_fkey', 'opname_petugas_aturan.opname_petugas_aturan_order_id_fkey', 'opname_petugas_aturan.opname_petugas_aturan_pkey'], [])"
+  },
+  {
+   "case": "IDENTITY indexes: only indexes of the 3 new tables (8)",
+   "status": "PASS",
+   "detail": "(['public.opname_count_log_item_idx', 'public.opname_count_log_order_idx', 'public.opname_count_log_pkey', 'public.opname_petugas_aktif_uq', 'public.opname_petugas_aturan_pkey', 'public.opname_petugas_order_idx', 'public.opname_petugas_pkey', 'public.opname_petugas_user_idx'], [])"
+  },
+  {
+   "case": "SQL suite so_petugas.sql GREEN: 199 assertions passed (>= 150 required)",
+   "status": "PASS",
+   "detail": "passes=199"
+  },
+  {
+   "case": "second application of the migration fails closed (precondition: already installed)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "ROLLBACK native: every function digest (definition + ACL + config + owner) equals the pre-candidate chain",
+   "status": "PASS",
+   "detail": "[]"
+  },
+  {
+   "case": "ROLLBACK native: triggers, policies, columns, constraints, indexes equal the pre-candidate chain",
+   "status": "PASS",
+   "detail": "None"
+  },
+  {
+   "case": "ROLLBACK native: a global SO locks, opens and posts again exactly as before after rollback",
+   "status": "PASS",
+   "detail": "\na7600000-0000-4000-8000-000000000001\n{\"role\":\"authenticated\"}\nOPR.00001\nPOSTS_AGAIN\n"
+  },
+  {
+   "case": "Admin Online: guard_all()/fence_all() on the candidate chain add nothing (0/0)",
+   "status": "PASS",
+   "detail": "0/0\nNOTICE:  admin_online: 0 fungsi SECURITY DEFINER diberi penjaga\n"
+  },
+  {
+   "case": "Admin Online: every public table (also the 3 new) carries the write fence",
+   "status": "PASS",
+   "detail": "0\n"
+  },
+  {
+   "case": "Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the 8 new RPCs have it)",
+   "status": "PASS",
+   "detail": "0\n"
+  },
+  {
+   "case": "SURVEY: app code that writes opname_counts directly (kunciBaris/bukaKunci in opname/actions.ts and kasir actions) - listed for the review brief",
+   "status": "PASS",
+   "detail": "['src/app/(app)/pos/opname/actions.ts', 'src/app/kasir/opname/[id]/DaftarHitung.tsx', 'src/lib/opname-cancellation.ts']"
+  }
+ ]
+}

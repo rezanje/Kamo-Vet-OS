@@ -1,0 +1,19 @@
+{
+ "mode": "run_baseline",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "RED: suite fails at the baseline (171 failed assertions, 28 passed regression assertions that hold on the old chain too)",
+   "status": "PASS",
+   "detail": "(3, 171)"
+  },
+  {
+   "case": "RED: the core assertions fail on the old chain (no petugas, no log, no switch)",
+   "status": "PASS",
+   "detail": "[]"
+  }
+ ]
+}
