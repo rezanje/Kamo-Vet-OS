@@ -186,8 +186,8 @@ def run_green(db, a):
         if not (TESTS / s).exists(): continue
         clone(db, 'cb_old'); oko, po, wo = run_suite(db, 'cb_old', s)
         clone(db, 'cb_new'); apply_cand(db, 'cb_new'); okn, pn, wn = run_suite(db, 'cb_new', s)
-        # labels may quote the list of changed tables ('(berubah: ...)'): with the candidate that list also names opname_count_log (the audit trail filled by trigger); compare labels without it
-        norm_l = lambda xs: [re.sub(r'\(berubah:[^)]*\)', '', x) for x in xs]
+        # labels may quote the list of changed tables ('(berubah: ...)': with the candidate it also names opname_count_log, the audit trail filled by trigger) or run-specific values in [brackets]; compare labels without them
+        norm_l = lambda xs: [re.sub(r'\[[^\]]*\]', '', re.sub(r'\(berubah:[^)]*\)', '', x)) for x in xs]  # also bracketed run-specific values (uuids, receipt numbers, timestamps)
         check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d; same assertion list)' % (s, oko, len(po), okn, len(pn)), oko == okn and norm_l(po) == norm_l(pn) and len(pn) > 0, (wo, wn))
     # survey: who writes opname_counts (other writers would need the same audit/guard review)
     srv = subprocess.run(['grep', '-rIl', '-E', "from\\(.opname_counts.\\)", 'src'], cwd=ROOT, capture_output=True, text=True).stdout.split()
