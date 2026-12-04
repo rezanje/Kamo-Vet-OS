@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readCompleteList, ListLoadError } from "@/lib/checked-list";
 import { HitungForm, type BarisHitung } from "./HitungForm";
 import { loadItemUnits } from "@/lib/satuan";
+import { bacaPetugas, dikunciOleh } from "@/lib/opname-petugas";
 
 // Penyedia data layar hitung. Yang dikirim ke peramban hanya identitas barang dan
 // harga jualnya — angka stok sistem TIDAK ikut, supaya petugas hitung tidak bisa
@@ -62,5 +63,8 @@ export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: 
   // Pagar #660 di database tetap menolak posting SO sebagian; layar tidak perlu membaca sakelar darurat lagi.
   const modeLaporan = lingkupRows.length > 0;
 
-  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan} />;
+  // Siapa mengunci tiap barang (dari jejak server) dan apakah SO ini mewajibkan petugas. Gagal baca = kosong/mati: layar tetap berjalan seperti dulu.
+  const [pengunci, petugasInfo] = await Promise.all([dikunciOleh(supabase, orderId), bacaPetugas(supabase, orderId)]);
+
+  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan} dikunciOleh={pengunci} wajibPetugas={petugasInfo?.wajib === true} />;
 }

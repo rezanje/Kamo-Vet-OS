@@ -12,12 +12,15 @@ import { DaftarHitung } from "./DaftarHitung";
 import { gudangCabang } from "../gudang";
 import { bacaLaporanOrder, penggunaOwner, type LaporanLengkap } from "@/lib/opname-laporan";
 import { LaporanTampil } from "@/app/(app)/pos/opname/[id]/LaporanTampil";
+import { PetugasPanel, muatPanelPetugas } from "@/components/PetugasPanel";
+import { bacaPetugas, dikerjakanOleh } from "@/lib/opname-petugas";
 
 type Order = OpnameCancellation & {
   id: string;
   no_opname: string;
   tanggal_mulai: string;
   penanggung_jawab: string;
+  dikerjakan_oleh: string | null;
   keterangan: string | null;
   status: string;
   warehouse_id: string;
@@ -46,7 +49,7 @@ export default async function OpnameKasirDetailPage({
 
   const { data: orderRaw } = await supabase
     .from("opname_orders")
-    .select("id, no_opname, tanggal_mulai, penanggung_jawab, keterangan, status, cancelled_at, cancelled_by, cancelled_by_name, cancel_reason, warehouse_id")
+    .select("id, no_opname, tanggal_mulai, penanggung_jawab, dikerjakan_oleh, keterangan, status, cancelled_at, cancelled_by, cancelled_by_name, cancel_reason, warehouse_id")
     .eq("id", id).maybeSingle();
   const order = orderRaw as unknown as Order | null;
 
@@ -71,6 +74,9 @@ export default async function OpnameKasirDetailPage({
   const bolehKelola = laporan ? await penggunaOwner(supabase, user.id) : false;
 
   const blockedReason = order!.status === "Terbuka" ? await opnameCancellationBlock(supabase,id) : null;
+  const petugasInfo = await bacaPetugas(supabase, id);
+  const namaPetugas = [...new Set((petugasInfo?.petugas ?? []).filter((p) => p.status === "aktif").map((p) => p.nama))];
+  const dataPanel = await muatPanelPetugas(supabase, petugasInfo, order!.warehouse_id, order!.status === "Terbuka");
 
   return (
     <>
@@ -121,8 +127,14 @@ export default async function OpnameKasirDetailPage({
             <div className="flab">Penanggung jawab</div>
             <div style={{ fontSize: 12 }}>{order!.penanggung_jawab}</div>
           </div>
+          <div>
+            <div className="flab">Dikerjakan oleh</div>
+            <div style={{ fontSize: 12 }} data-dikerjakan-oleh>{dikerjakanOleh(namaPetugas, order!.dikerjakan_oleh)}</div>
+          </div>
         </div>
       </div>
+
+      <PetugasPanel orderId={order!.id} terbuka={order!.status === "Terbuka"} kembali="kasir" info={petugasInfo} {...dataPanel} nomor="01b" />
 
       <OpnameCancellationPanel order={order!} blockedReason={blockedReason} cashier={true}/>
 
