@@ -462,7 +462,7 @@ EQUIVALENT = [
      [" RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\ndeclare v_payload jsonb;prior public.stock_document_correction_requests%rowtype;res jsonb;d text;v_no text;msg text;\nbegin\n perform admin_online_private.deny_admin_online();"],
      [" RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\ndeclare v_payload jsonb;prior public.stock_document_correction_requests%rowtype;res jsonb;d text;v_no text;msg text;\nbegin\n -- deny_admin_online removed"]),
     ('E4 line: pemeriksaan lapisan tidak cukup (v_left>0) dihapus (tidak terjangkau: saldo = jumlah lapisan sudah dipastikan STOCK_LAYERS sebelumnya dan x <= saldo)',
-     ["if v_left>0 then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan tidak cukup"], ["if false then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan tidak cukup"]),
+     ["if v_left>0 then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan kurang dari jumlah"], ["if false then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan kurang dari jumlah"]),
     ('E5 eff_diff: cabang "koreksi ada tetapi barang tidak ada pada baris terakhir" dihapus (tidak terjangkau: setiap koreksi memuat SELURUH baris dokumen)',
      ["case when exists (select 1 from public.stock_document_corrections c3 where c3.kind = 'opname' and c3.document_id = p_result) then 0\n   else (select i.selisih"], ["case when false then 0\n   else (select i.selisih"]),
     ('E6 definer: inti opname_force_run bukan SECURITY DEFINER (hanya dipanggil dari pintu depan yang DEFINER: konteks keamanan tetap pemilik; panggilan langsung sudah ditolak ACL)',

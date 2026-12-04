@@ -234,7 +234,7 @@ begin
      v_takes:=v_takes||jsonb_build_array(jsonb_build_object('id',tk.id,'qty',v_take,'unit_cost',tk.unit_cost,'so_layer',false));
      v_vl:=v_vl+v_take*tk.unit_cost;v_left:=v_left-v_take;
     end loop;
-    if v_left>0 then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan tidak cukup untuk jumlah yang harus dikeluarkan; rekonsiliasi stok diperlukan';end if;
+    if v_left>0 then raise exception using errcode='FRC01',message='STOCK_LAYERS|Lapisan kurang dari jumlah yang harus dikeluarkan; rekonsiliasi stok diperlukan';end if;
     v_neg:=old_diff-v_x;v_vneg:=v_neg*m.unit_cost;v_t:=v_vl+v_vneg;v_after:=v_stock-old_diff;
    else
     -- SELISIH KURANG: kembalikan ke lapisan yang diambil SO pada biaya ambilan asli; unit pertama menutup stok minus bila ada.
