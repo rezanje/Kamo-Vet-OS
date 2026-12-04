@@ -8,6 +8,8 @@ import { buatPerintah } from "@/app/(app)/pos/opname/actions";
 import { LingkupPicker, type ItemPilihan } from "./LingkupPicker";
 import { hariIniWIB } from "@/lib/tanggal";
 import { gudangCabang } from "../gudang";
+import { PetugasPicker } from "@/components/PetugasPicker";
+import { calonPetugas } from "@/lib/opname-petugas";
 
 // Perintah opname versi kasir: gudang tidak dipilih (selalu gudang cabang shift),
 // dan daftar barangnya hanya yang benar-benar ada di gudang itu — kasir tidak
@@ -34,6 +36,10 @@ export default async function OpnameKasirBaruPage({
       .select("item_id, items(code, name, item_categories(name))")
       .eq("warehouse_id", wh.id),
   ]);
+
+  const calon = await calonPetugas(supabase, wh.id);
+  let kategoriPilihan: { id: string; name: string }[] = [];
+  try { const { data } = await supabase.from("item_categories").select("id,name").order("name").limit(500); kategoriPilihan = (data ?? []) as { id: string; name: string }[]; } catch { kategoriPilihan = []; }
 
   type StokRow = {
     item_id: string;
@@ -82,6 +88,8 @@ export default async function OpnameKasirBaruPage({
             <label className="flab">Penanggung jawab *</label>
             <input className="fi" name="penanggung_jawab" defaultValue={profile?.full_name ?? ""} placeholder="Nama penanggung jawab" required />
           </div>
+
+          <PetugasPicker calon={calon} kategori={kategoriPilihan} />
 
           <LingkupPicker key={wh.id} scope={`opname-create:${wh.id}`} items={items} />
 

@@ -13,6 +13,8 @@ import { BebanKaryawanPanel } from "./BebanKaryawanPanel";
 import { DaftarHitung } from "@/app/kasir/opname/[id]/DaftarHitung";
 import { bacaLaporanOrder, penggunaOwner, type LaporanLengkap } from "@/lib/opname-laporan";
 import { LaporanTampil } from "./LaporanTampil";
+import { PetugasPanel, muatPanelPetugas } from "@/components/PetugasPanel";
+import { bacaPetugas, dikerjakanOleh } from "@/lib/opname-petugas";
 
 type Order = OpnameCancellation & {
   id: string;
@@ -69,6 +71,10 @@ export default async function OpnameDetailPage({
   }
   const bolehKelola = laporan ? await penggunaOwner(supabase, user.id) : false;
   const hitungDiSini = (order.warehouses?.type ?? "RETAIL") !== "RETAIL";
+  // Petugas lewat akun pengguna (PR A). Gagal baca = null: layar lama tetap utuh dan teks bebas "Dikerjakan oleh" tetap tampil.
+  const petugasInfo = await bacaPetugas(supabase, id);
+  const namaPetugas = (petugasInfo?.petugas ?? []).filter((p) => p.status === "aktif").map((p) => p.nama);
+  const dataPanel = await muatPanelPetugas(supabase, petugasInfo, order.warehouse_id, order.status === "Terbuka");
 
   return (
     <>
@@ -117,10 +123,12 @@ export default async function OpnameDetailPage({
           </div>
           <div>
             <div className="flab">Dikerjakan oleh</div>
-            <div style={{ fontSize: 12 }}>{order.dikerjakan_oleh ?? "—"}</div>
+            <div style={{ fontSize: 12 }} data-dikerjakan-oleh>{dikerjakanOleh([...new Set(namaPetugas)], order.dikerjakan_oleh)}</div>
           </div>
         </div>
       </div>
+
+      <PetugasPanel orderId={order.id} terbuka={order.status === "Terbuka"} kembali="pos" info={petugasInfo} {...dataPanel} nomor="01b" />
 
       <OpnameCancellationPanel order={order} blockedReason={blockedReason} cashier={false}/>
 

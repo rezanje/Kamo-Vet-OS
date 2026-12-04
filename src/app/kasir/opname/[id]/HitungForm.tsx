@@ -49,6 +49,8 @@ export function HitungForm({
   langsungAwal = null,
   muatLangsung,
   infoBarang,
+  dikunciOleh = {},
+  wajibPetugas = false,
 }: {
   orderId: string;
   rows: BarisHitung[];
@@ -65,6 +67,10 @@ export function HitungForm({
   muatLangsung?: PemuatLangsung;
   /** Keterangan tambahan di bawah nama barang pada tabel/kartu langsung (titik sambung untuk PR lain, mis. "Dikunci oleh ..."). */
   infoBarang?: (itemId: string, terkunci: boolean) => ReactNode;
+  /** Barang -> nama pengunci terakhir (jejak server). Hanya tampilan; kosong = tidak ditampilkan. */
+  dikunciOleh?: Record<string, string>;
+  /** SO ini mewajibkan petugas: Buka kunci harus disertai alasan (database yang memutuskan; ini hanya meminta alasannya). */
+  wajibPetugas?: boolean;
 }) {
   const router = useRouter();
   const tertutup = blokirSimpan && !modeLaporan;
@@ -72,6 +78,8 @@ export function HitungForm({
   const [kunci, setKunci] = useState<Record<string, number>>(terkunci);
   const [isian, setIsian] = useState<Record<string, string>>({});
   const [pesan, setPesan] = useState<string | null>(null);
+  // Barang yang dikunci di layar ini oleh akun yang sedang login (namanya belum ada di jejak yang dimuat saat halaman dibuka).
+  const [kunciSaya, setKunciSaya] = useState<Record<string, true>>({});
   const [cari, setCari] = useState("");
   const [kategori, setKategori] = useState("");
   const [urut, setUrut] = useState<Urut>("nama");
@@ -121,6 +129,7 @@ export function HitungForm({
     if (!res.ok || res.qtyFisik === undefined) { setPesan(res.pesan ?? "Gagal menyimpan."); return; }
     const confirmedQty = res.qtyFisik;
     setKunci((m) => ({ ...m, [r.item_id]: confirmedQty }));
+    if (confirmedQty === qty && !dikunciOleh[r.item_id]) setKunciSaya((m) => ({ ...m, [r.item_id]: true }));
     setIsian((m) => { const next = { ...m }; delete next[r.item_id]; return next; });
     setPesan(confirmedQty !== qty ? "Hitungan sebelumnya tetap tersimpan. Tekan Buka untuk mengubah, lalu hitung ulang." : null);
   };
@@ -157,9 +166,18 @@ export function HitungForm({
   };
 
   const bukaSatu = (r: BarisHitung) => {
+    // Wajib petugas menyala: alasan Buka wajib (minimal 3 huruf) dan dicatat di jejak. Mati: tidak ada pertanyaan tambahan (jejak tetap mencatat siapa dan kapan).
+    let alasan: string | undefined;
+    if (wajibPetugas) {
+      const jawab = typeof window !== "undefined" ? window.prompt(`Alasan membuka kunci ${r.name} (minimal 3 huruf):`) : null;
+      if (jawab === null) return;
+      if (jawab.trim().length < 3) { setPesan("Buka kunci dibatalkan: SO ini mewajibkan alasan (minimal 3 huruf)."); return; }
+      alasan = jawab.trim();
+    }
     start(async () => {
-      const res = await bukaKunci(orderId, r.item_id);
+      const res = await bukaKunci(orderId, r.item_id, alasan);
       if (!res.ok) { setPesan(res.pesan ?? "Gagal membuka kunci."); return; }
+      setKunciSaya((m) => { const next = { ...m }; delete next[r.item_id]; return next; });
       setKunci((m) => { const next = { ...m }; delete next[r.item_id]; return next; });
       setIsian((m) => ({ ...m, [r.item_id]: String(kunci[r.item_id] ?? "") }));
       // Foto stok sistem TIDAK berubah oleh Buka + kunci ulang (dijaga database: foto kunci PERTAMA). Hitungan = jumlah di rak
@@ -276,7 +294,14 @@ export function HitungForm({
         </div>
 
         {langsung ? (
-          <HitungTabelLangsung tampil={tampil} kunci={kunci} isian={isian} setIsian={setIsian} pending={pending} onKunci={kunciSatu} onBuka={bukaSatu} langsung={langsung} orderId={orderId} infoBarang={infoBarang} />
+          <HitungTabelLangsung tampil={tampil} kunci={kunci} isian={isian} setIsian={setIsian} pending={pending} onKunci={kunciSatu} onBuka={bukaSatu} langsung={langsung} orderId={orderId} infoBarang={(id, terkunciBaris) => (
+          <>
+            {infoBarang?.(id, terkunciBaris)}
+            {terkunciBaris && (kunciSaya[id] || dikunciOleh[id]) && (
+              <div data-dikunci-oleh style={{ fontSize: 9.5, color: "var(--tm)", marginTop: 1 }}>Dikunci oleh {kunciSaya[id] ? "kamu" : dikunciOleh[id]}</div>
+            )}
+          </>
+        )} />
         ) : (
         <div style={{ overflowX: "auto", maxHeight: 460, overflowY: "auto" }}>
           <table className="tbl" style={{ minWidth: 720 }}>
@@ -302,6 +327,9 @@ export function HitungForm({
                       {r.name}
                       {kemasan && (
                         <div data-isi-kemasan style={{ fontSize: 10, color: "var(--tm)", marginTop: 1 }}>Isi kemasan: {kemasan}</div>
+                      )}
+                      {locked && (kunciSaya[r.item_id] || dikunciOleh[r.item_id]) && (
+                        <div data-dikunci-oleh style={{ fontSize: 9.5, color: "var(--tm)", marginTop: 1 }}>Dikunci oleh {kunciSaya[r.item_id] ? "kamu" : dikunciOleh[r.item_id]}</div>
                       )}
                     </td>
                     <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{r.kategori}</td>

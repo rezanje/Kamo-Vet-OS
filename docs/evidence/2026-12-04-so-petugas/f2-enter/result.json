@@ -1,0 +1,6 @@
+{
+  "what": "Chrome (CDP Input.dispatchKeyEvent, real key events) against the REAL PetugasPicker rendered inside a <form> (entry.tsx, bundled with vite). onSubmit increments window.__submits.",
+  "old_component_306fe895": {"submits_after_Enter_in_search_box": 1, "submits_after_Enter_on_checkbox": 2, "dialog_open": true},
+  "fixed_component": {"submits_after_Enter_in_search_box": 0, "submits_after_Enter_on_checkbox": 0, "dialog_open": true},
+  "note": "old: Enter in the search box submitted the SO form (one submit), Enter on a checkbox submitted again; fixed: no submit, dialog stays open. Repeat: bash build.sh, serve dist_old / dist_new with python -m http.server, drive with CDP."
+}

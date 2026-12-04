@@ -155,7 +155,7 @@ create function pg_temp.mapset(k text) returns void language sql as $$insert int
 create function pg_temp.mapdiff(k text) returns text language sql as $$select pg_temp.dbdiff((select v from maps where maps.k=$1),pg_temp.dbmap())$$;
 -- tabel yang BOLEH berubah saat simpan/ubah/batal laporan
 create function pg_temp.ok_changed(d text,extra text default '') returns boolean language sql as $$
- select not exists(select 1 from unnest(string_to_array(d,',')) x where x<>'' and x not in('public.opname_counts','public.opname_count_baselines','public.opname_orders','public.opname_laporan','public.opname_laporan_revisi','public.opname_laporan_items','public.activity_log') and x<>all(string_to_array(extra,',')))$$;
+ select not exists(select 1 from unnest(string_to_array(d,',')) x where x<>'' and x not in('public.opname_counts','public.opname_count_baselines','public.opname_orders','public.opname_laporan','public.opname_laporan_revisi','public.opname_laporan_items','public.activity_log','public.opname_count_log') and x<>all(string_to_array(extra,',')))$$;
 -- panggilan RPC sebagai peran klien: 'OK|<jsonb>' atau 'ERR|<sqlstate>|<pesan>'; efek tetap (rp) atau selalu dibatalkan (rpr)
 create function pg_temp.rp(stmt text,uid text) returns text language plpgsql as $$
 declare v text;st text;begin

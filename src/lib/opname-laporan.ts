@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { pesanPetugas } from "@/lib/opname-petugas";
 
 /**
  * SO sebagian = LAPORAN SAJA (keputusan Andri 4 Des 2026). Semua angka dan kewenangan ditentukan DATABASE (fungsi simpan/ubah/batalkan/baca_opname_laporan);
@@ -90,7 +91,8 @@ export function parseHasilAksi(raw: unknown): { laporan_id: string; no_bukti: st
 export function pesanLaporan(message: string | null | undefined): string | null {
   const text = String(message ?? "");
   for (const kode of Object.values(KODE_LAPORAN)) if (text.startsWith(`${kode}:`)) return text.slice(kode.length + 1).trim();
-  return null;
+  // Petugas SO (PR #662): simpan laporan menulis hitungan baru atas nama pemanggil; saat SO mewajibkan petugas database menolak dengan OPNAME_PETUGAS_WAJIB.
+  return pesanPetugas(text);
 }
 
 /** Pesan untuk kegagalan RPC: hanya kode bisnis yang dikenal dan 42501/P0001 yang diteruskan; sisanya kalimat umum (tidak membocorkan detail). */

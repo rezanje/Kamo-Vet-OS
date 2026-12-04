@@ -14,6 +14,7 @@ import { kalimatNilaiOpname, nilaiDariKuitansi } from "@/lib/opname-nilai";
 import { jumlahTakWajar } from "@/lib/opname-jumlah-tak-wajar";
 import { PESAN_PARTIAL_SIMPAN, pagarPartialAktif, pesanPagarPartial } from "@/lib/opname-partial-gate";
 import { PESAN_LAPORAN_UMUM, parseHasilAksi, pesanGalatRpc } from "@/lib/opname-laporan";
+import { fungsiBelumAda, pesanPetugas, urai } from "@/lib/opname-petugas";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -151,9 +152,21 @@ export async function buatPerintah(formData: FormData) {
     }
   }
 
+  // Petugas lewat akun pengguna (opsional). Dikerjakan SESUDAH perintah dan lingkupnya tersimpan; kegagalan di sini tidak membatalkan perintah
+  // (perintah tetap sah, petugas bisa ditambahkan dari halaman detail) tetapi dikatakan terang-terangan.
+  const pilihanPetugas = urai(formData.getAll("petugas"));
+  const gagalPetugas: string[] = [];
+  for (const p of pilihanPetugas) {
+    const { error: pErr } = await supabase.rpc("opname_tugaskan", { p_order: doc!.id, p_user: p.userId, p_category: p.categoryId });
+    if (pErr) gagalPetugas.push(fungsiBelumAda(pErr) ? "fitur petugas belum aktif di database" : (pesanPetugas(pErr.message) ?? "gagal menyimpan"));
+  }
+  const catatanPetugas = gagalPetugas.length
+    ? ` Petugas BELUM tersimpan (${[...new Set(gagalPetugas)].join("; ")}). Tambahkan dari halaman detail perintah.`
+    : pilihanPetugas.length ? ` ${pilihanPetugas.length} petugas ditugaskan.` : "";
+
   revalidatePath("/pos/opname");
   revalidatePath("/kasir/opname");
-  redirect(`${basis}/${doc!.id}?success=` + encodeURIComponent(`Perintah ${no_opname} tersimpan.`) + transactionDraftAck(formData));
+  redirect(`${basis}/${doc!.id}?success=` + encodeURIComponent(`Perintah ${no_opname} tersimpan.${catatanPetugas}`) + transactionDraftAck(formData));
 }
 
 // ================= Kunci hitungan per barang =================
@@ -189,7 +202,7 @@ export async function kunciBaris(orderId: string, itemId: string, qtyFisik: numb
     locked_by: user?.id ?? null,
     locked_at: new Date().toISOString(),
   }, { onConflict: "order_id,item_id", ignoreDuplicates: true });
-  if (error) return { ok: false, pesan: "Gagal menyimpan hitungan barang ini." };
+  if (error) return { ok: false, pesan: pesanPetugas(error.message) ?? "Gagal menyimpan hitungan barang ini." };
 
   const { data: confirmed, error: confirmationError } = await supabase.from("opname_counts")
     .select("qty_fisik").eq("order_id", orderId).eq("item_id", itemId).maybeSingle();
@@ -236,15 +249,23 @@ export async function periksaJumlahTakWajar(orderId: string, baris: { itemId: st
 }
 
 /** Buka kunci: hitungan barang itu dibuang, petugas menghitung ulang. */
-export async function bukaKunci(orderId: string, itemId: string) {
+export async function bukaKunci(orderId: string, itemId: string, alasan?: string) {
   const supabase = await createClient();
   const order = await orderTerjangkau(supabase, orderId);
   if (!order) return { ok: false, pesan: "Kamu tidak berhak menghitung stok gudang ini." };
   if (order.status !== "Terbuka") return { ok: false, pesan: order.status === "Batal" ? "Opname sudah dibatalkan." : "Hitungan ini sudah selesai." };
 
-  const { error } = await supabase.from("opname_counts")
-    .delete().eq("order_id", orderId).eq("item_id", itemId);
-  if (error) return { ok: false, pesan: "Gagal membuka kunci barang ini." };
+  // Buka dicatat dengan alasan lewat opname_buka_kunci (INVOKER: hak dan pagar tabel tetap milik akun ini). Database lama tanpa fungsi itu:
+  // hapus baris seperti dulu (jejak tetap dicatat trigger bila sudah terpasang, tanpa alasan).
+  const alasanBersih = (alasan ?? "").trim().slice(0, 300);
+  const rpc = await supabase.rpc("opname_buka_kunci", { p_order: orderId, p_item: itemId, p_alasan: alasanBersih || null });
+  if (rpc.error && fungsiBelumAda(rpc.error)) {
+    const { error } = await supabase.from("opname_counts")
+      .delete().eq("order_id", orderId).eq("item_id", itemId);
+    if (error) return { ok: false, pesan: pesanPetugas(error.message) ?? "Gagal membuka kunci barang ini." };
+  } else if (rpc.error) {
+    return { ok: false, pesan: pesanPetugas(rpc.error.message) ?? "Gagal membuka kunci barang ini." };
+  }
 
   revalidatePath(`/kasir/opname/${orderId}`);
   revalidatePath(`/pos/opname/${orderId}`);
@@ -308,7 +329,7 @@ export async function simpanHasil(formData: FormData) {
   try {
     result = await supabase.rpc("post_opname_atomic", { p_order_id: orderId, p_tanggal: tanggal, p_counts: counts });
   } catch { fail("Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi."); }
-  if (result.error) fail(result.error.code === "P0001" || result.error.code === "42501" ? (pesanPagarPartial(result.error.message) ?? result.error.message) : "Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi.");
+  if (result.error) fail(result.error.code === "P0001" || result.error.code === "42501" ? (pesanPagarPartial(result.error.message) ?? pesanPetugas(result.error.message) ?? result.error.message) : "Posting opname belum dapat dipastikan. Muat ulang dan periksa hasil asal sebelum mencoba lagi.");
   const receipt = result.data as { result_id?: unknown; no_hasil?: unknown; tanggal?: unknown; no_faktur?: unknown; journal_ids?: unknown; already_posted?: unknown; bergerak_sejak_hitung?: unknown } | null;
   if (!receipt || typeof receipt.result_id !== "string" || !uuid.test(receipt.result_id) || typeof receipt.no_hasil !== "string" || !receipt.no_hasil.trim()
     || receipt.tanggal !== tanggal || typeof receipt.already_posted !== "boolean" || !Array.isArray(receipt.journal_ids) || receipt.journal_ids.some(id => typeof id !== "string" || !uuid.test(id))

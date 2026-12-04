@@ -1,0 +1,29 @@
+{
+ "mode": "run_combined_only",
+ "candidate": "20261224600000_so_petugas.sql",
+ "skipped_data_fix_migrations": [
+  "ERROR:  Diharapkan 13 pengeluaran disambungkan, didapat 0\nCONTEXT:  PL/pgSQL fun"
+ ],
+ "results": [
+  {
+   "case": "COMBINED chain: sibling suite so_partial_pagar.sql identical with the candidate applied last (without: ok=True 91 assertions; with: ok=True 91; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_pagar_tambal.sql identical with the candidate applied last (without: ok=True 88 assertions; with: ok=True 88; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_force_reversal.sql identical with the candidate applied last (without: ok=False 101 assertions; with: ok=False 101; same assertion list)",
+   "status": "PASS",
+   "detail": "('ERROR:  Assertion failed: S7 periode akuntansi ditutup sampai hari SO: ditolak', 'ERROR:  Assertion failed: S7 periode akuntansi ditutup sampai hari SO: ditolak', [])"
+  },
+  {
+   "case": "COMBINED chain: sibling suite so_partial_laporan.sql identical with the candidate applied last (without: ok=True 204 assertions; with: ok=True 204; same assertion list)",
+   "status": "PASS",
+   "detail": "('', '', [])"
+  }
+ ]
+}

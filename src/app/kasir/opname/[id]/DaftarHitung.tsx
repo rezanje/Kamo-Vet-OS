@@ -4,6 +4,7 @@ import { HitungForm, type BarisHitung } from "./HitungForm";
 import { loadItemUnits } from "@/lib/satuan";
 import { bacaHitungLangsung, type DataHitung } from "@/lib/opname-hitung-langsung";
 import { muatHitungLangsung } from "./hitung-langsung-actions";
+import { bacaPetugas, dikunciOleh } from "@/lib/opname-petugas";
 
 // Penyedia data layar hitung. Keputusan pemilik 4 Des 2026 ("SO real time seperti Excel", berlaku untuk SEMUA SO): petugas yang BOLEH menghitung di SO itu
 // (gerbang database `opname_selisih_gerbang`: sama dengan gerbang simpan/posting; sakelar wajib petugas ikut) menerima stok sistem, HPP dan harga jual lewat
@@ -72,6 +73,9 @@ export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: 
     if (!error) langsungAwal = bacaHitungLangsung(data);
   } catch { /* tampilan lama */ }
 
-  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan}
+  // Siapa mengunci tiap barang (dari jejak server) dan apakah SO ini mewajibkan petugas. Gagal baca = kosong/mati: layar tetap berjalan seperti dulu.
+  const [pengunci, petugasInfo] = await Promise.all([dikunciOleh(supabase, orderId), bacaPetugas(supabase, orderId)]);
+
+  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan} dikunciOleh={pengunci} wajibPetugas={petugasInfo?.wajib === true}
     langsungAwal={langsungAwal} muatLangsung={langsungAwal ? muatHitungLangsung.bind(null, orderId) : undefined} />;
 }
