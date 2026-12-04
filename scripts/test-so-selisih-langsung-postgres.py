@@ -151,7 +151,7 @@ def run_green(db, a):
     a_ = {n: digest(db, 'cand', q) for n, q in dict(trg=TRG_Q, pol=POL_Q, col=COL_Q, con=CON_Q, idx=IDX_Q, rel=REL_Q).items()}
     check('IDENTITY: triggers, policies, columns, constraints, indexes, relations (RLS + table ACL) identical to the chain without the candidate', a_ == b, [n for n in b if a_[n] != b[n]])
     ok, passes, why = run_sql_suite(db, 'cand', 'all', os.environ.get('SL_RCASES', '600'))
-    check('SQL suite %s GREEN: %d assertions passed (>= 100 required)' % (SUITE, len(passes)), ok and len(passes) >= 100, why or 'passes=%d' % len(passes))
+    check('SQL suite %s GREEN: %d assertions passed (>= 100 required)' % (SUITE, len(passes)), ok and len(passes) >= 100, why or 'passes=%d; %s' % (len(passes), ' || '.join(x[:260] for x in passes if x.startswith('R '))))
     try:
         apply(db, 'cand', cand_text(), later=False); twice = False
     except RuntimeError as e:

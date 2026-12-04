@@ -1,8 +1,7 @@
 # KONTRAK — `public.opname_selisih_langsung(p_order_id uuid) returns jsonb`
 
 Migrasi `20261224500000_so_selisih_langsung.sql` (PR B, Andri 4 Des 2026). **Fungsi baca saja**: STABLE, SECURITY DEFINER, `search_path` kosong,
-tanpa satu pun pernyataan tulis. EXECUTE hanya `authenticated` (anon dan PUBLIC tidak). Dipakai oleh panel di `/pos/opname/[id]` dan — sebagai SATU sumber angka —
-oleh agen "laporan saja" (`simpan_opname_laporan` boleh `INSERT ... SELECT` dari `jsonb_to_recordset(opname_selisih_langsung(id)->'baris')`).
+tanpa satu pun pernyataan tulis. EXECUTE hanya `authenticated` (anon dan PUBLIC tidak). Dipakai oleh panel di `/pos/opname/[id]` dan halaman laporan. PR "laporan saja" (#664) TIDAK memanggil fungsi ini (staf yang menyimpan laporan bukan Owner/Finance): ia memakai salinan aturan penilaian sendiri `opname_laporan_hitung`; kesamaan kedua salinan dijaga uji `--crosscheck` (lihat bagian "Dua salinan" di bawah).
 
 ## Siapa boleh / kapan
 | Kondisi | Hasil |

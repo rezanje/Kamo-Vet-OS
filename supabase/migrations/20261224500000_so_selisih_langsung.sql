@@ -4,8 +4,8 @@
 --
 -- ATURAN
 --  1. public.opname_selisih_langsung(p_order_id uuid) returns jsonb: STABLE, SECURITY DEFINER, search_path kosong, tanpa satu pun pernyataan tulis. Mengembalikan
---       { versi:1, ringkasan:{...}, baris:[...] }.  jsonb (bukan TABLE) agar tidak terkena batas 1000 baris PostgREST dan bisa dipakai sebagai satu sumber angka oleh
---     laporan tersimpan (jsonb_to_recordset(...->'baris')). Kontrak kolom: lihat docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md.
+--       { versi:1, ringkasan:{...}, baris:[...] }.  jsonb (bukan TABLE) agar tidak terkena batas 1000 baris PostgREST. (Laporan "SO sebagian = laporan saja", PR #664,
+--     memakai salinan aturan penilaian sendiri opname_laporan_hitung; kesamaannya dijaga uji --crosscheck, lihat KONTRAK.md.) Kontrak kolom: lihat docs/evidence/2026-12-04-so-selisih-langsung/KONTRAK.md.
 --  2. Gerbang nilai: hanya OWNER dan FINANCE aktif (+ FINANCE yang peran-modulnya terdaftar wajib punya modul laporan; sama dengan read_opname_price_report), cabang gudang
 --     lewat user_can_access_branch SEKALI, deny_admin_online. Peran lain (kepala toko, kasir, admin, dokter, Admin Online), anon, dan akun nonaktif DITOLAK (42501)
 --     dan tidak menerima data apa pun: layar hitung petugas tetap BUTA terhadap stok sistem (keputusan meeting 14 Agu); fungsi ini bukan untuk layar itu.
