@@ -27,11 +27,14 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => {
 import { DaftarHitung } from "@/app/kasir/opname/[id]/DaftarHitung";
 
 beforeEach(() => { fixture.scoped = true; fixture.gate = true; fixture.gateMode = "answer"; fixture.gateCalls = 0; });
-const blokir = async () => (await DaftarHitung({ orderId: "o", warehouseId: "w" })).props.blokirSimpan;
+const layar = async () => (await DaftarHitung({ orderId: "o", warehouseId: "w" })).props as { blokirSimpan?: boolean; modeLaporan?: boolean };
 
-it("SO sebagian + pagar menyala: layar hitung diberi blokirSimpan=true", async () => { expect(await blokir()).toBe(true); expect(fixture.gateCalls).toBe(1); });
-it("SO sebagian + sakelar darurat dimatikan (false eksplisit): tidak diblokir (perilaku lama)", async () => { fixture.gate = false; expect(await blokir()).toBe(false); });
-it("SO sebagian + pagar tidak terbaca (galat / fungsi belum ada / melempar / klien tanpa rpc): dianggap menyala", async () => {
-  for (const mode of ["error", "throws", "absent"] as const) { fixture.gateMode = mode; expect(await blokir()).toBe(true); }
+// PR C (SO sebagian = laporan saja): layar hitung SO sebagian memakai mode laporan (tombol Simpan laporan) dan tidak lagi dikunci; sakelar darurat tidak dibaca di layar.
+it("SO sebagian: layar hitung diberi modeLaporan=true dan TIDAK diblokir (apa pun jawaban sakelar), sakelar tidak dibaca", async () => {
+  for (const mode of ["answer", "error", "throws", "absent"] as const) { fixture.gateMode = mode; const p = await layar(); expect(p.modeLaporan).toBe(true); expect(p.blokirSimpan).toBeFalsy(); }
+  fixture.gate = false; fixture.gateMode = "answer"; expect((await layar()).modeLaporan).toBe(true);
+  expect(fixture.gateCalls).toBe(0);
 });
-it("SO global (tanpa daftar barang): tidak pernah diblokir dan pagar tidak dibaca", async () => { fixture.scoped = false; expect(await blokir()).toBe(false); expect(fixture.gateCalls).toBe(0); });
+it("SO global (tanpa daftar barang): tidak mode laporan, tidak diblokir, sakelar tidak dibaca (tombol Simpan semua & sesuaikan stok seperti sebelumnya)", async () => {
+  fixture.scoped = false; const p = await layar(); expect(p.modeLaporan).toBe(false); expect(p.blokirSimpan).toBeFalsy(); expect(fixture.gateCalls).toBe(0);
+});

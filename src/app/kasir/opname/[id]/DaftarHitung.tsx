@@ -2,7 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import { readCompleteList, ListLoadError } from "@/lib/checked-list";
 import { HitungForm, type BarisHitung } from "./HitungForm";
 import { loadItemUnits } from "@/lib/satuan";
-import { pagarPartialAktif } from "@/lib/opname-partial-gate";
 
 // Penyedia data layar hitung. Yang dikirim ke peramban hanya identitas barang dan
 // harga jualnya — angka stok sistem TIDAK ikut, supaya petugas hitung tidak bisa
@@ -59,12 +58,9 @@ export async function DaftarHitung({ orderId, warehouseId, kembali = "kasir" }: 
     kunciRows.map((r) => [r.item_id, Number(r.qty_fisik)]),
   );
 
-  // Pagar darurat SO partial: perintah dengan daftar barang = SO sebagian -> tombol simpan/sesuaikan stok dinonaktifkan (hitung dan Kunci tetap jalan).
-  // Pagar tidak terbaca = dianggap menyala; database tetap yang memutuskan.
-  let blokirSimpan = false;
-  if (lingkupRows.length > 0) {
-    try { blokirSimpan = await pagarPartialAktif(supabase); } catch { blokirSimpan = true; }
-  }
+  // SO sebagian (perintah dengan daftar barang) = LAPORAN SAJA: layar memakai tombol "Simpan laporan" (database: simpan_opname_laporan), bukan "Simpan semua & sesuaikan stok".
+  // Pagar #660 di database tetap menolak posting SO sebagian; layar tidak perlu membaca sakelar darurat lagi.
+  const modeLaporan = lingkupRows.length > 0;
 
-  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} blokirSimpan={blokirSimpan} />;
+  return <HitungForm key={orderId} orderId={orderId} rows={rows} terkunci={terkunci} kembali={kembali} modeLaporan={modeLaporan} />;
 }

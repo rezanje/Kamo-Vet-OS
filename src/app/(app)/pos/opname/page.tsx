@@ -4,6 +4,7 @@ import { opnameWarehouseIds } from "@/lib/opname-cancellation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
+import { DaftarLaporan } from "./DaftarLaporan";
 
 type Row = {
   id: string;
@@ -140,6 +141,7 @@ export default async function OpnamePage({
         </div>
         <ListPagination path="/pos/opname" query={{ status: status ?? "" }} total={count} pageInfo={pageInfo} />
       </div>
+      <DaftarLaporan />
     </>
   );
 }

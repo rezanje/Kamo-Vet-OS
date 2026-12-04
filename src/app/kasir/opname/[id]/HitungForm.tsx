@@ -7,11 +7,12 @@ import { PreservedForm, LocalTransactionDraft } from "@/components/LocalTransact
 import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { SecHeader } from "@/components/SecHeader";
-import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasil } from "@/app/(app)/pos/opname/actions";
+import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasil, simpanLaporan } from "@/app/(app)/pos/opname/actions";
 import { KonfirmasiJumlah, PetunjukSatuan, SatuanBesar, type ButirKonfirmasi } from "@/components/SatuanHitung";
 import { teksKemasan, type SatuanTurunan } from "@/lib/opname-jumlah-tak-wajar";
 import { hariIniWIB } from "@/lib/tanggal";
 import { PESAN_PARTIAL_TOMBOL, PETUNJUK_PARTIAL_HITUNG } from "@/lib/opname-partial-gate";
+import { KETERANGAN_LAPORAN, LABEL_SIMPAN_LAPORAN } from "@/lib/opname-laporan";
 
 // Layar hitung untuk petugas toko.
 //
@@ -40,6 +41,7 @@ export function HitungForm({
   terkunci,
   kembali = "kasir",
   blokirSimpan = false,
+  modeLaporan = false,
 }: {
   orderId: string;
   rows: BarisHitung[];
@@ -48,8 +50,11 @@ export function HitungForm({
   kembali?: "kasir" | "pos";
   /** Pagar darurat SO partial: SO sebagian hanya laporan, tombol "Simpan semua & sesuaikan stok" dinonaktifkan; hitung dan Kunci tetap jalan. */
   blokirSimpan?: boolean;
+  /** SO sebagian = LAPORAN SAJA: tombol "Simpan laporan" (tidak mengubah stok/jurnal). Mengalahkan blokirSimpan. */
+  modeLaporan?: boolean;
 }) {
   const router = useRouter();
+  const tertutup = blokirSimpan && !modeLaporan;
   const [pending, start] = useTransition();
   const [kunci, setKunci] = useState<Record<string, number>>(terkunci);
   const [isian, setIsian] = useState<Record<string, string>>({});
@@ -170,7 +175,7 @@ export function HitungForm({
   // "Simpan semua": periksa dulu hitungan yang belum diperiksa (termasuk yang terkunci sebelum fitur ini ada).
   // Server yang menilai (stok sistem tidak dikirim ke layar). Ada yang janggal -> satu dialog untuk semuanya.
   const sebelumSimpan = (e: FormEvent<HTMLFormElement>) => {
-    if (blokirSimpan) { e.preventDefault(); lolos.current = false; setPesan(PESAN_PARTIAL_TOMBOL); return; }
+    if (tertutup) { e.preventDefault(); lolos.current = false; setPesan(PESAN_PARTIAL_TOMBOL); return; }
     if (lolos.current) { lolos.current = false; return; }
     e.preventDefault();
     if (pending) return;
@@ -193,7 +198,7 @@ export function HitungForm({
   };
 
   return (
-    <PreservedForm action={simpanHasil} onSubmit={sebelumSimpan}>
+    <PreservedForm action={modeLaporan ? simpanLaporan : simpanHasil} onSubmit={sebelumSimpan}>
       <LocalTransactionDraft scope={`opname-count:${orderId}`} state={{snapshot:{isian,cari,kategori,urut,sisaSaja},restore:s=>{if(!draftRecord(s.isian,draftString)||!Object.keys(s.isian).every(id=>rows.some(r=>r.item_id===id))||typeof s.cari!=="string"||typeof s.kategori!=="string"||!["nama","kategori","harga"].includes(String(s.urut))||typeof s.sisaSaja!=="boolean")return false;setIsian(Object.fromEntries(Object.entries(s.isian).filter(([id])=>terkunci[id]===undefined)));setCari(s.cari);setKategori(s.kategori);setUrut(s.urut as Urut);setSisaSaja(s.sisaSaja);return true;},reset:()=>setIsian({})}}/>
       <input type="hidden" name="order_id" value={orderId} />
       <input type="hidden" name="kembali" value={kembali} />
@@ -239,7 +244,12 @@ export function HitungForm({
           misalnya barang bersatuan <strong>1L</strong>: satu botol 1 liter ditulis <strong>1</strong>, bukan 1000.
         </div>
 
-        {blokirSimpan && (
+        {modeLaporan && (
+          <div className="p2ban" role="note" data-mode-laporan style={{ background: "#eff6ff", border: ".5px solid #93c5fd", color: "#1e3a8a" }}>
+            <i className="ti ti-report" /> <strong>{KETERANGAN_LAPORAN}</strong> Hitungan yang sudah dikunci tersimpan; tekan Simpan laporan setelah selesai menghitung.
+          </div>
+        )}
+        {tertutup && (
           <div className="p2ban" role="note" data-partial-laporan style={{ background: "#eff6ff", border: ".5px solid #93c5fd", color: "#1e3a8a" }}>
             <i className="ti ti-report" /> <strong>{PESAN_PARTIAL_TOMBOL}</strong> {PETUNJUK_PARTIAL_HITUNG}
           </div>
@@ -247,7 +257,7 @@ export function HitungForm({
 
         <div style={{ display: "flex", gap: 10, marginBottom: 8, fontSize: 10.5, flexWrap: "wrap" }}>
           <span style={{ fontWeight: 700, color: "#15803d" }}>{jumlahKunci} terkunci</span>
-          <span style={{ color: "#b45309" }}>{jumlahIsi} terisi belum dikunci{blokirSimpan && jumlahIsi > 0 ? " — Tekan Kunci agar tersimpan" : ""}</span>
+          <span style={{ color: "#b45309" }}>{jumlahIsi} terisi belum dikunci{tertutup && jumlahIsi > 0 ? " — Tekan Kunci agar tersimpan" : ""}</span>
           <span style={{ color: belum ? "#b91c1c" : "var(--tm)" }}>{belum} belum dihitung</span>
         </div>
 
@@ -340,12 +350,16 @@ export function HitungForm({
             <label className="flab" style={{ margin: 0 }}>Tanggal hasil</label>
             <input className="fi" type="date" name="tanggal" defaultValue={hariIniWIB()} style={{ width: 150 }} />
           </div>
-          <button type="submit" className="btn-acc" disabled={blokirSimpan || pending || Object.keys(dikirim).length === 0}
-            aria-disabled={blokirSimpan ? "true" : undefined} title={blokirSimpan ? PESAN_PARTIAL_TOMBOL : undefined}>
-            <i className="ti ti-clipboard-check" /> Simpan semua & sesuaikan stok
+          <button type="submit" className="btn-acc" disabled={tertutup || pending || Object.keys(dikirim).length === 0}
+            aria-disabled={tertutup ? "true" : undefined} title={tertutup ? PESAN_PARTIAL_TOMBOL : undefined}>
+            <i className="ti ti-clipboard-check" /> {modeLaporan ? LABEL_SIMPAN_LAPORAN : "Simpan semua & sesuaikan stok"}
           </button>
         </div>
-        {blokirSimpan ? (
+        {modeLaporan ? (
+          <div data-mode-laporan-ket style={{ fontSize: 10.5, color: "#1e3a8a", marginTop: 6 }}>
+            Laporan memuat hitungan fisik, selisih terhadap foto stok saat dikunci pertama, barang yang laku atau masuk sejak itu, dan penanda barang yang perlu dicek. Stok dan jurnal tidak berubah. Setelah disimpan, hanya Owner yang dapat mengubah atau membatalkan laporan.
+          </div>
+        ) : tertutup ? (
           <div data-partial-laporan-ket style={{ fontSize: 10.5, color: "#1e3a8a", marginTop: 6 }}>
             {PESAN_PARTIAL_TOMBOL} Hitungan yang sudah dikunci tetap tersimpan; barang yang hanya diisi tanpa ditekan Kunci belum tersimpan.
           </div>
