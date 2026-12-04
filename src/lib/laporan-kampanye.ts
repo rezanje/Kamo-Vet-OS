@@ -97,11 +97,17 @@ const dalamRentang = (iso: string, mulai: string, akhir: string) => {
 const saleDihitung = (s: KampanyeSale) => isCompletedSale(s) && !!s.payments_finalized_at;
 const invoiceDihitung = (i: KampanyeInvoice) => !i.voided_at;
 
-export function ringkasKampanye(input: KampanyeInput): KampanyeRow[] {
-  const { kode, vouchers, promos, sales, invoices, mulai, akhir, hariIni } = input;
-  const voucherById = new Map(vouchers.map((v) => [v.id, v]));
-  const promoById = new Map(promos.map((p) => [p.id, p]));
+/** Penjumlah mentah per kode (belum dibentuk jadi baris tampilan). Dihasilkan `kumpulKampanye` (jalur lama) atau fungsi database laporan_promo_kampanye. */
+export type KampanyeAkum = {
+  code: string;
+  semua: number; pos: number; klinik: number; tidak: number;
+  omzetPos: number; omzetKlinik: number; promoPos: number; diskon: number;
+  cabang: { nama: string; n: number }[];
+};
 
+/** Jalur lama: menjumlah struk/invoice pembawa kode (seumur hidup) menjadi penjumlah per kode. */
+export function kumpulKampanye(input: Pick<KampanyeInput, "kode" | "sales" | "invoices" | "mulai" | "akhir">): KampanyeAkum[] {
+  const { kode, sales, invoices, mulai, akhir } = input;
   type Acc = {
     semua: number; pos: number; klinik: number; tidak: number;
     omzetPos: number; omzetKlinik: number; promoPos: number; diskon: number;
@@ -142,10 +148,26 @@ export function ringkasKampanye(input: KampanyeInput): KampanyeRow[] {
     a.diskon += Number(i.discount) || 0;
     cabangTambah(a, one(one(i.visits)?.branches ?? null)?.name ?? "—");
   }
+  return [...acc].map(([code, a]) => ({
+    code, semua: a.semua, pos: a.pos, klinik: a.klinik, tidak: a.tidak,
+    omzetPos: a.omzetPos, omzetKlinik: a.omzetKlinik, promoPos: a.promoPos, diskon: a.diskon,
+    cabang: [...a.cabang].map(([nama, n]) => ({ nama, n })),
+  }));
+}
 
-  const kosong = (): Acc => ({ semua: 0, pos: 0, klinik: 0, tidak: 0, omzetPos: 0, omzetKlinik: 0, promoPos: 0, diskon: 0, cabang: new Map() });
+/** Membentuk baris tampilan dari penjumlah per kode + master kode/voucher/promo. Sama untuk jalur lama dan fungsi database. */
+export function bentukKampanye(input: {
+  akum: KampanyeAkum[]; kode: KampanyeKode[];
+  vouchers: KampanyeInput["vouchers"]; promos: KampanyeInput["promos"]; hariIni: string;
+}): KampanyeRow[] {
+  const { akum, kode, vouchers, promos, hariIni } = input;
+  const voucherById = new Map(vouchers.map((v) => [v.id, v]));
+  const promoById = new Map(promos.map((p) => [p.id, p]));
+  const acc = new Map(akum.map((a) => [a.code, a]));
+
+  const kosong = (code: string): KampanyeAkum => ({ code, semua: 0, pos: 0, klinik: 0, tidak: 0, omzetPos: 0, omzetKlinik: 0, promoPos: 0, diskon: 0, cabang: [] });
   const bentuk = (k: KampanyeKode | null, code: string): KampanyeRow => {
-    const a = acc.get(code) ?? kosong();
+    const a = acc.get(code) ?? kosong(code);
     const jenis = k ? (k.voucher_id ? "voucher" : "promo") : null;
     const target = k ? (k.voucher_id ? voucherById.get(k.voucher_id) : promoById.get(k.promo_id ?? "")) : null;
     const tujuan = !k ? "(kode sudah dihapus)"
@@ -164,7 +186,7 @@ export function ringkasKampanye(input: KampanyeInput): KampanyeRow[] {
       pakai: a.pos + a.klinik, pakaiPos: a.pos, pakaiKlinik: a.klinik, tidakDihitung: a.tidak,
       omzetPos: a.omzetPos, omzetKlinik: a.omzetKlinik, omzet: a.omzetPos + a.omzetKlinik,
       potongan, diskonDokumen: a.diskon,
-      cabang: [...a.cabang].map(([nama, n]) => ({ nama, n })).sort((x, y) => y.n - x.n || x.nama.localeCompare(y.nama, "id")),
+      cabang: [...a.cabang].sort((x, y) => y.n - x.n || x.nama.localeCompare(y.nama, "id")),
       note: k?.note ?? null,
     };
   };
@@ -175,6 +197,11 @@ export function ringkasKampanye(input: KampanyeInput): KampanyeRow[] {
     ...[...acc.keys()].filter((c) => !master.has(c)).map((c) => bentuk(null, c)),
   ];
   return rows.sort((a, b) => b.pakai - a.pakai || a.code.localeCompare(b.code));
+}
+
+export function ringkasKampanye(input: KampanyeInput): KampanyeRow[] {
+  const { kode, vouchers, promos, hariIni } = input;
+  return bentukKampanye({ akum: kumpulKampanye(input), kode, vouchers, promos, hariIni });
 }
 
 // Tabel/kolom kampanye belum ada di database (migrasi belum diterapkan): bagian ini saja yang
