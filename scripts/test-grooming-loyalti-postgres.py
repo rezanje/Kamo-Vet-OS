@@ -53,7 +53,12 @@ class Cluster:
         if rc: raise RuntimeError((err + out)[-600:])
 
     def suite(self, name, text=None):
-        rc, out, err = self.raw(text if text is not None else SUITE.read_text(), name)
+        # Tiap suite berjalan pada KLON SEGAR dari basis data 'name' (yang tidak pernah menjalankan uji): suite lain yang di-rollback meninggalkan baris mati, lalu autoanalyze mencatat statistik
+        # 'tabel kosong' sehingga perencana memilih nested loop dan suite berikutnya (sifat acak e2e) menjadi ratusan kali lebih lambat secara acak. Klon segar menghilangkan sumber ketidakpastian itu.
+        sub = name + '_s'
+        self.clone(sub, name)
+        try: rc, out, err = self.raw(text if text is not None else SUITE.read_text(), sub)
+        finally: self.raw('drop database if exists %s with (force)' % sub)
         passes = [l.split('\t', 1)[1] for l in out.splitlines() if l.startswith('PASS\t')]
         fails = [l for l in out.splitlines() if l.startswith('FAIL\t')]
         why = ''
@@ -163,7 +168,7 @@ def run_baseline(c, a):
 DIGEST = r"""
 with f as (select p.oid::regprocedure::text k, md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')) h from pg_proc p join pg_namespace n on n.oid=p.pronamespace
        where n.nspname in ('public','clinic_private','admin_online_private','role_settings_private') and p.prokind='f' and p.proname not like 'loyalti\_grooming%' and p.proname not like 'guard\_loyalti%' and p.proname not like 'lg\_%'),
-t as (select tg.tgrelid::regclass::text||'.'||tg.tgname k, md5(pg_get_triggerdef(tg.oid)) h from pg_trigger tg where not tg.tgisinternal and tg.tgrelid::regclass::text not like '%loyalti\_grooming%' and tg.tgname not like 'lg\_%'),
+t as (select tg.tgrelid::regclass::text||'.'||tg.tgname k, md5(pg_get_triggerdef(tg.oid)) h from pg_trigger tg where not tg.tgisinternal and tg.tgrelid::regclass::text not like '%loyalti\_grooming%' and tg.tgrelid::regclass::text not like '%lg\_izin%' and tg.tgname not like 'lg\_%'),
 c as (select table_name||'.'||column_name k, md5(data_type||is_nullable||coalesce(column_default,'')) h from information_schema.columns where table_schema='public' and table_name not like 'loyalti\_grooming%'),
 k as (select conrelid::regclass::text||'.'||conname k, md5(pg_get_constraintdef(oid)) h from pg_constraint where connamespace='public'::regnamespace and conrelid::regclass::text not like '%loyalti\_grooming%' and conname <> 'promo_release_flags_flag_check' and conname not like 'lg\_%'),
 po as (select polrelid::regclass::text||'.'||polname k, md5(coalesce(pg_get_expr(polqual,polrelid),'')||coalesce(pg_get_expr(polwithcheck,polrelid),'')||polcmd::text||polpermissive::text) h from pg_policy where polrelid::regclass::text not like '%loyalti\_grooming%'),
