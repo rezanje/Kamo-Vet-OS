@@ -13,6 +13,7 @@ import { readCompleteList } from "@/lib/checked-list";
 import { kalimatNilaiOpname, nilaiDariKuitansi } from "@/lib/opname-nilai";
 import { jumlahTakWajar } from "@/lib/opname-jumlah-tak-wajar";
 import { PESAN_PARTIAL_SIMPAN, pagarPartialAktif, pesanPagarPartial } from "@/lib/opname-partial-gate";
+import { PESAN_LAPORAN_UMUM, parseHasilAksi, pesanGalatRpc } from "@/lib/opname-laporan";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -341,4 +342,86 @@ export async function batalPerintah(formData: FormData) {
   }
   for (const path of ["/pos/opname", "/kasir/opname", `/pos/opname/${id}`, `/kasir/opname/${id}`]) revalidatePath(path);
   redirect(`${back}?success=${encodeURIComponent("Perintah opname dibatalkan; riwayat tetap tersimpan.")}`);
+}
+
+const UUID_LAPORAN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const segarkan = (orderId: string) => { for (const path of ["/pos/opname", "/kasir/opname", `/pos/opname/${orderId}`, `/kasir/opname/${orderId}`]) revalidatePath(path); };
+
+/**
+ * SO sebagian: "Simpan laporan". Hanya LAPORAN (database: simpan_opname_laporan): tidak ada stok, jurnal, modal, faktur, atau tagihan karyawan.
+ * Kewenangan dan angka ditentukan database; di sini hanya validasi bentuk, kalimat ramah, dan pengalihan.
+ */
+export async function simpanLaporan(formData: FormData) {
+  const orderId = String(formData.get("order_id") ?? "");
+  const tanggal = String(formData.get("tanggal") ?? "");
+  const basis = basisKembali(formData);
+  const back = `${basis}/${encodeURIComponent(orderId)}`;
+  function fail(message: string): never { return redirect(`${back}?error=${encodeURIComponent(message)}`); }
+  if (!UUID_LAPORAN.test(orderId) || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) fail("Perintah atau tanggal opname tidak valid.");
+  let counts: Record<string, number> = {};
+  try {
+    const parsed: unknown = JSON.parse(String(formData.get("fisik") ?? ""));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.entries(parsed).some(([id, qty]) => !UUID_LAPORAN.test(id) || typeof qty !== "number" || !Number.isFinite(qty) || qty < 0)) fail("Hitungan fisik tidak valid. Periksa isian sebelum menyimpan.");
+    counts = parsed as Record<string, number>;
+  } catch { fail("Hitungan fisik tidak terbaca. Periksa isian sebelum menyimpan."); }
+  const supabase = await createClient();
+  let result;
+  try { result = await supabase.rpc("simpan_opname_laporan", { p_order_id: orderId, p_tanggal: tanggal, p_counts: counts }); }
+  catch { fail(PESAN_LAPORAN_UMUM); }
+  if (result.error) fail(pesanGalatRpc(result.error));
+  const hasil = parseHasilAksi(result.data);
+  if (!hasil) fail(PESAN_LAPORAN_UMUM);
+  segarkan(orderId);
+  const message = hasil.already_saved
+    ? `Laporan ${hasil.no_bukti} sudah tersimpan. Tidak ada laporan baru.`
+    : `Laporan ${hasil.no_bukti} tersimpan. Stok dan jurnal tidak berubah.`;
+  redirect(`${back}?success=${encodeURIComponent(message)}` + transactionDraftAck(formData));
+}
+
+/** Hanya Owner (database yang memutuskan): revisi baru laporan; revisi lama tetap. Alasan 3-500 karakter wajib. */
+export async function ubahLaporan(formData: FormData) {
+  const orderId = String(formData.get("order_id") ?? "");
+  const laporanId = String(formData.get("laporan_id") ?? "");
+  const alasan = String(formData.get("alasan") ?? "").trim();
+  const basis = basisKembali(formData);
+  const back = `${basis}/${encodeURIComponent(orderId)}`;
+  function fail(message: string): never { return redirect(`${back}?error=${encodeURIComponent(message)}`); }
+  if (!UUID_LAPORAN.test(orderId) || !UUID_LAPORAN.test(laporanId)) fail("Laporan tidak valid.");
+  if (alasan.length < 3 || alasan.length > 500) fail("Isi alasan perubahan antara 3 dan 500 karakter.");
+  let counts: Record<string, number> = {};
+  try {
+    const parsed: unknown = JSON.parse(String(formData.get("fisik") ?? ""));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length === 0 || Object.entries(parsed).some(([id, qty]) => !UUID_LAPORAN.test(id) || typeof qty !== "number" || !Number.isFinite(qty) || qty < 0)) fail("Isi minimal satu hitungan yang diubah dengan angka yang valid.");
+    counts = parsed as Record<string, number>;
+  } catch { fail("Hitungan tidak terbaca. Periksa isian sebelum menyimpan."); }
+  const supabase = await createClient();
+  let result;
+  try { result = await supabase.rpc("ubah_opname_laporan", { p_laporan_id: laporanId, p_counts: counts, p_alasan: alasan }); }
+  catch { fail(PESAN_LAPORAN_UMUM); }
+  if (result.error) fail(pesanGalatRpc(result.error));
+  const hasil = parseHasilAksi(result.data);
+  if (!hasil) fail(PESAN_LAPORAN_UMUM);
+  segarkan(orderId);
+  redirect(`${back}?success=${encodeURIComponent(hasil.tidak_berubah ? "Tidak ada hitungan yang berubah; revisi baru tidak dibuat." : `Revisi ${hasil.revisi ?? ""} laporan ${hasil.no_bukti} tersimpan; revisi sebelumnya tetap tercatat.`)}`);
+}
+
+/** Hanya Owner (database yang memutuskan): laporan ditandai batal dengan alasan; tidak dihapus. */
+export async function batalkanLaporan(formData: FormData) {
+  const orderId = String(formData.get("order_id") ?? "");
+  const laporanId = String(formData.get("laporan_id") ?? "");
+  const alasan = String(formData.get("alasan") ?? "").trim();
+  const basis = basisKembali(formData);
+  const back = `${basis}/${encodeURIComponent(orderId)}`;
+  function fail(message: string): never { return redirect(`${back}?error=${encodeURIComponent(message)}`); }
+  if (!UUID_LAPORAN.test(orderId) || !UUID_LAPORAN.test(laporanId)) fail("Laporan tidak valid.");
+  if (alasan.length < 3 || alasan.length > 500) fail("Isi alasan pembatalan antara 3 dan 500 karakter.");
+  const supabase = await createClient();
+  let result;
+  try { result = await supabase.rpc("batalkan_opname_laporan", { p_laporan_id: laporanId, p_alasan: alasan }); }
+  catch { fail(PESAN_LAPORAN_UMUM); }
+  if (result.error) fail(pesanGalatRpc(result.error));
+  const hasil = parseHasilAksi(result.data);
+  if (!hasil) fail(PESAN_LAPORAN_UMUM);
+  segarkan(orderId);
+  redirect(`${back}?success=${encodeURIComponent(hasil.sudah_batal ? `Laporan ${hasil.no_bukti} sudah dibatalkan sebelumnya.` : `Laporan ${hasil.no_bukti} dibatalkan; riwayat tetap tersimpan.`)}`);
 }

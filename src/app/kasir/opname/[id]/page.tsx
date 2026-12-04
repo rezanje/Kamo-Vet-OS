@@ -10,6 +10,8 @@ import { SecHeader } from "@/components/SecHeader";
 import { HasilView } from "@/app/(app)/pos/opname/[id]/HasilView";
 import { DaftarHitung } from "./DaftarHitung";
 import { gudangCabang } from "../gudang";
+import { bacaLaporanOrder, penggunaOwner, type LaporanLengkap } from "@/lib/opname-laporan";
+import { LaporanTampil } from "@/app/(app)/pos/opname/[id]/LaporanTampil";
 
 type Order = OpnameCancellation & {
   id: string;
@@ -31,10 +33,10 @@ export default async function OpnameKasirDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ success?: string; error?: string }>;
+  searchParams: Promise<{ success?: string; error?: string; revisi?: string }>;
 }) {
   const { id } = await params;
-  const { success, error } = await searchParams;
+  const { success, error, revisi } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -60,6 +62,13 @@ export default async function OpnameKasirDetailPage({
   let partialResult = false;
   try { partialResult = order!.status === "Terbuka" && await opnameHasResult(supabase, id); }
   catch (loadError) { return <ListLoadFailure error={loadError} label="Hasil opname" />; }
+
+  let laporan: LaporanLengkap | null = null;
+  if (order!.status === "Selesai") {
+    try { laporan = await bacaLaporanOrder(supabase, id, /^\d+$/.test(revisi ?? "") ? Number(revisi) : undefined); }
+    catch (loadError) { return <ListLoadFailure error={loadError} label="Laporan SO" />; }
+  }
+  const bolehKelola = laporan ? await penggunaOwner(supabase, user.id) : false;
 
   const blockedReason = order!.status === "Terbuka" ? await opnameCancellationBlock(supabase,id) : null;
 
@@ -122,6 +131,8 @@ export default async function OpnameKasirDetailPage({
         <HasilView orderId={order!.id} />
       </> : order!.status === "Terbuka" ? (
         <DaftarHitung orderId={order!.id} warehouseId={order!.warehouse_id} />
+      ) : order!.status === "Selesai" && laporan ? (
+        <LaporanTampil data={laporan} kembali="kasir" bolehKelola={bolehKelola} orderId={order!.id} />
       ) : order!.status === "Selesai" ? (
         <HasilView orderId={order!.id} />
       ) : null}

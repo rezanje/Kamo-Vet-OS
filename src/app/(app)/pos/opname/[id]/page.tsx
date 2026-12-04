@@ -10,6 +10,8 @@ import { SecHeader } from "@/components/SecHeader";
 import { HasilView } from "./HasilView";
 import { BebanKaryawanPanel } from "./BebanKaryawanPanel";
 import { DaftarHitung } from "@/app/kasir/opname/[id]/DaftarHitung";
+import { bacaLaporanOrder, penggunaOwner, type LaporanLengkap } from "@/lib/opname-laporan";
+import { LaporanTampil } from "./LaporanTampil";
 
 type Order = OpnameCancellation & {
   id: string;
@@ -31,10 +33,10 @@ export default async function OpnameDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ success?: string; error?: string }>;
+  searchParams: Promise<{ success?: string; error?: string; revisi?: string }>;
 }) {
   const { id } = await params;
-  const { success, error } = await searchParams;
+  const { success, error, revisi } = await searchParams;
   const supabase = await createClient();
 
   const {data:{user}} = await supabase.auth.getUser();
@@ -56,6 +58,13 @@ export default async function OpnameDetailPage({
   catch (loadError) { return <ListLoadFailure error={loadError} label="Hasil opname" />; }
 
   const blockedReason = order.status === "Terbuka" ? await opnameCancellationBlock(supabase,id) : null;
+  // SO sebagian = laporan saja: perintah Selesai yang punya laporan menampilkan LAPORAN (bukan hasil posting). Kolom nilai hanya bila database mengirimkannya.
+  let laporan: LaporanLengkap | null = null;
+  if (order.status === "Selesai") {
+    try { laporan = await bacaLaporanOrder(supabase, id, /^\d+$/.test(revisi ?? "") ? Number(revisi) : undefined); }
+    catch (loadError) { return <ListLoadFailure error={loadError} label="Laporan SO" />; }
+  }
+  const bolehKelola = laporan ? await penggunaOwner(supabase, user.id) : false;
   const hitungDiSini = (order.warehouses?.type ?? "RETAIL") !== "RETAIL";
 
   return (
@@ -128,6 +137,8 @@ export default async function OpnameDetailPage({
             hasil dan riwayatnya.
           </div>
         </div>
+      ) : order.status === "Selesai" && laporan ? (
+        <LaporanTampil data={laporan} kembali="pos" bolehKelola={bolehKelola} orderId={order.id} />
       ) : order.status === "Selesai" ? (
         <>
           <div style={{ marginBottom: 12 }}><Link href={`/laporan/hasil-opname?order=${encodeURIComponent(order.id)}&dari=${encodeURIComponent(order.tanggal_mulai)}&tampil=1`} className="btn">
