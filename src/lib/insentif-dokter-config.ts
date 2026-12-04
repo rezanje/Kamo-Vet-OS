@@ -483,6 +483,12 @@ export const INSENTIF_ALIAS_ITEM: readonly AliasItemConfig[] = [
   // Mba Anisa 2 Des 2026, batch kelima belas (semua cabang): "Promo Vaccine Pentacat (1-HCPCh + FeLV) F4" (item master kode 100904F4; ejaan persis) ->
   // "Promo Vaccine Pentacat" (A 12.250 / B 18.375). Alias lama tanpa akhiran F4 ("... FeLV)") tetap ke entri yang sama, tidak diubah.
   { sistem: "Promo Vaccine Pentacat (1-HCPCh + FeLV) F4", daftar: "Promo Vaccine Pentacat" },
+  // Mba Anisa 4 Des 2026, batch keenam belas (semua cabang): "Rawat Inap Anjing 0-5Kg" (nama persis di sistem) -> "Rawat Inap Anjing 0-5 kg"
+  // (A 6.665,8 / B 9.998,7; ejaan daftar dengan spasi sebelum "kg"). Butir kedua (dikonfirmasi Mba Anisa "ya sama"): "Rawat Inap Anjing 5-10Kg"
+  // -> "Rawat Inap Anjing 5-10 kg" (A 10.808 / B 16.212). Hanya dua nama persis ini; "Rawat Inap Anjing Intensive 0-5Kg" sudah sama persis
+  // dengan daftar (tanpa alias) dan varian lain (mis. "10Kg +") sudah punya entri sendiri atau belum diminta.
+  { sistem: "Rawat Inap Anjing 0-5Kg", daftar: "Rawat Inap Anjing 0-5 kg" },
+  { sistem: "Rawat Inap Anjing 5-10Kg", daftar: "Rawat Inap Anjing 5-10 kg" },
 ];
 
 // ── Tabel alias PER CABANG: (id cabang + nama item SISTEM) -> nama item pada daftar ───────────────────────────────
