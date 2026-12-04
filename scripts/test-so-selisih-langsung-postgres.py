@@ -517,8 +517,22 @@ def run_perf(db, a):
     check('PERF output shape: 4500 rows (3000 counted + 1500 uncounted), %s' % out.strip(), rc == 0 and out.strip().splitlines()[-1].startswith('4500|3000|1500|'), out + err[-300:])
     n_size = int(out.strip().split('|')[-1])
     check('PERF payload size %d bytes (single jsonb, no PostgREST 1000-row cut)' % n_size, n_size < 8_000_000, n_size)
+    # data function of the live count screen: same 3000 locked + 1500 uncounted lines
+    hw, hc = [], []
+    for i in range(3):
+        rc, out, err = raw(db, claim + "select pg_backend_pid() as pid \\gset\n\\set t0 `date +%%s%%N`\n\\set c0 `awk '{print $14+$15}' /proc/:pid/stat`\n"
+                           "create temp table hr as select public.opname_hitung_langsung('%s') r;\n\\set t1 `date +%%s%%N`\n\\set c1 `awk '{print $14+$15}' /proc/:pid/stat`\n"
+                           "select ((:t1 - :t0)/1000000)||'|'||((:c1 - :c0)*10);\n" % O, 'perf')
+        assert rc == 0, err[-600:]
+        w, c = out.strip().splitlines()[-1].split('|'); hw.append(int(w)); hc.append(int(c))
+    med_hc = sorted(hc)[len(hc) // 2]
+    check('PERF opname_hitung_langsung for 4500 lines as role authenticated: backend CPU %s ms (median %d ms < 3000 ms target); wall %s ms (host load %.1f on %d cores)' % (hc, med_hc, hw, os.getloadavg()[0], os.cpu_count() or 1),
+          med_hc < 3000 and (sorted(hw)[1] < 3000 or os.getloadavg()[0] > (os.cpu_count() or 1)), (hc, hw))
+    rc, out, err = raw(db, claim + "create temp table hr as select public.opname_hitung_langsung('%s') r;\nselect jsonb_array_length(r->'barang')||'|'||length(r::text)||'|'||(select count(*) from jsonb_array_elements(r->'barang') z where z->'kunci' is not null) from hr;\n" % O, 'perf')
+    parts = out.strip().splitlines()[-1].split('|') if rc == 0 and out.strip() else []
+    check('PERF hitung langsung payload %s (rows|bytes|locked): 4500 rows, 3000 locked; polling every 20 s costs this payload per phone' % parts, rc == 0 and len(parts) == 3 and parts[0] == '4500' and parts[2] == '3000' and int(parts[1]) < 8_000_000, out + err[-300:])
     rc, s0, e = raw(db, SNAP, 'perf')
-    raw(db, claim + "select public.opname_selisih_langsung('%s') is not null;\nselect public.opname_selisih_langsung('%s') is not null;" % (O, O), 'perf')
+    raw(db, claim + "select public.opname_hitung_langsung('%s') is not null;\nselect public.opname_selisih_langsung('%s') is not null;" % (O, O), 'perf')
     rc, s1, e = raw(db, SNAP, 'perf')
     check('PERF no writes: stock/layers/moves/counts/baselines/journal/activity snapshot identical after the calls', s0.strip() == s1.strip() and len(s0.strip()) == 32, (s0, s1))
     # explain: how many statements / plan shape is not needed; check estimator does not use per-row opname_surplus_cost for non-surplus rows
@@ -575,6 +589,12 @@ def run_conc(db, a):
     ra = a1.done()
     check('CONC 1 panel while a sale holds the stock+layer row locks: panel does not wait (%.2fs < 1.5 s), sale commits, panel shows the pre-sale committed state (minus 12)' % dt,
           ok1 and ra[0] == 0 and rb[0] == 0 and dt < 1.5 and rb[1].strip().endswith('12'), (ok1, dt, rb[2][-200:], rb[1][-80:]))
+    # 1b. the live count data function never waits for the row locks of a sale in flight either (this is what every phone polls every 20 s)
+    a1b = Sess(db, 'conc', f"begin; select public.stock_out_fifo('{WW}','cc400000-0000-4000-8000-000000000002',2,'sale','CC-SALE-1B',current_date); /* conc-hold1b */ select pg_sleep(3); commit;")
+    ok1b = sleeping(db, 'conc', 'conc-hold1b')
+    t0 = time.time(); rh = Sess(db, 'conc', OWN + "set role authenticated; select jsonb_array_length(public.opname_hitung_langsung('%s')->'barang');" % OO).done(); dth = time.time() - t0
+    ra1b = a1b.done()
+    check('CONC 1b opname_hitung_langsung while a sale holds the stock+layer row locks: does not wait (%.2fs < 1.5 s), sale commits, 6 rows' % dth, ok1b and ra1b[0] == 0 and rh[0] == 0 and dth < 1.5 and rh[1].strip().endswith('6'), (ok1b, dth, rh[2][-200:], rh[1][-80:]))
     # 2. the panel runs while a posting holds locks: neither waits for the other
     post = OWN + f"begin; select public.post_opname_atomic('{OO}',current_date,'{{}}'::jsonb) is not null; /* conc-hold2 */ select pg_sleep(3); commit;"
     a2 = Sess(db, 'conc', post)

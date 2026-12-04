@@ -144,6 +144,46 @@ describe("hitungBaris", () => {
   });
 });
 
+describe("stok SISTEM minus (mis. sesudah pembalikan): selisih terhadap angka minus, tanpa NaN, baris tidak disembunyikan", () => {
+  const minus = (o: Partial<DataBarang> = {}) => brg({ stok: -83, lap: undefined, nilai_lapisan: 0, sur: 50, harga_jual: 1000, ...o });
+  it("hitungan 0 terhadap sistem -83 = LEBIH 83, bernilai HPP lebih x 83", () => {
+    const h = hitungBaris(minus(), "fifo", 0);
+    expect(h.sistem).toBe(-83);
+    expect(h).toMatchObject({ dihitung: true, arah: "lebih", selisih: 83, nilaiHpp: 4150, nilaiJual: 83000, hppSatuan: 50, perluUlang: false, hppKosong: false });
+    expect(Number.isFinite(h.nilaiHpp!) && Number.isFinite(h.nilaiJual!)).toBe(true);
+  });
+  it("hitungan 5 terhadap sistem -83 = lebih 88; tidak pernah 'kurang' (tidak ada lapisan yang perlu dikeluarkan)", () => {
+    const h = hitungBaris(minus(), "fifo", 5);
+    expect(h).toMatchObject({ arah: "lebih", selisih: 88, nilaiHpp: 4400 });
+  });
+  it("sudah dikunci: foto kunci -83 membeku, hitungan 0 -> +83 walau stok bergerak", () => {
+    const h = hitungBaris(minus({ stok: -80, kunci: { hitung: 0, sistem: -83, sejak: null, terjual: 0, masuk: 3, keluar_lain: 0 } }), "fifo", null);
+    expect(h).toMatchObject({ sistem: -83, selisih: 83, arah: "lebih", bergerak: 3, terkunci: true });
+  });
+  it("belum dihitung: baris tetap ada, stok sistem -83 tampil, potensi tidak minus (nol), bukan HPP kosong", () => {
+    const h = hitungBaris(minus(), "fifo", null);
+    expect(h).toMatchObject({ dihitung: false, sistem: -83, stok: -83, potensiHpp: 0, potensiJual: 0, hppKosong: false, bermasalah: false });
+  });
+  it("tanpa harga lebih: HPP kosong bertanda, tetap angka (bukan NaN)", () => {
+    const h = hitungBaris(minus({ sur: undefined }), "fifo", 0);
+    expect(h.hppKosong).toBe(true);
+    expect(h.nilaiHpp).toBe(0);
+  });
+  it("total: baris minus dihitung sebagai plus, dihitung dalam jumlahSistemMinus, belum dihitung tidak mengurangi stok total", () => {
+    const t = hitungTotal([hitungBaris(minus({ n: 1 } as never), "fifo", 0), hitungBaris(minus({ item_id: ID(2) }), "fifo", null), hitungBaris(brg({ n: 3 }), "fifo", 7)]);
+    expect(t).toMatchObject({ jumlahLebih: 1, plusQty: 83, plusHpp: 4150, plusJual: 83000, jumlahKurang: 1, minusQty: 3, jumlahBelum: 1, belumQty: 0, jumlahSistemMinus: 2 });
+    expect(t.netoQty).toBe(80);
+    expect(Object.values(t).every((v) => Number.isFinite(v))).toBe(true);
+  });
+  it("bacaHitungLangsung menerima stok dan foto kunci negatif", () => {
+    const j = { versi: 1, order_id: ID(9), no_opname: "x", status: "Terbuka", cakupan: "global", metode_biaya: "fifo", peran_lihat: "PETUGAS", disaring_petugas: false, diambil_pada: "",
+      barang: [{ item_id: ID(1), stok: "-83", harga_jual: 1000, beli: 0, valid: true, nilai_lapisan: 0, sur: 50, kunci: { hitung: 0, sistem: "-83", sejak: null, terjual: 0, masuk: 0, keluar_lain: 0 } }] };
+    const r = bacaHitungLangsung(j);
+    expect(r?.barang[0].stok).toBe(-83);
+    expect(r?.barang[0].kunci?.sistem).toBe(-83);
+  });
+});
+
 describe("hitungTotal", () => {
   it("minus/plus/neto dan belum dihitung terpisah (tidak masuk total)", () => {
     const hs = [

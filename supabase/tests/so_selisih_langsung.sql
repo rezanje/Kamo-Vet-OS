@@ -862,6 +862,7 @@ r:=pg_temp.call2x('opname_hitung_langsung',o,'anon');
  s0:=pg_temp.sn();r:=pg_temp.hl(o);r:=pg_temp.hl(o,pg_temp.fin());r:=pg_temp.hl(o,'a7100000-0000-4000-8000-000000000002');r:=pg_temp.hl(o,'a7100000-0000-4000-8000-000000000004');s1:=pg_temp.sn();
  perform pg_temp.ok(s0=s1,'N4 sidik utuh (stok, lapisan, mutasi, jurnal, hasil, hitungan, foto kunci, harga, log) IDENTIK sebelum/sesudah 4 pemanggilan hitung langsung (termasuk yang ditolak)');
  perform pg_temp.ok(pg_temp.qb($q$select count(*)=0 from pg_proc p where p.oid in('public.opname_hitung_langsung(uuid)'::regprocedure,'public.opname_selisih_langsung(uuid)'::regprocedure) and p.provolatile<>'s'$q$),'N4 kedua fungsi baca ditandai STABLE');
+ perform pg_temp.ok(pg_temp.qb($q$select count(*)=3 from pg_proc p where p.oid in('public.opname_hitung_langsung(uuid)'::regprocedure,'public.opname_selisih_langsung(uuid)'::regprocedure,'public.opname_selisih_gerbang(uuid)'::regprocedure) and p.prosecdef and array_to_string(p.proconfig,',') like '%search_path=""%' and array_to_string(p.proconfig,',') like '%lock_timeout=8s%'$q$),'N4 ketiga fungsi SECURITY DEFINER dengan search_path kosong dan lock_timeout 8s');
  perform pg_temp.ok(pg_temp.qb($q$select (length(d)-length(replace(d,'and not public.stock_layer_cost_was_reversed(l.id)','')))/length('and not public.stock_layer_cost_was_reversed(l.id)')>=2 and d ~ 'and not public\.stock_move_cost_was_reversed\(m\.id\)' and d ~ 'faktur-langsung' and d ~ 'purchase-invoice-void' and d ~ 'sale-void' and d ~ 'opname_surplus_cost' and d ~ 'inventory_effective_unit_cost' and d ~ 'exp_date nulls last' from (select pg_get_functiondef('public.opname_hitung_langsung(uuid)'::regprocedure) d) x$q$),'N4 kesetiaan salinan hitung langsung (struktural): pengecualian lapisan/mutasi yang dibalik, faktur batal, FEFO, rata-rata bergerak, opname_surplus_cost ada');
 end$$;
 select pg_temp.n_shape() where pg_temp.sec('N');
@@ -952,11 +953,50 @@ begin
  r1:=pg_temp.hl(o);b1:=pg_temp.hrow(r1,'bk1');
  perform pg_temp.ok(b1->'kunci' is null and (b1->'foto'->>'sistem')::numeric=10 and (b1->'foto'->>'terjual')::numeric=3 and (b1->>'stok')::numeric=7,'N7 setelah BUKA kunci: tanpa kunci, tetapi foto kunci pertama (10) dan terjual sejak kunci (3) bertahan; stok sekarang 7');
  v:=pg_temp.hv(b1,'fifo',(b1->'foto'->>'sistem')::numeric,6);
+ -- barang yang kuncinya dibuka dan baris stoknya sudah tidak ada (SO global): tetap DAFTAR lewat foto kunci pertama, bukan hilang dari layar hitung
+ delete from public.stock where warehouse_id=w and item_id=iid;
+ perform pg_temp.ok(pg_temp.hrow(pg_temp.hl(o),'bk1') is not null and (pg_temp.hrow(pg_temp.hl(o),'bk1')->'foto'->>'sistem')::numeric=10 and (pg_temp.hrow(pg_temp.hl(o),'bk1')->>'stok')::numeric=0,'N7 barang dengan kunci dibuka dan tanpa baris stok tetap tampil (foto kunci pertama 10, stok sekarang 0)');
+ insert into public.stock(warehouse_id,item_id,qty) values(w,iid,7);
  insert into public.opname_counts(order_id,item_id,qty_fisik,qty_sistem,locked_by) values(o,iid,6,999999,pg_temp.owner()::uuid);
  p:=pg_temp.sl(o);
  perform pg_temp.ok((pg_temp.bar(p,'bk1')->>'selisih_qty')::numeric=-4 and (v->>'selisih')::numeric=-4 and (pg_temp.bar(p,'bk1')->>'nilai_hpp_estimasi')::numeric=(v->>'nilai_hpp')::numeric,'N7 isian 6 sesudah Buka: selisih -4 terhadap FOTO (bukan -1 terhadap stok sekarang); nilai yang diketik == nilai sesudah Kunci ulang');
 end$$;
 select pg_temp.n_beku() where pg_temp.sec('N');
+
+-- ── N8. STOK SISTEM MINUS (mis. sesudah pembalikan: Whiskas Junior Mackarel 80gr -83): selisih terhadap angka minus, bernilai, tidak disembunyikan, tidak galat
+create function pg_temp.n_minus() returns void language plpgsql as $$
+declare o uuid;w uuid;hl0 jsonb;hl1 jsonb;p0 jsonb;p1 jsonb;b jsonb;v jsonb;e jsonb;m text;rcp jsonb;iid1 uuid;iid3 uuid;
+begin
+ o:=pg_temp.scn('N8 stok minus',$j$[{"c":"mn1","sell":9500,"master":6100},{"c":"mn2","sell":1000,"layers":[{"q":10,"c":100,"d":9}],"count":6},{"c":"mn3","sell":800,"master":50}]$j$::jsonb);
+ select warehouse_id into w from public.opname_orders where id=o;iid1:=pg_temp.iid('mn1');iid3:=pg_temp.iid('mn3');
+ insert into public.stock(warehouse_id,item_id,qty) values(w,iid1,-83),(w,iid3,-5) on conflict(warehouse_id,item_id) do update set qty=excluded.qty;
+ hl0:=pg_temp.hl(o);p0:=pg_temp.sl(o);
+ b:=pg_temp.hrow(hl0,'mn1');
+ perform pg_temp.ok(hl0->'barang' is not null and b is not null and (b->>'stok')::numeric=-83 and b->'kunci' is null and (b->>'sur')::numeric=6100 and (b->>'nilai_lapisan')::numeric=0,'N8 baris stok sistem -83 TIDAK disembunyikan: stok -83, belum dikunci, HPP lebih 6100 (master), nilai lapisan 0');
+ perform pg_temp.ok(p0->'ringkasan' is not null and (pg_temp.bar(p0,'mn1')->>'belum_dihitung')::boolean and (pg_temp.bar(p0,'mn1')->>'stok_sekarang')::numeric=-83 and (pg_temp.bar(p0,'mn1')->>'potensi_nilai_hpp')::numeric=0 and (pg_temp.bar(p0,'mn1')->>'potensi_nilai_jual')::numeric=0 and (p0->'ringkasan'->>'belum_dihitung_qty')::numeric=0,'N8 panel: belum dihitung dengan stok -83 -> potensi nol (bukan minus), jumlah belum dihitung stok tidak menjadi minus');
+ perform pg_temp.ok(pg_temp.hcmp('N8 sebelum kunci',p0,hl0)='HCOCOK','N8 data hitung == panel sebelum dikunci (barang stok minus)');
+ -- yang DIKETIK 0 dan 5 terhadap -83 (rumus peramban) == yang terjadi saat dikunci
+ foreach m in array array['0','5'] loop
+  v:=pg_temp.hv(b,'fifo',-83,m::numeric);
+  delete from public.opname_counts where order_id=o and item_id=iid1;
+  insert into public.opname_counts(order_id,item_id,qty_fisik,qty_sistem,locked_by) values(o,iid1,m::numeric,999999,pg_temp.owner()::uuid);
+  p1:=pg_temp.sl(o);e:=pg_temp.bar(p1,'mn1');
+  perform pg_temp.ok(e is not null and (e->>'selisih_qty')::numeric=m::numeric+83 and e->>'arah'='lebih' and (e->>'qty_sistem_saat_kunci')::numeric=-83 and (e->>'nilai_hpp_estimasi')::numeric=round((m::numeric+83)*6100,2) and (e->>'nilai_jual')::numeric=(m::numeric+83)*9500 and (v->>'nilai_hpp')::numeric=(e->>'nilai_hpp_estimasi')::numeric and (v->>'selisih')::numeric=m::numeric+83,'N8 hitungan '||m||' terhadap sistem -83: selisih +'||(m::numeric+83)||' LEBIH, nilai HPP = '||(m::numeric+83)||' x 6100, nilai jual x 9500, panel == yang diketik');
+  perform pg_temp.ok(not (e->>'flag_hpp_kosong')::boolean and not (e->>'flag_perlu_ulang')::boolean,'N8 hitungan '||m||': tidak ditandai HPP kosong / perlu diulang');
+ end loop;
+ -- total: baris minus dihitung sebagai plus
+ perform pg_temp.ok((p1->'ringkasan'->>'jumlah_lebih')::int>=1 and (p1->'ringkasan'->>'plus_qty')::numeric>=88 and (p1->'ringkasan'->>'plus_hpp')::numeric>=round(88*6100,2),'N8 total plus memuat baris stok minus (88 unit)');
+ hl1:=pg_temp.hl(o);
+ perform pg_temp.ok(pg_temp.hcmp('N8 sesudah kunci',p1,hl1)='HCOCOK','N8 data hitung == panel sesudah dikunci (kunci.sistem -83)');
+ -- bukti posting NYATA pada data minus
+ m:=pg_temp.tryp(o);
+ perform pg_temp.ok(true,'N8 (informasi) posting nyata SO dengan stok sistem minus: '||left(m,120));
+ if m='OK' then
+  rcp:=pg_temp.post(o);
+  perform pg_temp.eqcheck('N8 posting nyata stok minus',p1,o,rcp,true);
+ end if;
+end$$;
+select pg_temp.n_minus() where pg_temp.sec('N');
 
 -- ═══ P. GERBANG PETUGAS (peran x cabang x shift x sakelar wajib petugas #662) ═══════════════════════════════════════
 -- Paritas: yang boleh membaca = yang lolos gerbang simpan/posting (opname_posting_access, opname_laporan_akses 'STAF'). Sakelar #662 hanya bila tabelnya ada (runner --petugas).

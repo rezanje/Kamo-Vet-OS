@@ -1,23 +1,29 @@
 # KONTRAK — `public.opname_selisih_langsung(p_order_id uuid) returns jsonb`
 
 Migrasi `20261224500000_so_selisih_langsung.sql` (PR B, Andri 4 Des 2026). **Fungsi baca saja**: STABLE, SECURITY DEFINER, `search_path` kosong,
-tanpa satu pun pernyataan tulis. EXECUTE hanya `authenticated` (anon dan PUBLIC tidak). Dipakai oleh panel di `/pos/opname/[id]` dan halaman laporan. PR "laporan saja" (#664) TIDAK memanggil fungsi ini (staf yang menyimpan laporan bukan Owner/Finance): ia memakai salinan aturan penilaian sendiri `opname_laporan_hitung`; kesamaan kedua salinan dijaga uji `--crosscheck` (lihat bagian "Dua salinan" di bawah).
+tanpa satu pun pernyataan tulis. EXECUTE hanya `authenticated` (anon dan PUBLIC tidak). Dipakai oleh panel di `/pos/opname/[id]` dan halaman laporan (Owner/Finance); layar hitung memakai saudaranya `opname_hitung_langsung`. PR "laporan saja" (#664) TIDAK memanggil fungsi ini (staf yang menyimpan laporan bukan Owner/Finance): ia memakai salinan aturan penilaian sendiri `opname_laporan_hitung`; kesamaan kedua salinan dijaga uji `--crosscheck` (lihat bagian "Dua salinan" di bawah).
 
-## Siapa boleh / kapan
+## Siapa boleh / kapan (putaran "hitung langsung" menggantikan "layar hitung buta")
+Keputusan pemilik (Andri, 4 Des 2026, "Saya minta SO nya real time"): petugas yang BOLEH MENGHITUNG di SO itu melihat stok sistem, HPP dan harga jual; berlaku untuk SEMUA SO (sebagian dan global).
+Ini **sengaja melebarkan keterlihatan HPP** dari Owner/Finance ke petugas hitung dan menggantikan aturan "layar hitung buta stok sistem" (meeting 14 Agustus).
+Satu gerbang internal `opname_selisih_gerbang(uuid)` (tanpa EXECUTE klien) dipakai KEDUA fungsi baca (`opname_selisih_langsung` dan `opname_hitung_langsung`).
+
 | Kondisi | Hasil |
 |---|---|
-| OWNER aktif, cabang gudang boleh | data lengkap |
-| FINANCE aktif, cabang boleh; bila peran FINANCE punya baris `role_modules`, wajib ada modul `laporan` (sama dengan `read_opname_price_report`) | data lengkap |
-| peran lain (ADMIN, STAFF/kepala toko/kasir, DOCTOR, ADMIN_ONLINE), akun nonaktif, anon, tanpa login, cabang lain, header cabang operasional lain, id tidak ada/NULL | galat `42501`, **tanpa data apa pun** |
-| SO berstatus `Selesai`/`Batal` | galat `P0001` `OPNAME_SELISIH_BUKAN_TERBUKA` (angka dari lapisan sekarang tidak berarti lagi sesudah posting; pakai `read_opname_price_report`) |
+| OWNER aktif, cabang gudang boleh | `peran_lihat`=OWNER, semua barang |
+| FINANCE aktif, cabang boleh; bila peran FINANCE punya baris `role_modules`, wajib modul `laporan` (sama dengan `read_opname_price_report`) | `FINANCE`, semua barang |
+| PETUGAS = lolos gerbang simpan laporan SO `opname_laporan_akses(gudang,false)`: `stock_document_access(cabang,'pos')` ATAU shift petshop terbuka miliknya di cabang gudang itu (gerbang yang sama dengan `opname_posting_access` dan `cancel_opname_draft`; diuji paritasnya) | `PETUGAS`, semua barang, KECUALI sakelar di bawah |
+| Sakelar "wajib petugas" (#662, tabel `opname_petugas_aturan.wajib`) MENYALA untuk SO itu | hanya OWNER, atau petugas AKTIF yang ditugaskan di SO itu (profil aktif), dan HANYA barang dalam kategori tugasnya (tugas "semua barang" = semua). Petugas yang tidak ditugaskan = `42501`. Sakelar mati, atau tabel #662 belum ada = semua yang boleh menghitung. |
+| Admin Online, akun nonaktif, anon, tanpa login, cabang lain, peran tanpa hak hitung, FINANCE tanpa modul laporan, id tidak ada/NULL | galat `42501`, **tanpa data apa pun** |
+| SO berstatus `Selesai`/`Batal` | galat `P0001` `OPNAME_SELISIH_BUKAN_TERBUKA` (pakai `read_opname_price_report`) |
 
-## Di mana panel tampil
-- `/pos/opname/[id]` (Owner; SO Terbuka, bukan SO sebagian yang sudah punya hasil): blok terpisah di bawah rincian SO.
-- `/laporan/hasil-opname/selisih` (daftar SO terbuka) dan `/laporan/hasil-opname/selisih/[id]` (rincian) + `.../unduh?format=xlsx|csv&arah=&cari=` (Excel/CSV dibentuk di server dari RPC yang sama): untuk **Owner dan Finance**.
-  Finance tidak punya modul POS, jadi halaman ini di bawah modul Laporan (sub-menu `hasil-opname`); tautan "Pantau selisih SO terbuka" ada di halaman Hasil Stok Opname. Halaman mengalihkan peran selain Owner/Finance ke /laporan; database tetap penentu terakhir.
-- Panel tersembunyi bila fungsi belum terpasang (PGRST202/42883) atau peran ditolak (42501). Bukan hitung: layar hitung petugas **tidak** memanggil fungsi ini dan tetap buta terhadap stok sistem. Peran selain Owner/Finance tidak melihat qty maupun nilai dari fungsi ini
-(keputusan Andri: "Nilai HPP dan harga jual dilihat siapa: Owner dan Finance saja"; peran lain diperlakukan tidak mendapat apa pun agar layar hitung tetap buta).
-Mengizinkan kepala toko melihat qty saja = perubahan terpisah (butuh keputusan dan fungsi/kolom lain; jangan melonggarkan gerbang ini).
+Migrasi menolak dipasang bila gerbang laporan/posting/batal-draf tidak lagi berbunyi sama (`SO_SELISIH_SOURCE_CHANGED`), supaya "siapa boleh menghitung" dan "siapa boleh melihat nilai" tidak bisa menyimpang diam-diam.
+
+## Di mana angka tampil
+- **Layar hitung** `/kasir/opname/[id]` (SEMUA yang boleh menghitung): tabel Excel-like (kolom Sistem, Hitungan, Selisih, HPP satuan, Nilai HPP, Harga jual, Nilai jual) yang dihitung ULANG PER KETUKAN di peramban dari data `opname_hitung_langsung`; total minus/plus/neto/belum dihitung; kartu per barang di HP. Lihat bagian `opname_hitung_langsung` di bawah.
+- `/pos/opname/[id]` (Owner/Finance; SO Terbuka): panel selisih terpisah di bawah rincian SO, tersembunyi untuk peran PETUGAS (layar hitungnya sudah memuat angka yang sama).
+- `/laporan/hasil-opname/selisih` (daftar SO terbuka) dan `/laporan/hasil-opname/selisih/[id]` + `.../unduh?format=xlsx|csv`: untuk **Owner dan Finance** (Excel/CSV tetap hanya Owner/Finance). Halaman mengalihkan peran lain ke /laporan; database penentu terakhir.
+- Panel tersembunyi bila fungsi belum terpasang (PGRST202/42883) atau ditolak (42501).
 
 ## Bentuk jawaban
 ```
@@ -89,3 +95,17 @@ Kontrol negatif: perubahan aturan di salah satu salinan (urutan FIFO, kekurangan
 - Satu-satunya selisih yang diizinkan: laporan saja membulatkan nilai baris ke 2 desimal dan HPP satuan ke 6 desimal; panel (seperti posting) tidak membulatkan nilai kurang per baris. Perbandingan dilakukan sesudah pembulatan yang sama. Total laporan (jumlah nilai bulat) bisa beda di bawah Rp0,01 x jumlah baris dari total panel/posting.
 - Kedua fungsi juga menjaga diri: migrasi masing-masing menolak dipasang bila teks `stock_out_fifo` / `opname_surplus_cost` / `post_opname_atomic` berubah (jangkar teks). Bila ada PR yang mengubah aturan penilaian, jangkar itu gagal dulu; perbarui kedua salinan + jalankan `--crosscheck`, jangan hanya melonggarkan jangkar.
 - Sesudah kedua PR merge ke main, `--crosscheck` memakai file dari worktree (tanpa git ref) dan sebaiknya dijalankan oleh siapa pun yang mengubah salah satu fungsi. PR laporan menyatakan akan mengganti `opname_laporan_hitung` dengan keluaran panel ini; bila itu dilakukan, bagian X ini tidak diperlukan lagi (satu salinan saja).
+
+
+## `public.opname_hitung_langsung(p_order_id uuid) returns jsonb` (data layar hitung, putaran real-time)
+STABLE, SECURITY DEFINER, `search_path` kosong, tanpa pernyataan tulis, EXECUTE hanya `authenticated`, gerbang = `opname_selisih_gerbang` (tabel "Siapa boleh" di atas).
+Tidak menghitung selisih sendiri: memberi peramban **bahan** agar selisih dan nilai dihitung per ketukan tanpa menunggu server. `{versi, order_id, no_opname, status, cakupan, metode_biaya, peran_lihat, disaring_petugas, diambil_pada, barang[]}`; per barang (jsonb_strip_nulls):
+`item_id`, `stok` (stok sekarang, BOLEH MINUS), `harga_jual` (harga cabang), `beli`, `valid` (aktif, Persediaan, harga tidak minus: bila tidak, posting akan menolaknya), `nilai_lapisan`, `lap` ([sisa, biaya] urut FEFO/FIFO persis posting; hanya metode FIFO),
+`kn` (harga masuk terakhir yang diketahui; hanya bila lapisan kosong atau ada lapisan Rp0), `avg` (rata-rata bergerak; hanya metode itu), `sur` + `sur_sumber` (HPP satuan untuk selisih LEBIH, sumber sama dengan `opname_surplus_cost`),
+`kunci` {`hitung`, `sistem`(foto kunci PERTAMA), `sejak`, `terjual`, `masuk`, `keluar_lain`} bila sudah dikunci, `foto` {sistem, sejak, ...} bila dibuka kuncinya (foto pertama tetap menjadi pembanding).
+Cakupan: SO sebagian = barang SO itu + yang sudah dihitung; SO global = semua baris stok gudang (termasuk stok nol dan MINUS) + yang sudah dihitung. Hasil disaring kategori bila sakelar #662 menyala untuk petugas.
+
+Rumus peramban `src/lib/opname-hitung-langsung.ts` (satu-satunya salinan sisi klien): sistem = foto kunci bila terkunci, bila tidak stok sekarang; selisih = hitungan - sistem (sistem minus: 0 terhadap -83 = +83 LEBIH);
+kurang = FIFO langkah demi langkah di atas `lap` (kekurangan lapisan memakai `kn`/`beli` persis posting) atau `avg`; lebih = `sur`. Pembuktian: bagian N/G/R suite native membandingkan nilai per nilai dengan posting nyata, dan berkas
+`src/lib/__fixtures__/opname-hitung-langsung.cases.json` (>=150 kasus, dibuat dari PostgreSQL native) dijalankan ulang oleh vitest terhadap kode TypeScript.
+Batas jujur: isian yang BELUM dikunci hidup hanya di layar petugas (tidak disimpan); "hitungan hanya tersimpan saat Kunci" tidak berubah. Stok sistem baris yang belum dikunci diperbarui tiap 20 detik; barang yang stoknya berubah ditandai kuning (angka di layar mengikuti stok terbaru; yang SUDAH dikunci membeku pada foto kunci pertama dan menampilkan "terjual sejak kunci").

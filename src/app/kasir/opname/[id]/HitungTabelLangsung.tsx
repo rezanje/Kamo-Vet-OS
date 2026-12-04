@@ -27,7 +27,8 @@ export const WARNA_ARAH = {
 
 export function LencanaSelisih({ h, unit }: { h: HasilBaris; unit: string }) {
   const w = h.arah ? WARNA_ARAH[h.arah] : WARNA_ARAH.belum;
-  const teks = !h.dihitung ? "belum dihitung" : h.arah === "sama" ? "sama" : `${selisihTeks(h.selisih ?? 0)} ${unit}`.trim();
+  // kurang: "−3 PCS · kurang"; lebih: "+4 PCS · lebih" (tanda dan kata, supaya tidak tertukar)
+  const teks = !h.dihitung ? "belum dihitung" : h.arah === "sama" ? "sama" : `${selisihTeks(h.selisih ?? 0)} ${unit} · ${h.arah}`.replace(/\s+/g, " ").trim();
   return (
     <span data-selisih data-arah={h.arah ?? "belum"} style={{ display: "inline-block", padding: "2px 9px", borderRadius: 999, fontSize: 12, fontWeight: 800, background: w.bg, color: w.fg, border: `1px solid ${w.border}`, whiteSpace: "nowrap" }}>
       {teks}
@@ -137,6 +138,11 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
           {total.jumlahPerluUlang > 0 ? `, ${total.jumlahPerluUlang} hitungan perlu diulang (stok sudah berkurang lebih dari selisih)` : ""}. Baris bermasalah ditaruh di atas.
         </div>
       )}
+      {total.jumlahSistemMinus > 0 && (
+        <div role="note" data-sistem-minus-banner style={{ fontSize: 11.5, color: "#b45309", background: "#fffbeb", border: ".5px solid #fcd34d", borderRadius: 8, padding: "6px 10px", marginBottom: 8 }}>
+          <i className="ti ti-info-circle" /> {total.jumlahSistemMinus} barang punya stok sistem MINUS. Selisih dihitung terhadap angka minus itu (hitungan 0 terhadap sistem −83 = lebih 83); hitung ulang fisiknya dengan teliti.
+        </div>
+      )}
       {tanpaData > 0 && <div data-tanpa-data style={{ fontSize: 10.5, color: "var(--tm)", marginBottom: 6 }}>{tanpaData} barang tidak punya data hitung langsung (bukan bagian tugas Anda atau belum dimuat); kolom nilainya tidak ditampilkan.</div>}
 
       <div id="hl-bermasalah" />
@@ -146,12 +152,13 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
         </div>
       ) : (
         <div style={{ overflowX: "auto", maxHeight: 560, overflowY: "auto" }} data-daftar-tabel>
-          <table className="tbl" style={{ minWidth: 1040, borderCollapse: "separate", borderSpacing: 0 }}>
+          <style>{".hl-tbl th,.hl-tbl td{padding:6px 5px !important}"}</style>
+          <table className="tbl hl-tbl" style={{ minWidth: 880, borderCollapse: "separate", borderSpacing: 0 }}>
             <thead>
               <tr>
-                <th style={{ position: "sticky", left: 0, top: 0, zIndex: 3, minWidth: 220, background: "var(--sb, #1e2b4f)" }}>Barang</th>
+                <th style={{ position: "sticky", left: 0, top: 0, zIndex: 3, minWidth: 172, background: "var(--sb, #1e2b4f)" }}>Barang</th>
                 {["Sistem", "Hitungan", "Selisih", "HPP satuan", "Nilai HPP", "Harga jual", "Nilai jual"].map((k) => <th key={k} style={{ textAlign: "right", position: "sticky", top: 0, zIndex: 2, background: "var(--sb, #1e2b4f)" }}>{k}</th>)}
-                <th style={{ width: 96, position: "sticky", top: 0, zIndex: 2, background: "var(--sb, #1e2b4f)" }}>Kunci</th>
+                <th style={{ width: 84, position: "sticky", top: 0, zIndex: 2, background: "var(--sb, #1e2b4f)" }}>Kunci</th>
               </tr>
             </thead>
             <tbody>
@@ -229,10 +236,11 @@ function warnaBaris(h: HasilBaris, locked: boolean, berubah: boolean): string | 
 function SelSistem({ h, unit }: { h: HasilBaris; unit: string }) {
   return (
     <div data-sel="sistem" style={{ textAlign: "right", lineHeight: 1.25 }}>
-      <div style={{ fontSize: 14, fontWeight: 800 }}>{qty(h.sistem)} <span style={{ fontSize: 10, color: "var(--tm)", fontWeight: 600 }}>{unit}</span></div>
+      <div data-sistem-nilai style={{ fontSize: 14, fontWeight: 800, color: h.sistem < 0 ? "#b91c1c" : undefined }}>{qty(h.sistem)} <span style={{ fontSize: 10, color: "var(--tm)", fontWeight: 600 }}>{unit}</span></div>
+      {h.sistem < 0 && <div data-sistem-minus style={{ fontSize: 9.5, color: "#b91c1c", fontWeight: 700 }}>stok sistem MINUS</div>}
       <div style={{ fontSize: 9.5, color: "var(--tm)" }}>{h.terkunci ? "saat dikunci" : h.terjual !== null ? "foto kunci pertama" : "stok sekarang"}</div>
       {h.terjual !== null && (h.terjual > 0 || (h.bergerak ?? 0) !== 0) && (
-        <div data-terjual style={{ fontSize: 9.5, color: "#92400e", fontWeight: 700 }}>terjual sejak kunci {qty(h.terjual)}{h.bergerak !== null ? ` · stok kini ${qty(h.stok)}` : ""}</div>
+        <div data-terjual style={{ fontSize: 9.5, color: "#92400e", fontWeight: 700, whiteSpace: "nowrap" }}>terjual sejak kunci {qty(h.terjual)}{h.bergerak !== null ? ` · stok kini ${qty(h.stok)}` : ""}</div>
       )}
     </div>
   );
@@ -255,13 +263,13 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
   const lat = warnaBaris(h, locked, berubah);
   return (
     <tr data-baris={r.item_id} data-bermasalah={h.bermasalah && h.dihitung ? "ya" : undefined} data-stok-berubah={berubah ? "ya" : undefined} style={lat ? { background: lat } : undefined}>
-      <td style={{ position: "sticky", left: 0, zIndex: 1, background: lat ?? "#fff", minWidth: 220, maxWidth: 260 }}>
+      <td style={{ position: "sticky", left: 0, zIndex: 1, background: lat ?? "#fff", minWidth: 172, maxWidth: 210 }}>
         <div style={{ fontSize: 12, fontWeight: 600, overflowWrap: "anywhere", lineHeight: 1.3 }}>{r.name}</div>
         <div style={{ fontSize: 10, color: "var(--tm)" }}>{r.code} · {r.kategori}</div>
         {kemasan && <div data-isi-kemasan style={{ fontSize: 10, color: "var(--tm)" }}>Isi kemasan: {kemasan}</div>}
         <Masalah h={h} />
       </td>
-      <td style={{ textAlign: "right" }}><SelSistem h={h} unit={unit} /></td>
+      <td style={{ textAlign: "right", minWidth: 104 }}><SelSistem h={h} unit={unit} /></td>
       <td style={{ textAlign: "right" }}>
         {locked ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -273,17 +281,17 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" id={`fisik-${r.item_id}`} placeholder="—"
                 aria-label={`Jumlah fisik ${r.name}${unit ? ` (${unit})` : ""}`} value={nilai} onChange={(e) => ubah(r.item_id, e.target.value)}
-                style={{ width: 104, textAlign: "right", fontSize: 15, fontWeight: 700 }} />
+                style={{ width: 88, textAlign: "right", fontSize: 15, fontWeight: 700 }} />
               <SatuanBesar unit={unit} />
             </div>
           </div>
         )}
       </td>
       <td style={{ textAlign: "right" }}><LencanaSelisih h={h} unit={unit} /></td>
-      <td data-sel="hpp-satuan" style={{ textAlign: "right", fontSize: 11 }} title={h.hppSumber ?? undefined}>{h.hppSatuan === null ? "—" : h.hppKosong ? <span style={{ color: "#b91c1c", fontWeight: 700 }}>kosong</span> : rpPolos(h.hppSatuan)}</td>
-      <td data-sel="nilai-hpp" style={{ textAlign: "right", fontSize: 12, fontWeight: 700, color: h.arah === "kurang" ? "#b91c1c" : h.arah === "lebih" ? "#1d4ed8" : undefined }}>{h.dihitung ? rpBertanda(h.nilaiHpp) : <span style={{ color: "#9ca3af", fontWeight: 400 }}>—</span>}</td>
-      <td data-sel="harga-jual" style={{ textAlign: "right", fontSize: 11 }}>{rpPolos(h.hargaJual)}</td>
-      <td data-sel="nilai-jual" style={{ textAlign: "right", fontSize: 12 }}>{h.dihitung ? rpBertanda(h.nilaiJual) : <span style={{ color: "#9ca3af" }}>—</span>}</td>
+      <td data-sel="hpp-satuan" style={{ textAlign: "right", fontSize: 11, whiteSpace: "nowrap" }} title={h.hppSumber ?? undefined}>{h.hppSatuan === null ? "—" : h.hppKosong ? <span style={{ color: "#b91c1c", fontWeight: 700 }}>kosong</span> : rpPolos(h.hppSatuan)}</td>
+      <td data-sel="nilai-hpp" style={{ textAlign: "right", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", color: h.arah === "kurang" ? "#b91c1c" : h.arah === "lebih" ? "#1d4ed8" : undefined }}>{h.dihitung ? rpBertanda(h.nilaiHpp) : <span style={{ color: "#9ca3af", fontWeight: 400 }}>—</span>}</td>
+      <td data-sel="harga-jual" style={{ textAlign: "right", fontSize: 11, whiteSpace: "nowrap" }}>{rpPolos(h.hargaJual)}</td>
+      <td data-sel="nilai-jual" style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap" }}>{h.dihitung ? rpBertanda(h.nilaiJual) : <span style={{ color: "#9ca3af" }}>—</span>}</td>
       <td><TombolAksi r={r} terkunci={locked} pending={pending} onKunci={onKunci} onBuka={onBuka} /></td>
     </tr>
   );

@@ -254,18 +254,21 @@ export type TotalLangsung = {
   netoQty: number; netoHpp: number; netoJual: number;
   belumQty: number; belumPotensiHpp: number; belumPotensiJual: number;
   jumlahBermasalah: number; jumlahHppKosong: number; jumlahPerluUlang: number; jumlahStokBergerak: number;
+  /** barang yang stok SISTEMnya sendiri minus (mis. sesudah pembalikan); selisih dihitung terhadap angka minus itu */
+  jumlahSistemMinus: number;
 };
 
 /** Total semua baris (bukan hanya yang tampil). Besaran minus_* positif, neto_* bertanda; belum dihitung TIDAK masuk minus/plus/neto. */
 export function hitungTotal(hasil: Iterable<HasilBaris>): TotalLangsung {
   const t: TotalLangsung = {
     jumlahDihitung: 0, jumlahKurang: 0, jumlahLebih: 0, jumlahSama: 0, jumlahBelum: 0, minusQty: 0, minusHpp: 0, minusJual: 0, plusQty: 0, plusHpp: 0, plusJual: 0,
-    netoQty: 0, netoHpp: 0, netoJual: 0, belumQty: 0, belumPotensiHpp: 0, belumPotensiJual: 0, jumlahBermasalah: 0, jumlahHppKosong: 0, jumlahPerluUlang: 0, jumlahStokBergerak: 0,
+    netoQty: 0, netoHpp: 0, netoJual: 0, belumQty: 0, belumPotensiHpp: 0, belumPotensiJual: 0, jumlahBermasalah: 0, jumlahHppKosong: 0, jumlahPerluUlang: 0, jumlahStokBergerak: 0, jumlahSistemMinus: 0,
   };
   for (const h of hasil) {
     if (h.bermasalah) t.jumlahBermasalah++;
     if (h.hppKosong && h.dihitung) t.jumlahHppKosong++;
     if (h.perluUlang) t.jumlahPerluUlang++;
+    if (h.sistem < 0) t.jumlahSistemMinus++;
     if (h.bergerak !== null && h.bergerak !== 0) t.jumlahStokBergerak++;
     if (!h.dihitung) {
       t.jumlahBelum++;

@@ -245,3 +245,36 @@ it("desktop: kolom Barang menempel (sticky) dan kolom Sistem/Hitungan/Selisih/HP
   expect((host.querySelector(`[data-baris="${U(1)}"] td`) as HTMLElement).style.position).toBe("sticky");
   expect(host.querySelector("[data-langsung-catatan]")?.textContent).toContain("belum ditekan Kunci hanya ada di layar ini");
 });
+
+it("STOK SISTEM MINUS (mis. Whiskas Junior Mackarel -83): 'Sistem -83' tampil merah, hitungan 0 = +83 lebih, dinilai, tidak disembunyikan, tidak NaN; kurang = badge 'kurang' merah", async () => {
+  const rowsM = [
+    { item_id: U(1), code: "WHJ-080", name: "Whiskas Junior Mackarel 80gr Granada", unit: "PCS", kategori: "Makanan kucing", sell_price: 9500 },
+    { item_id: U(2), code: "KUR", name: "Pakan kurang", unit: "PCS", kategori: "Pakan", sell_price: 1000 },
+  ];
+  const d = data([brg(1, { stok: -83, harga_jual: 9500, lap: undefined, nilai_lapisan: 0, sur: 6100 }), brg(2, { stok: 10, lap: [[10, 100]] })]);
+  await render({ langsungAwal: d, rows: rowsM, terkunci: {} });
+  expect(host.querySelector(`[data-baris="${U(1)}"]`)).not.toBeNull(); // baris minus tidak disembunyikan
+  expect(host.querySelector(`[data-baris="${U(1)}"] [data-sistem-nilai]`)?.textContent).toContain("-83");
+  expect((host.querySelector(`[data-baris="${U(1)}"] [data-sistem-nilai]`) as HTMLElement).style.color).toBe("rgb(185, 28, 28)");
+  expect(host.querySelector(`[data-baris="${U(1)}"] [data-sistem-minus]`)?.textContent).toContain("MINUS");
+  expect(host.querySelector("[data-sistem-minus-banner]")?.textContent).toContain("1 barang punya stok sistem MINUS");
+  await ketik(U(1), "0");
+  expect(lencana(U(1))?.textContent).toContain("+83");
+  expect(lencana(U(1))?.textContent).toContain("lebih");
+  expect(lencana(U(1))?.getAttribute("data-arah")).toBe("lebih");
+  expect(sel(U(1), "nilai-hpp")).toContain("+Rp 506.300"); // 83 x 6100
+  expect(sel(U(1), "nilai-jual")).toContain("+Rp 788.500"); // 83 x 9500
+  expect(host.textContent).not.toContain("NaN");
+  expect(total("plus")).toContain("1 barang");
+  expect(total("plus")).toContain("+83");
+  // kurang: tanda minus, merah, kata 'kurang'; total minus terpisah dari plus
+  await ketik(U(2), "6");
+  expect(lencana(U(2))?.textContent).toContain("−4");
+  expect(lencana(U(2))?.textContent).toContain("kurang");
+  expect((lencana(U(2)) as HTMLElement).style.color).toBe("rgb(185, 28, 28)");
+  expect(total("minus")).toContain("1 barang");
+  expect(total("minus")).toContain("−4");
+  expect(total("minus")).toContain("Rp 400");
+  expect(total("plus")).toContain("Rp 506.300");
+  expect(total("neto")).toContain("2 dihitung");
+});
