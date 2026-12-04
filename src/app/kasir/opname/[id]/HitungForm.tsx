@@ -4,7 +4,7 @@ import { NumberInput } from "@/components/NumberInput";
 import { draftRecord, draftString } from "@/components/TransactionDraft";
 import { PreservedForm, LocalTransactionDraft } from "@/components/LocalTransactionDraft";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SecHeader } from "@/components/SecHeader";
 import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasil, simpanLaporan } from "@/app/(app)/pos/opname/actions";
@@ -13,12 +13,16 @@ import { teksKemasan, type SatuanTurunan } from "@/lib/opname-jumlah-tak-wajar";
 import { hariIniWIB } from "@/lib/tanggal";
 import { PESAN_PARTIAL_TOMBOL, PETUNJUK_PARTIAL_HITUNG } from "@/lib/opname-partial-gate";
 import { KETERANGAN_LAPORAN, LABEL_SIMPAN_LAPORAN } from "@/lib/opname-laporan";
+import type { DataHitung } from "@/lib/opname-hitung-langsung";
+import { HitungTabelLangsung } from "./HitungTabelLangsung";
+import { useHitungLangsung, type PemuatLangsung } from "./useHitungLangsung";
 
 // Layar hitung untuk petugas toko.
 //
-// Yang SENGAJA tidak ada di sini: angka stok sistem dan selisih. Petugas cuma
-// mengisi hitungan fisik; selisihnya baru muncul di laporan setelah disimpan.
-// Datanya pun tidak dikirim ke layar ini, jadi tidak bisa diintip dari peramban.
+// Keputusan pemilik 4 Des 2026 ("SO real time seperti Excel") menggantikan layar buta stok sistem (meeting 14 Agustus): bila database mengizinkan
+// pemakai ini menghitung di SO itu, `langsungAwal` memuat stok sistem, HPP dan harga jual dan tabel hitung langsung (HitungTabelLangsung) menampilkan
+// Sistem / Hitungan / Selisih / HPP / Harga jual / Nilai yang dihitung ulang pada setiap ketukan. Tanpa data itu (ditolak database, belum terpasang,
+// gagal dimuat) layar jatuh ke tampilan lama: petugas hanya mengisi hitungan, tanpa angka sistem.
 
 export type BarisHitung = {
   item_id: string;
@@ -42,6 +46,9 @@ export function HitungForm({
   kembali = "kasir",
   blokirSimpan = false,
   modeLaporan = false,
+  langsungAwal = null,
+  muatLangsung,
+  infoBarang,
 }: {
   orderId: string;
   rows: BarisHitung[];
@@ -52,6 +59,12 @@ export function HitungForm({
   blokirSimpan?: boolean;
   /** SO sebagian = LAPORAN SAJA: tombol "Simpan laporan" (tidak mengubah stok/jurnal). Mengalahkan blokirSimpan. */
   modeLaporan?: boolean;
+  /** Data hitung langsung dari database (opname_hitung_langsung); null = tampilan lama tanpa kolom langsung. */
+  langsungAwal?: DataHitung | null;
+  /** Pemuat ulang berkala (server action) untuk stok sistem dan "terjual sejak kunci". */
+  muatLangsung?: PemuatLangsung;
+  /** Keterangan tambahan di bawah nama barang pada tabel/kartu langsung (titik sambung untuk PR lain, mis. "Dikunci oleh ..."). */
+  infoBarang?: (itemId: string, terkunci: boolean) => ReactNode;
 }) {
   const router = useRouter();
   const tertutup = blokirSimpan && !modeLaporan;
@@ -88,6 +101,7 @@ export function HitungForm({
     return [...hasil].sort(urutkan[urut]);
   }, [rows, cari, kategori, urut, sisaSaja, kunci]);
 
+  const langsung = useHitungLangsung({ awal: langsungAwal, muat: muatLangsung, kunci, isian });
   const jumlahKunci = Object.keys(kunci).length;
   const jumlahIsi = rows.filter((r) => kunci[r.item_id] === undefined && isian[r.item_id]?.trim()).length;
   const belum = rows.length - jumlahKunci - jumlahIsi;
@@ -261,6 +275,9 @@ export function HitungForm({
           <span style={{ color: belum ? "#b91c1c" : "var(--tm)" }}>{belum} belum dihitung</span>
         </div>
 
+        {langsung ? (
+          <HitungTabelLangsung tampil={tampil} kunci={kunci} isian={isian} setIsian={setIsian} pending={pending} onKunci={kunciSatu} onBuka={bukaSatu} langsung={langsung} orderId={orderId} infoBarang={infoBarang} />
+        ) : (
         <div style={{ overflowX: "auto", maxHeight: 460, overflowY: "auto" }}>
           <table className="tbl" style={{ minWidth: 720 }}>
             <thead>
@@ -344,6 +361,7 @@ export function HitungForm({
             </tbody>
           </table>
         </div>
+        )}
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, flexWrap: "wrap", gap: 8 }}>
           <div className="fg" style={{ margin: 0, display: "flex", gap: 6, alignItems: "center" }}>
