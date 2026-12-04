@@ -603,6 +603,34 @@ begin
   perform pg_temp.ok('X1003 kontrol: kode utuh dan dapat ditebus pemilik aslinya', pg_temp.tebus(2, 2091, 8, 'x10-fin', k) = 'ok');
 end $x10$;
 
+
+-- ───────────────────────────── X10b: kode dipasang belakangan oleh peran tanpa RLS; tagihan dibayar belakangan (update paid_status) ─────────────────────────────
+do $x10b$
+#variable_conflict use_column
+declare c int := 2095; r text; k text; d uuid; i uuid; n integer;
+begin
+  perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c);
+  d := (select i2.id from public.invoices i2 join public.visits v on v.id = i2.visit_id where v.customer_id = pg_temp.cid(c) order by i2.created_at limit 1);
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  r := pg_temp.try2(format($q$update public.invoices set voucher_code = %L where id = %L$q$, pg_temp.raw(k), d));
+  perform pg_temp.ok('X1004 memasang kode voucher loyalti (voucher_code) pada dokumen yang SUDAH ada (OWNER): ditolak (C05 lama atau penjaga loyalti)', r like 'ERR:%' and (select voucher_code from public.invoices where id = d) is null, r);
+  r := pg_temp.try2(format($q$update public.invoices set campaign_code = %L where id = %L$q$, k, d));
+  perform pg_temp.ok('X1004b memasang kode kampanye loyalti pada dokumen yang SUDAH ada: ditolak (aturan C05 lama ATAU penjaga loyalti)', r like 'ERR:%' and (select campaign_code from public.invoices where id = d) is null, r);
+  -- lapisan kedua: dengan penjaga kode kampanye LAMA dimatikan sementara (c05_invoice_campaign_code), penjaga loyalti sendiri tetap menolak (tidak bergantung pada urutan trigger)
+  alter table public.invoices disable trigger c05_invoice_campaign_code;
+  r := pg_temp.try2(format($q$update public.invoices set voucher_code = %L, campaign_code = %L where id = %L$q$, pg_temp.raw(k), k, d));
+  alter table public.invoices enable trigger c05_invoice_campaign_code;
+  perform pg_temp.ok('X1004c penjaga loyalti menolak sendiri (penjaga C05 lama dimatikan): LG_VOUCHER_TIDAK_DIPASANG', pg_temp.pesan(r, 'LG_VOUCHER_TIDAK_DIPASANG') and (select campaign_code from public.invoices where id = d) is null, r);
+  -- tagihan klinik dibuat BELUM LUNAS lalu dilunasi (update paid_status): stempel tercatat dan voucher terbit pada komit, tanpa sinkron dari mana pun
+  c := 2096; perform pg_temp.cust(c); perform pg_temp.g5k(c, 4);
+  i := pg_temp.pp(2, c, 5, 'x1004-bl', 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000)), false);
+  perform pg_temp.ok('X1005 tagihan klinik belum lunas: belum ada stempel ke-5, belum ada voucher', pg_temp.nv(c) = 0 and pg_temp.evs(c, 'stempel') = 4);
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  update public.invoices set paid_status = 'Lunas', paid_at = now() where id = i;
+  perform pg_temp.komit();
+  perform pg_temp.ok('X1006 dilunasi belakangan (update paid_status): stempel ke-5 tercatat dan voucher terbit di dalam transaksi pelunasan', pg_temp.nv(c) = 1 and pg_temp.evs(c, 'stempel') = 5, 'nv=' || pg_temp.nv(c) || ' stempel=' || pg_temp.evs(c, 'stempel'));
+end $x10b$;
+
 -- ───────────────────────────── X11: sifat acak (property test) lewat posting NYATA: terbit == ditebus + tersedia, stempel konsisten, tidak ada tebus ganda ─────────────────────────────
 create temp table prop_vc(c int primary key, k int not null default 0, ps int not null default 0);
 create function pg_temp.inv(c int) returns text language plpgsql as $$

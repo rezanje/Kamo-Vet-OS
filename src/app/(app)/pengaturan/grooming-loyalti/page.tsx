@@ -9,7 +9,7 @@ type Item = { id: string; kode: string; nama: string; harga: number; kategori?: 
 type Promo = { id: string; nama: string; dari: string | null; sampai: string | null; aktif: boolean };
 type Periode = { dari: string; sampai: string; catatan?: string };
 type Setelan = {
-  flag_rilis: boolean; aktif: boolean; berlaku: boolean; ambang: number; kedaluwarsa_hari: number; tanggal_mulai: string; periode_kecuali: Periode[]; nilai_min_stempel?: number;
+  flag_rilis: boolean; aktif: boolean; berlaku: boolean; ambang: number; kedaluwarsa_hari: number; voucher_hari?: number | null; tanggal_mulai: string; periode_kecuali: Periode[]; nilai_min_stempel?: number;
   item_hitung: Item[]; item_gratis: Item[]; promo_kecuali: Promo[]; kandidat_item: Item[]; kandidat_promo: Promo[];
   riwayat: { at: string; aksi: string; oleh: string | null }[];
 };
@@ -61,6 +61,7 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <div className="fg"><label className="flab" htmlFor="ambang">Grooming ke berapa yang gratis</label><NumberInput id="ambang" className="fi" type="number" name="ambang" min={2} max={100} defaultValue={s.ambang} required /></div>
           <div className="fg"><label className="flab" htmlFor="hari">Masa berlaku kartu (hari, dihitung dari stempel pertama)</label><NumberInput id="hari" className="fi" type="number" name="kedaluwarsa_hari" min={30} max={3650} defaultValue={s.kedaluwarsa_hari} required /></div>
+          <div className="fg"><label className="flab" htmlFor="vhari">Masa berlaku kode voucher gratis (hari sejak terbit; kosong = sampai kartu berakhir)</label><NumberInput id="vhari" className="fi" type="number" name="voucher_hari" min={1} max={3650} defaultValue={s.voucher_hari ?? undefined} /></div>
           <div className="fg"><label className="flab" htmlFor="mulai">Tanggal mulai program{s.aktif ? "" : " (isi sendiri; tidak ada tanggal bawaan)"}</label><input id="mulai" className="fi" type="date" name="tanggal_mulai" defaultValue={s.aktif ? s.tanggal_mulai : ""} required /></div>
         </div>
         <div className="fg" style={{ marginBottom: 8 }}>

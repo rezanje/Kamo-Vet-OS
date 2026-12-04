@@ -453,7 +453,7 @@ export default async function PromoPage({
                 <tbody>
                   {kampanyeRows.map((k) => (
                     <tr key={k.code} style={k.pakai ? undefined : { opacity: .65 }}>
-                      <td style={{ fontSize: 11.5, fontWeight: 700 }}>{k.code}{k.note ? <div style={{ fontSize: 9.5, fontWeight: 400, color: "var(--td)" }}>{k.note}</div> : null}</td>
+                      <td style={{ fontSize: 11.5, fontWeight: 700 }}>{k.code}{k.loyalti ? <span className="bge x" style={{ marginLeft: 6 }} data-testid="tanda-loyalti">loyalti</span> : null}{k.note ? <div style={{ fontSize: 9.5, fontWeight: 400, color: "var(--td)" }}>{k.note}</div> : null}</td>
                       <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{k.tujuan}</td>
                       <td style={{ fontSize: 10.5, fontWeight: 600, color: k.status === "aktif" ? "#15803d" : k.status === "nonaktif" ? "var(--td)" : "#b45309" }}>{k.status}</td>
                       <td style={{ fontSize: 10.5, color: "var(--tm)" }}>

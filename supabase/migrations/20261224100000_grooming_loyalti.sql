@@ -449,7 +449,13 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare st public.loyalti_grooming_setting; v_w timestamptz; v_tgl date; v_lines jsonb; v_k jsonb; v_ins integer := 0; v_lv public.loyalti_grooming_voucher; v_tebus boolean := false; v_dv numeric;
 begin
   select * into st from public.loyalti_grooming_setting where id = 1;
-  v_lv := clinic_private.lg_voucher_dok(p_sumber, p_dok);
+  -- Dokumen yang membawa DUA voucher loyalti (mustahil lewat jalur resmi: komit menolak) tidak boleh meracuni sinkron malas: pada jalur tidak ketat dokumen dihitung biasa.
+  begin
+    v_lv := clinic_private.lg_voucher_dok(p_sumber, p_dok);
+  exception when others then
+    if p_ketat then raise; end if;
+    v_lv := null;
+  end;
   if v_lv.id is not null and not exists (select 1 from public.loyalti_grooming_event t where t.dokumen_id = p_dok and t.jenis = 'tebus') then
     if p_ketat then
       perform clinic_private.lg_tebus_cek(v_lv, p_customer, p_waktu, p_dok);
@@ -576,6 +582,9 @@ begin
   select * into st from public.loyalti_grooming_setting where id = 1;
   -- URUTAN KUNCI (ditemukan uji balapan V1): mesin kode kampanye lama mengunci baris campaign_codes (FOR UPDATE) SAAT dokumen berkode disimpan, lalu trigger komit meminta kunci pemilik di akhir.
   -- Jalur yang mengunci pemilik lebih dulu lalu menyentuh campaign_codes (rekonsiliasi, pembatalan) akan saling menunggu (deadlock). Jadi SEMUA jalur mengunci baris kode milik pemilik DULU (urut id), baru kunci pemilik.
+  -- Baris pelanggan LEBIH DULU (FOR KEY SHARE): finalize_pos_sale mengunci baris pelanggan (FOR UPDATE) dan meminta kunci pemilik baru saat komit, sedangkan penerbitan voucher di sini memasukkan baris vouchers
+  -- (FK customer_id -> customers meminta KEY SHARE). Tanpa urutan ini sinkron (kunci pemilik) dan petshop (baris pelanggan) saling menunggu. Urutan tunggal: baris pelanggan -> baris kode -> kunci pemilik.
+  perform 1 from public.customers cu where cu.id = p_customer for key share;
   perform 1 from public.campaign_codes cc where cc.id in (select lv.campaign_code_id from public.loyalti_grooming_voucher lv where lv.customer_id = p_customer) order by cc.id for update;
   perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));
   for d in

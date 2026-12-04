@@ -35,6 +35,10 @@ import type { SyaratHasilDef } from "@/lib/promo-syarat-hasil";
 import { ServicePerformersField } from "@/components/ServicePerformersField";
 import { bulkFillServicePerformers, emptyServicePerformers, type ServicePerformersInput } from "@/lib/service-performers";
 import { KasirQuantityInput } from "./KasirQuantityInput";
+import { potonganKodeLoyaltiKasir, statusLoyaltiKasir } from "./loyalti-actions";
+import { chipLoyalti } from "@/lib/grooming-loyalti";
+import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
 import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 import { stokKurangKasir } from "@/lib/stok-kasir";
@@ -501,7 +505,31 @@ export function KasirClient({
     customerId: cust?.id ?? null,
     categoryId: cust?.golonganId ?? null,
   }));
-  const voucherVal = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
+  // GROOMING LOYALTI V1: kode voucher LYLV-... (di balik kode kampanye LYL-...) hanya memotong SATU baris grooming termurah; jumlahnya dari database (RPC baca)
+  // supaya total di layar sama dengan yang ditagih server. Selama jawaban belum datang, potongan ditampilkan 0 (total lebih tinggi, bukan lebih rendah). Kode lain: tidak ada panggilan.
+  const kodeLoyalti = v && !tolakVoucher && cust?.id && /^LYLV-/i.test(v.code) ? v.code : null;
+  const loyaltiSig = kodeLoyalti ? JSON.stringify([kodeLoyalti, cust?.id, cartHitung.map((l) => [l.item_id ?? "", l.qty, l.harga, lineDiscount(l)])]) : "";
+  const [loyaltiPot, setLoyaltiPot] = useState<{ sig: string; potongan: number | null } | null>(null);
+  useEffect(() => {
+    if (!loyaltiSig || !kodeLoyalti || !cust?.id) return;
+    let batal = false;
+    const lines = cartHitung.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l) }));
+    potonganKodeLoyaltiKasir(kodeLoyalti, cust.id, lines).then((r) => { if (!batal) setLoyaltiPot({ sig: loyaltiSig, potongan: r ? r.potongan : null }); }).catch(() => { if (!batal) setLoyaltiPot({ sig: loyaltiSig, potongan: null }); });
+    return () => { batal = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loyaltiSig]);
+  const loyaltiBatas = kodeLoyalti ? (loyaltiPot && loyaltiPot.sig === loyaltiSig && loyaltiPot.potongan !== null ? loyaltiPot.potongan : 0) : null;
+  const voucherLama = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
+  const voucherVal = loyaltiBatas === null ? voucherLama : Math.min(voucherLama, loyaltiBatas);
+  // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.
+  const [kartuLoyalti, setKartuLoyalti] = useState<{ id: string; s: StatusLoyalti } | null>(null);
+  useEffect(() => {
+    if (!cust?.id) return;
+    const id = cust.id; let batal = false;
+    statusLoyaltiKasir(id).then((s) => { if (!batal) setKartuLoyalti({ id, s }); }).catch(() => { if (!batal) setKartuLoyalti(null); });
+    return () => { batal = true; };
+  }, [cust?.id]);
+  const chipKartu = cust?.id && kartuLoyalti?.id === cust.id ? chipLoyalti(kartuLoyalti.s) : null;
   const voucherInvalid = tolakVoucher !== null;
   const totals = computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, 0);
   const maxPoin = cust ? Math.min(cust.points, Math.floor(totals.total)) : 0;
@@ -618,6 +646,7 @@ export function KasirClient({
         {cust ? (
           <>
             <CustStat icon="ti-user" label={cust.name} sub={cust.phone} />
+            {chipKartu ? <div style={{ flexBasis: "100%" }}><ChipGroomingLoyalti chip={chipKartu} /></div> : null}
             <CustStat icon="ti-star" label={`${cust.points.toLocaleString("id-ID")} Poin`} sub="Jumlah poin" accent />
             <div style={{ textAlign: "center" }}>
               <span className="bge" style={{ ...(TIER_BADGE[cust.tier ?? "New"] ?? { bg: "#f3f4f6", color: "#6b7280" }), fontSize: 11, padding: "3px 12px" }}>

@@ -248,7 +248,11 @@ M = [
     ('M91 sah: refund baris klinik membatalkan event GRATIS (M-2)', "(e.jenis <> 'stempel' or not exists (select 1 from public.clinic_refund_items", '(false or not exists (select 1 from public.clinic_refund_items', 1),
     ('M92 sah: retur petshop membatalkan event GRATIS (M-2)', "(e.jenis <> 'stempel' or not exists (select 1 from public.sales_return_items", '(false or not exists (select 1 from public.sales_return_items', 1),
     ('M23b normalisasi: promo_id petshop dalam daftar kecuali diabaikan', 'v_kec := (p_pid is not null and p_pid = any (st.promo_kecuali))', 'v_kec := (false and p_pid = any (st.promo_kecuali))', 1),
-    ('M28 sinkron: CS KAMO PUSAT disinkron', 'if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  perform pg_advisory_xact_lock', 'if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;\n  select * into st from public.loyalti_grooming_setting where id = 1;\n  perform pg_advisory_xact_lock', 1),
+    ('M28 sinkron: CS KAMO PUSAT disinkron', r"""if p_customer is null or p_customer = clinic_private.lg_tamp() or not clinic_private.lg_aktif() then return 0; end if;
+  select * into st from public.loyalti_grooming_setting where id = 1;
+  -- URUTAN KUNCI""", r"""if p_customer is null or not clinic_private.lg_aktif() then return 0; end if;
+  select * into st from public.loyalti_grooming_setting where id = 1;
+  -- URUTAN KUNCI""", 1),
     ('M72 normalisasi: pengecualian promo dari master dibuang', 'or (v_idv = 0 and v_prom > 0.005 and cardinality(st.promo_kecuali) > 0 and clinic_private.lg_promo_cap(p_branch, p_item, p_qty, p_harga, p_tgl, st.promo_kecuali) >= v_prom - 0.005);', 'or false;', 1),
     ('M73 normalisasi: pengecualian master memakai SEMUA promo (bukan daftar)', 'p_qty, p_harga, p_tgl, st.promo_kecuali) >= v_prom - 0.005);', 'p_qty, p_harga, p_tgl) >= v_prom - 0.005);', 1),
     ('N06 komit: trigger petshop (update) tidak pernah cocok', "old.payments_finalized_at is null) execute function clinic_private.lg_komit('petshop');", "old.payments_finalized_at is not null) execute function clinic_private.lg_komit('petshop');", 1),
@@ -259,7 +263,6 @@ M = [
     ('N11 pemilik: pemilik LAMA tidak disinkron sebelum pemeriksaan', '  if clinic_private.lg_aktif() then perform clinic_private.lg_sinkron(old.customer_id); end if;\n  if exists (select 1 from public.loyalti_grooming_event e join', '  if exists (select 1 from public.loyalti_grooming_event e join', 1),
     ('N12 proses: waktu event tidak monoton (memakai waktu dokumen apa adanya)', "v_w := greatest(p_waktu, coalesce((select max(e.waktu) from public.loyalti_grooming_event e where e.customer_id = p_customer), '-infinity'::timestamptz));", 'v_w := p_waktu;', 1),
     ('N13 sinkron: urutan petshop memakai waktu BUAT (created_at) bukan waktu bayar', "    select 'petshop'::text, s.id, s.branch_id, s.pet_id, s.payments_finalized_at\n      from public.sales s", "    select 'petshop'::text, s.id, s.branch_id, s.pet_id, s.created_at\n      from public.sales s", 1),
-    ('N16 sah: refund membatalkan gratis_tidak_sah (jenis = gratis saja dikecualikan)', "(e.jenis <> 'stempel' or not exists (select 1 from public.clinic_refund_items", "(e.jenis = 'gratis' or not exists (select 1 from public.clinic_refund_items", 1),
     ('N22 simpan: tanggal mulai eksplisit tidak diwajibkan saat aktivasi', "if v_aktif and not st.aktif and not (p_data ? 'tanggal_mulai') then", 'if false then', 1),
     ('N24 pasang: trigger kendala bukan ditunda (install)', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially deferred', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially immediate', 1),
     ('V01 tebus: pemilik voucher tidak diperiksa', "if v_lv.customer_id is distinct from p_customer then raise exception 'LG_VOUCHER_BUKAN_MILIK", "if false then raise exception 'LG_VOUCHER_BUKAN_MILIK", 1),
@@ -333,7 +336,11 @@ M = [
     ('V69 pasang: flag bawaan HIDUP (install)', "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', false);", "insert into public.promo_release_flags(flag, enabled) values ('loyalti_grooming', true);", 1),
     ('V70 pasang: trigger komit klinik bukan ditunda (install)', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially deferred', 'create constraint trigger lg_komit_klinik_ins after insert on public.invoices deferrable initially immediate', 1),
     ('V71 urutan kunci: sinkron tidak mengunci baris kode lebih dulu (dibunuh uji balapan RACE-E)', "  perform 1 from public.campaign_codes cc where cc.id in (select lv.campaign_code_id from public.loyalti_grooming_voucher lv where lv.customer_id = p_customer) order by cc.id for update;\n", "", 1),
+    ('V73 urutan kunci: sinkron tidak mengunci baris pelanggan lebih dulu (dibunuh uji balapan RACE-F)', "  perform 1 from public.customers cu where cu.id = p_customer for key share;\n", "", 1),
     ('V72 urutan kunci: pembatalan tidak mengunci baris kode lebih dulu (dibunuh uji balapan RACE-D)', "  perform 1 from public.campaign_codes cc where cc.id in (select x.campaign_code_id from public.loyalti_grooming_voucher x where x.customer_id = lv.customer_id) order by cc.id for update;   -- urutan kunci: baris kode dulu (lihat lg_sinkron)\n", "", 1),
+    ('V74 GABUNGAN: tanpa pra-kunci baris pelanggan DAN FK customers dipasang lagi pada buku besar (dua pelindung berlapis dilepas bersama; dibunuh balapan RACE-F)', [("  perform 1 from public.customers cu where cu.id = p_customer for key share;\n", "", 1), ("  customer_id uuid not null,\n  sumber text", "  customer_id uuid not null references public.customers(id),\n  sumber text", 1)], None, 0),
+    ('V75 GABUNGAN: tanpa kunci pemilik (advisory) DAN tanpa pra-kunci baris pelanggan (dibunuh balapan RACE-F/G)', [("  perform 1 from public.customers cu where cu.id = p_customer for key share;\n", "", 1), ("  perform pg_advisory_xact_lock(hashtextextended('lg:' || p_customer::text, 0));\n  for d in", "  for d in", 1)], None, 0),
+    ('V76 proses: dokumen berkode ganda meracuni sinkron malas (galat dilempar pada jalur tidak ketat)', "    if p_ketat then raise; end if;\n    v_lv := null;", "    raise;\n    v_lv := null;", 1),
 ]
 
 
@@ -343,7 +350,7 @@ M = [
 # Mutan lain yang dulu 'setara' (M26, M39, M69, M70, M76, M85) kini dibunuh atau dihapus bersama kodenya (M39 oleh S51, M85 oleh uji balapan, lainnya kodenya dibuang).
 EQUIVALENT = {}   # diisi hanya dengan bukti mekanis (lihat BRIEF-FIFTH-REVIEW.md)
 INSTALL_ONLY = set()  # mutan yang mati saat PASANG tidak lewat jalur crash (how sudah 'gagal terpasang')
-RACE_MUTANTS = {'V71', 'V72'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
+RACE_MUTANTS = {'V71', 'V72', 'V73', 'V74', 'V75', 'M100', 'M106'}  # hanya uji balapan (python, dua sesi) yang dapat membunuhnya
 
 
 def run_mutations(c, a):
@@ -419,8 +426,9 @@ def _two(c, db, first, second, gap=1.0):
 # ------------------------------------------------------------------------------------------------ race (V1: kode voucher)
 # Setiap skenario memakai DUA sesi psql nyata pada klon yang berisi data terkomit. Sesi pertama menahan transaksi (pg_sleep) SEBELUM commit; trigger kendala ditunda berjalan saat commit.
 RACE_EXTRA = r"""
+create table public.rv_race(k text primary key, v uuid);
 do $S$
-declare c int;
+declare c int; d uuid;
 begin
   foreach c in array array[701, 702, 703, 704] loop perform pg_temp.cust(c); end loop;
   perform pg_temp.g5k(701, 5);      -- A: dua kasir menebus kode yang sama
@@ -428,6 +436,20 @@ begin
   perform pg_temp.g5k(703, 5);      -- C: tebus vs void dokumen stempel penopang
   perform pg_temp.g5k(704, 5);      -- D: tebus vs pembatalan voucher oleh Owner
   perform pg_temp.cust(705); perform pg_temp.g5k(705, 5);   -- E: tebus vs sinkron yang membatalkan voucher (stempel penopang sudah di-void, belum disinkron)
+  -- F/G: lima dokumen klinik LUNAS yang belum tercatat di buku besar (pemicu komit dimatikan sementara) + satu struk petshop siap difinalkan
+  alter table public.invoices disable trigger lg_komit_klinik_ins;
+  perform pg_temp.cust(706); perform pg_temp.g5k(706, 5);
+  alter table public.invoices enable trigger lg_komit_klinik_ins;
+  perform pg_temp.cust(707); alter table public.invoices disable trigger lg_komit_klinik_ins; perform pg_temp.g5k(707, 5); alter table public.invoices enable trigger lg_komit_klinik_ins;
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000002');
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(706), 'race-p706', 60000, 0, 0, 0, 60000, 'Tunai', 60000, 0, 0, 0, 'fc100000-0000-4000-8000-000000000002'::uuid, 'fc600000-0000-4000-8000-000000000003', jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', 60000)), 'k:race-p706', repeat('a', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 0);
+  insert into public.rv_race values ('sale706', d);
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint)
+    values ('fc200000-0000-4000-8000-000000000002', pg_temp.cid(707), 'race-p707', 60000, 0, 0, 0, 60000, 'Tunai', 60000, 0, 0, 0, 'fc100000-0000-4000-8000-000000000002'::uuid, 'fc600000-0000-4000-8000-000000000003', jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', 60000)), 'k:race-p707', repeat('9', 64)) returning id into d;
+  insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount) values (d, 'fc400000-0000-4000-8000-000000000001', 'baris', 1, 60000, 'jasa', 1, 0, 0);
+  insert into public.rv_race values ('sale707', d);
   update public.invoices set voided_at = now() where id = (select e.dokumen_id from public.loyalti_grooming_event e where e.customer_id = pg_temp.cid(705) and e.jenis = 'stempel' order by e.waktu limit 1);
 end $S$;
 """
@@ -471,7 +493,7 @@ def race_core(c, text):
     B2 = "begin;\n" + CLAIMS_STAFF + "\n" + _post_doc(702, 6, 'race-b2') + "\ncommit;\n"
     c.clone(nm('rs2'), nm('rtpl')); o1, o2 = _two(c, nm('rs2'), B1, B2, 1.0)
     nv = c.raw("select count(*) from public.loyalti_grooming_voucher where customer_id = 'fd550000-0000-4000-8000-000000000702'", nm('rs2'))[1].strip()
-    out_l.append(('RACE-B dua dokumen stempel bersamaan melewati stempel ke-5: tepat 1 voucher (%s), tanpa deadlock' % nv, nv == '1' and nodead(o1, o2), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    out_l.append(('RACE-B dua dokumen stempel bersamaan melewati stempel ke-5: tepat 1 voucher (%s), tanpa deadlock' % nv, nv == '1' and nodead(o1, o2) and 'ERROR' not in (o1 + o2), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     # (C) tebus vs void (oleh Owner) dokumen stempel penopang: tanpa deadlock; tidak pernah 'ditebus DAN batal'
     sup = c.raw("select dokumen_id from public.loyalti_grooming_event where customer_id = 'fd550000-0000-4000-8000-000000000703' and jenis = 'stempel' order by waktu limit 1", nm('rtpl'))[1].strip()
     C1 = "begin;\n" + CLAIMS_STAFF + "\n" + _post_doc(703, 6, 'race-c1', k703, r703) + "\nselect 'C hold', pg_sleep(3);\ncommit;\n"
@@ -493,6 +515,19 @@ def race_core(c, text):
     c.clone(nm('rs5'), nm('rtpl')); o1, o2 = _two(c, nm('rs5'), E1, E2, 1.0)
     st = c.raw("select lv.status || '/' || (select count(*) from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) from public.loyalti_grooming_voucher lv where lv.kode = '%s'" % k705, nm('rs5'))[1].strip()
     out_l.append(('RACE-E tebus vs sinkron yang membatalkan voucher (stempel penopang gugur): tanpa deadlock, tidak pernah ditebus (status/tebus = %s)' % st, nodead(o1, o2) and st.endswith('/0'), (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (F) petshop memegang baris pelanggan (seperti finalize_pos_sale) lalu komit (kunci pemilik diminta saat komit) vs sinkron lewat status yang menulis event: TANPA deadlock, tanpa galat, tepat 1 voucher
+    sale6 = c.raw("select v from public.rv_race where k='sale706'", nm('rtpl'))[1].strip(); sale7 = c.raw("select v from public.rv_race where k='sale707'", nm('rtpl'))[1].strip()
+    def _fin(sale, cust_idx, hold):
+        return ("begin;\n" + CLAIMS_STAFF + "\nselect 'P customers lock', points from public.customers where id = 'fd550000-0000-4000-8000-%012d' for update;\nselect 'P hold', pg_sleep(%s);\nset local role authenticated;\nselect 'P finalize', (public.finalize_pos_sale('%s'))::text;\ncommit;\n" % (cust_idx, hold, sale))
+    SF = "begin;\n" + CLAIMS_STAFF + "\nselect 'S status', public.loyalti_grooming_status('fd550000-0000-4000-8000-000000000706')->>'stempel';\ncommit;\n"
+    c.clone(nm('rs6'), nm('rtpl')); o1, o2 = _two(c, nm('rs6'), _fin(sale6, 706, 3), SF, 1.0)
+    nv = c.raw("select count(*) from public.loyalti_grooming_voucher where customer_id = 'fd550000-0000-4000-8000-000000000706'", nm('rs6'))[1].strip()
+    out_l.append(('RACE-F petshop (kunci pelanggan, lalu komit) vs sinkron status bersamaan: TANPA deadlock, tanpa galat, tepat 1 voucher (%s)' % nv, nodead(o1, o2) and 'ERROR' not in (o1 + o2) and 'P finalize' in o1 and nv == '1', (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
+    # (G) urutan terbalik: sinkron status memegang kunci pemilik (menunggu sebelum komit), petshop menyusul
+    SG = "begin;\n" + CLAIMS_STAFF + "\nselect 'S status', public.loyalti_grooming_status('fd550000-0000-4000-8000-000000000707')->>'stempel';\nselect 'S hold', pg_sleep(3);\ncommit;\n"
+    c.clone(nm('rs7'), nm('rtpl')); o1, o2 = _two(c, nm('rs7'), SG, _fin(sale7, 707, 0), 1.0)
+    nv = c.raw("select count(*) from public.loyalti_grooming_voucher where customer_id = 'fd550000-0000-4000-8000-000000000707'", nm('rs7'))[1].strip()
+    out_l.append(('RACE-G sinkron status (kunci pemilik) lalu petshop menyusul bersamaan: TANPA deadlock, tanpa galat, tepat 1 voucher (%s)' % nv, nodead(o1, o2) and 'ERROR' not in (o1 + o2) and 'P finalize' in o2 and nv == '1', (o1 + ' || ' + o2)[-300:].replace('\n', ' ')))
     return out_l
 
 
