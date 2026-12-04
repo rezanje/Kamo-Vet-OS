@@ -10,6 +10,7 @@ import { computeTotals, lineDiscount, linePromoApplied } from "@/lib/pos-calc";
 import { processQuestProgress } from "@/lib/quest-hook";
 import { recomputeCustomerTier } from "@/lib/customer-tier";
 import { pesanVoucherDitolak, potonganVoucher, normalizeKode, type VoucherRow } from "@/lib/voucher";
+import { bacaVoucherKode } from "@/lib/voucher-loader";
 import { bacaKode, bacaKodeKampanye, cekVoucherLewatKampanye, pesanGagalKampanye, pesanKampanyeDitolak, promoDenganKode } from "@/lib/kode-kampanye";
 import {
   diskonGolonganKeranjang, loadAturanDiskon, loadInfoBarang, poinDidapat,
@@ -313,7 +314,7 @@ export async function checkoutKasir(formData: FormData) {
   // Promo dihitung ULANG di server dari master, bukan dipercaya dari keranjang:
   // layar kasir yang sudah lama terbuka bisa memegang promo yang sudah dicabut,
   // dan angka dari klien tidak boleh menentukan potongan uang.
-  const kampanye = await bacaKodeKampanye(supabase, kodeMasuk);
+  const kampanye = await bacaKodeKampanye(supabase, kodeMasuk, { customerId });
   const kode = bacaKode(kodeMasuk, kampanye ? [kampanye] : []);
   const voucherCode = kode.voucherCode;
   const campaignCode = kode.kampanye?.code ?? null;
@@ -399,7 +400,7 @@ export async function checkoutKasir(formData: FormData) {
     if (tolakKampanye) redirect(`${failureUrl}${encodeURIComponent(tolakKampanye)}`);
   } else {
     // Voucher milik kampanye aktif hanya berlaku lewat kode kampanyenya (keputusan pemilik 29 Okt).
-    const tolakMentah = await cekVoucherLewatKampanye(supabase, voucherCode);
+    const tolakMentah = await cekVoucherLewatKampanye(supabase, voucherCode, { customerId });
     if (tolakMentah) redirect(`${failureUrl}${encodeURIComponent(tolakMentah)}`);
   }
   // Promo mana yang kena di baris mana ikut disimpan ke struk (migrasi 0127) —
@@ -432,10 +433,7 @@ export async function checkoutKasir(formData: FormData) {
   // dipakai hanya karena kasir masih hafal kodenya.
   let voucherVal = 0;
   if (voucherCode) {
-    const { data: v } = await supabase
-      .from("vouchers")
-      .select("code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id")
-      .eq("code", voucherCode).maybeSingle();
+    const v = await bacaVoucherKode(supabase, voucherCode, customerId);
     const wibToday = hariIniWIB();
     // Syarat keranjang (minimal belanja & larangan gabung promo) ikut diperiksa di
     // sini, bukan cuma di layar: keranjang yang dikirim klien tidak dipercaya.

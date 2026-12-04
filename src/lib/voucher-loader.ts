@@ -1,5 +1,6 @@
 import { readCompleteList } from "./checked-list";
 import type { VoucherRow } from "./voucher";
+import { bacaKodeLoyaltiPemilik } from "./grooming-loyalti-server";
 
 // A valid code after the first PostgREST page must remain usable at checkout.
 // Keep the complete, counted read on the display path; posting still resolves
@@ -21,11 +22,26 @@ export async function loadActiveVouchers(supabase: any, opsi: { pemilikLoyalti?:
   return [...umum, ...(await loadVoucherLoyaltiPemilik(supabase, opsi.pemilikLoyalti))];
 }
 
-/** Voucher mentah loyalti AKTIF milik satu pelanggan saja (tidak pernah milik pelanggan lain). */
+/**
+ * Voucher mentah loyalti AKTIF milik satu pelanggan saja (tidak pernah milik pelanggan lain). Putaran 6 (m3): lewat RPC loyalti_grooming_kode_pemilik, BUKAN select langsung
+ * (RLS membatasi baca langsung kode LYL pada Owner/Admin/Admin Umum/Finance). Gagal baca = daftar kosong.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadVoucherLoyaltiPemilik(supabase: any, customerId: string): Promise<VoucherRow[]> {
-  return readCompleteList<VoucherRow & { id: string }>((from, to) => supabase
-    .from("vouchers")
-    .select(kolomVoucher, { count: "exact" })
-    .eq("is_active", true).like("code", `${AWALAN_VOUCHER_LOYALTI}%`).eq("customer_id", customerId).order("id").range(from, to), "Kode voucher loyalti pemilik", { maxRows: null });
+  return (await bacaKodeLoyaltiPemilik(supabase, customerId)).map((b) => b.voucher);
+}
+
+const kolomVoucherKode = "code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id";
+
+/**
+ * Satu voucher menurut kode MENTAHNYA (dipakai server saat bayar). Voucher mentah loyalti (LYLV-) tidak terbaca lewat select (RLS): dicari lewat RPC pemilik,
+ * yaitu hanya bila milik pelanggan transaksi ini (pelanggan kosong / milik orang lain = tidak ditemukan). Kode lain: select langsung seperti dulu.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function bacaVoucherKode(supabase: any, kode: string, customerId?: string | null): Promise<VoucherRow | null> {
+  if (new RegExp(`^${AWALAN_VOUCHER_LOYALTI}`, "i").test(kode)) {
+    return (await bacaKodeLoyaltiPemilik(supabase, customerId, kode)).find((b) => b.voucher.code.toUpperCase() === kode.toUpperCase())?.voucher ?? null;
+  }
+  const { data } = await supabase.from("vouchers").select(kolomVoucherKode).eq("code", kode).maybeSingle();
+  return (data ?? null) as VoucherRow | null;
 }

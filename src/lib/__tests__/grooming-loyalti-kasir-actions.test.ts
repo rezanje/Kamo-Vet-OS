@@ -30,9 +30,18 @@ describe("kodeLoyaltiPemilikKasir", () => {
     expect(await kodeLoyaltiPemilikKasir(id)).toEqual({ vouchers: [], kodeKampanye: [] });
     expect(st.dipakai).toEqual([]);
   });
-  it("login + id sah: membaca voucher dan kode milik pelanggan itu saja", async () => {
+  it("login + id sah: membaca voucher dan kode milik pelanggan itu saja lewat RPC (bukan select tabel; RLS)", async () => {
+    st.rpc.mockResolvedValue({ data: [], error: null });
     expect(await kodeLoyaltiPemilikKasir(UUID)).toEqual({ vouchers: [], kodeKampanye: [] });
-    expect(st.dipakai).toContain("vouchers");
+    expect(st.dipakai).toEqual([]);
+    expect(st.rpc).toHaveBeenCalledWith("loyalti_grooming_kode_pemilik", { p_customer: UUID, p_kode: null });
+  });
+  it("jawaban RPC diterjemahkan ke voucher + kode kampanye layar", async () => {
+    st.rpc.mockResolvedValue({ data: [{ voucher: { id: "v1", code: "LYLV-AAAAAAAAAAAA", tipe: "nominal", nilai: "120000.00", is_active: true, valid_from: "2026-12-01", valid_until: "2027-05-30", max_potongan: null, min_belanja: "0", boleh_gabung_promo: true, customer_id: UUID, category_id: null },
+      kampanye: { code: "LYL-AAAA-AAAA", voucher_code: "LYLV-AAAAAAAAAAAA", promo_id: null, is_active: true, max_uses: 1 } }], error: null });
+    const r = await kodeLoyaltiPemilikKasir(UUID);
+    expect(r.vouchers.map((v) => [v.code, v.nilai, v.min_belanja, v.max_potongan, v.customer_id])).toEqual([["LYLV-AAAAAAAAAAAA", 120000, 0, null, UUID]]);
+    expect(r.kodeKampanye).toEqual([{ code: "LYL-AAAA-AAAA", voucher_code: "LYLV-AAAAAAAAAAAA", promo_id: null, is_active: true, max_uses: 1 }]);
   });
 });
 

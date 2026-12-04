@@ -2,6 +2,8 @@
 // (perilaku lama persis). Database tetap yang memutuskan: trigger komit menolak kode yang tidak sah atau potongan yang tidak pas.
 
 import { parseKodeLoyalti, type KodeLoyalti, type StatusKartu } from "./grooming-loyalti";
+import type { VoucherRow } from "./voucher";
+import type { KodeKampanye } from "./kode-kampanye";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
@@ -42,6 +44,36 @@ export async function bacaPotonganKodeLoyalti(
     console.error("[loyalti] potongan galat:", e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/** Satu kode loyalti milik pelanggan: baris voucher mentahnya + kode kampanyenya (bentuk yang dulu dibaca langsung dari tabel vouchers / campaign_codes). */
+export type BarisKodePemilik = { voucher: VoucherRow; kampanye: KodeKampanye };
+
+const angkaAman = (x: unknown): number => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+const teksAman = (x: unknown): string | null => (typeof x === "string" && x.length > 0 ? x : null);
+
+/**
+ * Kode loyalti milik SATU pelanggan lewat RPC loyalti_grooming_kode_pemilik (putaran 6, m3): tabel vouchers/campaign_codes tidak lagi dapat dibaca langsung untuk kode LYL oleh kasir/dokter.
+ * kode kosong = daftar kode AKTIF pemilik itu (layar); kode terisi = satu kode (kampanye LYL-... atau voucher mentah LYLV-...) YANG MILIK pelanggan itu, status apa pun.
+ * Gagal baca / bukan login / pelanggan kosong = daftar kosong (kode tidak dikenali; database tetap yang memutuskan saat bayar).
+ */
+export async function bacaKodeLoyaltiPemilik(supabase: AnyClient, customerId: string | null | undefined, kode?: string | null): Promise<BarisKodePemilik[]> {
+  if (!customerId) return [];
+  try {
+    const { data, error } = await supabase.rpc("loyalti_grooming_kode_pemilik", { p_customer: customerId, p_kode: kode ?? null });
+    if (error || !Array.isArray(data)) return [];
+    return (data as Record<string, unknown>[]).flatMap((r) => {
+      const v = r?.voucher as Record<string, unknown> | undefined; const k = r?.kampanye as Record<string, unknown> | undefined;
+      const vcode = teksAman(v?.code); const kcode = teksAman(k?.code);
+      if (!v || !k || !vcode || !kcode) return [];
+      const voucher: VoucherRow & { id?: string } = {
+        ...(teksAman(v.id) ? { id: String(v.id) } : {}), code: vcode, tipe: String(v.tipe ?? "nominal"), nilai: angkaAman(v.nilai), is_active: v.is_active === true,
+        valid_from: teksAman(v.valid_from), valid_until: teksAman(v.valid_until), max_potongan: v.max_potongan === null || v.max_potongan === undefined ? null : angkaAman(v.max_potongan),
+        min_belanja: angkaAman(v.min_belanja), boleh_gabung_promo: v.boleh_gabung_promo === true, customer_id: teksAman(v.customer_id), category_id: teksAman(v.category_id) };
+      const kampanye: KodeKampanye = { code: kcode, voucher_code: teksAman(k.voucher_code), promo_id: teksAman(k.promo_id), is_active: k.is_active === true, max_uses: k.max_uses === null || k.max_uses === undefined ? null : angkaAman(k.max_uses) };
+      return [{ voucher, kampanye }];
+    });
+  } catch { return []; }
 }
 
 export type StatusLoyalti = StatusKartu & { kartuMulai: string | null; riwayat: { tanggal: string; jenis: string; sumber: string; cabang: string | null; item: string | null; nilaiGratis: number }[]; gratisDiterima: number };

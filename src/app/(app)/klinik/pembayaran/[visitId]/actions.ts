@@ -25,6 +25,7 @@ import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
 import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
 import { clinicServicePerformerInput, parseClinicPostingError, type ClinicInvoiceLineInput, type ClinicPostInvoiceParams } from "@/lib/klinik-posting";
 import { normalizeKode, pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/voucher";
+import { bacaVoucherKode } from "@/lib/voucher-loader";
 import { clinicManualDiscountRaised, manualDiscountAllowed, PESAN_DISKON_MANUAL_DITOLAK } from "@/lib/manual-discount";
 import { bacaKodeKampanye, cekVoucherLewatKampanye, pesanGagalKampanye, pesanKampanyeDitolak } from "@/lib/kode-kampanye";
 import { kirimStrukWa } from "@/lib/wa-engine";
@@ -595,10 +596,13 @@ export async function bayarRombongan(formData: FormData) {
 
   // U07 batch 1: reads that need only the visit id start together; each is still
   // awaited (and validated) at its original place below.
-  const kampanyeP = kodeDiketik ? mulai(bacaKodeKampanye(supabase, kodeDiketik)) : null;
+  const rombonganP = mulai(bacaRombongan(supabase, visitId));
+  // Kode loyalti (LYL-) hanya terbaca bila milik pelanggan rombongan ini (RPC pemilik, putaran 6): menunggu rombongan HANYA untuk kode berawalan LYL; kode lain tetap paralel seperti dulu.
+  const kampanyeP = kodeDiketik
+    ? mulai(/^LYL/i.test(kodeDiketik) ? rombonganP.then((r) => bacaKodeKampanye(supabase, kodeDiketik, { customerId: r?.customerId ?? null })) : bacaKodeKampanye(supabase, kodeDiketik))
+    : null;
   const shiftP = mulai(supabase.auth.getUser().then(({ data: { user } }) =>
     user ? getOpenShift(supabase as never, user.id, "klinik") : null));
-  const rombonganP = mulai(bacaRombongan(supabase, visitId));
   const pajakP = mulai(getPajakSettings(supabase));
   // Aturan consent = master global; dibaca sekali untuk semua hewan.
   const aturanConsentP = mulai(bacaAturanConsent(supabase));
@@ -619,7 +623,7 @@ export async function bayarRombongan(formData: FormData) {
   const promoKampanyeId = kampanye?.promo_id ?? null;
   // Voucher milik kampanye aktif hanya berlaku lewat kode kampanyenya (keputusan pemilik 29 Okt).
   if (!kampanye) {
-    const tolakVoucherMentah = await cekVoucherLewatKampanye(supabase, kodeDiketik);
+    const tolakVoucherMentah = await cekVoucherLewatKampanye(supabase, kodeDiketik, { customerId: /^LYLV-/i.test(kodeDiketik ?? "") ? ((await rombonganP)?.customerId ?? null) : null });
     if (tolakVoucherMentah) redirect(`${back}?error=${encodeURIComponent(tolakVoucherMentah)}`);
   }
 
@@ -722,11 +726,8 @@ export async function bayarRombongan(formData: FormData) {
   let petPembawaLoyalti: number | null = null;
   if (voucherCode && dasarPerPet.some((d) => d > 0)) {
     // Voucher bersasaran ikut diperiksa terhadap pemilik rombongan ini.
-    const [{ data: vRow }, { data: custRomb }] = await Promise.all([
-      supabase
-        .from("vouchers")
-        .select("code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id")
-        .eq("code", voucherCode).maybeSingle(),
+    const [vRow, { data: custRomb }] = await Promise.all([
+      bacaVoucherKode(supabase, voucherCode, rombongan.customerId ?? null),
       rombongan.customerId
         ? supabase.from("customers").select("category_id").eq("id", rombongan.customerId).maybeSingle()
         : Promise.resolve({ data: null }),

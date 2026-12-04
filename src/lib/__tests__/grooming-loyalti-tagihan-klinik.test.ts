@@ -2,8 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Tagihan klinik tunggal (hitungPotonganKlinik) dengan KODE VOUCHER LOYALTI: potongan voucher hanya satu baris grooming termurah (jumlah dari database),
 // bukan nilai voucher penuh (Rp200.000) dan bukan seluruh tagihan. Kode biasa tidak berubah. Database tetap menolak yang tidak pas (trigger komit).
-const loyalti = vi.hoisted(() => ({ jawab: null as null | { kode: string; customerId: string | null; potongan: number; baris: number | null }, tanya: [] as unknown[] }));
-vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaPotonganKodeLoyalti: async (_c: unknown, i: unknown) => { loyalti.tanya.push(i); return loyalti.jawab; } }));
+const loyalti = vi.hoisted(() => ({ jawab: null as null | { kode: string; customerId: string | null; potongan: number; baris: number | null }, tanya: [] as unknown[], cari: [] as { customerId: unknown; kode: unknown }[], milik: {} as Record<string, unknown> }));
+// bacaKodeLoyaltiPemilik meniru RPC loyalti_grooming_kode_pemilik: kode LYL hanya terbaca bila milik pelanggan transaksi (kode LYL tidak dibaca lewat select tabel: RLS putaran 6).
+vi.mock("@/lib/grooming-loyalti-server", () => ({
+  bacaPotonganKodeLoyalti: async (_c: unknown, i: unknown) => { loyalti.tanya.push(i); return loyalti.jawab; },
+  bacaKodeLoyaltiPemilik: async (_c: unknown, customerId: unknown, kode: unknown) => {
+    loyalti.cari.push({ customerId, kode });
+    const k = String(kode ?? "").toUpperCase();
+    return Object.values(KAMPANYE).flatMap((kk) => {
+      const vc = (kk.vouchers as { code: string }).code;
+      if ((LYL as { customer_id: unknown }).customer_id !== customerId || (k !== kk.code && k !== vc)) return [];
+      return [{ voucher: LYL, kampanye: { code: kk.code, voucher_code: vc, promo_id: null, is_active: true, max_uses: 1 } }];
+    });
+  },
+}));
 import { hitungPotonganKlinik } from "../tagihan-klinik";
 
 type Row = Record<string, unknown>;
@@ -39,7 +51,7 @@ const rows = [
   { item_id: LAIN, qty: 1, harga: 100000, jenis: "jasa", satuan: null },
 ];
 
-beforeEach(() => { loyalti.jawab = null; loyalti.tanya = []; });
+beforeEach(() => { loyalti.jawab = null; loyalti.tanya = []; loyalti.cari = []; });
 
 describe("hitungPotonganKlinik + kode voucher loyalti", () => {
   it("kode kampanye LYL: voucher dibatasi satu baris grooming (60.000), bukan 200.000 dan bukan seluruh tagihan 160.000", async () => {
@@ -60,6 +72,14 @@ describe("hitungPotonganKlinik + kode voucher loyalti", () => {
   it("tanpa pelanggan atau cabang: tidak bertanya ke database; potongan lama (bukan loyalti) berlaku apa adanya", async () => {
     const h = await hitungPotonganKlinik(fakeSupabase(), { branchId: null, customerId: "c1", rows, voucherCode: "LYL-AAAA-BBBB" });
     expect(loyalti.tanya.length).toBe(0); expect(h.voucher).toBe(160000);   // tanpa cabang database juga menolak (trigger komit); ini hanya perhitungan layar
+  });
+  it("kode LYL dicari lewat RPC pemilik dengan pelanggan transaksi; pelanggan lain = tidak ditemukan (tidak ada diskon)", async () => {
+    loyalti.jawab = { kode: "LYL-AAAA-BBBB", customerId: "c1", potongan: 60000, baris: 0 };
+    await hitungPotonganKlinik(fakeSupabase(), { branchId: "b1", customerId: "c1", rows, voucherCode: "LYL-AAAA-BBBB" });
+    expect(loyalti.cari.every((c) => c.customerId === "c1")).toBe(true);
+    expect(loyalti.cari.length).toBeGreaterThan(0);
+    const lain = await hitungPotonganKlinik(fakeSupabase(), { branchId: "b1", customerId: "c2", rows, voucherCode: "LYL-AAAA-BBBB" });
+    expect(lain.voucher).toBe(0); expect(lain.campaignCode).toBeNull(); expect(lain.tolakVoucher).toBeTruthy();
   });
   it("kode voucher biasa (HEMAT10): potongan 10% seperti semula; bukan loyalti", async () => {
     loyalti.jawab = null;

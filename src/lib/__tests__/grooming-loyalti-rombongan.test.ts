@@ -7,7 +7,18 @@ import { beforeEach, expect, it, vi } from "vitest";
 // rides on ONE invoice (posted first), so the database counts and caps it once.
 const state = vi.hoisted(() => ({ posts: [] as { visit: string; invoice: Record<string, unknown> }[], capReached: false, kampanye: {} as Record<string, unknown> }));
 const loyalti = vi.hoisted(() => ({ jawab: null as null | { kode: string; customerId: string | null; potongan: number; baris: number | null }, tanya: [] as unknown[] }));
-vi.mock("@/lib/grooming-loyalti-server", () => ({ bacaPotonganKodeLoyalti: async (_c: unknown, i: { rows: unknown[] }) => { loyalti.tanya.push(i); return loyalti.jawab; } }));
+// bacaKodeLoyaltiPemilik meniru RPC loyalti_grooming_kode_pemilik: kode LYL hanya terbaca bila milik pelanggan rombongan (RLS putaran 6: tidak ada select tabel untuk kode LYL).
+vi.mock("@/lib/grooming-loyalti-server", () => ({
+  bacaPotonganKodeLoyalti: async (_c: unknown, i: { rows: unknown[] }) => { loyalti.tanya.push(i); return loyalti.jawab; },
+  bacaKodeLoyaltiPemilik: async (_c: unknown, customerId: unknown, kode: unknown) => {
+    const k = String(kode ?? "").toUpperCase();
+    return Object.values(state.kampanye).flatMap((kk) => {
+      const r = kk as { code: string; promo_id: string | null; is_active: boolean; max_uses: number; vouchers: { code: string } };
+      if (!r.code.startsWith("LYL-") || LYL.customer_id !== customerId || (k !== r.code && k !== r.vouchers.code)) return [];
+      return [{ voucher: LYL, kampanye: { code: r.code, voucher_code: r.vouchers.code, promo_id: r.promo_id, is_active: r.is_active, max_uses: r.max_uses } }];
+    });
+  },
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`); } }));
 vi.mock("@/lib/shift", () => ({ getOpenShift: async () => ({ id: "shift" }) }));

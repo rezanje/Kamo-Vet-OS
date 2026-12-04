@@ -18,7 +18,7 @@ import { hariIniWIB } from "./tanggal";
 import { alokasiPromoPerBaris } from "./promo-baris-klinik";
 import { batasiVoucherLoyalti } from "./grooming-loyalti";
 import { bacaPotonganKodeLoyalti } from "./grooming-loyalti-server";
-import { loadActiveVouchers } from "./voucher-loader";
+import { bacaVoucherKode, loadActiveVouchers } from "./voucher-loader";
 import { bacaKode, bacaKodeKampanye, cekVoucherLewatKampanye, loadKodeKampanyeAktif, pesanKampanyeDitolak, promoDenganKode, type KodeKampanye } from "./kode-kampanye";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -215,7 +215,7 @@ export async function hitungPotonganKlinik(
   const subtotal = rows.reduce((a, l) => a + Number(l.qty) * Number(l.harga), 0);
   const kodeMasuk = normalizeKode(opts.voucherCode) || null;
   // Kode kampanye (C05) diterjemahkan ke voucher/promo tujuannya.
-  const kampanye = await bacaKodeKampanye(supabase, kodeMasuk);
+  const kampanye = await bacaKodeKampanye(supabase, kodeMasuk, { customerId: opts.customerId ?? null });
   const dibaca = bacaKode(kodeMasuk, kampanye ? [kampanye] : []);
   const terbaca = { ...dibaca, promoId: dibaca.promoId ?? opts.promoKampanyeId ?? null };
   const kodeHasil = { voucherCode: terbaca.voucherCode, campaignCode: kampanye?.code ?? null };
@@ -270,16 +270,13 @@ export async function hitungPotonganKlinik(
   let voucher = 0;
   let tolakVoucher: string | null = null;
   // Voucher milik kampanye aktif hanya berlaku lewat kode kampanyenya (keputusan pemilik 29 Okt).
-  const tolakMentah = kampanye ? null : await cekVoucherLewatKampanye(supabase, kode);
+  const tolakMentah = kampanye ? null : await cekVoucherLewatKampanye(supabase, kode, { customerId: opts.customerId ?? null });
   if (tolakKampanye) {
     tolakVoucher = tolakKampanye;
   } else if (tolakMentah) {
     tolakVoucher = tolakMentah;
   } else if (kode) {
-    const { data: v } = await supabase
-      .from("vouchers")
-      .select("code, tipe, nilai, is_active, valid_from, valid_until, max_potongan, min_belanja, boleh_gabung_promo, customer_id, category_id")
-      .eq("code", kode).maybeSingle();
+    const v = await bacaVoucherKode(supabase, kode, opts.customerId ?? null);
     tolakVoucher = pesanVoucherDitolak((v ?? null) as VoucherRow | null, hariIniWIB(), {
       customerId: opts.customerId ?? null,
       categoryId: categoryId ?? null,

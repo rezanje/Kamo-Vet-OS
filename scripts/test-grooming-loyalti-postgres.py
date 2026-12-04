@@ -640,6 +640,20 @@ def run_red4(c, a):
     check('RED(r4) e2e V1 pada migrasi putaran 4: GAGAL (lulus %d, gagal %d)' % (len(passes), len(fails)), not ok, why[:200] or '; '.join(fails[:2]))
 
 
+OLD_HEAD5 = 'e50941bda1a3d0a872b29f342edff2455f818ef4'   # kepala PR putaran 5 (sebelum perbaikan temuan review ke-5)
+
+
+def run_red5(c, a):
+    """RED: suite putaran 6 (reproduksi serangan review ke-5: M1, M2, m2, m3) pada migrasi putaran 5 harus MEMUAT kegagalan nyata (bukan galat harness); pada migrasi sekarang 0 gagal (GREEN)."""
+    old = subprocess.run(['git', '-C', str(ROOT), 'show', '%s:supabase/migrations/%s' % (OLD_HEAD5, CAND)], capture_output=True, text=True, check=True).stdout
+    c.clone(nm('red5')); c.apply(nm('red5'), old)
+    ok, passes, fails, why = c.suite(nm('red5'), r6_text())
+    nama = [f.split('\t')[1][:4] for f in fails]
+    check('RED(r5) suite putaran 6 pada migrasi putaran 5: GAGAL pada %d asersi (%s); lulus %d; galat harness: %r' % (len(fails), ' '.join(nama), len(passes), why[:120]), (not ok) and len(fails) >= 20 and not why, why[:200])
+    for must in ('R104', 'R111', 'R114', 'R201', 'R302', 'R401'):
+        check('RED(r5) %s gagal pada migrasi putaran 5 (reproduksi serangan reviewer)' % must, must in nama, ' '.join(nama))
+
+
 def run_flagoff(c, a):
     """Flag/sakelar MATI = perilaku lama persis: matriks posting (K*, E*, ... pada klinik/diskon) dijalankan pada rantai TANPA kandidat (basis) dan pada kandidat dalam 4 keadaan
     (bawaan; flag hidup + sakelar mati; flag + sakelar hidup tetapi daftar kosong; flag mati + sakelar hidup + daftar penuh). Keluaran (setelah menormalkan uuid/stempel waktu) harus IDENTIK dengan basis."""
@@ -687,7 +701,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pg-bin', default=os.environ.get('KAMO_PG_BIN', '/opt/data/kamo-pg-harness/bin'))
     ap.add_argument('--json'); ap.add_argument('--baseline', action='store_true'); ap.add_argument('--mutations', action='store_true')
-    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--attacks', action='store_true'); ap.add_argument('--red4', action='store_true'); ap.add_argument('--flagoff', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--tag', default=''); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
+    ap.add_argument('--digest', action='store_true'); ap.add_argument('--race', action='store_true'); ap.add_argument('--attacks', action='store_true'); ap.add_argument('--red4', action='store_true'); ap.add_argument('--red5', action='store_true'); ap.add_argument('--flagoff', action='store_true'); ap.add_argument('--cand-file'); ap.add_argument('--tag', default=''); ap.add_argument('--only'); ap.add_argument('--attach', action='store_true'); ap.add_argument('--serve', action='store_true')
     a = ap.parse_args()
     if a.cand_file: CAND_OVERRIDE.append(a.cand_file)
     TAG[0] = a.tag
@@ -698,6 +712,7 @@ def main():
         elif a.digest: run_digest(c, a)
         elif a.race: run_race(c, a)
         elif a.red4: run_red4(c, a)
+        elif a.red5: run_red5(c, a)
         elif a.flagoff: run_flagoff(c, a)
         elif a.mutations:
             d, s = run_mutations(c, a); extra['mutants'] = d; extra['survived'] = s
