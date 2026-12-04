@@ -133,6 +133,22 @@ def rollback_sql():
             "end $rb$;\n")
 
 
+def run_combined(db):
+    # combined chain: the sibling SO suites (#660 pagar, #663 tambal, #661 force, #664 laporan) run on a fresh clone WITHOUT and WITH this candidate applied last (numeric order)
+    for s in COMBINED:
+        if not (TESTS / s).exists(): continue
+        clone(db, 'cb_old'); oko, po, wo = run_suite(db, 'cb_old', s)
+        clone(db, 'cb_new'); apply_cand(db, 'cb_new'); okn, pn, wn = run_suite(db, 'cb_new', s)
+        # labels may quote the list of changed tables ('(berubah: ...)': with the candidate it also names opname_count_log, the audit trail filled by trigger) or run-specific values in [brackets]; compare labels without them
+        norm_l = lambda xs: [re.sub(r'\[[^\]]*\]', '', re.sub(r'berubah:[^)]*', '', x)) for x in xs]  # also bracketed run-specific values (uuids, receipt numbers, timestamps)
+        check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d; same assertion list)' % (s, oko, len(po), okn, len(pn)), oko == okn and norm_l(po) == norm_l(pn) and len(pn) > 0, (wo, wn, sorted(set(norm_l(po)) ^ set(norm_l(pn)))[:3]))
+
+
+def run_combined_only(db, a):
+    fresh(db)
+    run_combined(db)
+
+
 def run_green(db, a):
     fresh(db)
     clone(db, 'before'); before = {norm(k): v for k, v in digest(db, 'before', FN_Q).items()}
@@ -181,14 +197,7 @@ def run_green(db, a):
     check('Admin Online: every public table (also the 4 new) carries the write fence', out.strip() == '0', out)
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the 8 new RPCs have it)', out.strip() == '0', out)
-    # combined chain: the sibling SO suites (#660 pagar, #663 tambal, #661 force, #664 laporan) run on a fresh clone WITHOUT and WITH this candidate applied last (numeric order)
-    for s in COMBINED:
-        if not (TESTS / s).exists(): continue
-        clone(db, 'cb_old'); oko, po, wo = run_suite(db, 'cb_old', s)
-        clone(db, 'cb_new'); apply_cand(db, 'cb_new'); okn, pn, wn = run_suite(db, 'cb_new', s)
-        # labels may quote the list of changed tables ('(berubah: ...)': with the candidate it also names opname_count_log, the audit trail filled by trigger) or run-specific values in [brackets]; compare labels without them
-        norm_l = lambda xs: [re.sub(r'\[[^\]]*\]', '', re.sub(r'\(berubah:[^)]*\)', '', x)) for x in xs]  # also bracketed run-specific values (uuids, receipt numbers, timestamps)
-        check('COMBINED chain: sibling suite %s identical with the candidate applied last (without: ok=%s %d assertions; with: ok=%s %d; same assertion list)' % (s, oko, len(po), okn, len(pn)), oko == okn and norm_l(po) == norm_l(pn) and len(pn) > 0, (wo, wn))
+    run_combined(db)
     # survey: who writes opname_counts (other writers would need the same audit/guard review)
     srv = subprocess.run(['grep', '-rIl', '-E', "from\\(.opname_counts.\\)", 'src'], cwd=ROOT, capture_output=True, text=True).stdout.split()
     check('SURVEY: app code that writes opname_counts directly (kunciBaris/bukaKunci in opname/actions.ts and kasir actions) - listed for the review brief', True, sorted(srv))
@@ -603,9 +612,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pg-bin', required=True); ap.add_argument('--json')
     ap.add_argument('--attach', help='dev only: socket dir of a running cluster that already holds tpl_base (chain WITHOUT the candidate)')
-    for k in ('baseline', 'diff', 'mutations', 'conc', 'neighbours', 'oldsuites'): ap.add_argument('--' + k, action='store_true')
+    for k in ('baseline', 'diff', 'mutations', 'conc', 'neighbours', 'oldsuites', 'combined'): ap.add_argument('--' + k, action='store_true')
     a = ap.parse_args()
-    fn = run_baseline if a.baseline else run_diff if a.diff else run_mutations if a.mutations else run_conc if a.conc else run_neighbours if a.neighbours else run_oldsuites if a.oldsuites else run_green
+    fn = run_baseline if a.baseline else run_diff if a.diff else run_mutations if a.mutations else run_conc if a.conc else run_neighbours if a.neighbours else run_oldsuites if a.oldsuites else run_combined_only if a.combined else run_green
     if a.attach:
         global fresh
         fresh = lambda db: None
