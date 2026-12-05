@@ -155,10 +155,17 @@ describe("cetak: versi dokter (bawaan) dan versi lengkap (Finance)", () => {
     expect(html).toContain("@page{size:A4 landscape;margin:10mm}");
     expect(html).toContain("RINCIAN INSENTIF DOKTER");
     expect(html).toContain("KAMO PETS CLINIC CIMANGGU • PERIODE 1–30 NOVEMBER 2026");
-    for (const k of ["Dokter", "Kategori", "Tarif insentif", "Cabang", "Total omset terhitung", "Persentase", "Total insentif", "Transaksi pembentuk insentif",
+    for (const k of ["Dokter", "Cabang", "Total omset terhitung", "Total insentif", "Transaksi pembentuk insentif",
       "Tanggal", "No. dokumen", "Pelanggan / pasien", "Item", "Qty", "Nilai netto", "Perhitungan", "Insentif dokter"]) expect(html, k).toContain(k);
     expect(html).toContain("DRH. SUCI KHARISMA");
-    expect(html).toContain("10,5% dari omset cabang");
+    // permintaan Mba Anisa: tanpa sel Kategori / Tarif insentif / Persentase; persentase hanya di bar PERHITUNGAN bawah
+    const lembar = html.slice(html.indexOf("data-lembar-dokter"));
+    for (const k of ["Kategori", "Tarif insentif", "Persentase", "dari omset cabang", "Nominal per tindakan"]) expect(lembar, k).not.toContain(k);
+    expect(lembar.match(/10,5%/g)).toHaveLength(1);
+    expect(html.slice(html.indexOf("data-hasil"))).toContain("10,5%");
+    const info = html.slice(html.indexOf("strip info"), html.indexOf("strip angka"));
+    expect(info.match(/class="sel"/g)).toHaveLength(2);
+    expect(html.slice(html.indexOf("strip angka"), html.indexOf("Transaksi pembentuk insentif")).match(/class="sel"/g)).toHaveLength(2);
     expect(html).toContain("Rp 620.988,64"); // omset (strip angka, tabel dan bar perhitungan)
     expect(html).toContain("Rp 620.988,64 × 10,5%");
     expect(html).toContain("Rp 65.204"); // 10,5% x 620.988,64 = 65.203,8 -> 65.204
@@ -200,7 +207,10 @@ describe("cetak: versi dokter (bawaan) dan versi lengkap (Finance)", () => {
 
   it("kategori A/B: strip angka, rekap per item (item, jumlah, insentif per unit, total), bar hasil; tanpa rincian bawaan", async () => {
     const html = await render({ ...sp, dokter: "anl" }, Cetak);
-    expect(html).toContain("Nominal per tindakan");
+    const lembarAB = html.slice(html.indexOf("data-lembar-dokter"));
+    for (const k of ["Kategori", "Tarif insentif", "Persentase", "Nominal per tindakan"]) expect(lembarAB, k).not.toContain(k);
+    expect(lembarAB.replace(/style="[^"]*"/g, "")).not.toContain("%"); // A/B: tidak ada baris persentase sama sekali
+    expect(html.slice(html.indexOf("strip angka"), html.indexOf("Tindakan pembentuk insentif")).match(/class="sel"/g)).toHaveLength(1); // hanya Total insentif
     expect(html).toContain("Tindakan pembentuk insentif");
     for (const k of ["Item", "Jumlah", "Insentif per unit", "Total"]) expect(html, k).toContain(k);
     expect(html).toContain("Rp 20.292,48"); // per unit

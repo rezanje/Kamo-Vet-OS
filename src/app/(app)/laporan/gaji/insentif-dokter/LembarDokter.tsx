@@ -1,5 +1,5 @@
 import {
-  angkaQty, CATATAN_DARI_PENJUAL_LEMBAR, labelDicetak, labelSubjudul, labelTarif, namaKlinik, rupiahDesimal, rupiahUtuh, tanggalPendek,
+  angkaQty, CATATAN_DARI_PENJUAL_LEMBAR, labelDicetak, labelSubjudul, namaKlinik, rupiahDesimal, rupiahUtuh, tanggalPendek,
   type BarisLembar, type CabangLembar, type LembarDokter,
 } from "@/lib/insentif-dokter-lembar";
 import { labelPersen } from "@/lib/insentif-dokter";
@@ -20,8 +20,9 @@ export const GAYA_LEMBAR_DOKTER = `
 .lembar h1{font-size:22pt;font-weight:800;margin:0;color:${NAVY};line-height:1.1}
 .lembar .sub{font-size:10pt;color:${ABU};margin:3px 0 12px;letter-spacing:.01em}
 .lembar .strip{display:grid;border:1px solid #dfe3ee;background:#f3f5fa;margin-bottom:10px}
-.lembar .strip.info{grid-template-columns:3fr 1fr 2fr 3fr}
-.lembar .strip.angka{grid-template-columns:2fr 1fr 2fr;background:#fff}
+.lembar .strip.info{grid-template-columns:1fr 1fr}
+.lembar .strip.angka{grid-template-columns:1fr 1fr;background:#fff}
+.lembar .strip.angka.satu{grid-template-columns:1fr}
 .lembar .sel{padding:7px 12px;min-width:0}
 .lembar .strip.angka .sel{padding:9px 14px}
 .lembar .sel + .sel{border-left:1px solid #dfe3ee}
@@ -122,7 +123,6 @@ export function LembarDokterView({ l, dari, sampai, dicetak }: { l: LembarDokter
   const banyak = l.cabang.length > 1;
   const namaCabang = l.cabang.map((c) => c.cabang);
   const omsetTotal = l.cabang.reduce((j, c) => j + (c.omset ?? 0), 0);
-  const jumlahTindakan = l.rekap.reduce((j, g) => j + g.qty, 0);
   const persen = l.jenis === "persen";
   return (
     <section className="lembar" data-lembar-dokter={l.employeeId} aria-label={`Lembar insentif ${l.nama}`}>
@@ -131,23 +131,11 @@ export function LembarDokterView({ l, dari, sampai, dicetak }: { l: LembarDokter
 
       <div className="strip info">
         <div className="sel"><span className="lab">Dokter</span><span className="val">{l.nama}</span></div>
-        <div className="sel"><span className="lab">Kategori</span><span className="val">{l.kategori}</span></div>
-        <div className="sel"><span className="lab">Tarif insentif</span><span className="val">{labelTarif(l)}</span></div>
         <div className="sel"><span className="lab">Cabang</span><span className="val">{namaCabang.length === 0 ? "-" : namaCabang.map(namaKlinik).join(", ")}</span></div>
       </div>
 
-      <div className="strip angka" data-ringkas>
-        {persen ? (
-          <>
-            <div className="sel"><span className="lab">Total omset terhitung</span><span className="besar">{rupiahDesimal(omsetTotal)}</span></div>
-            <div className="sel"><span className="lab">Persentase</span><span className="besar">{labelPersen(l.persen)}</span></div>
-          </>
-        ) : (
-          <>
-            <div className="sel"><span className="lab">Jumlah tindakan</span><span className="besar">{angkaQty(jumlahTindakan)}</span></div>
-            <div className="sel"><span className="lab">Jenis tindakan</span><span className="besar">{l.rekap.length}</span></div>
-          </>
-        )}
+      <div className={`strip angka${persen ? "" : " satu"}`} data-ringkas>
+        {persen && <div className="sel"><span className="lab">Total omset terhitung</span><span className="besar">{rupiahDesimal(omsetTotal)}</span></div>}
         <div className="sel"><span className="lab">Total insentif</span><span className="besar hijau" data-total-dokter>{rupiahUtuh(l.total)}</span></div>
       </div>
 

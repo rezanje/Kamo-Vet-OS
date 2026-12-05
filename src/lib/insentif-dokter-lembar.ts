@@ -7,7 +7,7 @@
 // Tidak tampil sama sekali di lembar dokter: baris Rp 0 (isi paket), seluruh kelompok "Tidak ada insentif" (juga tidak ada
 // hitungannya), peringatan data, total semua dokter, catatan omset panjang.
 
-import { labelPersen, normalisasiItem, type BarisInsentif, type BlokDokter, type HasilInsentif } from "./insentif-dokter";
+import { normalisasiItem, type BarisInsentif, type BlokDokter, type HasilInsentif } from "./insentif-dokter";
 
 export const CATATAN_DARI_PENJUAL_LEMBAR = "dihitung dari isian Penjual";
 
@@ -100,10 +100,6 @@ export function labelDicetak(sekarang: Date): string {
   const dua = (n: number) => String(n).padStart(2, "0");
   return `${dua(w.getUTCDate())} ${BULAN[w.getUTCMonth()]} ${w.getUTCFullYear()} ${dua(w.getUTCHours())}:${dua(w.getUTCMinutes())} WIB`;
 }
-
-/** Sel TARIF INSENTIF: "7% dari omset cabang" atau "Nominal per tindakan". */
-export const labelTarif = (l: Pick<LembarDokter, "jenis" | "persen">): string =>
-  l.jenis === "persen" ? `${labelPersen(l.persen)} dari omset cabang` : "Nominal per tindakan";
 
 /** Nama klinik lengkap untuk subtitle/sel CABANG ("Cimanggu" -> "Kamo Pets Clinic Cimanggu"; nama yang sudah memuat "Pets Clinic" apa adanya). */
 export const namaKlinik = (cabang: string): string => (/pets\s+clinic/i.test(cabang) ? cabang : `Kamo Pets Clinic ${cabang}`);
