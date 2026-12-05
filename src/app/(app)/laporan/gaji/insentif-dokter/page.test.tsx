@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BarisPenjual } from "@/lib/laporan-tenaga-penjual";
 
 // Fixture fiktif: nama orang dan dokumen di sini tidak merujuk data nyata.
@@ -105,7 +105,7 @@ it("akun tanpa hak (bukan OWNER/FINANCE) ditolak tanpa membaca data", async () =
 });
 
 it("cetak/PDF memuat metadata saringan, kedua kelompok, dan total yang sama dengan layar", async () => {
-  const html = await render({ dari: "2026-11-01", sampai: "2026-11-30", tampilkan: "semua" }, CetakPage as unknown as typeof Page);
+  const html = await render({ dari: "2026-11-01", sampai: "2026-11-30", tampilkan: "semua", versi: "lengkap" }, CetakPage as unknown as typeof Page);
   expect(html).toContain("Laporan Insentif Dokter");
   expect(html).toContain("2026-11-01 s/d 2026-11-30");
   expect(html).toContain("Semua cabang yang dapat diakses");
@@ -128,8 +128,148 @@ it("V/X/Y/Z: isian Penjual masuk omset dengan penanda, layar dan cetak memuat ca
   expect(layar).toContain("Rp 110.250"); // 10,5% x 1.050.000
   expect(layar).not.toContain("dokumen lama), bukan Dokter");
   expect(layar).toContain(CATATAN);
-  const cetak = await render({ tampilkan: "semua" }, CetakPage as unknown as typeof Page);
+  const cetak = await render({ tampilkan: "semua", versi: "lengkap" }, CetakPage as unknown as typeof Page);
   expect(cetak).toContain("Dihitung dari isian Penjual");
   expect(cetak).toContain(CATATAN);
   expect(cetak).toContain("Rp 110.250");
+});
+
+// ── Versi dokter (bawaan cetak) vs Versi lengkap (Finance) ─────────────────────
+const Cetak = CetakPage as unknown as typeof Page;
+const jumlah = (html: string, potong: string) => html.split(potong).length - 1;
+
+describe("cetak: versi dokter (bawaan) dan versi lengkap (Finance)", () => {
+  beforeEach(() => {
+    state.rows = [
+      baris({ id: "1", dokumen: "INV-202611-0001" }), // B: Infus IV 2 x 20.292,48 = 40.585
+      baris({ id: "2", dokumen: "INV-202611-0002", item: "Rontgen Tidak Terdaftar", netto: 250000 }),
+      baris({ id: "3", dokumen: "INV-202611-0003", item: "Vaksin Isi Paket", netto: 0, bruto: 0 }),
+      baris({ id: "4", dokumen: "INV-202611-0004", dokterId: "suci", item: "Konsultasi", netto: 620988.64, pelanggan: "Hari", pasien: "Mio" }),
+      baris({ id: "5", dokumen: "INV-202611-0005", dokterId: "suci", item: "Syringe Paket", netto: 0, bruto: 0 }),
+    ];
+  });
+  const sp = { dari: "2026-11-01", sampai: "2026-11-30" };
+
+  it("bawaan = versi dokter mengikuti desain acuan: A4 lanskap, judul, subtitle, strip info, strip angka, tabel, bar hasil, catatan, footer", async () => {
+    const html = await render({ ...sp, dokter: "suci" }, Cetak);
+    expect(html).toContain("@page{size:A4 landscape;margin:10mm}");
+    expect(html).toContain("RINCIAN INSENTIF DOKTER");
+    expect(html).toContain("KAMO PETS CLINIC CIMANGGU • PERIODE 1–30 NOVEMBER 2026");
+    for (const k of ["Dokter", "Kategori", "Tarif insentif", "Cabang", "Total omset terhitung", "Persentase", "Total insentif", "Transaksi pembentuk insentif",
+      "Tanggal", "No. dokumen", "Pelanggan / pasien", "Item", "Qty", "Nilai netto", "Perhitungan", "Insentif dokter"]) expect(html, k).toContain(k);
+    expect(html).toContain("DRH. SUCI KHARISMA");
+    expect(html).toContain("10,5% dari omset cabang");
+    expect(html).toContain("Rp 620.988,64"); // omset (strip angka, tabel dan bar perhitungan)
+    expect(html).toContain("Rp 620.988,64 × 10,5%");
+    expect(html).toContain("Rp 65.204"); // 10,5% x 620.988,64 = 65.203,8 -> 65.204
+    expect(html).toContain("INV-202611-0004");
+    expect(html).toContain("Hari / Mio");
+    expect(html).toContain("05 Nov");
+    expect(html).toContain("Total dihitung dari 1 baris transaksi bernilai di atas. Nilai insentif dibulatkan ke rupiah.");
+    expect(html.replace(/\u00a0/g, " ")).toContain("KAMO PETS CLINIC  •  LAPORAN INSENTIF DOKTER");
+    expect(html).toContain("Dokumen ringkasan");
+    expect(html).toMatch(/Dicetak \d{2} (Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des) \d{4} \d{2}:\d{2} WIB/);
+    // label di atas angka, tidak menumpuk: label dan angka berada di elemen blok terpisah
+    expect(html).toContain('<span class="lab">Total insentif</span><span class="besar hijau"');
+  });
+
+  it("versi dokter tidak memuat teks internal Finance, baris Rp 0, atau kelompok Tidak ada insentif sama sekali", async () => {
+    const html = await render({ ...sp, dokter: "suci" }, Cetak);
+    for (const k of ["Tampilkan:", "Catatan: Omset", "TOTAL INSENTIF SEMUA DOKTER", "PERINGATAN DATA", "TIDAK ADA INSENTIF", "Tidak ada insentif", "Masuk basis omset cabang",
+      "Status / alasan", "Syringe Paket", "Nilai netto Rp 0", "Laporan Insentif Dokter", "tidak mendapat insentif", "Rp0", "Rp 0 ", "komponen paket"]) {
+      expect(html, k).not.toContain(k);
+    }
+    expect(html).not.toContain("*");
+    expect(html).not.toContain("dihitung dari isian Penjual");
+    const ab = await render({ ...sp, dokter: "anl" }, Cetak);
+    expect(ab).not.toContain("Rontgen Tidak Terdaftar");
+    expect(ab).not.toContain("Vaksin Isi Paket");
+    expect(ab).not.toContain("tidak mendapat insentif");
+    expect(ab).not.toContain("Tidak ada insentif");
+  });
+
+  it("petunjuk matikan Headers and footers, tombol Cetak dan tautan Versi lengkap hanya di layar (no-print)", async () => {
+    const html = await render({ ...sp, dokter: "suci" }, Cetak);
+    const bagian = html.slice(html.indexOf('class="no-print"'), html.indexOf("data-lembar-dokter"));
+    expect(bagian).toContain("Headers and footers");
+    expect(bagian).toContain("Cetak");
+    expect(bagian).toContain("Versi lengkap (Finance)");
+    expect(bagian).toContain("versi=lengkap");
+    expect(html.slice(html.indexOf("data-lembar-dokter"))).not.toContain("Headers and footers");
+  });
+
+  it("kategori A/B: strip angka, rekap per item (item, jumlah, insentif per unit, total), bar hasil; tanpa rincian bawaan", async () => {
+    const html = await render({ ...sp, dokter: "anl" }, Cetak);
+    expect(html).toContain("Nominal per tindakan");
+    expect(html).toContain("Tindakan pembentuk insentif");
+    for (const k of ["Item", "Jumlah", "Insentif per unit", "Total"]) expect(html, k).toContain(k);
+    expect(html).toContain("Rp 20.292,48"); // per unit
+    expect(html).toContain("Rp 40.585");
+    expect(html).not.toContain("Rincian per transaksi");
+    expect(html).not.toContain("Pelanggan / pasien");
+    const rinci = await render({ ...sp, dokter: "anl", rincian: "1" }, Cetak);
+    expect(rinci).toContain("Rincian per transaksi");
+    expect(rinci).toContain("Pelanggan / pasien");
+    expect(rinci).toContain("Rp 40.585");
+  });
+
+  it("tanpa saringan dokter: satu lembar per dokter, tiap lembar mulai halaman baru, total sama dengan versi lengkap", async () => {
+    const html = await render(sp, Cetak);
+    expect(jumlah(html, "data-lembar-dokter=")).toBe(2);
+    expect(html).toContain("page-break-before:always");
+    expect(html).toContain("DRH. ANLISIA RAHMAWATI");
+    expect(html).toContain("DRH. SUCI KHARISMA");
+    expect(html).not.toContain("TOTAL INSENTIF SEMUA DOKTER");
+    const lengkap = await render({ ...sp, versi: "lengkap" }, Cetak);
+    for (const angka of ["Rp 40.585", "Rp 65.204"]) { expect(html).toContain(angka); expect(lengkap).toContain(angka); }
+  });
+
+  it("isian Penjual: tanda bintang pada item dan satu catatan kaki, hanya bila ada", async () => {
+    state.rows = [
+      baris({ id: "4", dokumen: "INV-202611-0004", dokterId: "suci", netto: 1000000 }),
+      baris({ id: "9", dokumen: "INV-202611-0009", dokterId: null, penjualId: "suci", item: "Obat Racik", netto: 50000 }),
+    ];
+    const html = await render({ ...sp, dokter: "suci" }, Cetak);
+    expect(html).toContain("Obat Racik*");
+    expect(jumlah(html, "* dihitung dari isian Penjual")).toBe(1);
+    expect(html).toContain("Rp 110.250");
+  });
+
+  it("beberapa cabang: satu blok per cabang (omset x persen = insentif) dan satu kotak total akhir", async () => {
+    state.rows = [
+      baris({ id: "4", dokterId: "suci", netto: 1000000 }),
+      baris({ id: "5", dokterId: "suci", netto: 2000000, cabangId: "grn", cabang: "Granada" }),
+    ];
+    const html = await render({ ...sp, dokter: "suci" }, Cetak);
+    expect(jumlah(html, "data-cabang=")).toBe(2);
+    expect(html).toContain("Rp 1.000.000,00 × 10,5%");
+    expect(html).toContain("Rp 2.000.000,00 × 10,5%");
+    expect(html).toContain("Rp 105.000");
+    expect(html).toContain("Rp 210.000");
+    expect(html).toContain("Total insentif dokter");
+    expect(html).toContain("Rp 315.000");
+    expect(html).toContain("Rp 3.000.000,00"); // total omset terhitung
+  });
+
+  it("versi lengkap tetap berisi tata letak lama: lanskap, kedua kelompok, peringatan data, total semua dokter, catatan omset", async () => {
+    const html = await render({ ...sp, versi: "lengkap", tampilkan: "semua" }, Cetak);
+    expect(html).toContain("@page{size:A4 landscape;margin:10mm}");
+    for (const k of ["Laporan Insentif Dokter", "Tampilkan: Semua", "ADA INSENTIF", "TIDAK ADA INSENTIF", "Masuk basis omset cabang", "Status / alasan",
+      "Pelanggan / pasien", "PERINGATAN DATA", "TOTAL INSENTIF SEMUA DOKTER", "Catatan: Omset V/X/Y/Z", "Nilai netto Rp 0", "Rontgen Tidak Terdaftar"]) {
+      expect(html, k).toContain(k);
+    }
+    expect(html).toContain("Versi dokter (sederhana)");
+  });
+
+  it("halaman utama: Cetak / PDF (bawaan versi dokter) dan tautan terpisah Cetak versi lengkap (Finance); Excel tidak berubah", async () => {
+    const html = await render({ ...sp, dokter: "suci" });
+    expect(html).toContain("Cetak / PDF");
+    expect(html).toContain("Cetak versi lengkap (Finance)");
+    expect(html).toContain("/laporan/gaji/insentif-dokter/cetak?");
+    expect(html).toContain("versi=lengkap");
+    expect(html).toContain("/laporan/gaji/insentif-dokter/unduh?");
+    const biasa = html.match(/href="([^"]*cetak\?[^"]*)"[^>]*>Cetak \/ PDF</);
+    expect(biasa?.[1]).toBeTruthy();
+    expect(biasa![1]).not.toContain("versi=lengkap");
+  });
 });

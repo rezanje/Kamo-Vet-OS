@@ -70,6 +70,7 @@ export default async function InsentifDokterPage({ searchParams }: { searchParam
         <span style={{ fontSize: 11, color: "var(--tm)" }}>Unduh rincian sesuai saringan di atas:</span>
         <a className="btn-def" style={{ fontSize: 11 }} href={`/laporan/gaji/insentif-dokter/unduh?${paramUnduh}`}>Excel</a>
         <a className="btn-def" style={{ fontSize: 11 }} href={`/laporan/gaji/insentif-dokter/cetak?${paramUnduh}`} target="_blank" rel="noreferrer">Cetak / PDF</a>
+        <a className="btn-def" style={{ fontSize: 11 }} href={`/laporan/gaji/insentif-dokter/cetak?${paramUnduh}&versi=lengkap`} target="_blank" rel="noreferrer">Cetak versi lengkap (Finance)</a>
       </div>
 
       {d.pesanError && <div className="crm-sec" role="alert" style={{ marginBottom: 12, color: "#b91c1c", fontSize: 12 }}>{d.pesanError}</div>}

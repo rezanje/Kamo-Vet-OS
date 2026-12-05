@@ -9,7 +9,7 @@ import { ambilOpsiFilterPenjual, ambilTenagaPenjual } from "../../penjual/data";
 // Insentif Dokter memakai lapisan data laporan Penjualan per Tenaga Penjual apa adanya (baris, atribusi Dokter, netto,
 // retur/refund, kepala paket), jadi omset per dokter per cabang sama dengan laporan itu.
 
-export type ParamInsentif = { dari?: string; sampai?: string; cabang_id?: string; dokter?: string; tampilkan?: string; tampil?: string };
+export type ParamInsentif = { dari?: string; sampai?: string; cabang_id?: string; dokter?: string; tampilkan?: string; tampil?: string; versi?: string; rincian?: string };
 
 export type DataInsentifSiap = {
   dari: string;
