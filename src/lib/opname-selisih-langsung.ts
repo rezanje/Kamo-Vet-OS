@@ -35,6 +35,8 @@ export type RingkasanSelisih = {
   belum_dihitung_qty: number; belum_dihitung_potensi_hpp: number; belum_dihitung_potensi_jual: number;
   jumlah_hpp_kosong_kurang: number; jumlah_hpp_kosong_lebih: number; jumlah_hpp_kosong_belum_dihitung: number; jumlah_perlu_ulang: number;
   jumlah_di_luar_lingkup: number; jumlah_barang_tidak_valid: number; jumlah_saldo_tak_konsisten: number; posting_akan_ditolak: boolean; alasan_posting_ditolak: string[];
+  /** Pemberitahuan TAK-memblokir (mis. '2 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti'); server lama tanpa kunci ini = []. */
+  peringatan_posting: string[];
 };
 
 export type HasilSelisih = { versi: 1; ringkasan: RingkasanSelisih; baris: BarisSelisih[] };
@@ -84,6 +86,9 @@ export function bacaSelisihLangsung(raw: unknown): HasilSelisih | null {
     || typeof g.gudang_id !== "string" || typeof g.gudang !== "string" || typeof g.cabang_id !== "string" || typeof g.dihitung_pada !== "string"
     || typeof g.perkiraan !== "boolean" || typeof g.catatan !== "string" || typeof g.posting_akan_ditolak !== "boolean") return null;
   if (!Array.isArray(g.alasan_posting_ditolak) || g.alasan_posting_ditolak.some((x) => typeof x !== "string")) return null;
+  // SO-KURANG-TANPA-HPP: kunci baru; hilang (server lama) = tidak ada pemberitahuan, bentuk salah = jawaban tidak sah
+  if (g.peringatan_posting !== undefined && (!Array.isArray(g.peringatan_posting) || g.peringatan_posting.some((x) => typeof x !== "string"))) return null;
+  const peringatan = (g.peringatan_posting ?? []) as string[];
   const nums = Object.fromEntries(NUM_RINGKASAN.map((k) => [k, num(g[k])])) as Record<(typeof NUM_RINGKASAN)[number], number | null>;
   if (NUM_RINGKASAN.some((k) => nums[k] === null)) return null;
   const baris: BarisSelisih[] = [];
@@ -92,7 +97,7 @@ export function bacaSelisihLangsung(raw: unknown): HasilSelisih | null {
     versi: 1,
     ringkasan: { ...(nums as Record<(typeof NUM_RINGKASAN)[number], number>), jumlah_saldo_tak_konsisten: num(g.jumlah_saldo_tak_konsisten) ?? 0, cakupan: g.cakupan, status: g.status, order_id: g.order_id, no_opname: g.no_opname, tanggal_mulai: str(g.tanggal_mulai), gudang_id: g.gudang_id,
       gudang: g.gudang, cabang_id: g.cabang_id, metode_biaya: str(g.metode_biaya), dihitung_pada: g.dihitung_pada, perkiraan: g.perkiraan, catatan: g.catatan, peran_lihat: str(g.peran_lihat),
-      posting_akan_ditolak: g.posting_akan_ditolak, alasan_posting_ditolak: g.alasan_posting_ditolak as string[] },
+      posting_akan_ditolak: g.posting_akan_ditolak, alasan_posting_ditolak: g.alasan_posting_ditolak as string[], peringatan_posting: peringatan },
     baris,
   };
 }
@@ -161,8 +166,14 @@ export function selisihQty(n: number | null): string {
   if (n === 0) return "0";
   return `${n < 0 ? "−" : "+"}${qtyTeks(Math.abs(n))}`;
 }
+/** Teks tetap untuk barang kurang tanpa harga modal (sama dengan sumber_nilai_modal di laporan harga dan kalimat di pesan posting). */
+export const TEKS_TANPA_HARGA_KURANG = "Tanpa harga modal (HPP 0) - lolos sementara";
+/** Baris SUDAH dihitung, selisih kurang, HPP 0: posting lolos dengan nilai Rp 0 (stok tetap berkurang) dan barangnya dicatat untuk Finance. */
+export const barisKurangTanpaHarga = (rows: BarisSelisih[]): BarisSelisih[] => rows.filter((b) => !b.belum_dihitung && b.arah === "kurang" && b.flag_hpp_kosong);
+/** Satu-satunya masalah baris ini = kurang tanpa harga modal (tidak memblokir): ditampilkan AMBER, bukan merah. */
+export const hanyaKurangTanpaHarga = (b: BarisSelisih): boolean => !b.belum_dihitung && b.arah === "kurang" && b.flag_hpp_kosong && !b.flag_perlu_ulang && !b.flag_di_luar_lingkup && !b.flag_barang_tidak_valid && !b.flag_saldo_tak_konsisten;
 export const alasanBendera = (b: BarisSelisih): string[] => [
-  ...(b.flag_hpp_kosong ? [b.arah === "kurang" ? "HPP belum ada (posting akan ditolak)" : b.arah === "lebih" ? "Lebih tanpa harga" : "Stok tanpa harga"] : []),
+  ...(b.flag_hpp_kosong ? [b.arah === "kurang" ? "Tanpa harga modal: lolos dengan nilai Rp 0 (isi HPP nanti)" : b.arah === "lebih" ? "Lebih tanpa harga" : "Stok tanpa harga"] : []),
   ...(b.flag_perlu_ulang ? ["Hitungan bertentangan dengan transaksi sesudah kunci (perlu diulang)"] : []),
   ...(b.flag_di_luar_lingkup ? ["Di luar daftar barang SO sebagian"] : []),
   ...(b.flag_barang_tidak_valid ? ["Barang nonaktif / bukan persediaan"] : []),

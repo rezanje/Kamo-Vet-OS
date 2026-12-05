@@ -183,9 +183,11 @@ def run_fifo(h):
     before = stock_qty(h, "none")
     e, r, oid = post(h, "none", {"none": 1})
     st = h.val(f"select status from public.opname_orders where id={q(oid)}")
-    check("FIFO kurang tanpa harga sama sekali: posting ditolak dengan pesan isi harga beli, tidak ada yang berubah",
-          bool(e) and "Harga modal barang" in e and "Isi harga beli" in e and st == "Terbuka" and stock_qty(h, "none") == before
-          and h.val(f"select count(*) from public.opname_results where order_id={q(oid)}") == "0", e or r)
+    # SO-KURANG-TANPA-HPP (5 Des 2026, permintaan Mba Anisa): dulu ditolak 'Harga modal barang ... belum ada'; kini LOLOS: stok tetap berkurang, nilai 0, tanpa jurnal, barangnya dicatat.
+    check("FIFO kurang tanpa harga sama sekali: posting LOLOS (sementara): stok berkurang 2, tanpa jurnal, barang tercatat di kuitansi (dulu ditolak)",
+          e is None and st == "Selesai" and stock_qty(h, "none") == before - 2 and gl(h, "opname", r["no_hasil"]) == {}
+          and h.val(f"select count(*) from public.opname_results where order_id={q(oid)}") == "1"
+          and [x["qty"] for x in r["shortage_unpriced"]] == [2] and n(r["shortage_value"]) == 0, e or r)
 
     e, r, _ = post(h, "free", {"free": 1})
     check("lebih dengan harga beli master 0: tetap tanpa jurnal (perilaku lama, nilai lebih = harga beli master)",
@@ -270,7 +272,8 @@ def run_average(h):
     g = gl(h, "opname", r and r["no_hasil"])
     check("AVERAGE kurang tanpa harga pokok: harga efektif = harga beli master 70 x 2 = 140 dijurnal", e is None and n(g.get("720010")) == 140, e or g, kind="regression")
     e, r, oid = post(h, "avg_n", {"avg_n": 1})
-    check("AVERAGE kurang tanpa harga sama sekali: ditolak", bool(e) and "Harga modal barang" in e and stock_qty(h, "avg_n") == 2, e or r)
+    check("AVERAGE kurang tanpa harga sama sekali: posting LOLOS (sementara), stok berkurang 1, tanpa jurnal, barang tercatat (dulu ditolak)",
+          e is None and stock_qty(h, "avg_n") == 1 and gl(h, "opname", r["no_hasil"]) == {} and len(r["shortage_unpriced"]) == 1 and n(r["shortage_value"]) == 0, e or r)
     err = h.err(f"select public.preview_stock_document_correction('opname',(select id from public.opname_results where order_id={q(order(h, 'avg_m'))}),'[]'::jsonb);", OWNER)
     check("AVERAGE: koreksi historis tetap ditolak (kebijakan lama)", bool(err) and "average" in err, err, kind="regression")
 

@@ -59,10 +59,35 @@ describe("SelisihLangsungPanel", () => {
     expect(html).toContain("hanya barang yang sudah DIKUNCI");
     expect(html).not.toContain("DITOLAK");
   });
-  it("posting akan ditolak: banner merah dengan alasan", async () => {
-    st.rpc = { data: jawaban({ posting_akan_ditolak: true, alasan_posting_ditolak: ["Harga modal barang kurang belum ada (posting menolak)"], jumlah_hpp_kosong_kurang: 1 }), error: null };
+  it("posting benar-benar akan ditolak (alasan lain): banner merah dengan alasan", async () => {
+    st.rpc = { data: jawaban({ posting_akan_ditolak: true, alasan_posting_ditolak: ["Gudang SO ini tidak aktif (posting menolak)"] }), error: null };
     const html = await render();
-    expect(html).toContain("posting akan DITOLAK: Harga modal barang kurang belum ada");
+    expect(html).toContain("posting akan DITOLAK: Gudang SO ini tidak aktif");
+    expect(html).not.toContain("data-tanpa-harga-kurang");
+  });
+  it("SO-KURANG-TANPA-HPP: kurang tanpa harga modal = banner AMBER (bukan merah) dengan jumlah, nama, qty, gudang; tidak lagi 'DITOLAK'", async () => {
+    const tanpa = (kode: string, qty: number) => baris({ kode, nama: `Barang ${kode}`, selisih_qty: -qty, qty_hitung: 10 - qty, flag_hpp_kosong: true, hpp_satuan_estimasi: 0, nilai_hpp_estimasi: 0, nilai_jual: -150 * qty });
+    st.rpc = { data: jawaban({ jumlah_hpp_kosong_kurang: 2, peringatan_posting: ["2 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti"] }, [tanpa("DC0005", 5), tanpa("WT01", 2), baris({ kode: "OK1" })]), error: null };
+    const html = await render();
+    expect(html).toContain("data-tanpa-harga-kurang");
+    expect(html).toContain("2 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti");
+    expect(html).toContain("Barang DC0005 (DC0005) · kurang 5 PCS · gudang WH VET GRND");
+    expect(html).toContain("Barang WT01 (WT01) · kurang 2 PCS · gudang WH VET GRND");
+    expect(html).not.toContain("Barang OK1 (OK1) · kurang");
+    expect(html).toContain("#fffbeb");
+    expect(html).not.toContain("posting akan DITOLAK"); expect(html).not.toContain("#fef2f2"); expect(html).not.toContain("#b91c1c;\"\u003eTanpa harga modal");
+    expect((html.match(/data-baris-tanpa-harga=/g) ?? []).length).toBe(2); // dua baris amber di tabel (bukan merah)
+    expect(html).toContain("Kurang tanpa HPP (lolos Rp 0): <b>2</b>");
+  });
+  it("SO-KURANG-TANPA-HPP: tanpa barang kurang tanpa harga = tanpa banner amber; selisih lebih tanpa harga tidak memunculkannya", async () => {
+    st.rpc = { data: jawaban({}, [baris({ kode: "A1" }), baris({ kode: "B2", arah: "lebih", selisih_qty: 1, qty_hitung: 11, nilai_hpp_estimasi: 0, flag_hpp_kosong: true })]), error: null };
+    expect(await render()).not.toContain("data-tanpa-harga-kurang");
+  });
+  it("SO-KURANG-TANPA-HPP: server lama tanpa peringatan_posting tetap menampilkan banner dari baris (kalimat dihitung dari baris)", async () => {
+    const r = jawaban({ jumlah_hpp_kosong_kurang: 1 }, [baris({ kode: "DC0005", flag_hpp_kosong: true, hpp_satuan_estimasi: 0, nilai_hpp_estimasi: 0 })]) as { ringkasan: Record<string, unknown> };
+    delete r.ringkasan.peringatan_posting;
+    st.rpc = { data: r, error: null };
+    expect(await render()).toContain("1 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti");
   });
   it("tabel awal: hanya baris yang sudah dihitung; belum dihitung hanya lewat saringannya", async () => {
     st.rpc = { data: jawaban(), error: null };

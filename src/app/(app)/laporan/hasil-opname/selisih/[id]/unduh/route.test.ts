@@ -82,6 +82,13 @@ describe("GET unduh selisih langsung", () => {
     expect(rumus).toBe(0);
     expect(teks).toBeGreaterThan(10);
   });
+  it("SO-KURANG-TANPA-HPP: unduhan memuat peringatan tak-memblokir dan teks 'lolos dengan nilai Rp 0' pada baris; 'Posting akan ditolak' = Tidak", async () => {
+    const msg = "1 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti";
+    rpc.mockResolvedValue({ data: jawab("OWNER", [baris({ kode: "DC0005", nama: "Happy Cat Minkas", flag_hpp_kosong: true, hpp_satuan_estimasi: 0, nilai_hpp_estimasi: 0 })], { jumlah_hpp_kosong_kurang: 1, peringatan_posting: [msg] }), error: null });
+    const t = await (await minta(ID, "format=csv")).text();
+    expect(t).toContain("Peringatan posting (tidak memblokir)"); expect(t).toContain(msg); expect(t).toContain("Tanpa harga modal: lolos dengan nilai Rp 0 (isi HPP nanti)");
+    expect(t).not.toMatch(/Posting akan ditolak[^\n]*Ya/);
+  });
   it("galat database lain tidak bocor: pesan umum 500; fungsi belum ada 503; SO selesai 409; jawaban rusak 500", async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { code: "XX000", message: "relation public.rahasia_internal hilang" } });
     let r = await minta(ID, "format=csv");

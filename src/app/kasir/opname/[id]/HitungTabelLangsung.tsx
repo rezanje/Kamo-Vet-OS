@@ -136,7 +136,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
       </div>
       {total.jumlahBermasalah > 0 && (
         <div role="alert" data-bermasalah-banner style={{ fontSize: 11.5, color: "#b91c1c", background: "#fef2f2", border: ".5px solid #fca5a5", borderRadius: 8, padding: "6px 10px", marginBottom: 8 }}>
-          <i className="ti ti-alert-circle" /> {total.jumlahBermasalah} barang bermasalah{total.jumlahHppKosong > 0 ? `, ${total.jumlahHppKosong} dengan HPP kosong (SO tidak dapat diposting sampai harga modal ada)` : ""}
+          <i className="ti ti-alert-circle" /> {total.jumlahBermasalah} barang bermasalah{total.jumlahHppKosong > 0 ? `, ${total.jumlahHppKosong} tanpa harga modal / HPP kosong (SO tetap bisa diposting: nilai Rp 0, barangnya dicatat; isi HPP nanti)` : ""}
           {total.jumlahPerluUlang > 0 ? `, ${total.jumlahPerluUlang} hitungan perlu diulang (stok sudah berkurang lebih dari selisih)` : ""}
           {total.jumlahSaldoTakKonsisten > 0 ? `, ${total.jumlahSaldoTakKonsisten} dengan saldo stok tidak sama dengan jumlah lapisan (SO tidak dapat diposting; rekonsiliasi dahulu)` : ""}. Baris bermasalah ditaruh di atas.
         </div>
@@ -258,7 +258,7 @@ function Masalah({ h }: { h: HasilBaris }) {
   if (!h.bermasalah) return null;
   return (
     <div data-masalah style={{ fontSize: 10, color: "#b91c1c", fontWeight: 700, marginTop: 2 }}>
-      {h.hppKosong ? (h.dihitung ? "HPP kosong: SO tidak dapat diposting" : "HPP kosong (stok ada, harga modal belum ada)") : ""}
+      {h.hppKosong ? (h.dihitung ? "HPP kosong: lolos dengan nilai Rp 0 (isi HPP nanti)" : "HPP kosong (stok ada, harga modal belum ada)") : ""}
       {h.perluUlang ? " Hitungan perlu diulang (stok sudah lebih kecil dari selisih)" : ""}
       {h.tidakValid ? " Barang nonaktif/bukan persediaan" : ""}
       {h.dihitung && h.saldoTakKonsisten ? " Saldo stok tidak sama dengan jumlah lapisan: SO tidak dapat diposting (rekonsiliasi dahulu)" : ""}

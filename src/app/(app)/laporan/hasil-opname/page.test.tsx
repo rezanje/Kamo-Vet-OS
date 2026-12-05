@@ -101,3 +101,19 @@ it("F1-a: document drill-down shows HPP, sale value and their difference in one 
   expect(html).toContain(`order=${ORDER}&amp;arah=semua&amp;format=csv`);
   expect(html).not.toContain("Dasar aktif");
 });
+
+it("SO-KURANG-TANPA-HPP: drill-down shows an amber banner listing shortages posted at HPP 0 (item, qty, gudang); a priced document has no banner", async () => {
+  const mk = (over: Record<string, unknown>) => ({ itemId: "i1", code: "DC0005", name: "Happy Cat Minkas Can Drink Chicken 135ml", unit: "PCS", systemQty: 5, physicalQty: 0, difference: -5, unitCost: "0", costSource: "",
+    branchPrice: "50000", modalDifference: "0", saleDifference: "-250000", modalDifferenceSource: "Tanpa harga modal (HPP 0) - lolos sementara", stockAfter: 0, stockValueAfter: "0", ...over });
+  const selected = { resultId: "r1", orderId: ORDER, resultNo: "OPR.1", orderNo: "OPO.1", date: "2026-12-05", warehouseId: "w1", warehouse: "WH PDRY", branchId: "b1", branch: "Cabang fiktif" };
+  const base = { selected, method: "fifo", scope: "Seluruh", revision: null, legacy: false, journalReview: null, modal: summary("0", "0", "0"), jual: summary("0", "-250000", "-250000") };
+  const params = { searchParams: Promise.resolve({ dari: "2026-12-01", sampai: "2026-12-31", order: ORDER, tampil: "1" }) };
+  const tanpa = mk({}), biasa = mk({ itemId: "i2", code: "B2", name: "Barang berharga", difference: -2, modalDifference: "-200", modalDifferenceSource: "HPP FIFO keluar yang dijurnal" });
+  gate.report = { ...base, rows: [tanpa, biasa], shown: [tanpa, biasa] };
+  let html = renderToStaticMarkup(await Page(params));
+  expect(html).toContain("data-tanpa-harga-kurang"); expect(html).toContain("Barang kurang tanpa harga modal (nilai Rp 0)"); expect(html).toContain("Happy Cat Minkas Can Drink Chicken 135ml (DC0005) · kurang 5 PCS · gudang WH PDRY");
+  expect(html).not.toContain("Barang berharga (B2) · kurang");
+  gate.report = { ...base, rows: [biasa], shown: [biasa] };
+  html = renderToStaticMarkup(await Page(params));
+  expect(html).not.toContain("data-tanpa-harga-kurang");
+});

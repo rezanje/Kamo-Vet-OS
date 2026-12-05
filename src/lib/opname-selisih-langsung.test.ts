@@ -137,3 +137,31 @@ describe("flag saldo tidak konsisten (review #665 M1)", () => {
     expect(lama.ringkasan.jumlah_saldo_tak_konsisten).toBe(0);
   });
 });
+
+// SO-KURANG-TANPA-HPP (Mba Anisa 5 Des 2026): barang kurang tanpa harga modal LOLOS posting (nilai Rp 0) dan diberitahukan, bukan ditolak.
+describe("SO-KURANG-TANPA-HPP: pemberitahuan tak-memblokir", () => {
+  const kosong = (kode: string, o: Record<string, unknown> = {}) => baris({ kode, flag_hpp_kosong: true, nilai_hpp_estimasi: 0, hpp_satuan_estimasi: 0, ...o });
+  it("peringatan_posting dibaca; server lama tanpa kunci ini = daftar kosong; bentuk salah = jawaban tidak sah", async () => {
+    const msg = "2 barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti";
+    expect(bacaSelisihLangsung({ ...lengkap(), ringkasan: ring({ peringatan_posting: [msg] }) })!.ringkasan.peringatan_posting).toEqual([msg]);
+    expect(bacaSelisihLangsung(lengkap())!.ringkasan.peringatan_posting).toEqual([]);
+    expect(bacaSelisihLangsung({ ...lengkap(), ringkasan: ring({ peringatan_posting: [1] }) })).toBeNull();
+    expect(bacaSelisihLangsung({ ...lengkap(), ringkasan: ring({ peringatan_posting: "teks" }) })).toBeNull();
+  });
+  it("barisKurangTanpaHarga: hanya baris DIHITUNG, arah kurang, bendera HPP kosong (lebih tanpa harga, sama, belum dihitung, kurang berharga tidak ikut)", async () => {
+    const { barisKurangTanpaHarga } = await import("./opname-selisih-langsung");
+    const h = bacaSelisihLangsung({ ...lengkap(), baris: [kosong("K1"), kosong("K2", { arah: "lebih", selisih_qty: 3, qty_hitung: 13 }), baris({ kode: "K3" }), kosong("K4", { belum_dihitung: true, arah: null, qty_sistem_saat_kunci: null, qty_hitung: null, selisih_qty: null, nilai_hpp_estimasi: null, nilai_jual: null }), kosong("K5", { arah: "sama", selisih_qty: 0, qty_hitung: 10 })] })!;
+    expect(barisKurangTanpaHarga(h.baris).map((b) => b.kode)).toEqual(["K1"]);
+  });
+  it("alasan bendera untuk kurang tanpa harga: lolos dengan nilai Rp 0 (bukan 'posting akan ditolak'); saldo tak konsisten tetap 'posting akan ditolak'", async () => {
+    const { alasanBendera } = await import("./opname-selisih-langsung");
+    const h = bacaSelisihLangsung({ ...lengkap(), baris: [kosong("K1"), baris({ kode: "S1", flag_saldo_tak_konsisten: true })] })!;
+    const a = alasanBendera(h.baris[0]).join(" ");
+    expect(a).toContain("lolos dengan nilai Rp 0"); expect(a).not.toContain("ditolak");
+    expect(alasanBendera(h.baris[1]).join(" ")).toContain("posting akan ditolak");
+  });
+  it("baris Excel memuat teks baru untuk kurang tanpa harga di kolom Peringatan", () => {
+    const h = bacaSelisihLangsung({ ...lengkap(), baris: [kosong("K1")] })!;
+    expect(barisExcel(h.baris[0]).join("|")).toContain("lolos dengan nilai Rp 0 (isi HPP nanti)");
+  });
+});

@@ -104,7 +104,7 @@ describe("hitungBaris", () => {
     expect(h.bermasalah).toBe(true);
     expect(h.nilaiHpp).toBe(0);
   });
-  it("kurang tanpa harga: HPP kosong (posting akan menolak)", () => {
+  it("kurang tanpa harga: HPP kosong (posting lolos dengan nilai Rp 0, dicatat untuk Finance)", () => {
     const h = hitungBaris(brg({ lap: [[10, 0]], nilai_lapisan: 0 }), "fifo", 5);
     expect(h.hppKosong).toBe(true);
     expect(h.bermasalah).toBe(true);

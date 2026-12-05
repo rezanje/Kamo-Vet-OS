@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  alasanBendera, ARAH_FILTER, qtyTeks, ringkasFilter, rupiahSelisih, saringBaris, selisihQty, urutkanBaris,
+  alasanBendera, ARAH_FILTER, hanyaKurangTanpaHarga, qtyTeks, ringkasFilter, rupiahSelisih, saringBaris, selisihQty, urutkanBaris,
   SELISIH_PATH, type ArahFilter, type BarisSelisih, type UrutanSelisih,
 } from "@/lib/opname-selisih-langsung";
 
@@ -79,8 +79,9 @@ export function SelisihLangsungTabel({ orderId, baris, stokNolTakTampil }: { ord
             <tbody>
               {potong.map((b) => {
                 const alasan = alasanBendera(b);
+                const amber = hanyaKurangTanpaHarga(b);
                 return (
-                  <tr key={b.item_id} style={alasan.length ? { background: "#fef2f2" } : undefined}>
+                  <tr key={b.item_id} style={alasan.length ? { background: amber ? "#fffbeb" : "#fef2f2" } : undefined} data-baris-tanpa-harga={amber ? "1" : undefined}>
                     <td style={{ fontSize: 11, color: "var(--tm)" }}>{b.kode}</td>
                     <td style={{ fontSize: 11.5 }}>{b.nama}<span style={{ color: "var(--tm)" }}> · {b.satuan}</span></td>
                     {belum ? <>
@@ -93,7 +94,7 @@ export function SelisihLangsungTabel({ orderId, baris, stokNolTakTampil }: { ord
                       <td style={{ ...kanan, fontSize: 11.5 }} title={b.hpp_sumber ?? undefined}>{b.hpp_satuan_estimasi === null ? "—" : rupiahSelisih(b.hpp_satuan_estimasi)}</td>
                       <td style={{ ...kanan, fontSize: 11.5, fontWeight: 600 }}>{rupiahSelisih(b.nilai_hpp_estimasi)}</td>
                       <td style={{ ...kanan, fontSize: 11.5 }}>{rupiahSelisih(b.harga_jual)}</td><td style={{ ...kanan, fontSize: 11.5, fontWeight: 600 }}>{rupiahSelisih(b.nilai_jual)}</td></>}
-                    <td style={{ fontSize: 10.5, color: alasan.length ? "#b91c1c" : "var(--tm)" }}>{alasan.length ? alasan.join("; ") : b.hpp_sumber ?? ""}</td>
+                    <td style={{ fontSize: 10.5, color: alasan.length ? (amber ? "#b45309" : "#b91c1c") : "var(--tm)" }}>{alasan.length ? alasan.join("; ") : b.hpp_sumber ?? ""}</td>
                   </tr>
                 );
               })}

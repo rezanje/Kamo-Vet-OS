@@ -51,6 +51,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       ["Seluruh SO: minus HPP", r.minus_hpp], ["Seluruh SO: plus HPP", r.plus_hpp], ["Seluruh SO: neto HPP", r.neto_hpp], ["Seluruh SO: neto harga jual", r.neto_jual],
       ["Belum dihitung (barang)", r.jumlah_belum_dihitung], ["Belum dihitung: potensi HPP (tidak masuk total)", r.belum_dihitung_potensi_hpp], ["Belum dihitung: potensi harga jual (tidak masuk total)", r.belum_dihitung_potensi_jual],
       ["Posting akan ditolak", r.posting_akan_ditolak ? `Ya: ${r.alasan_posting_ditolak.join("; ")}` : "Tidak"],
+      ["Peringatan posting (tidak memblokir)", r.peringatan_posting.length ? r.peringatan_posting.join("; ") : "Tidak ada"],
     ];
     const nama = `selisih-langsung-${r.no_opname.replace(/[^A-Za-z0-9.-]/g, "-")}`;
     if (format === "xlsx") {

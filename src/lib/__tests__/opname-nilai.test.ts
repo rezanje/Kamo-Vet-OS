@@ -5,7 +5,7 @@ const receipt = (over: Record<string, unknown> = {}) => ({ shortage_value: 500, 
 
 describe("nilaiDariKuitansi", () => {
   it("kurang 500, lebih 300 -> neto kurang 200", () => {
-    expect(nilaiDariKuitansi(receipt())).toEqual({ kurang: "500.00", lebih: "300.00", neto: "200.00", arah: "kurang", tanpaHarga: [] });
+    expect(nilaiDariKuitansi(receipt())).toEqual({ kurang: "500.00", lebih: "300.00", neto: "200.00", arah: "kurang", tanpaHarga: [], kurangTanpaHarga: [] });
   });
   it("lebih > kurang -> neto lebih", () => {
     expect(nilaiDariKuitansi(receipt({ shortage_value: "500.00", surplus_value: "700.00" }))).toMatchObject({ neto: "200.00", arah: "lebih" });
@@ -19,6 +19,35 @@ describe("nilaiDariKuitansi", () => {
   });
   it("membawa daftar barang tanpa harga", () => {
     expect(nilaiDariKuitansi(receipt({ surplus_unpriced: [{ item_id: "i", name: "Barang A", qty: 2 }, { bukan: "baris" }, null] }))?.tanpaHarga).toEqual([{ name: "Barang A", qty: "2" }]);
+  });
+});
+
+describe("SO-KURANG-TANPA-HPP: barang kurang tanpa harga modal", () => {
+  it("kuitansi: shortage_unpriced dibawa sebagai kurangTanpaHarga; baris rusak dibuang; surplus_unpriced tetap terpisah", () => {
+    const n = nilaiDariKuitansi(receipt({ shortage_value: 0, surplus_value: 0, shortage_unpriced: [{ item_id: "i", name: "Happy Cat Minkas", qty: 5, gudang: "WH PDRY" }, { bukan: "baris" }], surplus_unpriced: [{ name: "Z", qty: 1 }] }))!;
+    expect(n.kurangTanpaHarga).toEqual([{ name: "Happy Cat Minkas", qty: "5" }]); expect(n.tanpaHarga).toEqual([{ name: "Z", qty: "1" }]); expect(n.arah).toBe("nol");
+  });
+  it("kuitansi lama tanpa kunci shortage_unpriced: daftar kosong, tidak ada kalimat baru", () => {
+    expect(nilaiDariKuitansi(receipt())?.kurangTanpaHarga).toEqual([]);
+    expect(kalimatNilaiOpname(nilaiDariKuitansi(receipt())!, true)).not.toContain("kurang tanpa harga modal");
+  });
+  it("kalimat: jumlah dan nama muncul untuk kantor DAN kasir; kasir tidak melihat nilai uang; nilai nol tidak memunculkan kalimat nilai", () => {
+    const n = nilaiDariKuitansi(receipt({ shortage_value: 0, surplus_value: 0, shortage_unpriced: [{ name: "Barang A", qty: 5 }, { name: "Barang B", qty: 1 }] }))!;
+    for (const tampil of [true, false]) {
+      const k = kalimatNilaiOpname(n, tampil);
+      expect(k).toContain("2 barang kurang tanpa harga modal: lolos dengan nilai Rp 0"); expect(k).toContain("Barang A (5), Barang B (1)"); expect(k).not.toContain("Nilai selisih");
+    }
+  });
+  it("lebih dari 5 barang: dipotong 'dan N lainnya'", () => {
+    const list = Array.from({ length: 7 }, (_, i) => ({ name: "B" + i, qty: 1 }));
+    expect(kalimatNilaiOpname(nilaiDariKuitansi(receipt({ shortage_unpriced: list }))!, false)).toContain("dan 2 lainnya");
+  });
+  it("foto laporan harga: baris kurang bernilai 0 dengan sumber 'Tanpa harga modal' dihitung; baris kurang berharga atau sumber lain tidak", () => {
+    const n = nilaiDariLaporanHarga({ rows: [
+      { selisih: -5, nilai_selisih_modal: "0", name: "A", sumber_nilai_modal: "Tanpa harga modal (HPP 0) - lolos sementara" },
+      { selisih: -2, nilai_selisih_modal: "-200", name: "B", sumber_nilai_modal: "HPP FIFO keluar yang dijurnal" },
+      { selisih: -1, nilai_selisih_modal: "-100", name: "C" }] })!;
+    expect(n.kurangTanpaHarga).toEqual([{ name: "A", qty: "5" }]); expect(n.kurang).toBe("300.00");
   });
 });
 

@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
-import { bacaSelisihLangsung, qtyTeks, rupiahSelisih } from "@/lib/opname-selisih-langsung";
+import { bacaSelisihLangsung, barisKurangTanpaHarga, qtyTeks, rupiahSelisih } from "@/lib/opname-selisih-langsung";
 import { SelisihLangsungTabel } from "./SelisihLangsungTabel";
 
 // PR B (Andri 4 Des 2026): PANTAU SELISIH LANGSUNG — kondisi hasil hitung saat ini (minus/plus qty, HPP, harga jual, neto, terjual sejak kunci, belum dihitung).
@@ -27,6 +27,7 @@ export async function SelisihLangsungPanel({ orderId }: { orderId: string }) {
   if (!h) return <div id="selisih-langsung" className="p2ban" role="status">Pantau selisih tidak valid. Muat ulang halaman; bila berulang hubungi pengelola sistem.</div>;
   const r = h.ringkasan;
   if (r.peran_lihat === "PETUGAS") return null;
+  const tanpaHarga = barisKurangTanpaHarga(h.baris);
   const jam = new Date(r.dihitung_pada).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   return (
@@ -38,6 +39,19 @@ export async function SelisihLangsungPanel({ orderId }: { orderId: string }) {
       {r.posting_akan_ditolak && (
         <div className="p2ban" role="alert" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}>
           <i className="ti ti-alert-triangle" /> Jika disimpan sekarang, posting akan DITOLAK: {r.alasan_posting_ditolak.join("; ")}.
+        </div>
+      )}
+
+      {(tanpaHarga.length > 0 || r.peringatan_posting.length > 0) && (
+        // SO-KURANG-TANPA-HPP (Mba Anisa 5 Des 2026): bukan penolakan. Posting lolos, stok tetap berkurang, nilai baris Rp 0; daftar ini tetap terlihat sampai HPP diisi.
+        <div className="p2ban" role="status" data-tanpa-harga-kurang style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#b45309" }}>
+          <i className="ti ti-alert-triangle" /> <b>{r.peringatan_posting.length ? r.peringatan_posting.join("; ") : `${tanpaHarga.length} barang kurang tanpa harga modal: lolos dengan nilai Rp 0, isi HPP nanti`}.</b>
+          {tanpaHarga.length > 0 && (
+            <ul style={{ margin: "4px 0 2px 18px", padding: 0 }}>
+              {tanpaHarga.map((b) => <li key={b.item_id} data-tanpa-harga-baris>{b.nama} ({b.kode}) · kurang {qtyTeks(Math.abs(b.selisih_qty ?? 0))} {b.satuan} · gudang {r.gudang}</li>)}
+            </ul>
+          )}
+          <div style={{ fontSize: 11 }}>Stok tetap berkurang; kerugian barang ini dicatat Rp 0 (tanpa jurnal) dan barangnya tercatat di hasil SO agar Finance bisa mengisi harga beli dan meminta koreksi nilai.</div>
         </div>
       )}
 
@@ -74,7 +88,7 @@ export async function SelisihLangsungPanel({ orderId }: { orderId: string }) {
         </div>
         <div style={kartu} data-kartu="bendera">
           <div className="flab">PERLU DICEK</div>
-          <div style={{ fontSize: 11.5 }}>HPP kurang kosong: <b>{r.jumlah_hpp_kosong_kurang}</b> · lebih tanpa harga: <b>{r.jumlah_hpp_kosong_lebih}</b></div>
+          <div style={{ fontSize: 11.5 }}>Kurang tanpa HPP (lolos Rp 0): <b>{r.jumlah_hpp_kosong_kurang}</b> · lebih tanpa harga: <b>{r.jumlah_hpp_kosong_lebih}</b></div>
           <div style={{ fontSize: 11.5 }}>Hitungan perlu diulang: <b>{r.jumlah_perlu_ulang}</b> · di luar daftar: <b>{r.jumlah_di_luar_lingkup}</b> · barang tidak valid: <b>{r.jumlah_barang_tidak_valid}</b></div>
         </div>
       </div>
