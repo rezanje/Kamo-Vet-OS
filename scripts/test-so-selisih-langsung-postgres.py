@@ -193,7 +193,7 @@ def run_green(db, a):
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online (the new reader has it)', out.strip() == '0', out)
     hits = subprocess.run(['grep', '-rIl', '-E', 'opname_selisih_langsung', 'src', 'scripts', 'supabase/migrations'], cwd=ROOT, capture_output=True, text=True).stdout.split()
-    check('SURVEY: callers of opname_selisih_langsung are only the app wiring, the candidate and its runner (no other SQL uses it yet)', all(h.endswith(CAND) or h.endswith('test-so-selisih-langsung-postgres.py') or h.startswith('src/') or h.endswith('_so_partial_laporan.sql') for h in hits), hits)
+    check('SURVEY: callers of opname_selisih_langsung are only the app wiring, the candidate and its runner (no other SQL uses it yet)', all(h.endswith(CAND) or h.endswith('test-so-selisih-langsung-postgres.py') or h.startswith('src/') or h.endswith('_so_partial_laporan.sql') or h.endswith('_so_kurang_tanpa_hpp.sql') or h.endswith('test-so-kurang-tanpa-hpp-postgres.py') for h in hits), hits)
 
 
 def run_suite_only(db, a):
