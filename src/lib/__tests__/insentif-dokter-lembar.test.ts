@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { atribusiPenjual, type BarisPenjual } from "../laporan-tenaga-penjual";
 import { hitungInsentifDokter, susunBarisExcelInsentif } from "../insentif-dokter";
 import {
-  angkaQty, labelDicetak, labelPeriode, labelSubjudul, labelTarif, namaKlinik, rupiahDesimal, rupiahUtuh, susunLembarDokter, susunLembarSemua, tanggalPendek,
+  angkaQty, labelDicetak, labelPeriode, labelSubjudul, namaKlinik, rupiahDesimal, rupiahUtuh, susunLembarDokter, susunLembarSemua, tanggalPendek,
 } from "../insentif-dokter-lembar";
 
 // Fixture fiktif: nama dan dokumen tidak merujuk data nyata. Lembar dokter hanya PENYAJIAN: total harus sama dengan hitungInsentifDokter.
@@ -68,9 +68,6 @@ describe("format angka dan tanggal (tanpa ICU)", () => {
     expect(namaKlinik("Cimanggu")).toBe("Kamo Pets Clinic Cimanggu");
     expect(labelSubjudul(["Kamo Pets Clinic Cimanggu"], "2026-11-01", "2026-11-30")).toBe("KAMO PETS CLINIC CIMANGGU • PERIODE 1–30 NOVEMBER 2026");
     expect(labelSubjudul(["A", "B"], "2026-11-01", "2026-11-30")).toBe("KAMO PETS CLINIC • PERIODE 1–30 NOVEMBER 2026");
-    expect(labelTarif({ jenis: "persen", persen: 0.07 })).toBe("7% dari omset cabang");
-    expect(labelTarif({ jenis: "persen", persen: 0.0875 })).toBe("8,75% dari omset cabang");
-    expect(labelTarif({ jenis: "nominal", persen: 0 })).toBe("Nominal per tindakan");
     // 05 Des 2026 17:30 UTC = 06 Des 2026 00:30 WIB
     expect(labelDicetak(new Date("2026-12-05T17:30:00Z"))).toBe("06 Des 2026 00:30 WIB");
     expect(labelDicetak(new Date("2026-12-05T07:05:00Z"))).toBe("05 Des 2026 14:05 WIB");

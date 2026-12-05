@@ -101,10 +101,6 @@ export function labelDicetak(sekarang: Date): string {
   return `${dua(w.getUTCDate())} ${BULAN[w.getUTCMonth()]} ${w.getUTCFullYear()} ${dua(w.getUTCHours())}:${dua(w.getUTCMinutes())} WIB`;
 }
 
-/** Sel TARIF INSENTIF: "7% dari omset cabang" atau "Nominal per tindakan". */
-export const labelTarif = (l: Pick<LembarDokter, "jenis" | "persen">): string =>
-  l.jenis === "persen" ? `${labelPersen(l.persen)} dari omset cabang` : "Nominal per tindakan";
-
 /** Nama klinik lengkap untuk subtitle/sel CABANG ("Cimanggu" -> "Kamo Pets Clinic Cimanggu"; nama yang sudah memuat "Pets Clinic" apa adanya). */
 export const namaKlinik = (cabang: string): string => (/pets\s+clinic/i.test(cabang) ? cabang : `Kamo Pets Clinic ${cabang}`);
 
