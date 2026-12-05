@@ -4,7 +4,7 @@ import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { ListLoadFailure } from "@/components/ListPagination";
 import { createClient } from "@/lib/supabase/server";
 import { paginateReport } from "@/lib/hpp-reports";
-import { hppLabel, loadOpnamePriceReport, methodLabel, opnameFilters, OPNAME_REPORT_PATH, selisihJualHpp, type OpnameRecapGroup, type OpnameReportParams } from "@/lib/opname-price-report";
+import { barisKurangTanpaHarga, hppLabel, loadOpnamePriceReport, methodLabel, opnameFilters, OPNAME_REPORT_PATH, selisihJualHpp, type OpnameRecapGroup, type OpnameReportParams } from "@/lib/opname-price-report";
 import { readReportRows, ReportAccessError } from "@/lib/hpp-reports-server";
 import { bolehBukaPath } from "@/lib/akses";
 import { aturanEfektif, bacaTambahanAkses } from "@/lib/akses-akun";
@@ -133,6 +133,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Opn
         <Link href={`/pos/opname/${encodeURIComponent(selected.orderId)}`} style={{ marginLeft: 12 }}>Buka perintah asal</Link>
         <Link href={query({ order: "" })} style={{ marginLeft: 12 }}>Kembali ke rekap periode</Link>
         {report?.revision && <div>Angka harga ini berasal dari posting awal. Koreksi stok revisi {report.revision} tidak mengubah snapshot ini.</div>}
+      </div>}
+      {selected && report && barisKurangTanpaHarga(report.rows).length > 0 && <div className="p2ban" role="status" data-tanpa-harga-kurang style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#b45309" }}>
+        <b>Barang kurang tanpa harga modal (nilai Rp 0)</b>: {barisKurangTanpaHarga(report.rows).length} barang diposting dengan HPP 0 (lolos sementara). Isi harga beli lalu minta koreksi nilai.
+        <ul style={{ margin: "4px 0 2px 18px", padding: 0 }}>{barisKurangTanpaHarga(report.rows).map(row => <li key={row.itemId}>{row.name} ({row.code}) · kurang {qty(Math.abs(row.difference))} {row.unit} · gudang {selected.warehouse}</li>)}</ul>
       </div>}
       {report?.legacy && <div className="p2ban" role="status">Hasil lama ini tidak mempunyai snapshot harga saat posting. Harga historis tidak tersedia.</div>}
       {selected && report?.journalReview && <div className="crm-sec">

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import ExcelJS from "exceljs";
 import { describe, expect, it, vi } from "vitest";
 import { clientFixture } from "./fixtures/hpp-report-client";
-import { hppLabel, loadOpnamePriceReport, methodLabel, opnameFilters, opnameSummary, selisihJualHpp } from "../opname-price-report";
+import { barisKurangTanpaHarga, hppLabel, loadOpnamePriceReport, methodLabel, opnameFilters, opnameSummary, selisihJualHpp } from "../opname-price-report";
 
 const state = vi.hoisted(() => ({ client: null as SupabaseClient | null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.client }));
@@ -240,5 +240,30 @@ describe("F1-a period recap, method labels and period download", () => {
     const response = await GET(new Request("https://example.test/laporan/hasil-opname/unduh?dari=2026-10-01&sampai=2026-10-31&format=csv"));
     expect(response.status).toBe(403);
     expect(records.some(row => row.table === "opname_results")).toBe(false);
+  });
+});
+
+describe("SO-KURANG-TANPA-HPP: baris kurang HPP 0 di laporan harga dan unduhan", () => {
+  const SUMBER = "Tanpa harga modal (HPP 0) - lolos sementara";
+  const zeroSnapshot = { ...snapshot, rows: [{ ...snapshot.rows[0], hpp_selisih_keluar: "0", modal_satuan: "0", nilai_selisih_modal: "0", sumber_modal: SUMBER, sumber_nilai_modal: SUMBER }, snapshot.rows[1]] };
+  it("barisKurangTanpaHarga memilih hanya baris kurang dengan sumber 'Tanpa harga modal'", async () => {
+    fixture({ snapshot: zeroSnapshot });
+    const report = await loadOpnamePriceReport(state.client as SupabaseClient, period);
+    expect(barisKurangTanpaHarga(report.rows).map((r) => r.code)).toEqual(["I05-A"]);
+    fixture();
+    expect(barisKurangTanpaHarga((await loadOpnamePriceReport(state.client as SupabaseClient, period)).rows)).toEqual([]);
+  });
+  it("CSV dan Excel: kolom Sumber HPP memuat teks 'lolos sementara' dan ringkasan menyebut barangnya; dokumen berharga menulis 'Tidak ada'", async () => {
+    fixture({ snapshot: zeroSnapshot });
+    const query = `dari=2026-10-01&sampai=2026-10-31&order=${ORDER}&arah=kurang`;
+    const csv = await (await GET(new Request(`https://example.test/laporan/hasil-opname/unduh?${query}&format=csv`))).text();
+    expect(csv).toContain(SUMBER); expect(csv).toContain("Barang kurang tanpa harga modal (nilai Rp 0, lolos sementara)"); expect(csv).toContain("I05-A) 2 PCS");
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from(await (await GET(new Request(`https://example.test/laporan/hasil-opname/unduh?${query}&format=xlsx`))).arrayBuffer()) as never);
+    const sheet = book.getWorksheet("Hasil opname")!;
+    const header = (sheet.getRow(1).values as unknown[]).slice(1);
+    expect((sheet.getRow(2).values as unknown[]).slice(1)[header.indexOf("Sumber HPP FIFO")]).toBe(SUMBER);
+    fixture();
+    expect(await (await GET(new Request(`https://example.test/laporan/hasil-opname/unduh?${query}&format=csv`))).text()).toMatch(/Barang kurang tanpa harga modal \(nilai Rp 0, lolos sementara\)[^\n]*Tidak ada/);
   });
 });

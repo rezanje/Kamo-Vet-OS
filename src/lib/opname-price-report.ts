@@ -31,6 +31,10 @@ export type OpnamePriceReport = { filters: OpnameFilters; entries: OpnameEntry[]
   rows: OpnamePriceRow[]; shown: OpnamePriceRow[]; modal: OpnameSummary; jual: OpnameSummary; legacy: boolean;
   journalReview: OpnameJournalReview | null; recap: OpnameRecap };
 
+/** SO-KURANG-TANPA-HPP: baris selisih kurang yang diposting dengan HPP 0 (sumber_nilai_modal 'Tanpa harga modal (HPP 0) - lolos sementara'). */
+export function barisKurangTanpaHarga(rows: OpnamePriceRow[]): OpnamePriceRow[] {
+  return rows.filter((r) => r.difference < 0 && r.modalDifferenceSource.startsWith("Tanpa harga modal (HPP 0)"));
+}
 /** Label metode HPP untuk layar/unduhan: FIFO atau average (bukan "Modal FIFO" tetap). */
 export function methodLabel(method: string | null | undefined): string {
   return method === "moving_average" ? "average" : method === "fifo" ? "FIFO" : "";

@@ -5,6 +5,8 @@ import { SecHeader } from "@/components/SecHeader";
 import { StockCorrectionPanel } from "../../koreksi-stok/StockCorrectionPanel";
 import { kalimatNilaiOpname, nilaiDariLaporanHarga } from "@/lib/opname-nilai";
 import { dikunciOleh } from "@/lib/opname-petugas";
+import { bacaTanpaHarga, type TanpaHargaSO } from "@/lib/opname-tanpa-harga";
+import { BannerTanpaHarga } from "./BannerTanpaHarga";
 
 // Hasil opname yang sudah tersimpan. Dipakai modul Persediaan DAN layar kasir,
 // jadi isinya sengaja tanpa harga — kasir tidak perlu melihat modal barang.
@@ -66,6 +68,13 @@ export async function HasilView({ orderId, allowCorrections = false }: { orderId
     } catch { ringkasNilai = ""; }
   }
 
+  // SO-KURANG-TANPA-HPP: barang kurang tanpa harga modal yang tercatat saat posting (banner tetap, kasir dan kantor). Gagal membaca / fungsi belum ada = tanpa banner (tampilan lama).
+  let tanpaHarga: TanpaHargaSO | null = null;
+  try {
+    const { data: catatan, error: catatanError } = await supabase.rpc("read_opname_tanpa_harga", { p_order_id: orderId });
+    tanpaHarga = catatanError ? null : bacaTanpaHarga(catatan);
+  } catch { tanpaHarga = null; }
+
   const invRaw = (result as unknown as { sales_invoices: Faktur | Faktur[] | null } | null)?.sales_invoices;
   const faktur = Array.isArray(invRaw) ? invRaw[0] ?? null : invRaw ?? null;
 
@@ -79,6 +88,7 @@ export async function HasilView({ orderId, allowCorrections = false }: { orderId
       {effectiveError && <div className="p2ban" role="status">Hasil koreksi belum dapat diperiksa. Angka di bawah adalah dokumen asal; muat ulang sebelum menggunakannya.</div>}
       {current && <div className="p2ban">Hasil efektif setelah koreksi revisi {current.revision}.</div>}
 
+      <BannerTanpaHarga data={tanpaHarga} />
       {ringkasNilai && <div className="p2ban" data-nilai-opname><i className="ti ti-coin" /> {ringkasNilai}</div>}
       {faktur && (
         <div className="p2ban" style={{ background: "#fff7ed", border: ".5px solid #fdba74", color: "#b45309" }}>

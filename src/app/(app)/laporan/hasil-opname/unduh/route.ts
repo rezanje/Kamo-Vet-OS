@@ -8,7 +8,7 @@ import { reportCsv } from "@/lib/csv-report";
 import { hppReportError } from "@/lib/hpp-reports-download";
 import { ReportInputError } from "@/lib/hpp-reports-server";
 import { amankanSel } from "@/lib/laporan-kategori-penjualan";
-import { hppLabel, loadOpnamePriceReport, methodLabel, selisihJualHpp, type OpnameRecapGroup } from "@/lib/opname-price-report";
+import { barisKurangTanpaHarga, hppLabel, loadOpnamePriceReport, methodLabel, selisihJualHpp, type OpnameRecapGroup } from "@/lib/opname-price-report";
 
 type Sel = string | number;
 type Lembar = { nama: string; kolom: string[]; baris: Sel[][]; angka: number[] };
@@ -66,6 +66,7 @@ export async function GET(request: Request) {
         [`Nilai kurang ${hppDok}`, asCell(report.modal.minus)], ["Nilai kurang harga jual", asCell(report.jual.minus)],
         [`Nilai neto ${hppDok}`, asCell(report.modal.net)], ["Nilai neto harga jual", asCell(report.jual.net)],
         ["Selisih jual − HPP", asCell(selisihJualHpp(report.jual.net, report.modal.net))], ["Baris tanpa nilai HPP", report.modal.unavailable],
+        ["Barang kurang tanpa harga modal (nilai Rp 0, lolos sementara)", barisKurangTanpaHarga(report.rows).length ? barisKurangTanpaHarga(report.rows).map(row => `${row.name} (${row.code}) ${Math.abs(row.difference)} ${row.unit}`).join("; ") : "Tidak ada"],
         ["Koreksi sesudah posting", report.revision ? `Revisi ${report.revision} tidak mengubah snapshot asli` : "Tidak ada yang tercatat"],
       ] as Sel[][] : []),
     ];
