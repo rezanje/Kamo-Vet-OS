@@ -7,7 +7,7 @@
 // Tidak tampil sama sekali di lembar dokter: baris Rp 0 (isi paket), seluruh kelompok "Tidak ada insentif" (juga tidak ada
 // hitungannya), peringatan data, total semua dokter, catatan omset panjang.
 
-import { labelPersen, normalisasiItem, type BarisInsentif, type BlokDokter, type HasilInsentif } from "./insentif-dokter";
+import { normalisasiItem, type BarisInsentif, type BlokDokter, type HasilInsentif } from "./insentif-dokter";
 
 export const CATATAN_DARI_PENJUAL_LEMBAR = "dihitung dari isian Penjual";
 
