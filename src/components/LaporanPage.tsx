@@ -11,7 +11,7 @@ import { reportFilterDefaults } from "@/lib/report-filter-defaults";
 import { InputTampil, LaporanBelumDitampilkan } from "./GerbangLaporan";
 
 export function LaporanPage({
-  icon, title, desc, filter, ringkasan, children, siap, unduhTampilan = true, pilihKolom = false, aksi,
+  icon, title, desc, filter, ringkasan, children, siap, unduhTampilan = true, pilihKolom = false, aksi, kembali = { href: "/laporan", label: "Daftar Laporan" },
 }: {
   icon: string;
   title: string;
@@ -31,12 +31,14 @@ export function LaporanPage({
   pilihKolom?: boolean;
   /** Tombol tautan tambahan di baris toolbar (mis. laporan terkait); selalu tampil, tidak ikut tercetak. */
   aksi?: ReactNode;
+  /** Tombol kembali di kiri atas. Bawaan: Daftar Laporan; laporan yang menunya ada di modul lain (mis. Grooming Loyalti di CRM) menggantinya. */
+  kembali?: { href: string; label: string };
 }) {
   const pilihanKolom = siap && (unduhTampilan || pilihKolom);
   return (
     <div data-report-page>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
-        <Link href="/laporan" className="back-btn"><i className="ti ti-arrow-left" /> Daftar Laporan</Link>
+        <Link href={kembali.href} className="back-btn"><i className="ti ti-arrow-left" /> {kembali.label}</Link>
         <div style={{ width: 34, height: 34, borderRadius: 9, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <i className={`ti ${icon}`} style={{ fontSize: 18, color: "#2563eb" }} />
         </div>

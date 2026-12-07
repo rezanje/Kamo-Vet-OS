@@ -1,5 +1,6 @@
 import { ADMIN_ONLINE, RUMAH_ADMIN_ONLINE, adminOnlineBolehBuka } from "./admin-online";
 import { moduleHasAllowedSubmenu, submenuIzinkan } from "./submenu-access";
+import { jalurHakLama } from "./rute-pindah";
 
 // Akses Grup (migrasi 0101) — murni, dites di __tests__/akses.test.ts
 //
@@ -113,6 +114,10 @@ export function bolehBukaPath(role: string, path: string, tersimpan: AturanTersi
   if (role === "OWNER") return true;
   // Admin Online: daftar putih persis, SEBELUM aturan lain dibaca — Akses Grup/akses khusus/modul tidak bisa melebarkannya.
   if (role === ADMIN_ONLINE) return adminOnlineBolehBuka(path);
+  // Rute yang URL-nya dipindah (Grooming Loyalti ke /crm, 7 Des 2026): hak buka = hak jalur lamanya, apa pun aturan Akses Grup-nya.
+  const pindah = jalurHakLama(path);
+  if (pindah === false) return false;
+  if (pindah !== null) return bolehBukaPath(role, pindah, tersimpan);
   const v2 = tersimpan.some(r => r.role === role && r.module_id === ROLE_V2_MARKER);
   if (v2) path = path.split(/[?#]/)[0];
   if (SELALU_BOLEH.some((p) => cocokPrefix(path, p))) return true;

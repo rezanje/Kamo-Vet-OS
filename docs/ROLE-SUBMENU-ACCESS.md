@@ -39,6 +39,16 @@ dibatasi, jadi galat baca kebijakan diabaikan untuk OWNER (tidak ada kunci-kelua
 (ADMIN, DOCTOR) hanya selama SEMUA modul tercentang dan tiap modul masih punya sub-menu terbuka. Satu modul tak dicentang
 atau dikosongkan ⇒ semuanya tertutup. Form Akses Grup memperingatkan hal ini (`OWNERLESS_FULL_REACH_PAGES`).
 
+## Rute yang URL-nya dipindah, hak bukanya tetap (Grooming Loyalti, 7 Des 2026)
+Menu dan halaman Grooming Loyalti (pengaturan dan laporan) kini di CRM (`/crm/grooming-loyalti`, `/crm/grooming-loyalti/laporan`), tetapi
+siapa yang boleh membukanya TIDAK berubah: id sub-menu tetap `pengaturan.grooming-loyalti` dan `laporan.grooming-loyalti` (id itu ada di
+katalog database, jadi tidak diganti nama dan tidak ada migrasi). `src/lib/rute-pindah.ts` memetakan URL baru ke URL lama, dan
+`bolehBukaPath` menilai URL baru PERSIS seperti URL lamanya untuk setiap peran dan aturan Akses Grup. Konsekuensinya: modul CRM saja tidak
+membuka halaman ini, dan Finance tetap membuka laporannya walau tidak punya modul CRM (tetapi menu CRM tidak tampil di sidebar Finance;
+Finance membukanya lewat URL/bookmark). Nama aneh (huruf besar, %-encoding, `//`) untuk rute ini gagal tertutup. URL lama
+(`/pengaturan/grooming-loyalti`, `/laporan/grooming-loyalti`) tetap ada sebagai `route.ts` yang membalas 308 ke URL baru (query ikut);
+login dan hak tetap dijaga middleware sebelum pengalihan.
+
 ## Nomor migrasi
 `20261108110000_role_submenu_access.sql` dinomori tepat di atas migrasi terakhir yang sudah live saat dikirim (20261108090000, rincian_promo_baris_klinik). Aturan renumber: tes sinkron hanya meminta nomor
 ini unik, versi = nama berkas, dan setelah `role_settings_atomic`; migrasi lain bernomor lebih BESAR tidak membuat CI merah.
