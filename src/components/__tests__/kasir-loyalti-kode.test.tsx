@@ -83,6 +83,37 @@ describe("kasir petshop: kode loyalti", () => {
     const chip = host.querySelector('[data-testid="chip-grooming-loyalti"]');
     expect(chip?.textContent).toContain("LYL-AAAA-AAAA");
   });
+  it("chip GRATIS: tombol PAKAI mengisi kolom kode, total turun sesuai database, muncul 'Gratis terpasang – potongan', checkout tidak dipanggil", async () => {
+    const checkout = (await import("@/app/kasir/checkout")).checkoutKasir as unknown as ReturnType<typeof vi.fn>;
+    await render("");
+    const kolom = () => host.querySelector<HTMLInputElement>('input[placeholder="mis. HEMAT10"]')!;
+    expect(kolom().value).toBe(""); expect(total()).toBe(100000);
+    expect(host.querySelector('[data-testid="chip-terpasang"]')).toBeNull();
+    const pakai = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-testid="chip-grooming-loyalti"] button')).find((b) => /PAKAI/.test(b.textContent ?? ""))!;
+    await act(async () => { pakai.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(kolom().value).toBe("LYL-AAAA-AAAA");
+    expect(total()).toBe(40000);
+    expect(host.querySelector('[data-testid="chip-terpasang"]')?.textContent).toBe("Gratis terpasang \u2013 potongan Rp60.000");
+    expect(checkout).not.toHaveBeenCalled();
+  });
+  it("kode sudah diketik tetapi database belum menjawab: tidak mengklaim terpasang", async () => {
+    const t = tunda<{ potongan: number }>(); aksi.potongan.mockReturnValue(t.p);
+    await render("LYL-AAAA-AAAA");
+    expect(host.querySelector('[data-testid="chip-terpasang"]')).toBeNull();
+    await act(async () => { t.selesai({ potongan: 60000 }); await t.p; });
+    expect(host.querySelector('[data-testid="chip-terpasang"]')?.textContent).toContain("Rp60.000");
+  });
+  it("kode biasa (HEMAT10) di kolom: tidak ada baris terpasang; chip tetap menawarkan PAKAI", async () => {
+    await render("HEMAT10");
+    expect(host.querySelector('[data-testid="chip-terpasang"]')).toBeNull();
+    expect(host.querySelector('[data-testid="chip-grooming-loyalti"]')?.textContent).toContain("PAKAI");
+  });
+  it("program loyalti mati: tidak ada chip sama sekali", async () => {
+    aksi.status.mockResolvedValue({ ...STATUS, aktif: false, voucher: [] });
+    await render("");
+    expect(host.querySelector('[data-testid="chip-grooming-loyalti"]')).toBeNull();
+  });
   it("kode biasa: nol panggilan potongan loyalti dan nol kode loyalti dimuat tanpa pelanggan", async () => {
     await render("HEMAT10");
     expect(aksi.potongan).not.toHaveBeenCalled();

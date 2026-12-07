@@ -425,7 +425,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
               </div>
             )}
           </div>
-          {chipKartu ? <ChipGroomingLoyalti chip={chipKartu} /> : null}
+          {chipKartu ? <ChipGroomingLoyalti chip={chipKartu} onPakai={setVoucher} kodeTerisi={voucher} potongan={kodeLoyaltiPos ? voucherVal : 0} /> : null}
           {cust && (
             <div style={{ fontSize: 10, color: "var(--tm)" }}>
               {cust.points.toLocaleString("id-ID")} poin
