@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import type { CSSProperties } from "react";
 
 // Dua tab di dalam satu menu CRM "Grooming Loyalti" (pola yang sama dengan tab Promo / Kode Voucher).
@@ -14,9 +15,10 @@ export function GroomingLoyaltiTab({ aktif, bolehPengaturan }: { aktif: "pengatu
           <i className="ti ti-settings" /> Pengaturan
         </Link>
       )}
-      <Link href="/crm/grooming-loyalti/laporan" role="tab" aria-selected={aktif === "laporan"} className="back-btn" style={tabAktif(aktif === "laporan")}>
+      {/* Laporan = daftar berfilter (tanggal): BackLink membuka lagi filter terakhir di tab ini (aturan back-link-coverage). */}
+      <BackLink href="/crm/grooming-loyalti/laporan" role="tab" aria-selected={aktif === "laporan"} className="back-btn" style={tabAktif(aktif === "laporan")}>
         <i className="ti ti-chart-bar" /> Laporan
-      </Link>
+      </BackLink>
     </div>
   );
 }

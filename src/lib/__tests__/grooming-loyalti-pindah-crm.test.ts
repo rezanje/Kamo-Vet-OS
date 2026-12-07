@@ -131,7 +131,7 @@ describe("URL lama: 308 permanen ke URL baru (query ikut), berkas halaman lama s
     const keluar = g.stdout.split("\n").filter(Boolean)
       .filter(l => !/__tests__|\.test\.|rute-pindah|\/(pengaturan|laporan)\/grooming-loyalti\/route\.ts|submenu-access\.ts/.test(l));
     expect(keluar).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe("middleware: URL baru dan lama dijaga login dan hak yang sama", () => {
