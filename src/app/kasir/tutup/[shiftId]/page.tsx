@@ -3,6 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { muatRincianTutupShift } from "@/lib/rincian-tutup-shift-server";
 import { RincianTutupShift } from "@/components/RincianTutupShift";
+import { RingkasanSoParsial } from "@/components/RingkasanSoParsial";
+import { muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
+import { hariIniWIB } from "@/lib/tanggal";
+import { formatTanggalID } from "@/lib/tanggal-mundur";
 
 // Ringkasan setelah shift petshop ditutup — layar ini yang difoto anak toko ke grup.
 export default async function RingkasanTutupShiftPage({ params }: { params: Promise<{ shiftId: string }> }) {
@@ -16,6 +20,8 @@ export default async function RingkasanTutupShiftPage({ params }: { params: Prom
   // Milik kasir yang nutup — atasan melihatnya lewat Riwayat Tutup Shift (/pos/shift/riwayat).
   if (data.openedBy !== user.id) redirect("/mulai");
   if (data.status !== "closed") redirect("/kasir/tutup");
+  // SO parsial pada tanggal tutup shift (WIB): informasi saja, hanya petshop (klinik tidak punya SO).
+  const soParsial = data.jenis === "petshop" ? await muatRingkasanSoParsial(supabase, { branchId: data.branchId, tanggal: data.tanggal }) : null;
 
   return (
     <div className="pshop-wrap">
@@ -30,6 +36,12 @@ export default async function RingkasanTutupShiftPage({ params }: { params: Prom
           Foto layar ini lalu kirim ke grup. Atasan juga bisa membukanya lagi di Riwayat Tutup Shift.
         </div>
       </div>
+
+      {soParsial !== null && (
+        <div style={{ width: "100%", maxWidth: 560, position: "relative", zIndex: 1 }}>
+          <RingkasanSoParsial data={soParsial} hariIni={data.tanggal === hariIniWIB()} tanggalLabel={formatTanggalID(data.tanggal)} />
+        </div>
+      )}
 
       <RincianTutupShift
         data={data}
