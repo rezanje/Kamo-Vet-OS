@@ -94,7 +94,9 @@ export function LingkupPicker({ items, scope, defaultMode = "auto" }: { items: I
       {parsial && (
         <>
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-            <input className="fi" value={cari} onChange={(e) => setCari(e.target.value)}
+            <input className="fi" value={cari} onChange={(e) => setCari(e.target.value)} enterKeyHint="search"
+              // Kotak ini ada DI DALAM <form action={buatPerintah}>: Enter akan membuat SO sebelum daftar barangnya selesai dipilih.
+              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
               placeholder="Cari nama / kode barang" style={{ flex: 1, minWidth: 160 }} />
             <select className="fi" value={kategori} onChange={(e) => setKategori(e.target.value)} style={{ width: 150 }}>
               <option value="">Semua kategori</option>

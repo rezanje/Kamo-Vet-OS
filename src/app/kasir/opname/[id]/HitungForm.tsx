@@ -9,6 +9,9 @@ import { useRouter } from "next/navigation";
 import { SecHeader } from "@/components/SecHeader";
 import { bukaKunci, kunciBaris, muatUlangStok, periksaJumlahTakWajar, simpanHasil, simpanLaporan } from "@/app/(app)/pos/opname/actions";
 import { KonfirmasiJumlah, PetunjukSatuan, SatuanBesar, type ButirKonfirmasi } from "@/components/SatuanHitung";
+import { KonfirmasiSimpanSO } from "@/components/KonfirmasiSimpanSO";
+import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
+import { teksKonfirmasiSimpan, type RingkasanSimpan } from "@/lib/opname-konfirmasi-simpan";
 import { teksKemasan, type SatuanTurunan } from "@/lib/opname-jumlah-tak-wajar";
 import { hariIniWIB } from "@/lib/tanggal";
 import { PESAN_PARTIAL_TOMBOL, PETUNJUK_PARTIAL_HITUNG } from "@/lib/opname-partial-gate";
@@ -88,7 +91,11 @@ export function HitungForm({
   const [konfirmasi, setKonfirmasi] = useState<{ butir: ButirKonfirmasi[]; lanjut: () => void; fokusId: string } | null>(null);
   // Jumlah per barang yang sudah diperiksa/dikonfirmasi di layar ini; berubah angka = diperiksa lagi.
   const [diperiksa, setDiperiksa] = useState<Record<string, number>>({});
-  const lolos = useRef(false);
+  // Konfirmasi akhir "Simpan hasil SO?" (SELALU, sebelum aksi server). Satu-satunya jalan ke simpanHasil/simpanLaporan.
+  const [akhir, setAkhir] = useState<{ ringkasan: RingkasanSimpan; kirim: () => void } | null>(null);
+  // Izin kirim sekali pakai: HANYA diberikan oleh tombol "Ya, simpan" pada dialog konfirmasi, tepat sebelum requestSubmit(). Pengiriman form lain (Enter, IME, tombol Go HP, requestSubmit dari tempat lain) tidak punya izin dan ditolak.
+  const izinKirim = useRef(false);
+  const tombolSimpan = useRef<HTMLButtonElement>(null);
 
   const daftarKategori = useMemo(
     () => [...new Set(rows.map((r) => r.kategori).filter(Boolean))].sort(),
@@ -204,33 +211,49 @@ export function HitungForm({
   const dikirimTerbaru = useRef(dikirimJson);
   useEffect(() => { dikirimTerbaru.current = dikirimJson; }, [dikirimJson]);
 
+  const ringkasanTerbaru = useRef<RingkasanSimpan>({ dihitung: 0, kurang: null, lebih: null });
+  useEffect(() => {
+    ringkasanTerbaru.current = { dihitung: Object.keys(dikirim).length, kurang: langsung ? langsung.total.jumlahKurang : null, lebih: langsung ? langsung.total.jumlahLebih : null };
+  });
+
   // "Simpan semua": periksa dulu hitungan yang belum diperiksa (termasuk yang terkunci sebelum fitur ini ada).
   // Server yang menilai (stok sistem tidak dikirim ke layar). Ada yang janggal -> satu dialog untuk semuanya.
+  // Sesudah itu SELALU ada dialog konfirmasi "Simpan hasil SO?"; hanya "Ya, simpan" yang mengirim form.
+  // Submit apa pun tanpa izin tidak pernah mengirim: tanpa pengirim (requestSubmit() polos / skrip) ditolak, pengirim selain tombol Simpan ditolak,
+  // dan dari tombol Simpan paling banyak membuka pemeriksaan + dialog (Enter di isian sudah dibatalkan oleh jagaEnterForm).
   const sebelumSimpan = (e: FormEvent<HTMLFormElement>) => {
-    if (tertutup) { e.preventDefault(); lolos.current = false; setPesan(PESAN_PARTIAL_TOMBOL); return; }
-    if (lolos.current) { lolos.current = false; return; }
+    if (tertutup) { e.preventDefault(); izinKirim.current = false; setPesan(PESAN_PARTIAL_TOMBOL); return; }
+    if (izinKirim.current) { izinKirim.current = false; return; }
     e.preventDefault();
-    if (pending) return;
+    // Browser modern: harus SubmitEvent dengan pengirim = tombol Simpan (requestSubmit() polos, submit hasil skrip, atau tombol lain ditolak).
+    // Browser lama tanpa SubmitEvent (Safari < 15.4): tidak bisa membedakan; paling banyak membuka dialog, tidak pernah menyimpan langsung.
+    if (typeof SubmitEvent !== "undefined" && !(e.nativeEvent instanceof SubmitEvent && e.nativeEvent.submitter === tombolSimpan.current)) return;
+    if (pending || konfirmasi || akhir) return;
     const form = e.currentTarget;
     const snapshot = dikirimJson;
-    const kirimSekarang = () => { lolos.current = true; form.requestSubmit(); };
+    const kirimSekarang = () => {
+      if (dikirimTerbaru.current !== snapshot) { setPesan("Isian berubah setelah dialog dibuka. Tekan Simpan sekali lagi."); return; }
+      izinKirim.current = true;
+      try { form.requestSubmit(); } finally { izinKirim.current = false; }
+    };
+    const mintaKonfirmasiAkhir = () => setAkhir({ ringkasan: ringkasanTerbaru.current, kirim: kirimSekarang });
     const baris = Object.entries(dikirim).filter(([id, qty]) => diperiksa[id] !== qty).map(([itemId, qty]) => ({ itemId, qty }));
-    if (baris.length === 0) { kirimSekarang(); return; }
+    if (baris.length === 0) { mintaKonfirmasiAkhir(); return; }
     start(async () => {
       const cek = await periksaJumlahTakWajar(orderId, baris);
       if (!cek.ok) { setPesan(cek.pesan); return; }
       if (dikirimTerbaru.current !== snapshot) { setPesan("Isian berubah saat diperiksa. Tekan Simpan semua sekali lagi."); return; }
       const tandai = () => setDiperiksa((m) => ({ ...m, ...Object.fromEntries(baris.map((b) => [b.itemId, b.qty])) }));
-      if (cek.janggal.length === 0) { tandai(); kirimSekarang(); return; }
+      if (cek.janggal.length === 0) { tandai(); mintaKonfirmasiAkhir(); return; }
       setKonfirmasi({
         butir: butirDari(cek.janggal, dikirim), fokusId: cek.janggal[0],
-        lanjut: () => { tandai(); kirimSekarang(); },
+        lanjut: () => { tandai(); mintaKonfirmasiAkhir(); },
       });
     });
   };
 
   return (
-    <PreservedForm action={modeLaporan ? simpanLaporan : simpanHasil} onSubmit={sebelumSimpan}>
+    <PreservedForm action={modeLaporan ? simpanLaporan : simpanHasil} onSubmit={sebelumSimpan} onKeyDownCapture={jagaEnterForm}>
       <LocalTransactionDraft scope={`opname-count:${orderId}`} state={{snapshot:{isian,cari,kategori,urut,sisaSaja},restore:s=>{if(!draftRecord(s.isian,draftString)||!Object.keys(s.isian).every(id=>rows.some(r=>r.item_id===id))||typeof s.cari!=="string"||typeof s.kategori!=="string"||!["nama","kategori","harga"].includes(String(s.urut))||typeof s.sisaSaja!=="boolean")return false;setIsian(Object.fromEntries(Object.entries(s.isian).filter(([id])=>terkunci[id]===undefined)));setCari(s.cari);setKategori(s.kategori);setUrut(s.urut as Urut);setSisaSaja(s.sisaSaja);return true;},reset:()=>setIsian({})}}/>
       <input type="hidden" name="order_id" value={orderId} />
       <input type="hidden" name="kembali" value={kembali} />
@@ -250,7 +273,7 @@ export function HitungForm({
         )}
 
         <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
-          <input className="fi" placeholder="Cari kode / nama barang..." value={cari}
+          <input className="fi" placeholder="Cari kode / nama barang..." value={cari} enterKeyHint="search"
             onChange={(e) => setCari(e.target.value)} style={{ flex: 1, minWidth: 170 }} />
           <select className="fi" value={kategori} onChange={(e) => setKategori(e.target.value)} style={{ width: 145 }}>
             <option value="">Semua kategori</option>
@@ -316,7 +339,7 @@ export function HitungForm({
               </tr>
             </thead>
             <tbody>
-              {tampil.map((r) => {
+              {tampil.map((r, urutBaris) => {
                 const locked = kunci[r.item_id] !== undefined;
                 const unit = r.unit.trim();
                 const kemasan = teksKemasan(unit, r.turunan);
@@ -344,7 +367,7 @@ export function HitungForm({
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
                           <PetunjukSatuan unit={unit} htmlFor={`fisik-${r.item_id}`} />
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal"
+                            <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" enterKeyHint="next" data-hitung-fisik={String(urutBaris)}
                               id={`fisik-${r.item_id}`} placeholder="—"
                               aria-label={`Jumlah fisik ${r.name}${unit ? ` (${unit})` : ""}`}
                               value={isian[r.item_id] ?? ""}
@@ -396,7 +419,7 @@ export function HitungForm({
             <label className="flab" style={{ margin: 0 }}>Tanggal hasil</label>
             <input className="fi" type="date" name="tanggal" defaultValue={hariIniWIB()} style={{ width: 150 }} />
           </div>
-          <button type="submit" className="btn-acc" disabled={tertutup || pending || Object.keys(dikirim).length === 0}
+          <button ref={tombolSimpan} type="submit" className="btn-acc" disabled={tertutup || pending || Object.keys(dikirim).length === 0}
             aria-disabled={tertutup ? "true" : undefined} title={tertutup ? PESAN_PARTIAL_TOMBOL : undefined}>
             <i className="ti ti-clipboard-check" /> {modeLaporan ? LABEL_SIMPAN_LAPORAN : "Simpan semua & sesuaikan stok"}
           </button>
@@ -415,6 +438,13 @@ export function HitungForm({
         </div>
         )}
       </div>
+      {akhir && (
+        <KonfirmasiSimpanSO
+          teks={teksKonfirmasiSimpan(modeLaporan, akhir.ringkasan)}
+          onBatal={() => setAkhir(null)}
+          onYa={() => { const kirim = akhir.kirim; setAkhir(null); kirim(); }}
+        />
+      )}
       {konfirmasi && (
         <KonfirmasiJumlah
           butir={konfirmasi.butir}

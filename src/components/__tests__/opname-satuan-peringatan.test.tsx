@@ -57,7 +57,10 @@ const tombol = (teks: string, scope: ParentNode = host) => [...scope.querySelect
 const barisTabel = (id: string) => [...host.querySelectorAll<HTMLTableRowElement>("tbody tr")].find((tr) => tr.cells[0].textContent === id.toUpperCase())!;
 async function kunci(id: string) { await act(async () => tombol("Kunci", barisTabel(id)).click()); }
 async function simpan() { await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")!.click()); }
-const dialog = () => host.querySelector<HTMLElement>("[role=alertdialog]");
+// Dialog jumlah janggal. Dialog konfirmasi Simpan (data-konfirmasi-simpan-so) SELALU muncul sesudahnya sebelum aksi server jalan (Enter tidak pernah menyimpan SO).
+const dialog = () => host.querySelector<HTMLElement>("[data-konfirmasi-jumlah] [role=alertdialog]");
+const akhir = () => host.querySelector<HTMLElement>("[data-konfirmasi-simpan-so]");
+const yaSimpan = () => act(async () => tombol("Ya, simpan", akhir()!).click());
 const tekan = (key: string) => act(async () => { dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
 
 // ---------- 1. satuan besar sejajar dengan isian ----------
@@ -147,9 +150,11 @@ it("galat pemeriksaan server menahan penguncian (tidak menebak lolos)", async ()
 });
 
 // ---------- 4. Simpan semua ----------
-it("Simpan semua dengan nilai normal langsung menyimpan, tanpa dialog", async () => {
+it("Simpan semua dengan nilai normal: tanpa dialog jumlah janggal, tetapi konfirmasi Simpan wajib; menyimpan hanya sesudah 'Ya, simpan'", async () => {
   await isi("pk", "38"); await isi("th4", "1"); await simpan();
-  expect(dialog()).toBeNull(); expect(s.simpan).toEqual([JSON.stringify({ th4: 1, pk: 38 })]);
+  expect(dialog()).toBeNull(); expect(akhir()).not.toBeNull(); expect(s.simpan).toEqual([]);
+  await yaSimpan();
+  expect(akhir()).toBeNull(); expect(s.simpan).toEqual([JSON.stringify({ th4: 1, pk: 38 })]);
 });
 it("beberapa barang janggal -> SATU dialog memuat semuanya (hanya yang janggal); Ya menyimpan sekali", async () => {
   await isi("th4", "1000"); await isi("sh", "3000"); await isi("pk", "38"); await simpan();
@@ -158,26 +163,30 @@ it("beberapa barang janggal -> SATU dialog memuat semuanya (hanya yang janggal);
   expect(d.textContent).toContain("Yakin dengan 2 jumlah ini?");
   expect(s.simpan).toEqual([]);
   await act(async () => tombol("Ya, semua benar", d).click());
-  expect(dialog()).toBeNull(); expect(s.simpan).toHaveLength(1);
+  expect(dialog()).toBeNull(); expect(s.simpan).toEqual([]); expect(akhir()).not.toBeNull();
+  await yaSimpan();
+  expect(s.simpan).toHaveLength(1);
   expect(JSON.parse(s.simpan[0])).toEqual({ th4: 1000, sh: 3000, pk: 38 });
 });
 it("sesudah satu konfirmasi dan simpan, angka janggal berikutnya tetap ditanya lagi (izin sekali pakai)", async () => {
   await isi("th4", "1000"); await simpan(); await act(async () => tombol("Ya, jumlah ini benar", dialog()!).click());
+  await yaSimpan();
   expect(s.simpan).toHaveLength(1);
   await isi("sh", "3000"); await simpan();
   expect(dialog()!.textContent).toContain("Yakin 3.000 ML?");
   expect(s.simpan).toHaveLength(1);
 });
-it("Batal pada Simpan semua tidak menyimpan; setelah diperbaiki, simpan lolos tanpa dialog", async () => {
+it("Batal pada Simpan semua tidak menyimpan; setelah diperbaiki, tanpa dialog janggal tetapi tetap konfirmasi Simpan", async () => {
   await isi("th4", "1000"); await simpan(); await tekan("Escape");
   expect(s.simpan).toEqual([]);
   await isi("th4", "1"); await simpan();
-  expect(dialog()).toBeNull(); expect(s.simpan).toHaveLength(1); expect(JSON.parse(s.simpan[0])).toEqual({ th4: 1 });
+  expect(dialog()).toBeNull(); expect(s.simpan).toEqual([]); await yaSimpan();
+  expect(s.simpan).toHaveLength(1); expect(JSON.parse(s.simpan[0])).toEqual({ th4: 1 });
 });
 it("barang yang sudah dikonfirmasi di layar ini tidak ditanya lagi saat Simpan semua", async () => {
   await isi("th4", "1000"); await kunci("th4"); await act(async () => tombol("Ya, jumlah ini benar", dialog()!).click());
   s.cek = []; await simpan();
-  expect(dialog()).toBeNull(); expect(s.cek).toEqual([]); expect(s.simpan).toHaveLength(1);
+  expect(dialog()).toBeNull(); expect(s.cek).toEqual([]); expect(s.simpan).toEqual([]); await yaSimpan(); expect(s.simpan).toHaveLength(1);
 });
 it("hitungan terkunci dari sesi lama (sebelum fitur ini) ikut diperiksa saat Simpan semua", async () => {
   await render({ th4: 1000 });
@@ -194,6 +203,8 @@ it("klik ganda Simpan semua saat pemeriksaan berjalan tidak menggandakan penyimp
   await simpan(); await simpan();
   expect(s.cek).toHaveLength(1);
   await act(async () => { (s.tahan as unknown as () => void)(); });
+  expect(s.simpan).toEqual([]); expect(host.querySelectorAll("[data-konfirmasi-simpan-so]")).toHaveLength(1);
+  await yaSimpan();
   expect(s.simpan).toHaveLength(1);
 });
 it("angka yang diubah saat pemeriksaan berjalan tidak lolos tanpa diperiksa ulang", async () => {

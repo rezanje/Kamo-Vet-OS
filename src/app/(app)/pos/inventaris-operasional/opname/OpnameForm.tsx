@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { KonfirmasiJumlah, PetunjukSatuan, SatuanBesar, type ButirKonfirmasi } from "@/components/SatuanHitung";
 import { jumlahTakWajar } from "@/lib/opname-jumlah-tak-wajar";
 import { fmtQty, fmtSelisih, parseQty, selisih, type InvopItem } from "@/lib/inventaris-operasional";
+import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
 import { simpanOpnameOperasional } from "../actions";
 
 /** Isi jumlah fisik per barang; selisih tampil langsung dan alasan jadi wajib bila ada selisih. */
@@ -32,8 +33,9 @@ export function OpnameForm({ branchId, requestKey, items }: { branchId: string; 
     setJanggal({ butir, form: e.currentTarget });
   };
 
+  // Enter di isian tidak boleh menyimpan opname (hanya klik "Simpan Opname"); Enter di jumlah = baris berikutnya.
   return (
-    <form action={simpanOpnameOperasional} onSubmit={sebelumSimpan}>
+    <form action={simpanOpnameOperasional} onSubmit={sebelumSimpan} onKeyDownCapture={jagaEnterForm}>
       <input type="hidden" name="branch_id" value={branchId} />
       <input type="hidden" name="request_key" value={requestKey} />
       <div style={{ overflowX: "auto" }}>
@@ -57,7 +59,7 @@ export function OpnameForm({ branchId, requestKey, items }: { branchId: string; 
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 3 }}>
                       <PetunjukSatuan unit={i.satuan} htmlFor={`fisik-${i.id}`} />
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <NumberInput className="fi" name={`fisik_${i.id}`} id={`fisik-${i.id}`} type="number" min={0} step="0.01" required
+                        <NumberInput className="fi" name={`fisik_${i.id}`} id={`fisik-${i.id}`} type="number" min={0} step="0.01" required enterKeyHint="next" data-hitung-fisik={String(idx)}
                           aria-label={`Jumlah fisik ${i.nama}${i.satuan ? ` (${i.satuan})` : ""}`} value={fisik[i.id] ?? ""} onChange={e => setFisik(s => ({ ...s, [i.id]: e.target.value }))}
                           style={{ width: 110, fontSize: 15, fontWeight: 700 }} />
                         <SatuanBesar unit={i.satuan} />
