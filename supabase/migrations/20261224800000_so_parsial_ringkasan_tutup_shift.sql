@@ -1,7 +1,7 @@
 -- SO PARSIAL di layar TUTUP SHIFT (permintaan Andri 7 Des 2026): ringkasan INFORMASI, hanya membaca.
 -- Satu fungsi baru, STABLE, tidak menulis apa pun: tidak menyentuh stok, lapisan, mutasi, jurnal, HPP, tabel laporan (#664) maupun hak tabelnya.
 --
--- Isi (satu cabang, satu hari WIB): jumlah laporan AKTIF (batal dikecualikan, revisi dihitung sekali dengan isi revisi terakhir), total selisih kurang/lebih
+-- Isi (satu cabang, satu hari WIB): jumlah laporan AKTIF yang bertanggal hari itu ATAU disimpan pada hari itu menurut WIB (tanggal yang diketik penghitung tidak bisa menyembunyikan minus; satu laporan satu baris walau kedua syarat benar; batal dikecualikan, revisi dihitung sekali dengan isi revisi terakhir), total selisih kurang/lebih
 -- (barang dan pcs), jumlah barang perlu dicek, TOTAL NILAI JUAL satu cabang satu hari (kurang/lebih/neto = harga jual x selisih yang sudah tersimpan di laporan),
 -- dan daftar nomor bukti LSP (paling banyak p_limit, bawaan 10) dengan nama barang yang selisih + pcs.
 -- KEPUTUSAN PEMILIK 7 Des 2026: MODAL / HPP TIDAK dihitung, dibaca, atau dikirim sama sekali (fungsi hanya mengambil kunci jual_* dari ringkasan laporan; tidak menyebut
@@ -56,7 +56,7 @@ begin
   into n,tot,nil
   from public.opname_laporan l join public.warehouses w on w.id=l.warehouse_id and w.branch_id=p_branch
   join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir
-  where l.status='aktif' and l.tanggal=p_tanggal;
+  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);
 
  select coalesce(jsonb_agg(x.j order by x.dibuat desc,x.no desc),'[]'::jsonb) into rows from (
   select l.dibuat_at dibuat,l.no_bukti no,
@@ -65,7 +65,7 @@ begin
       from (select it.kode,it.nama,it.satuan,it.selisih from public.opname_laporan_items it where it.revisi_id=rv.id and not it.belum_dihitung and it.selisih<>0 order by it.selisih,it.nama limit 20) i),'[]'::jsonb)) j
   from public.opname_laporan l join public.warehouses w on w.id=l.warehouse_id and w.branch_id=p_branch left join public.branches b on b.id=w.branch_id
   join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir
-  where l.status='aktif' and l.tanggal=p_tanggal
+  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)
   order by l.dibuat_at desc,l.no_bukti desc limit lim) x;
 
  return jsonb_build_object('total_laporan',n,'total',tot,'nilai',nil,'baris',rows);

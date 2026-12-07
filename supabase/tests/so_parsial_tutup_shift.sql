@@ -120,6 +120,45 @@ do $$declare l3 uuid;l4 uuid;begin
  perform public.batalkan_opname_laporan(l3,'Salah hitung, uji batal');
  perform public.ubah_opname_laporan(l4,jsonb_build_object(pg_temp.iid('i7')::text,8),'Hitung ulang rak, ternyata 8');
 end$$;
+-- Perbaikan tinjauan independen (MAJOR-1): laporan dihitung bila tanggalnya = hari yang diminta ATAU disimpan pada hari itu (WIB), supaya tanggal yang diketik penghitung tidak menyembunyikan minus.
+-- la5 sengaja dipasang "disimpan kemarin siang WIB" (laporan biasa kemarin) supaya angka cabang A di atas tetap persis; kasus tanggal-beda ada di cabang C (lc1..lc6).
+create function pg_temp.wc() returns uuid language sql as $$select 'c5300000-0000-4000-8000-000000000003'::uuid$$;
+create function pg_temp.bc() returns uuid language sql as $$select 'c5200000-0000-4000-8000-000000000003'::uuid$$;
+create function pg_temp.dibuat(label text,ts timestamptz) returns void language plpgsql as $$begin
+ perform pg_temp.as_(pg_temp.owner());
+ alter table public.opname_laporan disable trigger opname_laporan_guard; -- hanya uji: menaruh waktu simpan di masa lalu (dibatalkan oleh rollback berkas ini)
+ update public.opname_laporan set dibuat_at=ts where order_id=(select id from ords where ords.label=$1);
+ alter table public.opname_laporan enable trigger opname_laporan_guard;end$$;
+select pg_temp.dibuat('la5',((pg_temp.today()-1)::timestamp+interval '12 hours') at time zone 'Asia/Jakarta');
+insert into auth.users(id,raw_user_meta_data) select ('c5100000-0000-4000-8000-0000000000'||lpad(n::text,2,'0'))::uuid,jsonb_build_object('full_name','TS user '||n) from generate_series(16,17) n;
+update profiles set role='STAFF',is_active=true where id in(('c5100000-0000-4000-8000-000000000016')::uuid,('c5100000-0000-4000-8000-000000000017')::uuid);
+insert into branches(id,code,name,type) values('c5200000-0000-4000-8000-000000000003','TSC','TS petshop C','PETSHOP');
+insert into warehouses(id,branch_id,code,name,type) values('c5300000-0000-4000-8000-000000000003','c5200000-0000-4000-8000-000000000003','TSWC','TS gudang C','RETAIL');
+insert into user_branches(user_id,branch_id) values('c5100000-0000-4000-8000-000000000016','c5200000-0000-4000-8000-000000000003'),('c5100000-0000-4000-8000-000000000017','c5200000-0000-4000-8000-000000000003');
+insert into cashier_shifts(id,branch_id,opened_by,shift_type,status,opened_at) values('c5400000-0000-4000-8000-000000000016','c5200000-0000-4000-8000-000000000003','c5100000-0000-4000-8000-000000000016','petshop','open',now());
+insert into cashier_shifts(id,branch_id,opened_by,shift_type,status,opened_at,closed_at,closing_balance,expected_cash,selisih) values
+ ('c5400000-0000-4000-8000-000000000017','c5200000-0000-4000-8000-000000000003','c5100000-0000-4000-8000-000000000017','petshop','closed',((pg_temp.today()-1)::timestamp+interval '10 hours') at time zone 'Asia/Jakarta',((pg_temp.today()-1)::timestamp+interval '20 hours') at time zone 'Asia/Jakarta',0,0,0);
+-- cabang C (hari ini = T). Semua kurang dari stok sistem, modal 100 / jual 1000:
+--  lc1 disimpan HARI INI dengan tanggal T-6 (kurang 10) | lc2 disimpan KEMARIN dengan tanggal T (kurang 2) | lc3 disimpan hari ini dengan tanggal T: kedua syarat benar, dihitung SEKALI (kurang 1)
+--  lc4 disimpan tepat 00:00:00 WIB hari ini, tanggal T-3 (kurang 3) | lc5 disimpan 23:59:59 WIB kemarin, tanggal T-3 (kurang 5) | lc6 disimpan hari ini tanggal T-5 lalu BATAL (kurang 4)
+do $$begin
+ perform pg_temp.mkl('i11',pg_temp.wc(),20);perform pg_temp.mkl('i12',pg_temp.wc(),5);perform pg_temp.mkl('i13',pg_temp.wc(),4);perform pg_temp.mkl('i14',pg_temp.wc(),6);perform pg_temp.mkl('i15',pg_temp.wc(),8);perform pg_temp.mkl('i16',pg_temp.wc(),9);
+ perform pg_temp.ordp('lc1',pg_temp.wc(),array['i11']);perform pg_temp.ordp('lc2',pg_temp.wc(),array['i12']);perform pg_temp.ordp('lc3',pg_temp.wc(),array['i13']);
+ perform pg_temp.ordp('lc4',pg_temp.wc(),array['i14']);perform pg_temp.ordp('lc5',pg_temp.wc(),array['i15']);perform pg_temp.ordp('lc6',pg_temp.wc(),array['i16']);
+end$$;
+select pg_temp.simpan('lc1','{"i11":10}'::jsonb,pg_temp.today()-6);
+select pg_temp.simpan('lc2','{"i12":3}'::jsonb,pg_temp.today());
+select pg_temp.simpan('lc3','{"i13":3}'::jsonb,pg_temp.today());
+select pg_temp.simpan('lc4','{"i14":3}'::jsonb,pg_temp.today()-3);
+select pg_temp.simpan('lc5','{"i15":3}'::jsonb,pg_temp.today()-3);
+select pg_temp.simpan('lc6','{"i16":5}'::jsonb,pg_temp.today()-5);
+do $$declare l6 uuid;begin
+ select id into l6 from public.opname_laporan where order_id=(select id from ords where label='lc6');
+ perform pg_temp.as_(pg_temp.owner());perform public.batalkan_opname_laporan(l6,'Salah hitung, uji batal');
+end$$;
+select pg_temp.dibuat('lc2',((pg_temp.today()-1)::timestamp+interval '12 hours') at time zone 'Asia/Jakarta');
+select pg_temp.dibuat('lc4',pg_temp.today()::timestamp at time zone 'Asia/Jakarta');
+select pg_temp.dibuat('lc5',(pg_temp.today()::timestamp at time zone 'Asia/Jakarta')-interval '1 second');
 select pg_temp.st('map0',(select md5(pg_temp.dbmap()::text)));
 
 -- ═════════ S0 objek dan ACL ═════════
@@ -208,6 +247,26 @@ select pg_temp.ok(jsonb_array_length(pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_tem
 select pg_temp.ok((pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.ba(),pg_temp.today(),1))->'baris'->0->>'no_bukti')=(select max(l.no_bukti) from public.opname_laporan l where l.order_id in(select id from ords where label in('la1','la2','la4'))),'S4 yang paling baru dulu (nomor bukti terbesar)');
 select pg_temp.ok(jsonb_array_length(pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.ba(),pg_temp.today(),0))->'baris')=1 and jsonb_array_length(pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.ba(),pg_temp.today(),null))->'baris')=3,'S4 p_limit 0 dibulatkan ke 1; kosong = 10');
 select pg_temp.ok((pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bb(),pg_temp.today()))->>'total_laporan')='1' and (pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bb(),pg_temp.today()))#>>'{total,qty_minus}')='4','S4 cabang B hanya laporan B (kurang 4)');
+
+-- ═════════ S6 tanggal yang diketik penghitung tidak boleh menyembunyikan minus (perbaikan MAJOR-1): dihitung bila tanggal = hari itu ATAU disimpan pada hari itu (WIB) ═════════
+create function pg_temp.nb(label text) returns text language sql as $$select l.no_bukti from public.opname_laporan l where l.order_id=(select id from ords where ords.label=$1)$$;
+create function pg_temp.dafnb(r text) returns text[] language sql as $$select coalesce(array_agg(b->>'no_bukti' order by b->>'no_bukti'),'{}') from jsonb_array_elements(pg_temp.j(r)->'baris') b$$;
+create function pg_temp.nbs(labels text[]) returns text[] language sql as $$select coalesce(array_agg(pg_temp.nb(x) order by pg_temp.nb(x)),'{}') from unnest(labels) x$$;
+select pg_temp.st('c_own',pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()));
+select pg_temp.ok(pg_temp.dafnb(pg_temp.gv('c_own'))=pg_temp.nbs(array['lc1','lc2','lc3','lc4']) and (pg_temp.j(pg_temp.gv('c_own'))->>'total_laporan')='4','S6 banner hari ini cabang C = lc1 (tanggal -6 hari, disimpan hari ini), lc2 (disimpan kemarin, tanggal hari ini), lc3 (kedua syarat), lc4 (00:00:00 WIB); batal (lc6) dan lc5 (23:59:59 WIB kemarin) tidak ikut ['||left(coalesce(pg_temp.gv('c_own'),''),60)||']');
+select pg_temp.ok((pg_temp.j(pg_temp.gv('c_own'))#>>'{total,qty_minus}')='16' and (pg_temp.j(pg_temp.gv('c_own'))#>>'{total,jumlah_minus}')='4' and (pg_temp.j(pg_temp.gv('c_own'))#>>'{nilai,jual_minus}')::numeric=-16000 and (pg_temp.j(pg_temp.gv('c_own'))#>>'{nilai,jual_neto}')::numeric=-16000,'S6 total hari ini cabang C: kurang 16 pcs (10+2+1+3), 4 barang, nilai jual -Rp16.000 (hitung tangan); laporan lc3 yang memenuhi KEDUA syarat dihitung sekali');
+select pg_temp.ok((select count(*) from jsonb_array_elements(pg_temp.j(pg_temp.gv('c_own'))->'baris') b where b->>'no_bukti'=pg_temp.nb('lc3'))=1 and (select count(*) from jsonb_array_elements(pg_temp.j(pg_temp.gv('c_own'))->'baris') b where b->>'no_bukti'=pg_temp.nb('lc1'))=1,'S6 tidak ada hitungan ganda: lc3 (tanggal hari ini DAN disimpan hari ini) satu baris; lc1 satu baris');
+select pg_temp.ok(pg_temp.j(pg_temp.rs(pg_temp.u(16),pg_temp.bc(),pg_temp.today()))=pg_temp.j(pg_temp.gv('c_own')),'S6 kasir dengan shift terbuka cabang C melihat jawaban yang SAMA dengan Owner: minus dengan tanggal -6 hari yang disimpan hari ini tidak tersembunyi');
+select pg_temp.ok((select (b->'ringkasan'->>'qty_minus')='10' and (b->>'tanggal')::date=pg_temp.today()-6 from jsonb_array_elements(pg_temp.j(pg_temp.gv('c_own'))->'baris') b where b->>'no_bukti'=pg_temp.nb('lc1')),'S6 baris lc1 membawa tanggal laporan aslinya (hari ini -6) dan kurang 10 pcs');
+select pg_temp.st('c_m1',pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-1));
+select pg_temp.ok(pg_temp.dafnb(pg_temp.gv('c_m1'))=pg_temp.nbs(array['lc2','lc5']) and (pg_temp.j(pg_temp.gv('c_m1'))#>>'{total,qty_minus}')='7' and (pg_temp.j(pg_temp.gv('c_m1'))#>>'{nilai,jual_minus}')::numeric=-7000,'S6 kemarin cabang C = lc2 (disimpan kemarin siang) dan lc5 (23:59:59 WIB kemarin): kurang 7 pcs, nilai jual -Rp7.000; lc4 (00:00:00 WIB hari ini) tidak ikut');
+select pg_temp.ok(pg_temp.j(pg_temp.rs(pg_temp.u(17),pg_temp.bc(),pg_temp.today()-1))=pg_temp.j(pg_temp.gv('c_m1')) and pg_temp.rs(pg_temp.u(17),pg_temp.bc(),pg_temp.today()) like 'ERR|42501|%','S6 kasir shift tutup kemarin: melihat kemarin sama dengan Owner, hari ini tetap ditolak (pagar kasir tidak berubah)');
+select pg_temp.ok(pg_temp.rs(pg_temp.u(16),pg_temp.bc(),pg_temp.today()-1) like 'ERR|42501|%' and pg_temp.rs(pg_temp.u(16),pg_temp.ba(),pg_temp.today()) like 'ERR|42501|%','S6 kasir shift terbuka cabang C: kemarin dan cabang A tetap ditolak');
+select pg_temp.ok(pg_temp.dafnb(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-6))=pg_temp.nbs(array['lc1']) and (pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-6))->>'total_laporan')='1','S6 pada tanggal yang diketik (hari ini -6) lc1 tetap tampil (syarat tanggal lama masih berlaku)');
+select pg_temp.ok(pg_temp.dafnb(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-3))=pg_temp.nbs(array['lc4','lc5']) and (pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-3))->>'total_laporan')='2','S6 tanggal -3: lc4 dan lc5 (tanggal yang diketik) tampil');
+select pg_temp.ok((pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-5))->>'total_laporan')='0' and jsonb_array_length(pg_temp.j(pg_temp.rs(pg_temp.owner(),pg_temp.bc(),pg_temp.today()-5))->'baris')=0,'S6 laporan BATAL (lc6) tidak tampil pada tanggal yang diketik maupun pada hari disimpan');
+select pg_temp.ok(pg_temp.dafnb(pg_temp.rs(pg_temp.owner(),pg_temp.ba(),pg_temp.today()))=pg_temp.nbs(array['la1','la2','la4']) and pg_temp.dafnb(pg_temp.rs(pg_temp.owner(),pg_temp.ba(),pg_temp.today()-1))=pg_temp.nbs(array['la5']),'S6 cabang A tidak berubah (la1, la2, la4 hari ini; la5 kemarin) dan cabang C tidak bocor ke cabang lain');
+select pg_temp.ok(pg_temp.qb($q$select p.prosrc ~ 'l\.dibuat_at at time zone ''Asia/Jakarta''\)::date=p_tanggal' and p.prosrc !~ 'dibuat_at at time zone ''UTC''' from pg_proc p where p.oid='public.ringkasan_so_parsial_tutup_shift(uuid,date,integer)'::regprocedure$q$),'S6 hari simpan dihitung menurut Asia/Jakarta (periksa kode: tidak ada zona UTC)');
 
 -- ═════════ S5 tidak menulis dan hak tabel/laporan #664 tidak berubah ═════════
 select pg_temp.ok(pg_temp.qb($q$select not has_table_privilege('authenticated','public.opname_laporan','select') and not has_table_privilege('authenticated','public.opname_laporan_items','select') and not has_table_privilege('authenticated','public.opname_laporan_revisi','select')$q$),'S5 hak tabel laporan tidak dilonggarkan: authenticated tetap tidak bisa membaca langsung');

@@ -69,6 +69,7 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
       <summary style={{ cursor: "pointer", fontWeight: 700 }}>Lihat rincian ({data.totalLaporan} laporan)</summary>
       <div style={{ marginTop: 6, lineHeight: 1.5, background: "#fff", color: "#1f2937", borderRadius: 8, padding: "8px 10px" }}>
         <div>{data.totalLaporan} laporan · barang dihitung {t.jumlahDihitung}/{t.jumlahBarang} · perlu dicek {t.jumlahBendera} barang</div>
+        <div data-so-parsial-satuan style={{ fontSize: 10.5, opacity: 0.85 }}>pcs = jumlah mentah semua satuan (KG, BOX, dan lainnya dijumlah apa adanya)</div>
         <div data-so-parsial-nilaijual style={{ marginTop: 4 }}>
           <b>NILAI JUAL</b> (harga jual saat laporan disimpan, bukan pembukuan): kurang {rp(Math.abs(n.jual_minus))} · lebih {rp(n.jual_plus)} · neto {rp(n.jual_neto)}
         </div>
@@ -97,9 +98,15 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
         </div>
         {data.baris.some((b) => b.barang.length > 0) && (
           <ul data-so-parsial-barang style={{ margin: "6px 0 0", paddingLeft: 16 }}>
-            {data.baris.flatMap((b) => b.barang.map((x) => (
-              <li key={`${b.laporan_id}:${x.kode}`}>{b.no_bukti} · {x.nama} · {x.selisih < 0 ? "kurang" : "lebih"} {angka(Math.abs(x.selisih))} {x.satuan ?? "pcs"}</li>
-            )))}
+            {data.baris.flatMap((b) => {
+              const semua = b.ringkasan.jumlah_minus + b.ringkasan.jumlah_plus; // barang berselisih di laporan itu (daftar dari database dibatasi 20 per laporan)
+              return [
+                ...b.barang.map((x) => (
+                  <li key={`${b.laporan_id}:${x.kode}`}>{b.no_bukti} · {x.nama} · {x.selisih < 0 ? "kurang" : "lebih"} {angka(Math.abs(x.selisih))} {x.satuan ?? "pcs"}</li>
+                )),
+                ...(b.barang.length < semua ? [<li key={`${b.laporan_id}:potong`} data-so-parsial-potong>{b.no_bukti} · Menampilkan {b.barang.length} dari {semua} barang</li>] : []),
+              ];
+            })}
           </ul>
         )}
         {data.totalLaporan > data.baris.length && <div style={{ marginTop: 4 }}>Menampilkan {data.baris.length} dari {data.totalLaporan} laporan.</div>}

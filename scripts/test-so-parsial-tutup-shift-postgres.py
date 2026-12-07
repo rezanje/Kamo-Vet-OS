@@ -32,7 +32,21 @@ CAND = CANDFILE.name
 bp.CAND = CAND
 SUITE = 'so_parsial_tutup_shift.sql'
 EVID = Path(os.environ.get('SP_EVIDENCE', '/opt/data/cache/scratch/so-parsial-evidence')); EVID.mkdir(parents=True, exist_ok=True)
-check, raw, clone, run_suite, apply = bp.check, bp.raw, bp.clone, bp.run_suite, bp.apply
+check, raw, clone, apply = bp.check, bp.raw, bp.clone, bp.apply
+
+
+def run_suite(db, dbname, name=None, text=None):
+    """Like the base runner, but a failing suite names its failed assertions (BP_FAIL labels) in the reason, so RED lists exactly which cases fail."""
+    rc, out, err = raw(db, text if text is not None else (TESTS / (name or SUITE)).read_text(), dbname)
+    passes = [re.sub(r'^.*BP_PASS ', '', l) for l in err.splitlines() if 'BP_PASS ' in l]
+    fails = [re.sub(r'^.*BP_FAIL ', '', l) for l in err.splitlines() if 'BP_FAIL ' in l]
+    why = ''
+    if rc:
+        errs = [l for l in err.splitlines() if l.startswith('ERROR')]
+        why = (errs[0] if errs else err.strip().splitlines()[-1] if err.strip() else 'error')[:500]
+        if fails: why = (why + ' :: ' + ' || '.join(f[:70] for f in sorted(set(fails)))[:900])
+        (EVID / 'suite-fails.txt').write_text('\n'.join(fails))
+    return rc == 0, passes, why
 NativePostgres, RESULTS = bp.NativePostgres, bp.RESULTS
 FN = 'ringkasan_so_parsial_tutup_shift(uuid,date,integer)'
 PRELUDE = lap.PRELUDE
@@ -84,7 +98,7 @@ def run_green(db, a):
     a_ = {n: digest(db, 'cand', q) for n, q in (('trg', TRG_Q), ('pol', POL_Q), ('col', COL_Q), ('con', CON_Q), ('idx', IDX_Q), ('acl', ACL_Q))}
     check('IDENTITY: triggers, policies, columns, constraints, indexes AND table ACLs are exactly the pre-candidate chain (no table, no grant touched)', a_ == b, {n: sorted(set(a_[n].items()) ^ set(b[n].items()))[:3] for n in b if a_[n] != b[n]})
     ok, passes, why = run_suite(db, 'cand', SUITE)
-    check('SQL suite %s GREEN: %d assertions passed (>= 52 required)' % (SUITE, len(passes)), ok and len(passes) >= 52, why or 'passes=%d' % len(passes))
+    check('SQL suite %s GREEN: %d assertions passed (>= 62 required)' % (SUITE, len(passes)), ok and len(passes) >= 62, why or 'passes=%d' % len(passes))
     try:
         apply(db, 'cand', cand_text(), later=False); twice = False
     except RuntimeError as e:
@@ -124,6 +138,13 @@ def mutants():
     removing user_can_access_branch (opname_laporan_akses calls it again on the privileged path and the kasir path needs a shift in that branch; a branch without a warehouse holds no laporan);
     listing not-yet-counted items (their selisih is NULL, so selisih<>0 already excludes them);
     removing the first-line login/role check (the profile lookup and user_can_access_branch refuse the same callers with the same message: proven by the service_role / anon claim case still being refused)."""
+    _TG = "(l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)"
+    _TOT_A = "  where l.status='aktif' and " + _TG + ";\n\n select coalesce(jsonb_agg"
+    _LST_A = "  where l.status='aktif' and " + _TG + "\n  order by"
+    _JOIN_TOT = "join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and " + _TG + ";"
+    _JOIN_LST = "join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and " + _TG + "\n  order by"
+    _tot = lambda new: [(_TOT_A, "  where l.status='aktif' and " + new + ";\n\n select coalesce(jsonb_agg")]
+    _lst = lambda new: [(_LST_A, "  where l.status='aktif' and " + new + "\n  order by")]
     return [
         ('M01 no Admin Online refusal', [("perform admin_online_private.deny_admin_online();\n if auth.uid() is null", "if auth.uid() is null")]),
         ('M01b no Admin Online refusal (install check relaxed too)', [("perform admin_online_private.deny_admin_online();\n if auth.uid() is null", "if auth.uid() is null"), ("if position('admin_online_private.deny_admin_online' in p.prosrc)=0 then", "if false then")]),
@@ -148,16 +169,16 @@ def mutants():
         ('M17c Rupiah totals dropped', [("return jsonb_build_object('total_laporan',n,'total',tot,'nilai',nil,'baris',rows);", "return jsonb_build_object('total_laporan',n,'total',tot,'nilai','{}'::jsonb,'baris',rows);")]),
         ('M38 gate priv by role only (ignores #664 read gate)', [("v_priv:=v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM') and (v_wh is null or v_akses is not null);", "v_priv:=v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM');")]),
         ('M14 privileged role skips the #664 read gate', [("(v_wh is null or v_akses is not null)", "true")]),
-        ('M18 cancelled laporan counted (totals)', [("  where l.status='aktif' and l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg", "  where l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg")]),
-        ('M19 cancelled laporan listed', [("  where l.status='aktif' and l.tanggal=p_tanggal\n  order by", "  where l.tanggal=p_tanggal\n  order by")]),
-        ('M20 revision 1 instead of the latest revision (totals)', [("join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and l.tanggal=p_tanggal;", "join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=1\n  where l.status='aktif' and l.tanggal=p_tanggal;")]),
-        ('M21 every revision counted (duplicates)', [("join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and l.tanggal=p_tanggal;", "join public.opname_laporan_revisi rv on rv.laporan_id=l.id\n  where l.status='aktif' and l.tanggal=p_tanggal;")]),
-        ('M22 other branch included (totals)', [("join public.warehouses w on w.id=l.warehouse_id and w.branch_id=p_branch\n  join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and l.tanggal=p_tanggal;", "join public.warehouses w on w.id=l.warehouse_id\n  join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and l.tanggal=p_tanggal;")]),
+        ('M18 cancelled laporan counted (totals)', [("  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);\n\n select coalesce(jsonb_agg", "  where (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);\n\n select coalesce(jsonb_agg")]),
+        ('M19 cancelled laporan listed', [("  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)\n  order by", "  where (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)\n  order by")]),
+        ('M20 revision 1 instead of the latest revision (totals)', [("join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);", "join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=1\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);")]),
+        ('M21 every revision counted (duplicates)', [("join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);", "join public.opname_laporan_revisi rv on rv.laporan_id=l.id\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);")]),
+        ('M22 other branch included (totals)', [("join public.warehouses w on w.id=l.warehouse_id and w.branch_id=p_branch\n  join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);", "join public.warehouses w on w.id=l.warehouse_id\n  join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);")]),
         ('M23 other branch included (list)', [("from public.opname_laporan l join public.warehouses w on w.id=l.warehouse_id and w.branch_id=p_branch left join", "from public.opname_laporan l join public.warehouses w on w.id=l.warehouse_id left join")]),
-        ('M24 other day included (totals)', [("  where l.status='aktif' and l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg", "  where l.status='aktif' and l.tanggal<=p_tanggal;\n\n select coalesce(jsonb_agg")]),
-        ('M25 other day included (list)', [("  where l.status='aktif' and l.tanggal=p_tanggal\n  order by", "  where l.status='aktif' and l.tanggal<=p_tanggal\n  order by")]),
+        ('M24 other day included (totals)', [("  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);\n\n select coalesce(jsonb_agg", "  where l.status='aktif' and (l.tanggal<=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);\n\n select coalesce(jsonb_agg")]),
+        ('M25 other day included (list)', [("  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)\n  order by", "  where l.status='aktif' and (l.tanggal<=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)\n  order by")]),
         ('M26 limit ignored (all rows)', [("order by l.dibuat_at desc,l.no_bukti desc limit lim) x;", "order by l.dibuat_at desc,l.no_bukti desc) x;")]),
-        ('M27 limit applied to the totals too', [("  where l.status='aktif' and l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg", "  where l.status='aktif' and l.tanggal=p_tanggal and l.id in(select l2.id from public.opname_laporan l2 order by l2.dibuat_at limit lim);\n\n select coalesce(jsonb_agg")]),
+        ('M27 limit applied to the totals too', [("  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal);\n\n select coalesce(jsonb_agg", "  where l.status='aktif' and (l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal) and l.id in(select l2.id from public.opname_laporan l2 order by l2.dibuat_at limit lim);\n\n select coalesce(jsonb_agg")]),
         ('M28 oldest first instead of newest', [("order by l.dibuat_at desc,l.no_bukti desc limit lim) x;", "order by l.dibuat_at,l.no_bukti limit lim) x;")]),
         ('M29 per-item cost leaked in the item list', [("'selisih',i.selisih) order by", "'selisih',i.selisih,'nilai_hpp',i.nilai_hpp) order by")]),
         ('M30 per-laporan Rupiah leaked in the rows', [("'ringkasan',rv.ringkasan,\n", "'ringkasan',rv.ringkasan,'ringkasan_nilai',rv.ringkasan_nilai,\n")]),
@@ -168,6 +189,19 @@ def mutants():
         ('M36 search_path not empty', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n v_role")]),
         ('M36b search_path not empty (install check relaxed too)', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n v_role"), ("if not p.prosecdef or p.provolatile<>'s' or coalesce(array_to_string(p.proconfig,','),'') not like '%search_path=\"\"%' then", "if false then")]),
         ('M37 anon may execute (install check relaxed)', [("revoke all on function public.ringkasan_so_parsial_tutup_shift(uuid,date,integer) from public,anon,service_role;", "grant execute on function public.ringkasan_so_parsial_tutup_shift(uuid,date,integer) to anon;"), ("if has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('service_role',p.oid,'EXECUTE') or not has_function_privilege('authenticated',p.oid,'EXECUTE') then", "if false then")]),
+        # --- perbaikan MAJOR-1: laporan dihitung bila tanggal = hari itu ATAU disimpan hari itu (WIB); satu syarat per query, satu baris per laporan ---
+        ('M40 totals: only the typed date counts (saved-today laporan with another date hidden)', _tot("l.tanggal=p_tanggal")),
+        ('M40b list: only the typed date counts', _lst("l.tanggal=p_tanggal")),
+        ('M41 totals: save day taken in UTC instead of Jakarta', _tot("(l.tanggal=p_tanggal or (l.dibuat_at at time zone 'UTC')::date=p_tanggal)")),
+        ('M41b list: save day taken in UTC instead of Jakarta', _lst("(l.tanggal=p_tanggal or (l.dibuat_at at time zone 'UTC')::date=p_tanggal)")),
+        ('M42 totals: typed date AND save day (instead of OR)', _tot("(l.tanggal=p_tanggal and (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)")),
+        ('M42b list: typed date AND save day (instead of OR)', _lst("(l.tanggal=p_tanggal and (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal)")),
+        ('M43 totals: only the save day counts', _tot("(l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal")),
+        ('M43b list: only the save day counts', _lst("(l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal")),
+        ('M44 totals: every laporan saved ON OR BEFORE the day counts', _tot("(l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date<=p_tanggal)")),
+        ('M44b list: every laporan saved ON OR BEFORE the day counts', _lst("(l.tanggal=p_tanggal or (l.dibuat_at at time zone 'Asia/Jakarta')::date<=p_tanggal)")),
+        ('M45 totals: laporan meeting BOTH conditions counted twice', [(_JOIN_TOT, _JOIN_TOT.replace("\n  where", "\n  join (values(1),(2)) d(x) on true\n  where").replace(_TG, "((d.x=1 and l.tanggal=p_tanggal) or (d.x=2 and (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal))"))]),
+        ('M45b list: laporan meeting BOTH conditions listed twice', [(_JOIN_LST, _JOIN_LST.replace("\n  where", "\n  join (values(1),(2)) d(x) on true\n  where").replace(_TG, "((d.x=1 and l.tanggal=p_tanggal) or (d.x=2 and (l.dibuat_at at time zone 'Asia/Jakarta')::date=p_tanggal))"))]),
     ]
 
 

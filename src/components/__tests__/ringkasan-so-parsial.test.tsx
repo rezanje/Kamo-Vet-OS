@@ -122,6 +122,26 @@ it("rincian dilipat: per laporan no bukti, gudang, hitung, kurang, lebih, cek (t
   expect(det.querySelector("[data-so-parsial-barang]")!.textContent).not.toContain("Rp");
 });
 
+it("daftar barang terpotong (20 per laporan): 'Menampilkan x dari y barang' dari jumlah barang selisih laporan itu; tidak terpotong = tidak ada catatan", () => {
+  const potong = (n: number, y: number) => ({ ...row(n), ringkasan: qty({ jumlah_minus: y - 2, jumlah_plus: 2 }), barang: Array.from({ length: 20 }, (_, i) => ({ kode: `K${n}-${i}`, nama: `Barang ${n}-${i}`, satuan: "PCS", selisih: -1 })) });
+  const d = parseRingkasanSoParsial({ total_laporan: 2, total, nilai: jual(-240_000), baris: [potong(1, 27), { ...row(2), ringkasan: qty({ jumlah_minus: 1, jumlah_plus: 0 }) }] })!;
+  const t = teks(html(<RingkasanSoParsial data={d} hariIni />));
+  expect(t).toContain("LSP.00001 · Menampilkan 20 dari 27 barang");
+  expect(t).not.toMatch(/LSP\.00002 · Menampilkan/);
+  const penuh = parseRingkasanSoParsial({ total_laporan: 1, total, nilai: jual(-240_000), baris: [{ ...potong(1, 20) }] })!;
+  expect(teks(html(<RingkasanSoParsial data={penuh} hariIni />))).not.toContain("Menampilkan 20 dari");
+});
+
+it("satuan: 'pcs' dijumlah mentah semua satuan; catatan kecil HANYA di dalam rincian yang dilipat, tidak di banner", () => {
+  const h = html(<RingkasanSoParsial data={bangun()} hariIni />);
+  const d = dom(h);
+  expect(d.querySelector("details")!.textContent).toContain("jumlah mentah semua satuan");
+  const luar = d.body.cloneNode(true) as HTMLElement;
+  luar.querySelector("details")!.remove();
+  expect(luar.textContent).not.toContain("jumlah mentah semua satuan");
+  expect(teks(h)).toContain("5 pcs"); // label pcs tetap
+});
+
 it("tidak mengganggu penutupan shift: tanpa form, input, atau tombol submit; Enter tidak punya apa-apa untuk dikirim", () => {
   const d = dom(html(<RingkasanSoParsial data={bangun()} hariIni />));
   expect(d.querySelector("form,input,select,textarea")).toBeNull();

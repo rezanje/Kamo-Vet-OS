@@ -36,11 +36,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const strN = (v: unknown) => v === null || v === undefined || typeof v === "string";
-const adaModal = (o: Record<string, unknown>) => Object.keys(o).some((k) => /hpp|modal|harga|nilai_jual|nilai_hpp/i.test(k));
+const KUNCI_MODAL = /hpp|modal|harga|nilai_jual|nilai_hpp|buy_price|unit_cost|biaya|margin|layer/i;
+const adaModal = (o: Record<string, unknown>) => Object.keys(o).some((k) => KUNCI_MODAL.test(k));
+const BATAS_DALAM = 8; // bentuk jawaban yang sah paling dalam 4 tingkat
+/** Kunci modal/harga di KEDALAMAN MANA PUN (tingkat atas, total, baris, ringkasan, barang, bersarang). Lebih dalam dari bentuk yang dikenal = dianggap ada (ditolak). */
+function adaKunciModal(v: unknown, dalam = 0): boolean {
+  if (dalam > BATAS_DALAM) return true;
+  if (Array.isArray(v)) return v.some((x) => adaKunciModal(x, dalam + 1));
+  if (!isRec(v)) return false;
+  return Object.keys(v).some((k) => KUNCI_MODAL.test(k) || adaKunciModal(v[k], dalam + 1));
+}
 const barangOk = (b: unknown): b is BarangSelisih => isRec(b) && typeof b.kode === "string" && typeof b.nama === "string" && strN(b.satuan) && num(b.selisih) && !adaModal(b);
 
 /** Jawaban fungsi database -> ringkasan, atau null bila bentuknya tidak dikenal atau memuat modal/HPP (ditolak, tidak ditampilkan). */
 export function parseRingkasanSoParsial(raw: unknown): RingkasanSoParsial | null {
+  if (adaKunciModal(raw)) return null; // modal/HPP/harga di mana pun dalam jawaban: ditolak, tidak ditampilkan
   if (!isRec(raw) || !num(raw.total_laporan) || !isRec(raw.total) || !isRec(raw.nilai) || !Array.isArray(raw.baris)) return null;
   const t = raw.total;
   if (!["jumlah_barang", "jumlah_dihitung", "jumlah_minus", "qty_minus", "jumlah_plus", "qty_plus", "jumlah_bendera"].every((k) => num(t[k]))) return null;

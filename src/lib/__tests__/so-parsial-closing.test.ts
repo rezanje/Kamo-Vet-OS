@@ -31,6 +31,24 @@ describe("parseRingkasanSoParsial", () => {
     }
     expect(parseRingkasanSoParsial({ ...raw(), nilai_terlihat: true })).not.toBeNull(); // kunci lama yang tak dikenal diabaikan, bukan dipercaya
   });
+  it("kunci modal/harga DITOLAK di KEDALAMAN MANA PUN: tingkat atas, total, nilai, baris, ringkasan, barang, dan bersarang dalam array/objek", () => {
+    const kunci = ["hpp_total", "hpp_minus", "modal", "modal_awal", "harga_beli", "buy_price", "unit_cost", "nilai_hpp", "nilai_jual", "harga_jual", "biaya", "margin", "stock_layers"];
+    for (const k of kunci) {
+      expect(parseRingkasanSoParsial({ ...raw(), [k]: 5 }), `tingkat atas ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), total: { ...total, [k]: 5 } }), `total ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), baris: [{ ...baris(1), [k]: 5 }] }), `baris ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), baris: [{ ...baris(1), ringkasan: { ...qty, [k]: 5 } }] }), `ringkasan ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), baris: [{ ...baris(1), barang: [{ kode: "B1", nama: "x", satuan: "PCS", selisih: -1, [k]: 5 }] }] }), `barang ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), baris: [{ ...baris(1), ekstra: { dalam: [{ [k]: 1 }] } }] }), `bersarang ${k}`).toBeNull();
+      expect(parseRingkasanSoParsial({ ...raw(), ekstra: [[{ x: { [k.toUpperCase()]: 1 } }]] }), `huruf besar bersarang ${k}`).toBeNull();
+    }
+    expect(parseRingkasanSoParsial(raw())).not.toBeNull(); // jawaban sah tidak terkena
+  });
+  it("struktur terlalu dalam (bukan bentuk yang dikenal) ditolak, bukan ditelusuri tanpa batas", () => {
+    let dalam: unknown = { hpp_x: 1 };
+    for (let i = 0; i < 40; i++) dalam = { a: dalam };
+    expect(parseRingkasanSoParsial({ ...raw(), ekstra: dalam })).toBeNull();
+  });
   it("bentuk tidak dikenal ditolak, bukan ditebak", () => {
     expect(parseRingkasanSoParsial(null)).toBeNull();
     expect(parseRingkasanSoParsial({ ...raw(), total_laporan: "1" })).toBeNull();
