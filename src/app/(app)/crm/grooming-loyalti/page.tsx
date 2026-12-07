@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { NumberInput } from "@/components/NumberInput";
 import { simpanGroomingLoyalti } from "./actions";
+import { GroomingLoyaltiTab } from "./GroomingLoyaltiTab";
 
 type Item = { id: string; kode: string; nama: string; harga: number; kategori?: string };
 type Promo = { id: string; nama: string; dari: string | null; sampai: string | null; aktif: boolean };
@@ -20,7 +21,7 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user?.id ?? "").maybeSingle();
-  if (!me || !["OWNER", "ADMIN", "ADMIN_UMUM"].includes(me.role)) redirect("/pengaturan");
+  if (!me || !["OWNER", "ADMIN", "ADMIN_UMUM"].includes(me.role)) redirect("/crm");
   const { data, error: errBaca } = await supabase.rpc("loyalti_grooming_baca_setting");
   if (errBaca || !data) {
     return (
@@ -38,10 +39,11 @@ export default async function GroomingLoyaltiPage({ searchParams }: { searchPara
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
-        <Link href="/pengaturan" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
+        <Link href="/crm" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
         <span style={{ color: "var(--td)" }}>·</span>
         <span style={{ fontSize: 13, fontWeight: 500 }}>Grooming Loyalti</span>
       </div>
+      <div style={{ marginBottom: 11 }}><GroomingLoyaltiTab aktif="pengaturan" bolehPengaturan /></div>
       {error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", marginBottom: 12 }}><i className="ti ti-alert-circle" /> {error}</div>}
       {success && <div className="p2ban" style={{ background: "#f0fdf4", border: ".5px solid #86efac", color: "#166534", marginBottom: 12 }}><i className="ti ti-check" /> Pengaturan tersimpan.</div>}
       <div className="p2ban" style={{ background: s.berlaku ? "#f0fdf4" : "#fffbeb", border: ".5px solid " + (s.berlaku ? "#86efac" : "#fcd34d"), color: s.berlaku ? "#166534" : "#92400e", marginBottom: 12 }}>

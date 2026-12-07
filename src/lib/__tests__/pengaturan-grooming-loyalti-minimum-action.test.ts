@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Object.as
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ rpc: async (name: string, args: Record<string, unknown>) => { s.rpc.push({ name, args }); return s.balas.shift() ?? { data: { ulang: false }, error: null }; } }),
 }));
-import { simpanGroomingLoyalti } from "@/app/(app)/pengaturan/grooming-loyalti/actions";
+import { simpanGroomingLoyalti } from "@/app/(app)/crm/grooming-loyalti/actions";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 function form(over: Record<string, string> = {}, aktif = true) {

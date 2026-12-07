@@ -8,6 +8,7 @@
 //  3. Rute di dalam modul yang tidak dimiliki sub-menu mana pun GAGAL TERTUTUP bila modulnya dibatasi.
 //  4. Ini otorisasi navigasi/halaman saja. Uang, RLS, dan kebijakan aksi di database tidak disentuh.
 import { TILES } from "./nav";
+import { jalurHakLama } from "./rute-pindah";
 
 export type SubmenuEntry = {
   id: string; // "<modul>.<slug>" — stabil, disimpan di database; jangan diganti nama
@@ -65,7 +66,9 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("pengaturan", "penyetuju", ["/pengaturan/penyetuju"]),
   e("pengaturan", "cabang", ["/pengaturan/cabang"]),
   e("pengaturan", "tier", ["/pengaturan/tier"]),
-  e("pengaturan", "grooming-loyalti", ["/pengaturan/grooming-loyalti"]),
+  // Grooming Loyalti: menu & URL-nya kini di CRM (/crm/grooming-loyalti), tetapi hak bukanya TETAP sub-menu ini (id tersimpan di database).
+  // Rute lama di sini sengaja dipertahankan; jalur baru dipetakan ke sini lewat lib/rute-pindah.ts.
+  e("pengaturan", "grooming-loyalti", ["/pengaturan/grooming-loyalti"], "Grooming Loyalti: pengaturan (tampil di menu CRM)"),
   e("pengaturan", "gaji", ["/pengaturan/gaji"]),
   e("pengaturan", "operasional-klinik", ["/pengaturan/operasional-klinik"]),
   e("pengaturan", "alert-operasional", ["/pengaturan/alert-operasional"]),
@@ -172,7 +175,7 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("laporan", "anamnesa", ["/laporan/anamnesa"]),
   e("laporan", "retensi", ["/laporan/retensi"]),
   e("laporan", "promo", ["/laporan/promo"]),
-  e("laporan", "grooming-loyalti", ["/laporan/grooming-loyalti"]),
+  e("laporan", "grooming-loyalti", ["/laporan/grooming-loyalti"], "Grooming Loyalti: laporan (tampil di menu CRM)"),
   e("laporan", "rekap-klinik", ["/laporan/rekap-klinik"]),
   // A4: baris katalognya ditambah migrasi 20261113031150_a4_submenu_laporan_visit.sql.
   e("laporan", "visit", ["/laporan/visit"]),
@@ -196,6 +199,8 @@ export const SUBMENU_HOME: Record<string, string> = {
 
 const cocok = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + "/");
 const bersih = (path: string) => { const p = path.split(/[?#]/)[0]; return p.length > 1 ? p.replace(/\/+$/, "") || "/" : p; };
+// Jalur yang URL-nya dipindah (lib/rute-pindah.ts) dinilai sebagai jalur lamanya; nama aneh tidak dipetakan (gagal tertutup).
+const hak = (path: string) => { const b = bersih(path); const h = jalurHakLama(b); return typeof h === "string" ? bersih(h) : b; };
 
 const ENTRY_BY_ID = new Map(SUBMENU_ENTRIES.map(x => [x.id, x]));
 export const submenuById = (id: string): SubmenuEntry | undefined => ENTRY_BY_ID.get(id);
@@ -209,7 +214,7 @@ function longest(entries: readonly SubmenuEntry[], path: string): SubmenuEntry |
 }
 
 /** Sub-menu yang memiliki path ini (seluruh modul), atau null. Dipakai untuk memetakan tile. */
-export function submenuOfPath(path: string): SubmenuEntry | null { return longest(SUBMENU_ENTRIES, bersih(path)); }
+export function submenuOfPath(path: string): SubmenuEntry | null { return longest(SUBMENU_ENTRIES, hak(path)); }
 
 export function selectableSubmenus(moduleId: string): SubmenuEntry[] { return SUBMENU_ENTRIES.filter(x => x.module === moduleId); }
 
@@ -217,7 +222,7 @@ export type SubmenuResolution = { kind: "submenu"; id: string } | { kind: "home"
 
 /** Path di dalam satu modul → sub-menu pemiliknya (hanya sub-menu modul itu). Tidak dikenal = unmapped (gagal tertutup). */
 export function resolveSubmenu(moduleId: string, path: string): SubmenuResolution {
-  const p = bersih(path);
+  const p = hak(path);
   const hit = longest(selectableSubmenus(moduleId), p);
   if (hit) return { kind: "submenu", id: hit.id };
   if (SUBMENU_HOME[moduleId] === p) return { kind: "home" };

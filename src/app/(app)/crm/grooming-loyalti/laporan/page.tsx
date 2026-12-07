@@ -3,9 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { hariIniWIB } from "@/lib/tanggal";
 import { laporanDiminta } from "@/lib/report-gate";
 import { sinkronkanGroomingLoyalti } from "./actions";
+import { GroomingLoyaltiTab } from "../GroomingLoyaltiTab";
 
 // Laporan Grooming Loyalti (Andri 3 Des 2026): per bulan dan per cabang: hitungan grooming, gratis diberikan, nilai gratis (= biaya promo).
-// Data dari RPC loyalti_grooming_laporan (hanya Owner/Admin/Admin Umum/Finance; cabang mengikuti akses). Tanpa nomor telepon.
+// Menu & alamatnya di CRM (7 Des 2026); hak buka tetap hak laporan lama. Data dari RPC loyalti_grooming_laporan (hanya Owner/Admin/Admin Umum/Finance; cabang mengikuti akses). Tanpa nomor telepon.
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 const awalBulan = () => hariIniWIB().slice(0, 8) + "01";
 
@@ -24,11 +25,21 @@ export default async function LaporanGroomingLoyaltiPage({ searchParams }: { sea
     if (error || !data) galat = /LG_AKSES/.test(error?.message ?? "") ? "Laporan ini hanya untuk Owner, Admin, Admin Umum, dan Finance." : "Laporan belum dapat dibaca (database belum diperbarui atau rentang tanggal tidak valid; maksimal 800 hari).";
     else { perBulan = (data.per_bulan ?? []) as PerBulan[]; rinci = (data.gratis_rinci ?? []) as Rinci[]; aktif = data.aktif !== false; belumTercatat = Number(data.belum_tercatat ?? 0) || 0; }
   }
+  // Tab Pengaturan hanya untuk yang boleh membukanya (sama dengan gerbang halaman pengaturan); gagal baca = tab disembunyikan.
+  let bolehPengaturan = false;
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: me } = await supabase.from("profiles").select("role").eq("id", user?.id ?? "").maybeSingle();
+    bolehPengaturan = !!me && ["OWNER", "ADMIN", "ADMIN_UMUM"].includes(me.role);
+  } catch { bolehPengaturan = false; }
   const jumlah = (f: (r: PerBulan) => number) => perBulan.reduce((a, r) => a + f(r), 0);
   return (
     <LaporanPage
       siap={siap}
       icon="ti-scissors" title="LAPORAN GROOMING LOYALTI"
+      kembali={{ href: "/crm", label: "CRM" }}
+      aksi={<GroomingLoyaltiTab aktif="laporan" bolehPengaturan={bolehPengaturan} />}
       desc="Per bulan dan per cabang: berapa grooming terhitung, berapa yang gratis, dan nilai gratisnya (dibukukan sebagai biaya promo). Tanpa nomor telepon pelanggan."
       filter={
         <>

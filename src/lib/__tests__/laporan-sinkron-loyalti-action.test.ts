@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Object.as
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ rpc: async (name: string, args: Record<string, unknown>) => { s.rpc.push({ name, args }); return s.balas.shift() ?? { data: { pemilik_diproses: 0, pemilik_tersisa: 0 }, error: null }; } }),
 }));
-import { sinkronkanGroomingLoyalti } from "@/app/(app)/laporan/grooming-loyalti/actions";
+import { sinkronkanGroomingLoyalti } from "@/app/(app)/crm/grooming-loyalti/laporan/actions";
 
 const form = () => { const f = new FormData(); f.set("dari", "2026-11-01"); f.set("sampai", "2026-11-30"); return f; };
 const url = async () => { try { await sinkronkanGroomingLoyalti(form()); } catch (e) { return (e as { url?: string }).url ?? String(e); } return ""; };
@@ -19,7 +19,7 @@ describe("sinkronkanGroomingLoyalti", () => {
     const u = await url();
     expect(s.rpc.map((r) => r.name)).toEqual(["loyalti_grooming_sinkron_massal", "loyalti_grooming_sinkron_massal"]);
     expect(s.rpc[0].args).toEqual({ p_maks: 100 });
-    expect(u).toContain("/laporan/grooming-loyalti?dari=2026-11-01&sampai=2026-11-30"); expect(u).toContain("sinkron=140"); expect(u).not.toContain("sisa=");
+    expect(u).toContain("/crm/grooming-loyalti/laporan?dari=2026-11-01&sampai=2026-11-30"); expect(u).toContain("sinkron=140"); expect(u).not.toContain("sisa=");
   });
   it("berhenti setelah 6 putaran dan melaporkan sisa", async () => {
     s.balas = Array.from({ length: 10 }, () => ({ data: { pemilik_diproses: 100, pemilik_tersisa: 900 }, error: null }));

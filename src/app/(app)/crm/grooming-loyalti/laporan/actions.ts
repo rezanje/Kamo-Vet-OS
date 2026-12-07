@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-const BASE = "/laporan/grooming-loyalti";
+const BASE = "/crm/grooming-loyalti/laporan";
 
 /** Tombol Sinkronkan (m3, review 2): mencatat dokumen lunas yang belum tercatat. Membuka laporan TIDAK menulis apa pun; ini satu-satunya jalur tulis dari layar laporan. */
 export async function sinkronkanGroomingLoyalti(formData: FormData) {

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { bacaDaftar, bacaMinimum, MINIMUM_WAJIB, bacaPeriode, pesanSimpan } from "@/lib/grooming-loyalti-form";
 
-const BASE = "/pengaturan/grooming-loyalti";
+const BASE = "/crm/grooming-loyalti";
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
 const gagal = (m: string): never => redirect(`${BASE}?error=${encodeURIComponent(m)}`);
 

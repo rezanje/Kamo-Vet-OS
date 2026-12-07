@@ -90,6 +90,9 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Promo & Voucher", icon: "ti-speakerphone", ...G, href: "/crm/promo" },
     { label: "Pelanggan", icon: "ti-users-group", ...B, href: "/crm/pelanggan" },
     { label: "Kategori Pelanggan", icon: "ti-crown", ...B, href: "/crm/kategori-pelanggan" },
+    // Grooming Loyalti (Andri, 7 Des 2026: "yang berkaitan dengan loyalti pindahkan ke CRM"): satu pintu; tab Pengaturan dan Laporan ada di dalam halamannya.
+    // Hak buka TETAP hak lama (pengaturan.grooming-loyalti / laporan.grooming-loyalti): lihat lib/rute-pindah.ts.
+    { label: "Grooming Loyalti", icon: "ti-scissors", ...B, nw: true, href: "/crm/grooming-loyalti" },
     // Follow up pelanggan (permintaan Pak Andri, 15 Nov 2026): lama tidak balik, pengingat grooming, follow up hari ini.
     { label: "Follow up pelanggan", icon: "ti-message-heart", ...A, nw: true, href: "/crm/follow-up" },
     // Komplain Pelanggan (permintaan Pak Andri, 24 Nov 2026): daftar, dashboard, kategori. Hak ditentukan database, bukan modul (lihat SELALU_BOLEH di akses.ts).
@@ -123,7 +126,6 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Penyetuju Transaksi", icon: "ti-user-check", ...A, nw: true, href: "/pengaturan/penyetuju" },
     { label: "Cabang & gudang", icon: "ti-building-store", ...B, href: "/pengaturan/cabang" },
     { label: "Konfigurasi loyalty", icon: "ti-star", ...B, href: "/pengaturan/tier" },
-    { label: "Grooming Loyalti", icon: "ti-scissors", ...B, nw: true, href: "/pengaturan/grooming-loyalti" },
     { label: "Aturan gaji", icon: "ti-adjustments-dollar", ...B, href: "/pengaturan/gaji" },
     { label: "Operasional Klinik", icon: "ti-activity-heartbeat", ...A, nw: true, href: "/pengaturan/operasional-klinik" },
     { label: "Alert Operasional", icon: "ti-bell-ringing", ...R, nw: true, href: "/pengaturan/alert-operasional" },
@@ -280,7 +282,6 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Daftar Anamnesa & Penyakit", icon: "ti-report-medical", ...A, nw: true, href: "/laporan/anamnesa" },
     { label: "Retensi Pelanggan", icon: "ti-user-exclamation", ...A, nw: true, href: "/laporan/retensi" },
     { label: "Promo, Voucher & Diskon", icon: "ti-discount", ...A, nw: true, href: "/laporan/promo" },
-    { label: "Grooming Loyalti", icon: "ti-scissors", ...A, nw: true, href: "/laporan/grooming-loyalti" },
     { label: "Rekap Klinik", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/rekap-klinik" },
     // A4 (meeting 12 Nov 2026): dasar insentif visit dokter/paramedis rawat inap.
     { label: "Laporan Visit Rawat Inap", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/visit" },

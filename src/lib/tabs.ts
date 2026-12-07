@@ -32,6 +32,9 @@ const TILE_LABEL: Record<string, string> = (() => {
   return map;
 })();
 
+// Halaman di dalam satu tile yang tidak punya tile sendiri (tab di dalam halaman).
+const LABEL_TAMBAHAN: Record<string, string> = { "/crm/grooming-loyalti/laporan": "Laporan Grooming Loyalti" };
+
 function titleCase(segment: string): string {
   const s = segment.replace(/-/g, " ");
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -45,6 +48,7 @@ export function tabLabel(pathname: string): string {
   const asModule = MODULE_LABEL[path.slice(1)];
   if (asModule && !path.includes("/", 1)) return asModule;
   if (TILE_LABEL[path]) return TILE_LABEL[path];
+  if (LABEL_TAMBAHAN[path]) return LABEL_TAMBAHAN[path];
 
   const parts = path.split("/").filter(Boolean);
   // Segmen id (uuid / angka) tidak berguna sebagai label — pakai induknya.
