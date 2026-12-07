@@ -4,6 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getOpenShift } from "@/lib/shift";
 import { TutupForm } from "./TutupForm";
 import { isCompletedSale } from "@/lib/sale-payment-reporting";
+import { RingkasanSoParsial } from "@/components/RingkasanSoParsial";
+import { TAMPILKAN_RUPIAH_SO_PARSIAL_KASIR, muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
+import { hariIniWIB } from "@/lib/tanggal";
 
 // Selesai shift (kasir buta): kasir hanya input kas fisik; tanpa breakdown/ekspektasi
 // (spec 2026-07-17). Selisih dihitung server-side, hanya terlihat manajer/finance.
@@ -23,6 +26,9 @@ export default async function TutupShiftPage({
   const { data: sales } = await supabase
     .from("sales").select("id, payment_plan, payments_finalized_at, voided_at").eq("shift_id", shift.id);
   const trx = (sales ?? []).filter(isCompletedSale).length;
+  // Informasi SO parsial hari ini (baca saja; tidak memengaruhi penutupan shift). Banner di LUAR <form>: Enter tidak menyentuhnya.
+  const hariIni = hariIniWIB();
+  const soParsial = await muatRingkasanSoParsial(supabase, { branchId: shift.branch_id, tanggal: hariIni });
 
   return (
     <div className="pshop-wrap">
@@ -43,6 +49,12 @@ export default async function TutupShiftPage({
       {error && (
         <div className="p2ban pshop-card" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", maxWidth: 460 }}>
           <i className="ti ti-alert-circle" /> {error}
+        </div>
+      )}
+
+      {soParsial !== null && (
+        <div style={{ width: "100%", maxWidth: 480, position: "relative", zIndex: 1 }}>
+          <RingkasanSoParsial data={soParsial} hariIni tampilkanRupiah={TAMPILKAN_RUPIAH_SO_PARSIAL_KASIR} />
         </div>
       )}
 

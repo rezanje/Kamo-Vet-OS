@@ -42,10 +42,10 @@ const numN = (v: unknown) => v === null || v === undefined || num(v);
 const str = (v: unknown) => typeof v === "string" && v.length > 0;
 const strN = (v: unknown) => v === null || v === undefined || typeof v === "string";
 
-function ringkasanQtyOk(v: unknown): v is RingkasanQty {
+export function ringkasanQtyOk(v: unknown): v is RingkasanQty {
   return isRec(v) && ["jumlah_barang", "jumlah_dihitung", "jumlah_belum_dihitung", "jumlah_minus", "jumlah_plus", "jumlah_sama", "qty_minus", "qty_plus", "jumlah_bendera", "jumlah_bergerak_sejak_kunci"].every((k) => num(v[k])) && numN(v.jumlah_berubah);
 }
-function ringkasanNilaiOk(v: unknown): v is RingkasanNilai {
+export function ringkasanNilaiOk(v: unknown): v is RingkasanNilai {
   return isRec(v) && ["hpp_minus", "hpp_plus", "hpp_neto", "jual_minus", "jual_plus", "jual_neto", "jumlah_hpp_kosong"].every((k) => num(v[k]));
 }
 function revisiOk(v: unknown, nilai: boolean): v is RevisiRingkas {

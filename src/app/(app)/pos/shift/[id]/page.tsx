@@ -4,6 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import { PrintButton } from "@/components/PrintButton";
 import { RincianTutupShift } from "@/components/RincianTutupShift";
 import { muatRincianTutupShift } from "@/lib/rincian-tutup-shift-server";
+import { RingkasanSoParsial } from "@/components/RingkasanSoParsial";
+import { bolehBukaDaftarSo, muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
+import { hariIniWIB } from "@/lib/tanggal";
+import { formatTanggalID } from "@/lib/tanggal-mundur";
 
 // Laporan satu shift — tampilan yang sama persis dengan layar yang difoto kasir
 // saat tutup shift, dibuka ulang dari Riwayat Tutup Shift.
@@ -14,6 +18,11 @@ export default async function LaporanShiftPage({ params }: { params: Promise<{ i
   // Akses cabang dijaga basis data: shift cabang lain tidak terbaca → 404.
   const data = await muatRincianTutupShift(supabase, id);
   if (!data) notFound();
+  // SO parsial pada tanggal shift: informasi saja. Owner/Finance melihat nilai PERKIRAAN (database yang memutuskan).
+  const soParsial = data.jenis === "petshop" ? await muatRingkasanSoParsial(supabase, { branchId: data.branchId, tanggal: data.tanggal }) : null;
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: profil } = user ? await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null };
+  const linkDaftar = bolehBukaDaftarSo((profil as { role?: string } | null)?.role) ? "/pos/opname" : null;
 
   return (
     <>
@@ -27,6 +36,12 @@ export default async function LaporanShiftPage({ params }: { params: Promise<{ i
       {data.status !== "closed" && (
         <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fde68a", color: "#92400e", maxWidth: 560, margin: "0 auto 10px" }}>
           <i className="ti ti-clock" /> Shift ini masih terbuka — angka kas &amp; selisih baru final setelah kasir menutup shift.
+        </div>
+      )}
+
+      {soParsial !== null && (
+        <div style={{ maxWidth: 560, margin: "0 auto" }}>
+          <RingkasanSoParsial data={soParsial} hariIni={data.tanggal === hariIniWIB()} tanggalLabel={formatTanggalID(data.tanggal)} linkDaftar={linkDaftar} />
         </div>
       )}
 
