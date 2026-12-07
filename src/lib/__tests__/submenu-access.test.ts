@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import { MODULES, TILES } from "../nav";
 import { findRouteFiles } from "./submenu-route-scan";
 import { MODULE_PATHS, OPERATIONAL_PATHS, SELALU_BOLEH } from "../akses";
+import { jalurHakLama } from "../rute-pindah";
 import {
   SUBMENU_ENTRIES, SUBMENU_HOME, moduleHasAllowedSubmenu, resolveSubmenu, selectableSubmenus, submenuIzinkan,
   submenuLabel, submenuOfPath, submenuSummary, submenuTileLabels,
 } from "../submenu-access";
 
 const prefix = (path: string, p: string) => (p === "/" ? path === "/" : path === p || path.startsWith(p + "/"));
-const owners = (path: string) => Object.entries(MODULE_PATHS).filter(([id, ps]) => !(id in OPERATIONAL_PATHS) && ps.some(p => prefix(path, p))).map(([id]) => id);
+// Rute yang URL-nya dipindah (Grooming Loyalti ke /crm) dimiliki modul/sub-menu URL lamanya: hak bukanya tidak berubah (lib/rute-pindah.ts).
+const hak = (path: string) => { const h = jalurHakLama(path); return typeof h === "string" ? h : path; };
+const owners = (path0: string) => { const path = hak(path0); return Object.entries(MODULE_PATHS).filter(([id, ps]) => !(id in OPERATIONAL_PATHS) && ps.some(p => prefix(path, p))).map(([id]) => id); };
 const pathname = (href: string) => href.split(/[?#]/)[0];
 
 // Tile pages that no module prefix owns today: only full-reach roles open them. The sub-menu layer must not
@@ -56,7 +59,7 @@ describe("every nav tile href resolves to exactly one sub-menu (or is explicitly
   for (const [moduleId, tiles] of Object.entries(TILES)) for (const tile of tiles) {
     if (!tile.href) continue;
     it(`${moduleId} › ${tile.label} (${tile.href})`, () => {
-      const path = pathname(tile.href!);
+      const path = hak(pathname(tile.href!));
       if (SELALU_BOLEH.some(p => prefix(path, p))) return;
       if (Object.values(OPERATIONAL_PATHS).flat().some(p => prefix(path, p))) return;
       if (UNOWNED_TILE_PAGES.includes(path)) { expect(owners(path)).toEqual([]); expect(submenuOfPath(path)).toBeNull(); return; }

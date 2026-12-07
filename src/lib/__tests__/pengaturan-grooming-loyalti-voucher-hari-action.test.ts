@@ -5,7 +5,7 @@ const s = vi.hoisted(() => ({ rpc: [] as { name: string; args: Record<string, un
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw Object.assign(new Error(`REDIRECT:${url}`), { url }); } }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async (name: string, args: Record<string, unknown>) => { s.rpc.push({ name, args }); return { data: { ulang: false }, error: null }; } }) }));
-import { simpanGroomingLoyalti } from "@/app/(app)/pengaturan/grooming-loyalti/actions";
+import { simpanGroomingLoyalti } from "@/app/(app)/crm/grooming-loyalti/actions";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 function form(over: Record<string, string> = {}) {
