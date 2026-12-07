@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { NumberInput } from "@/components/NumberInput";
 import { batalkanLaporan, ubahLaporan } from "@/app/(app)/pos/opname/actions";
+import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
 
 type Baris = { item_id: string; kode: string; nama: string; satuan: string | null; qty_fisik: number };
 
@@ -33,7 +34,7 @@ export function LaporanKelola({ orderId, laporanId, kembali, baris }: { orderId:
       </div>
 
       {buka === "ubah" && (
-        <form action={ubahLaporan} data-form="ubah" style={{ marginTop: 10 }}>
+        <form action={ubahLaporan} data-form="ubah" onKeyDownCapture={jagaEnterForm} style={{ marginTop: 10 }}>
           <input type="hidden" name="order_id" value={orderId} />
           <input type="hidden" name="laporan_id" value={laporanId} />
           <input type="hidden" name="kembali" value={kembali} />
@@ -43,12 +44,12 @@ export function LaporanKelola({ orderId, laporanId, kembali, baris }: { orderId:
             <table className="tbl" style={{ minWidth: 420 }}>
               <thead><tr><th>Barang</th><th style={{ textAlign: "right" }}>Fisik sekarang</th><th style={{ textAlign: "right" }}>Fisik baru</th></tr></thead>
               <tbody>
-                {baris.map((b) => (
+                {baris.map((b, urut) => (
                   <tr key={b.item_id}>
                     <td style={{ fontSize: 11.5 }}>{b.nama}<div style={{ fontSize: 10, color: "var(--tm)" }}>{b.kode} · {b.satuan ?? ""}</div></td>
                     <td style={{ textAlign: "right" }}>{b.qty_fisik}</td>
                     <td style={{ textAlign: "right" }}>
-                      <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" aria-label={`Fisik baru ${b.nama}`} value={isian[b.item_id] ?? ""}
+                      <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" enterKeyHint="next" data-hitung-fisik={String(urut)} aria-label={`Fisik baru ${b.nama}`} value={isian[b.item_id] ?? ""}
                         onChange={(e) => setIsian((m) => ({ ...m, [b.item_id]: e.target.value }))} style={{ width: 100, textAlign: "right" }} />
                     </td>
                   </tr>
@@ -66,7 +67,7 @@ export function LaporanKelola({ orderId, laporanId, kembali, baris }: { orderId:
       )}
 
       {buka === "batal" && (
-        <form action={batalkanLaporan} data-form="batal" style={{ marginTop: 10 }}>
+        <form action={batalkanLaporan} data-form="batal" onKeyDownCapture={jagaEnterForm} style={{ marginTop: 10 }}>
           <input type="hidden" name="order_id" value={orderId} />
           <input type="hidden" name="laporan_id" value={laporanId} />
           <input type="hidden" name="kembali" value={kembali} />

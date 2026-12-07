@@ -93,6 +93,8 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
   const tanpaData = tampil.length - tampil.filter((r) => hasil.has(r.item_id)).length;
   const belumBaris = useMemo(() => tampil.filter((r) => hasil.has(r.item_id) && !hasil.get(r.item_id)!.dihitung), [tampil, hasil]);
   const lihat = daftar.slice(0, batas);
+  // Nomor urut dalam daftar yang tampil (tanpa kenaikan baris bermasalah): dasar Enter -> baris berikutnya.
+  const urutan = useMemo(() => new Map(tampil.map((r, i) => [r.item_id, i])), [tampil]);
 
   const ubahIsian = (id: string, nilai: string) => setIsian((m) => ({ ...m, [id]: nilai }));
   const lompat = () => {
@@ -156,7 +158,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
       <div id="hl-bermasalah" />
       {sempit ? (
         <div data-daftar-kartu style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {lihat.map((r) => <KartuBarang key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
+          {lihat.map((r) => <KartuBarang key={r.item_id} urut={urutan.get(r.item_id) ?? 0} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
         </div>
       ) : (
         <div style={{ overflowX: "auto", maxHeight: 560, overflowY: "auto" }} data-daftar-tabel>
@@ -170,7 +172,7 @@ export function HitungTabelLangsung({ tampil, kunci, isian, setIsian, pending, o
               </tr>
             </thead>
             <tbody>
-              {lihat.map((r) => <BarisTabel key={r.item_id} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
+              {lihat.map((r) => <BarisTabel key={r.item_id} urut={urutan.get(r.item_id) ?? 0} r={r} h={hasil.get(r.item_id)!} locked={kunci[r.item_id] !== undefined} berubah={stokBerubah.has(r.item_id)} nilai={isian[r.item_id] ?? ""} ubah={ubahIsian} pending={pending} onKunci={onKunci} onBuka={onBuka} info={infoBarang?.(r.item_id, kunci[r.item_id] !== undefined)} />)}
               {lihat.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 12 }}>{tampil.length === 0 ? "Tidak ada barang cocok saringan." : "Tidak ada baris untuk pilihan ini."}</td></tr>}
             </tbody>
           </table>
@@ -233,7 +235,7 @@ function BlokBelum({ belum, hasil, total, onPilih }: { belum: BarisHitung[]; has
   );
 }
 
-type Aksi = { info?: ReactNode; r: BarisHitung; h: HasilBaris; locked: boolean; berubah: boolean; nilai: string; ubah: (id: string, v: string) => void; pending: boolean; onKunci: (r: BarisHitung) => void; onBuka: (r: BarisHitung) => void };
+type Aksi = { info?: ReactNode; urut: number; r: BarisHitung; h: HasilBaris; locked: boolean; berubah: boolean; nilai: string; ubah: (id: string, v: string) => void; pending: boolean; onKunci: (r: BarisHitung) => void; onBuka: (r: BarisHitung) => void };
 
 function warnaBaris(h: HasilBaris, locked: boolean, berubah: boolean): string | undefined {
   if (h.bermasalah && h.dihitung) return "#fef2f2";
@@ -266,7 +268,7 @@ function Masalah({ h }: { h: HasilBaris }) {
   );
 }
 
-function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
+function BarisTabel({ urut, r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
   const unit = r.unit.trim();
   const kemasan = teksKemasan(unit, r.turunan);
   const lat = warnaBaris(h, locked, berubah);
@@ -289,7 +291,7 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
             <PetunjukSatuan unit={unit} htmlFor={`fisik-${r.item_id}`} />
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" id={`fisik-${r.item_id}`} placeholder="—"
+              <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" enterKeyHint="next" data-hitung-fisik={String(urut)} id={`fisik-${r.item_id}`} placeholder="—"
                 aria-label={`Jumlah fisik ${r.name}${unit ? ` (${unit})` : ""}`} value={nilai} onChange={(e) => ubah(r.item_id, e.target.value)}
                 style={{ width: 88, textAlign: "right", fontSize: 15, fontWeight: 700 }} />
               <SatuanBesar unit={unit} />
@@ -307,7 +309,7 @@ function BarisTabel({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBu
   );
 }
 
-function KartuBarang({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
+function KartuBarang({ urut, r, h, locked, berubah, nilai, ubah, pending, onKunci, onBuka, info }: Aksi) {
   const unit = r.unit.trim();
   const kemasan = teksKemasan(unit, r.turunan);
   const lat = warnaBaris(h, locked, berubah);
@@ -331,7 +333,7 @@ function KartuBarang({ r, h, locked, berubah, nilai, ubah, pending, onKunci, onB
           {locked ? (
             <div data-hitungan-terkunci style={{ fontSize: 24, fontWeight: 800, color: "#15803d" }}>{qty(h.hitungan)} <SatuanBesar unit={unit} /></div>
           ) : (
-            <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" id={`fisik-${r.item_id}`} placeholder="—"
+            <NumberInput className="fi" type="number" min={0} step="any" inputMode="decimal" enterKeyHint="next" data-hitung-fisik={String(urut)} id={`fisik-${r.item_id}`} placeholder="—"
               aria-label={`Jumlah fisik ${r.name}${unit ? ` (${unit})` : ""}`} value={nilai} onChange={(e) => ubah(r.item_id, e.target.value)}
               style={{ width: "100%", minHeight: 48, textAlign: "right", fontSize: 22, fontWeight: 800 }} />
           )}
