@@ -642,7 +642,7 @@ export function KasirClient({
         {cust ? (
           <>
             <CustStat icon="ti-user" label={cust.name} sub={cust.phone} />
-            {chipKartu ? <div style={{ flexBasis: "100%" }}><ChipGroomingLoyalti chip={chipKartu} /></div> : null}
+            {chipKartu ? <div style={{ flexBasis: "100%" }}><ChipGroomingLoyalti chip={chipKartu} onPakai={setVoucher} kodeTerisi={voucher} potongan={kodeLoyalti ? voucherVal : 0} /></div> : null}
             <CustStat icon="ti-star" label={`${cust.points.toLocaleString("id-ID")} Poin`} sub="Jumlah poin" accent />
             <div style={{ textAlign: "center" }}>
               <span className="bge" style={{ ...(TIER_BADGE[cust.tier ?? "New"] ?? { bg: "#f3f4f6", color: "#6b7280" }), fontSize: 11, padding: "3px 12px" }}>

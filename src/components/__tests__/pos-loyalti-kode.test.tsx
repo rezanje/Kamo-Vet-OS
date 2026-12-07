@@ -62,6 +62,31 @@ describe("POS back-office: kode loyalti", () => {
     await render("LYL-AAAA-AAAA");
     expect(tagihan()).toBe(100000);
   });
+  it("chip GRATIS: PAKAI mengisi kolom 'Kode kampanye', tagihan turun, muncul 'Gratis terpasang – potongan', tidak ada checkout", async () => {
+    const checkout = (await import("@/app/(app)/pos/transaksi/actions")).checkoutSale as unknown as ReturnType<typeof vi.fn>;
+    await render("");
+    const kolom = () => host.querySelector<HTMLInputElement>('input[aria-label="Kode kampanye"]')!;
+    expect(kolom().value).toBe(""); expect(tagihan()).toBe(100000);
+    const pakai = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-testid="chip-grooming-loyalti"] button')).find((b) => /PAKAI/.test(b.textContent ?? ""))!;
+    await act(async () => { pakai.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(kolom().value).toBe("LYL-AAAA-AAAA");
+    expect(tagihan()).toBe(40000);
+    expect(host.querySelector('[data-testid="chip-terpasang"]')?.textContent).toBe("Gratis terpasang \u2013 potongan Rp60.000");
+    expect(checkout).not.toHaveBeenCalled();
+  });
+  it("kode diketik, database belum menjawab: tidak mengklaim terpasang", async () => {
+    const t = tunda<{ potongan: number }>(); aksi.potongan.mockReturnValue(t.p);
+    await render("LYL-AAAA-AAAA");
+    expect(host.querySelector('[data-testid="chip-terpasang"]')).toBeNull();
+    await act(async () => { t.selesai({ potongan: 60000 }); await t.p; });
+    expect(host.querySelector('[data-testid="chip-terpasang"]')?.textContent).toContain("Rp60.000");
+  });
+  it("program loyalti mati: tidak ada chip", async () => {
+    aksi.status.mockResolvedValue({ ...STATUS, aktif: false, voucher: [] });
+    await render("");
+    expect(host.querySelector('[data-testid="chip-grooming-loyalti"]')).toBeNull();
+  });
   it("chip kartu menampilkan kode; kode biasa: nol panggilan potongan", async () => {
     await render("HEMAT10");
     expect(aksi.potongan).not.toHaveBeenCalled();
