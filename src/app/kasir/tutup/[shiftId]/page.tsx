@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { muatRincianTutupShift } from "@/lib/rincian-tutup-shift-server";
 import { RincianTutupShift } from "@/components/RincianTutupShift";
 import { RingkasanSoParsial } from "@/components/RingkasanSoParsial";
-import { TAMPILKAN_RUPIAH_SO_PARSIAL_KASIR, muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
+import { muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
 import { hariIniWIB } from "@/lib/tanggal";
 import { formatTanggalID } from "@/lib/tanggal-mundur";
 
@@ -39,7 +39,7 @@ export default async function RingkasanTutupShiftPage({ params }: { params: Prom
 
       {soParsial !== null && (
         <div style={{ width: "100%", maxWidth: 560, position: "relative", zIndex: 1 }}>
-          <RingkasanSoParsial data={soParsial} hariIni={data.tanggal === hariIniWIB()} tanggalLabel={formatTanggalID(data.tanggal)} tampilkanRupiah={TAMPILKAN_RUPIAH_SO_PARSIAL_KASIR} />
+          <RingkasanSoParsial data={soParsial} hariIni={data.tanggal === hariIniWIB()} tanggalLabel={formatTanggalID(data.tanggal)} />
         </div>
       )}
 

@@ -84,7 +84,7 @@ def run_green(db, a):
     a_ = {n: digest(db, 'cand', q) for n, q in (('trg', TRG_Q), ('pol', POL_Q), ('col', COL_Q), ('con', CON_Q), ('idx', IDX_Q), ('acl', ACL_Q))}
     check('IDENTITY: triggers, policies, columns, constraints, indexes AND table ACLs are exactly the pre-candidate chain (no table, no grant touched)', a_ == b, {n: sorted(set(a_[n].items()) ^ set(b[n].items()))[:3] for n in b if a_[n] != b[n]})
     ok, passes, why = run_suite(db, 'cand', SUITE)
-    check('SQL suite %s GREEN: %d assertions passed (>= 48 required)' % (SUITE, len(passes)), ok and len(passes) >= 48, why or 'passes=%d' % len(passes))
+    check('SQL suite %s GREEN: %d assertions passed (>= 52 required)' % (SUITE, len(passes)), ok and len(passes) >= 52, why or 'passes=%d' % len(passes))
     try:
         apply(db, 'cand', cand_text(), later=False); twice = False
     except RuntimeError as e:
@@ -135,11 +135,19 @@ def mutants():
         ('M10 closed shift can ask any date', [("(cs.status='closed' and (cs.closed_at at time zone 'Asia/Jakarta')::date=p_tanggal)", "(cs.status='closed')")]),
         ('M11 closing date taken in UTC instead of Jakarta', [("(cs.closed_at at time zone 'Asia/Jakarta')::date=p_tanggal", "(cs.closed_at at time zone 'UTC')::date=p_tanggal")]),
         ('M12 today taken in UTC instead of Jakarta', [("v_today date:=(now() at time zone 'Asia/Jakarta')::date;", "v_today date:=(now() at time zone 'UTC')::date;")]),
-        ('M13 every role counts as privileged', [("v_priv:=v_role in('OWNER','FINANCE','ADMIN') and (v_wh is null or v_akses is not null);", "v_priv:=true;")]),
+        ('M13 every role counts as privileged', [("v_priv:=v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM') and (v_wh is null or v_akses is not null);", "v_priv:=true;")]),
+        ('M15 DOCTOR counts as privileged', [("v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM')", "v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM','DOCTOR')")]),
+        ('M15b ADMIN_UMUM dropped from the privileged list', [("v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM') and", "v_role in('OWNER','FINANCE','ADMIN') and")]),
+        ('M16 modal (hpp_minus) added to the output (install check relaxed too)', [("'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0))", "'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0),'hpp_minus',coalesce(sum((rv.ringkasan_nilai->>'hpp_minus')::numeric),0))"), ("if p.prosrc ~* '(hpp|modal|buy_price|unit_cost|stock_layers)' then", "if false then")]),
+        ('M16a modal (hpp_minus) added to the output (install check as shipped)', [("'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0))", "'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0),'hpp_minus',coalesce(sum((rv.ringkasan_nilai->>'hpp_minus')::numeric),0))")]),
+        ('M16c modal under a neutral key name (nilai_pokok = hpp_neto), install check relaxed', [("'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0))", "'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0),'nilai_pokok',coalesce(sum((rv.ringkasan_nilai->>'hpp_neto')::numeric),0))"), ("if p.prosrc ~* '(hpp|modal|buy_price|unit_cost|stock_layers)' then", "if false then")]),
+        ('M16d per-item buy price in the item list, install check relaxed', [("'selisih',i.selisih) order by", "'selisih',i.selisih,'beli',(select ib.buy_price from public.items ib where ib.code=i.kode)) order by"), ("if p.prosrc ~* '(hpp|modal|buy_price|unit_cost|stock_layers)' then", "if false then")]),
+        ('M16e function reads stock layers (cost), install check relaxed', [("v_role text;v_wh uuid;v_akses text;v_priv boolean;", "v_role text;v_wh uuid;v_akses text;v_priv boolean;v_biaya numeric:=(select coalesce(sum(sl.unit_cost),0) from public.stock_layers sl where false);"), ("if p.prosrc ~* '(hpp|modal|buy_price|unit_cost|stock_layers)' then", "if false then")]),
+        ('M17 jual_minus total uses jual_plus', [("'jual_minus',coalesce(sum((rv.ringkasan_nilai->>'jual_minus')::numeric),0)", "'jual_minus',coalesce(sum((rv.ringkasan_nilai->>'jual_plus')::numeric),0)")]),
+        ('M17b jual_neto total uses jual_minus only', [("'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_neto')::numeric),0))\n", "'jual_neto',coalesce(sum((rv.ringkasan_nilai->>'jual_minus')::numeric),0))\n")]),
+        ('M17c Rupiah totals dropped', [("return jsonb_build_object('total_laporan',n,'total',tot,'nilai',nil,'baris',rows);", "return jsonb_build_object('total_laporan',n,'total',tot,'nilai','{}'::jsonb,'baris',rows);")]),
+        ('M38 gate priv by role only (ignores #664 read gate)', [("v_priv:=v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM') and (v_wh is null or v_akses is not null);", "v_priv:=v_role in('OWNER','FINANCE','ADMIN','ADMIN_UMUM');")]),
         ('M14 privileged role skips the #664 read gate', [("(v_wh is null or v_akses is not null)", "true")]),
-        ('M15 DOCTOR counts as privileged', [("v_role in('OWNER','FINANCE','ADMIN')", "v_role in('OWNER','FINANCE','ADMIN','DOCTOR')")]),
-        ('M16 Rupiah saklar for kasir off (decision reversed)', [("c_kasir_lihat_rupiah constant boolean:=true;", "c_kasir_lihat_rupiah constant boolean:=false;")]),
-        ('M17 Rupiah never sent', [("v_nilai:=v_priv or c_kasir_lihat_rupiah;", "v_nilai:=false;")]),
         ('M18 cancelled laporan counted (totals)', [("  where l.status='aktif' and l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg", "  where l.tanggal=p_tanggal;\n\n select coalesce(jsonb_agg")]),
         ('M19 cancelled laporan listed', [("  where l.status='aktif' and l.tanggal=p_tanggal\n  order by", "  where l.tanggal=p_tanggal\n  order by")]),
         ('M20 revision 1 instead of the latest revision (totals)', [("join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=l.revisi_terakhir\n  where l.status='aktif' and l.tanggal=p_tanggal;", "join public.opname_laporan_revisi rv on rv.laporan_id=l.id and rv.revisi=1\n  where l.status='aktif' and l.tanggal=p_tanggal;")]),
@@ -155,13 +163,11 @@ def mutants():
         ('M30 per-laporan Rupiah leaked in the rows', [("'ringkasan',rv.ringkasan,\n", "'ringkasan',rv.ringkasan,'ringkasan_nilai',rv.ringkasan_nilai,\n")]),
         ('M31 items without difference listed', [("and not it.belum_dihitung and it.selisih<>0 order", "and not it.belum_dihitung order")]),
         ('M33 qty_minus total drops the minus quantity', [("'qty_minus',coalesce(sum((rv.ringkasan->>'qty_minus')::numeric),0)", "'qty_minus',0")]),
-        ('M34 hpp_minus total uses hpp_plus', [("'hpp_minus',coalesce(sum((rv.ringkasan_nilai->>'hpp_minus')::numeric),0)", "'hpp_minus',coalesce(sum((rv.ringkasan_nilai->>'hpp_plus')::numeric),0)")]),
-        ('M35 function becomes VOLATILE', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n -- Saklar", "language plpgsql volatile security definer set search_path='' as $$\ndeclare\n -- Saklar")]),
-        ('M35b function becomes VOLATILE (install check relaxed too)', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n -- Saklar", "language plpgsql volatile security definer set search_path='' as $$\ndeclare\n -- Saklar"), ("if not p.prosecdef or p.provolatile<>'s' or coalesce(array_to_string(p.proconfig,','),'') not like '%search_path=\"\"%' then", "if false then")]),
-        ('M36 search_path not empty', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n -- Saklar", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n -- Saklar")]),
-        ('M36b search_path not empty (install check relaxed too)', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n -- Saklar", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n -- Saklar"), ("if not p.prosecdef or p.provolatile<>'s' or coalesce(array_to_string(p.proconfig,','),'') not like '%search_path=\"\"%' then", "if false then")]),
+        ('M35 function becomes VOLATILE', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql volatile security definer set search_path='' as $$\ndeclare\n v_role")]),
+        ('M35b function becomes VOLATILE (install check relaxed too)', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql volatile security definer set search_path='' as $$\ndeclare\n v_role"), ("if not p.prosecdef or p.provolatile<>'s' or coalesce(array_to_string(p.proconfig,','),'') not like '%search_path=\"\"%' then", "if false then")]),
+        ('M36 search_path not empty', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n v_role")]),
+        ('M36b search_path not empty (install check relaxed too)', [("language plpgsql stable security definer set search_path='' as $$\ndeclare\n v_role", "language plpgsql stable security definer set search_path=public as $$\ndeclare\n v_role"), ("if not p.prosecdef or p.provolatile<>'s' or coalesce(array_to_string(p.proconfig,','),'') not like '%search_path=\"\"%' then", "if false then")]),
         ('M37 anon may execute (install check relaxed)', [("revoke all on function public.ringkasan_so_parsial_tutup_shift(uuid,date,integer) from public,anon,service_role;", "grant execute on function public.ringkasan_so_parsial_tutup_shift(uuid,date,integer) to anon;"), ("if has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('service_role',p.oid,'EXECUTE') or not has_function_privilege('authenticated',p.oid,'EXECUTE') then", "if false then")]),
-        ('M38 gate uses 1 warehouse but ignores #664 for ADMIN without pos (priv by role only)', [("v_priv:=v_role in('OWNER','FINANCE','ADMIN') and (v_wh is null or v_akses is not null);", "v_priv:=v_role in('OWNER','FINANCE','ADMIN');")]),
     ]
 
 
@@ -189,7 +195,7 @@ def run_mutations(db, a):
         dead = not ok or len(passes) < want; killed += dead
         detail[name] = dict(killed=dead, how='suite' if dead else 'SURVIVED', why=why[:160])
         check('MUTANT %s -> %s' % (name, 'KILLED (%s)' % why[:90] if dead else 'SURVIVED (suite still green, %d)' % len(passes)), dead, why)
-    check('MUTANTS killed %d / %d' % (killed, total), killed == total and (total >= 37 or only is not None))
+    check('MUTANTS killed %d / %d' % (killed, total), killed == total and (total >= 40 or only is not None))
     (EVID / 'mutants-detail-tutup-shift.json').write_text(json.dumps(detail, indent=1, ensure_ascii=False))
 
 

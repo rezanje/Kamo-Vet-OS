@@ -37,8 +37,8 @@ const shiftContoh = (): Row => ({
   closing_breakdown: { Tunai: 100 }, opened_at: "2026-12-06T23:00:00Z", closed_at: "2026-12-07T09:00:00Z", branches: { name: "Toko A", code: "A" }, profiles: { full_name: "Kasir A" },
 });
 const qty = { jumlah_barang: 5, jumlah_dihitung: 4, jumlah_belum_dihitung: 1, jumlah_minus: 2, jumlah_plus: 1, jumlah_sama: 1, qty_minus: 5, qty_plus: 2, jumlah_bendera: 2, jumlah_bergerak_sejak_kunci: 0, jumlah_berubah: null };
-const nilai = { hpp_minus: -240_005, hpp_plus: 50_000, hpp_neto: -190_005, jual_minus: -300_000, jual_plus: 70_000, jual_neto: -230_000, jumlah_hpp_kosong: 0 };
-const jawab = { nilai_terlihat: true, total_laporan: 1, nilai, total: { jumlah_barang: 5, jumlah_dihitung: 4, jumlah_minus: 2, qty_minus: 5, jumlah_plus: 1, qty_plus: 2, jumlah_bendera: 2 },
+const nilai = { jual_minus: -240_005, jual_plus: 70_000, jual_neto: -170_005 };
+const jawab = { total_laporan: 1, nilai, total: { jumlah_barang: 5, jumlah_dihitung: 4, jumlah_minus: 2, qty_minus: 5, jumlah_plus: 1, qty_plus: 2, jumlah_bendera: 2 },
   baris: [{ laporan_id: U(1), order_id: U(2), no_bukti: "LSP.00001", tanggal: "2026-12-07", gudang: "Gudang A", cabang: "Toko A", revisi_terakhir: 1, ringkasan: qty, barang: [{ kode: "K1", nama: "Whiskas", satuan: "PCS", selisih: -5 }] }] };
 const teks = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent!.replace(/\s+/g, " ");
 
@@ -50,7 +50,9 @@ beforeEach(() => {
 it("layar sesudah tutup shift: banner merah dengan tanggal tutup (WIB) dan cabang shift; satu panggilan baca", async () => {
   const h = renderToStaticMarkup(await KasirRingkasan({ params: Promise.resolve({ shiftId: "shift-1" }) }));
   expect(teks(h)).toContain("SO PARSIAL HARI INI: KURANG 5 pcs • 2 barang");
-  expect(teks(h)).toContain("perkiraan modal kurang Rp240.005");
+  expect(teks(h)).toContain("nilai jual kurang Rp240.005");
+  // (kartu rincian kas punya "MODAL AWAL" laci: yang diperiksa hanya banner SO parsial)
+  expect(new DOMParser().parseFromString(h, "text/html").querySelector("[data-so-parsial-merah]")!.textContent).not.toMatch(/modal|hpp/i);
   expect(teks(h)).toContain("RINCIAN TUTUP SHIFT");
   expect(fx.rpcCalls).toEqual([["ringkasan_so_parsial_tutup_shift", { p_branch: U(7), p_tanggal: "2026-12-07", p_limit: 10 }]]);
 });
@@ -69,7 +71,7 @@ it("shift tanggal lain: judul memakai tanggal itu, bukan 'HARI INI'", async () =
 });
 
 it("tidak ada SO parsial: satu baris abu-abu; fungsi belum terpasang: bagian tidak tampil; ditolak: kalimat abu-abu, layar tutup tetap utuh", async () => {
-  fx.rpc = { data: { nilai_terlihat: true, total_laporan: 0, nilai: { ...nilai, hpp_minus: 0, hpp_plus: 0, hpp_neto: 0, jual_minus: 0, jual_plus: 0, jual_neto: 0 }, total: { jumlah_barang: 0, jumlah_dihitung: 0, jumlah_minus: 0, qty_minus: 0, jumlah_plus: 0, qty_plus: 0, jumlah_bendera: 0 }, baris: [] }, error: null };
+  fx.rpc = { data: { total_laporan: 0, nilai: { jual_minus: 0, jual_plus: 0, jual_neto: 0 }, total: { jumlah_barang: 0, jumlah_dihitung: 0, jumlah_minus: 0, qty_minus: 0, jumlah_plus: 0, qty_plus: 0, jumlah_bendera: 0 }, baris: [] }, error: null };
   expect(teks(renderToStaticMarkup(await KasirRingkasan({ params: Promise.resolve({ shiftId: "shift-1" }) })))).toContain("Tidak ada SO parsial hari ini");
   fx.rpc = { data: null, error: { code: "PGRST202", message: "no fn" } };
   const h2 = teks(renderToStaticMarkup(await KasirRingkasan({ params: Promise.resolve({ shiftId: "shift-1" }) })));

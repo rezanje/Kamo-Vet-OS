@@ -1,17 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ringkasanNilaiOk, ringkasanQtyOk, type RingkasanNilai, type RingkasanQty } from "@/lib/opname-laporan";
+import { ringkasanQtyOk, type RingkasanQty } from "@/lib/opname-laporan";
+import { isAdminRole } from "@/lib/peran-admin";
 
 /**
  * Ringkasan SO PARSIAL di layar TUTUP SHIFT kasir (permintaan Andri 7 Des 2026): INFORMASI saja. Tidak ada yang diposting, stok dan jurnal tidak berubah.
- * Semua angka dan hak melihat ditentukan DATABASE (fungsi ringkasan_so_parsial_tutup_shift, hanya membaca); berkas ini hanya mem-parse jawabannya secara ketat.
+ * Semua angka dan hak baca ditentukan DATABASE (fungsi ringkasan_so_parsial_tutup_shift, hanya membaca); berkas ini hanya mem-parse jawabannya secara ketat.
  * Sengaja TERPISAH dari alert "Selisih stok opname" (operational-alerts-server): alert itu membaca hasil SO global yang diposting dan tidak diubah.
  *
- * KEPUTUSAN PEMILIK (7 Des 2026): total Rupiah PERKIRAAN (modal kurang / lebih / neto) juga tampil ke KASIR untuk tanggal dan cabangnya sendiri.
- * Yang tetap hanya Owner/Finance: kolom nilai per barang di laporan (#664). Saklar ada di dua tempat: konstanta di bawah (tampilan) dan
- * c_kasir_lihat_rupiah di fungsi database (hak melihat); keduanya harus dibalik bersama bila pemilik berubah pikiran.
+ * KEPUTUSAN PEMILIK (7 Des 2026): Rupiah yang tampil = NILAI JUAL (harga jual x selisih) untuk semua peran, termasuk kasir. MODAL / HPP TIDAK PERNAH
+ * dihitung, dikirim, atau ditampilkan di layar ini (fungsi database tidak membacanya; parser menolak jawaban yang memuatnya).
  */
-export const TAMPILKAN_RUPIAH_SO_PARSIAL_KASIR = true;
-/** Batas 'MELEWATI BATAS' khusus banner SO parsial (keputusan Andri 7 Des 2026). Bukan batas alert "Selisih stok opname" (tetap di operational_alert_settings). */
+/** Batas 'MELEWATI BATAS' khusus banner SO parsial: NILAI JUAL kurang per cabang per hari (keputusan Andri 7 Des 2026). Bukan batas alert "Selisih stok opname". */
 export const AMBANG_MELEWATI_BATAS_SO_PARSIAL = 300_000;
 export const BATAS_BARIS_PENUTUPAN = 10;
 
@@ -19,17 +18,17 @@ export type BarangSelisih = { kode: string; nama: string; satuan: string | null;
 export type BarisSoParsial = {
   laporan_id: string; order_id: string; no_bukti: string; tanggal: string; gudang: string | null; cabang: string | null; revisi_terakhir: number;
   ringkasan: RingkasanQty;
-  /** Barang yang ada selisihnya (nama dan pcs saja; TANPA modal/harga per barang). */
+  /** Barang yang ada selisihnya (nama dan pcs saja; tanpa modal maupun harga). */
   barang: BarangSelisih[];
 };
 export type TotalSoParsial = { jumlahBarang: number; jumlahDihitung: number; jumlahMinus: number; qtyMinus: number; jumlahPlus: number; qtyPlus: number; jumlahBendera: number };
+/** Total NILAI JUAL satu cabang satu hari: jual_minus <= 0 (kurang), jual_plus >= 0 (lebih), jual_neto = jual_minus + jual_plus. */
+export type NilaiJualSoParsial = { jual_minus: number; jual_plus: number; jual_neto: number };
 export type RingkasanSoParsial = {
-  nilaiTerlihat: boolean;
   /** Laporan AKTIF (batal tidak dihitung, revisi dihitung sekali dengan isi revisi terakhir) pada tanggal itu. */
   totalLaporan: number;
   total: TotalSoParsial;
-  /** Total PERKIRAAN satu cabang satu hari; null bila peran tidak boleh (tidak pernah ada nilai per barang). */
-  nilai: RingkasanNilai | null;
+  nilai: NilaiJualSoParsial;
   baris: BarisSoParsial[];
 };
 
@@ -37,16 +36,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const strN = (v: unknown) => v === null || v === undefined || typeof v === "string";
-const barangOk = (b: unknown): b is BarangSelisih => isRec(b) && typeof b.kode === "string" && typeof b.nama === "string" && strN(b.satuan) && num(b.selisih)
-  && !["hpp_satuan", "nilai_hpp", "harga_jual", "nilai_jual", "hpp"].some((k) => k in b);
+const adaModal = (o: Record<string, unknown>) => Object.keys(o).some((k) => /hpp|modal|harga|nilai_jual|nilai_hpp/i.test(k));
+const barangOk = (b: unknown): b is BarangSelisih => isRec(b) && typeof b.kode === "string" && typeof b.nama === "string" && strN(b.satuan) && num(b.selisih) && !adaModal(b);
 
-/** Jawaban fungsi database -> ringkasan, atau null bila bentuknya tidak dikenal / ada nilai yang tidak seharusnya ada (per baris, per barang, atau untuk peran tanpa hak). */
+/** Jawaban fungsi database -> ringkasan, atau null bila bentuknya tidak dikenal atau memuat modal/HPP (ditolak, tidak ditampilkan). */
 export function parseRingkasanSoParsial(raw: unknown): RingkasanSoParsial | null {
-  if (!isRec(raw) || typeof raw.nilai_terlihat !== "boolean" || !num(raw.total_laporan) || !isRec(raw.total) || !Array.isArray(raw.baris)) return null;
-  const nilaiTerlihat = raw.nilai_terlihat;
+  if (!isRec(raw) || !num(raw.total_laporan) || !isRec(raw.total) || !isRec(raw.nilai) || !Array.isArray(raw.baris)) return null;
   const t = raw.total;
   if (!["jumlah_barang", "jumlah_dihitung", "jumlah_minus", "qty_minus", "jumlah_plus", "qty_plus", "jumlah_bendera"].every((k) => num(t[k]))) return null;
-  if (nilaiTerlihat ? !ringkasanNilaiOk(raw.nilai) : "nilai" in raw) return null;
+  const n = raw.nilai;
+  if (!num(n.jual_minus) || !num(n.jual_plus) || !num(n.jual_neto) || Object.keys(n).length !== 3 || adaModal(t)) return null;
   const seen = new Set<string>();
   const baris: BarisSoParsial[] = [];
   for (const r of raw.baris) {
@@ -59,21 +58,19 @@ export function parseRingkasanSoParsial(raw: unknown): RingkasanSoParsial | null
     baris.push(r as unknown as BarisSoParsial);
   }
   return {
-    nilaiTerlihat,
     totalLaporan: raw.total_laporan,
     total: {
       jumlahBarang: t.jumlah_barang as number, jumlahDihitung: t.jumlah_dihitung as number, jumlahMinus: t.jumlah_minus as number, qtyMinus: t.qty_minus as number,
       jumlahPlus: t.jumlah_plus as number, qtyPlus: t.qty_plus as number, jumlahBendera: t.jumlah_bendera as number,
     },
-    nilai: nilaiTerlihat ? (raw.nilai as RingkasanNilai) : null,
+    nilai: { jual_minus: n.jual_minus, jual_plus: n.jual_plus, jual_neto: n.jual_neto },
     baris,
   };
 }
 
-/** Modal kurang (perkiraan, jumlah semua laporan aktif satu cabang satu hari) SAMA DENGAN ATAU LEBIH dari Rp300.000. */
+/** NILAI JUAL kurang (jumlah semua laporan aktif satu cabang satu hari) SAMA DENGAN ATAU LEBIH dari Rp300.000. */
 export function melewatiAmbang(r: RingkasanSoParsial): boolean {
-  if (!r.nilaiTerlihat || !r.nilai) return false;
-  return Math.abs(r.nilai.hpp_minus) >= AMBANG_MELEWATI_BATAS_SO_PARSIAL;
+  return Math.abs(r.nilai.jual_minus) >= AMBANG_MELEWATI_BATAS_SO_PARSIAL;
 }
 
 /**
@@ -93,5 +90,5 @@ export async function muatRingkasanSoParsial(
   } catch { return "gagal"; }
 }
 
-/** Tampil ke peran yang boleh membuka daftar laporan SO (/pos/opname). */
-export const bolehBukaDaftarSo = (role: string | null | undefined) => role === "OWNER" || role === "ADMIN";
+/** Tampil ke peran yang boleh membuka daftar laporan SO (/pos/opname): Owner dan peran setingkat admin (Admin, Admin Umum). */
+export const bolehBukaDaftarSo = (role: string | null | undefined) => role === "OWNER" || isAdminRole(role);

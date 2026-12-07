@@ -18,7 +18,7 @@ export default async function LaporanShiftPage({ params }: { params: Promise<{ i
   // Akses cabang dijaga basis data: shift cabang lain tidak terbaca → 404.
   const data = await muatRincianTutupShift(supabase, id);
   if (!data) notFound();
-  // SO parsial pada tanggal shift: informasi saja. Owner/Finance melihat nilai PERKIRAAN (database yang memutuskan).
+  // SO parsial pada tanggal shift: informasi saja. Rupiah = nilai jual; tanpa modal/HPP untuk peran mana pun.
   const soParsial = data.jenis === "petshop" ? await muatRingkasanSoParsial(supabase, { branchId: data.branchId, tanggal: data.tanggal }) : null;
   const { data: { user } } = await supabase.auth.getUser();
   const { data: profil } = user ? await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null };

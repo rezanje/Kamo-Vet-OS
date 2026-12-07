@@ -45,7 +45,7 @@ const strN = (v: unknown) => v === null || v === undefined || typeof v === "stri
 export function ringkasanQtyOk(v: unknown): v is RingkasanQty {
   return isRec(v) && ["jumlah_barang", "jumlah_dihitung", "jumlah_belum_dihitung", "jumlah_minus", "jumlah_plus", "jumlah_sama", "qty_minus", "qty_plus", "jumlah_bendera", "jumlah_bergerak_sejak_kunci"].every((k) => num(v[k])) && numN(v.jumlah_berubah);
 }
-export function ringkasanNilaiOk(v: unknown): v is RingkasanNilai {
+function ringkasanNilaiOk(v: unknown): v is RingkasanNilai {
   return isRec(v) && ["hpp_minus", "hpp_plus", "hpp_neto", "jual_minus", "jual_plus", "jual_neto", "jumlah_hpp_kosong"].every((k) => num(v[k]));
 }
 function revisiOk(v: unknown, nilai: boolean): v is RevisiRingkas {
