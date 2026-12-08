@@ -19,6 +19,9 @@ import { UlasanBadge } from "@/components/UlasanBadge";
 import { serviceDurations } from "@/lib/operasional-klinik";
 import { branchDisplayName } from "@/lib/branch-display";
 import { mulai } from "@/lib/u07-waktu";
+import { BadgeLoyaltiKlinik } from "@/components/BadgeLoyaltiKlinik";
+import { bacaLencanaLoyalti } from "@/lib/grooming-loyalti-klinik-server";
+import type { LencanaLoyalti } from "@/lib/grooming-loyalti-klinik";
 import { BATAS_CARI_SEMUA_TANGGAL, KOLOM_CARI_ANTRIAN, MIN_CARI_ANTRIAN, filterCariAntrian, terapkanCariAntrian } from "@/lib/antrian-cari";
 
 type Rel<T> = T | T[] | null;
@@ -37,7 +40,7 @@ function petAge(dob: string | null | undefined): string | null {
   return y >= 1 ? `${y} Tahun` : `${m} Bulan`;
 }
 
-const KOLOM_ANTRIAN = "id, poli, dokter, status, created_at, keluhan, queue_number, called_at, branch_id, checked_in_at, service_started_at, service_finished_at, checked_out_at, archived_at, archived_by, archive_reason, legacy_source_key, pets(name, species, breed, dob, photo_url), customers(name, phone, customer_review_statuses(nama, warna, nada)), branches(code), inpatient_records(discharged_at), invoices(paid_status, voided_at, correction_pending)";
+const KOLOM_ANTRIAN = "id, customer_id, poli, dokter, status, created_at, keluhan, queue_number, called_at, branch_id, checked_in_at, service_started_at, service_finished_at, checked_out_at, archived_at, archived_by, archive_reason, legacy_source_key, pets(name, species, breed, dob, photo_url), customers(name, phone, customer_review_statuses(nama, warna, nada)), branches(code), inpatient_records(discharged_at), invoices(paid_status, voided_at, correction_pending)";
 
 // Batas jumlah baris pasien belum selesai dari hari-hari sebelumnya (terbaru dulu) yang dikirim ke layar.
 // Beban basis datanya (layar diperbarui tiap 20 detik) dijaga oleh indeks parsial
@@ -235,6 +238,11 @@ export default async function AntrianPage({
   );
 
   const tampilSisa = lihatHariIni && !tabArsip && !cariSemuaTanggal;
+  // Grooming Loyalti (Andri 8 Des 2026): lencana kecil hanya untuk pemilik dengan voucher gratis atau tinggal 1 grooming. SATU panggilan untuk semua baris yang tampil
+  // (tab Diarsipkan tidak memakainya); program mati / gagal baca / fungsi belum ada = peta kosong dan layar persis seperti sebelumnya.
+  const idPemilik = (v: unknown) => (v as { customer_id?: string | null }).customer_id;
+  const lencanaBaris = (v: unknown) => lencanaLoyalti.get(String(idPemilik(v) ?? ""));
+  const lencanaLoyalti: Map<string, LencanaLoyalti> = tabArsip ? new Map() : await bacaLencanaLoyalti(supabase, [...(visits ?? []).map(idPemilik), ...(tampilSisa ? sisa.map(idPemilik) : [])]);
   const cariTerpotong = cariSemuaTanggal && (visitsResult.data?.length ?? 0) >= BATAS_CARI_SEMUA_TANGGAL;
   const jumlahCocok = (visits ?? []).length + (tampilSisa ? sisa.length : 0);
   const nextUp = (allWaiting ?? [])[0];
@@ -365,6 +373,7 @@ export default async function AntrianPage({
         <td>
           <div style={{ fontSize: 11.5 }}>{cust?.name ?? "—"}</div>
           <div style={{ fontSize: 10, color: "var(--tm)" }}>{cust?.phone}</div>
+          {lencanaBaris(v) ? <div style={{ marginTop: 3 }}><BadgeLoyaltiKlinik lencana={lencanaBaris(v)} /></div> : null}
           {one(cust?.customer_review_statuses ?? null) && (
             <div style={{ marginTop: 3 }}><UlasanBadge s={one(cust!.customer_review_statuses)!} size={9.5} /></div>
           )}

@@ -11,6 +11,9 @@ import { nomorHpValid, PESAN_HP_TIDAK_VALID } from "@/lib/kontak";
 import { resolveDokter } from "@/lib/dokter";
 import { bacaPemeriksaId, pemeriksaBerlaku, periksaPemeriksa } from "@/lib/dokter-pemeriksa";
 import { bacaPets, susunKeluhan } from "@/lib/rombongan";
+import { bacaStatusLoyalti } from "@/lib/grooming-loyalti-server";
+import { chipRingkasLoyalti } from "@/lib/grooming-loyalti-klinik";
+import type { ChipLoyalti } from "@/lib/grooming-loyalti";
 
 // Inti registrasi: buat/reuse pelanggan, simpan tiap anabul, buat satu kunjungan
 // per hewan lengkap dengan nomor antrian berurutan.
@@ -208,7 +211,10 @@ export type CustomerLite = {
 
 // Dipanggil dari client saat staff selesai isi no. HP — "panggil data anabul
 // existing" (referensi). Kalau nomor sudah terdaftar, kembalikan pemilik + anabul-anabulnya.
-export async function lookupPetsByPhone(phone: string): Promise<{ customer: CustomerLite | null; pets: PetLite[] }> {
+//
+// Grooming Loyalti (Andri 8 Des 2026): bila nomor cocok dengan SATU pelanggan, jawaban memuat `loyalti` = teks status kartu (stempel / "N grooming lagi" / voucher tersedia).
+// Hanya teks: tanpa kode voucher, tanpa riwayat, tanpa nomor HP lain. Dibaca lewat RPC yang sama dengan layar pembayaran (akun aktif; program mati / gagal baca = null).
+export async function lookupPetsByPhone(phone: string): Promise<{ customer: CustomerLite | null; pets: PetLite[]; loyalti?: ChipLoyalti | null }> {
   const supabase = await createClient();
   const p = phone.trim();
   if (!p) return { customer: null, pets: [] };
@@ -231,7 +237,9 @@ export async function lookupPetsByPhone(phone: string): Promise<{ customer: Cust
     .select("id, name, species, breed, warna, dob, gender, weight, sterilisasi, microchip, alergi, kondisi_khusus, golongan_darah, photo_url")
     .eq("customer_id", customer.id).eq("status", "Aktif").order("name");
 
-  return { customer, pets: pets ?? [] };
+  const status = await bacaStatusLoyalti(supabase, customer.id);
+  const chip = status.aktif ? chipRingkasLoyalti(status) : null;
+  return { customer, pets: pets ?? [], loyalti: chip?.tampil ? chip : null };
 }
 
 export async function registrasiPasien(formData: FormData) {
