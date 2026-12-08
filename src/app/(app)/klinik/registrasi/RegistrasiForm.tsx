@@ -14,6 +14,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { createClient } from "@/lib/supabase/client";
 import { petKosong, MAKS_HEWAN, type PetDraft } from "@/lib/rombongan";
 import { registrasiPasien, registrasiDanBayar, lookupPetsByPhone, type PetLite, type CustomerLite } from "./actions";
+import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import type { ChipLoyalti } from "@/lib/grooming-loyalti";
 
 function SubHead({ icon, title, color, tint }: { icon: string; title: string; color: string; tint: string }) {
   return (
@@ -69,6 +71,8 @@ export function RegistrasiForm({ branches, dokter = [], lockBranch = false, awal
   const [looking, setLooking] = useState(false);
   const [customer, setCustomer] = useState<CustomerLite | null>(null);
   const [existingPets, setExistingPets] = useState<PetLite[]>([]);
+  // Grooming Loyalti: teks status pemilik yang cocok dengan nomor HP (null = tidak ada / program mati). Hanya teks, tidak ikut terkirim.
+  const [loyalti, setLoyalti] = useState<ChipLoyalti | null>(null);
   // Satu pemilik boleh membawa beberapa hewan sekaligus; tiap hewan satu tab.
   const [pets, setPets] = useState<PetDraft[]>([
     awal
@@ -109,6 +113,7 @@ export function RegistrasiForm({ branches, dokter = [], lockBranch = false, awal
       const res = await lookupPetsByPhone(p);
       setCustomer(res.customer);
       setExistingPets(res.pets);
+      setLoyalti(res.customer ? res.loyalti ?? null : null);
     } finally {
       setLooking(false);
     }
@@ -151,7 +156,7 @@ export function RegistrasiForm({ branches, dokter = [], lockBranch = false, awal
       <LocalTransactionDraft scope={draftScope} state={{
         snapshot:{service,phone,pets:pets.map(p=>({...p,photo_url:p.photo_url.startsWith("blob:")?"":p.photo_url})),aktif},
         restore:value=>{if(typeof value.service!=="string"||typeof value.phone!=="string"||!Array.isArray(value.pets)||value.pets.length<1||value.pets.length>MAKS_HEWAN||!value.pets.every(p=>p&&typeof p==="object"&&Object.keys(petKosong()).every(k=>k==="weight"?p[k]===null||(typeof p[k]==="number"&&Number.isFinite(p[k])):typeof p[k]==="string")&&!p.photo_url.startsWith("blob:"))||typeof value.aktif!=="number"||!Number.isInteger(value.aktif)||value.aktif<0||value.aktif>=value.pets.length)return false;setService(value.service);setPhone(value.phone);setPets(value.pets);setAktif(value.aktif);return true;},
-        reset:()=>{setPhone(awal?.phone??"");setService(awal?.poli??"Poli Umum");setPemeriksa("");setPets([awal?{...petKosong(),name:awal.namaHewan,species:awal.jenisHewan,keluhan:awal.keluhan}:petKosong()]);setAktif(0);setCustomer(null);setExistingPets([]);}
+        reset:()=>{setPhone(awal?.phone??"");setService(awal?.poli??"Poli Umum");setPemeriksa("");setPets([awal?{...petKosong(),name:awal.namaHewan,species:awal.jenisHewan,keluhan:awal.keluhan}:petKosong()]);setAktif(0);setCustomer(null);setExistingPets([]);setLoyalti(null);}
       }}/>
       {(registration.failure||payment.failure)&&<div role="alert" className="p2ban">{registration.failure||payment.failure}</div>}
       <input type="hidden" name="pets" value={JSON.stringify(pets)} />
@@ -172,6 +177,7 @@ export function RegistrasiForm({ branches, dokter = [], lockBranch = false, awal
                 ? `Pelanggan terdaftar: ${customer.name}${existingPets.length ? ` · ${existingPets.length} anabul ditemukan` : ""}`
                 : "Kalau nomor sudah terdaftar, data pelanggan lama otomatis dipakai."}
             </div>
+            {!looking && customer && loyalti ? <ChipGroomingLoyalti chip={loyalti} testId="chip-grooming-loyalti-registrasi" /> : null}
           </div>
           <div className="frow">
             <div>
