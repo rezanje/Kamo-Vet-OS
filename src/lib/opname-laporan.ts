@@ -16,7 +16,7 @@ export type BarisLaporan = {
   item_id: string; kode: string; nama: string; satuan: string | null;
   qty_sistem: number; qty_fisik: number | null; selisih: number | null; stok_saat_simpan: number;
   terjual_sejak_kunci: number; masuk_sejak_kunci: number; dikunci_at: string | null; belum_dihitung: boolean; bendera: string[];
-  /** Hanya ada untuk Owner dan Finance (database yang membuangnya untuk peran lain). */
+  /** Hanya ada untuk Owner, Finance, Admin dan Admin Umum (database yang membuangnya untuk peran lain). */
   hpp_satuan?: number | null; nilai_hpp?: number | null; hpp_sumber?: string | null; harga_jual?: number | null; nilai_jual?: number | null;
 };
 export type RingkasanQty = {
