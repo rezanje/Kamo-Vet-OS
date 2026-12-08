@@ -27,7 +27,8 @@ const prefixMatch = (path: string, prefix: string) => (prefix === "/" ? path ===
 type Rows = { role: string; module_id: string }[];
 // Grooming Loyalti (Andri, 7 Des 2026) moved its two pages under /crm but keeps the reach of its OLD URL for every role and rule shape
 // (src/lib/rute-pindah.ts). The oracle therefore judges a moved URL exactly like the URL it replaced; the table is frozen here on purpose.
-const MOVED_URLS: [string, string][] = [["/crm/grooming-loyalti/laporan", "/laporan/grooming-loyalti"], ["/crm/grooming-loyalti", "/pengaturan/grooming-loyalti"]];
+// Segmen Grooming (8 Des 2026) joins as a THIRD frozen row: a new page whose reach is the reach of the Laporan sub-menu (the old URL never hosted a page).
+const MOVED_URLS: [string, string][] = [["/crm/grooming-loyalti/segmen", "/laporan/grooming-loyalti/segmen"], ["/crm/grooming-loyalti/laporan", "/laporan/grooming-loyalti"], ["/crm/grooming-loyalti", "/pengaturan/grooming-loyalti"]];
 const asOriginalUrl = (path: string): string => { for (const [now, old] of MOVED_URLS) if (prefixMatch(path, now)) return old + path.slice(now.length); return path; };
 function originalReach(role: string, path: string, rows: Rows): boolean {
   path = asOriginalUrl(path);
