@@ -273,7 +273,8 @@ def run_mutations(db, a):
 
 
 NEIGH = ['test-so-kurang-tanpa-hpp-postgres.py', 'test-so-surplus-hpp-postgres.py', 'test-f1-opname-akun-selisih-postgres.py', 'test-koreksi-so-per-baris-postgres.py',
-         'test-opname-posting-postgres.py', 'test-cegah-selisih-so-postgres.py', 'test-so-force-reversal-postgres.py', 'test-so-selisih-langsung-postgres.py']
+         'test-opname-posting-postgres.py', 'test-cegah-selisih-so-postgres.py', 'test-so-force-reversal-postgres.py', 'test-so-selisih-langsung-postgres.py',
+         'test-stock-document-corrections-postgres.py', 'test-coa-bagan-baru-postgres.py', 'test-cabang-gudang-ubah-postgres.py']
 
 
 def run_neighbours(db, a):
