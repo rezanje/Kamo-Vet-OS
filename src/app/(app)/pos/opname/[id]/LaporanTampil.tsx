@@ -7,7 +7,7 @@ const fmtTgl = (d: string) => new Date(d.length === 10 ? d + "T00:00:00" : d).to
 const fmtWaktu = (d: string) => new Date(d).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /**
- * Laporan SO sebagian (hanya laporan; tidak mengubah stok/jurnal). Kolom nilai (modal & harga jual) ADA hanya bila database mengirimkannya (Owner dan Finance);
+ * Laporan SO sebagian (hanya laporan; tidak mengubah stok/jurnal). Kolom nilai (modal & harga jual) ADA hanya bila database mengirimkannya (Owner, Finance, Admin, Admin Umum; keputusan Andri 8 Des 2026);
  * layar tidak pernah menghitung atau menebak nilai sendiri. Tombol ubah/batal hanya untuk Owner (database tetap yang memutuskan).
  */
 export function LaporanTampil({ data, kembali, bolehKelola, orderId }: { data: LaporanLengkap; kembali: "pos" | "kasir"; bolehKelola: boolean; orderId: string }) {
@@ -53,7 +53,7 @@ export function LaporanTampil({ data, kembali, bolehKelola, orderId }: { data: L
       </div>
       {nilai && (
         <div data-ket-nilai style={{ fontSize: 10.5, color: "var(--tm)", marginBottom: 8 }}>
-          Nilai modal adalah PERKIRAAN pada saat laporan disimpan (aturan FIFO yang sama dengan penyesuaian stok), bukan pencatatan. Hanya Owner dan Finance melihat kolom nilai.
+          Nilai modal adalah PERKIRAAN pada saat laporan disimpan (aturan FIFO yang sama dengan penyesuaian stok), bukan pencatatan. Kolom nilai hanya terlihat oleh Owner, Finance, Admin, dan Admin Umum.
         </div>
       )}
 
