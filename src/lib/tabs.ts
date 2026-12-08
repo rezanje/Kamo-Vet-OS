@@ -33,7 +33,7 @@ const TILE_LABEL: Record<string, string> = (() => {
 })();
 
 // Halaman di dalam satu tile yang tidak punya tile sendiri (tab di dalam halaman).
-const LABEL_TAMBAHAN: Record<string, string> = { "/crm/grooming-loyalti/laporan": "Laporan Grooming Loyalti" };
+const LABEL_TAMBAHAN: Record<string, string> = { "/crm/grooming-loyalti/laporan": "Laporan Grooming Loyalti", "/crm/grooming-loyalti/segmen": "Segmen Grooming" };
 
 function titleCase(segment: string): string {
   const s = segment.replace(/-/g, " ");
