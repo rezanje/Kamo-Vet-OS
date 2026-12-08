@@ -87,9 +87,9 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','e1100000-0000-4000-8000-000000000001',true);
 do $$declare r jsonb;plan jsonb;begin
  r:=pg_temp.post('adj-gain','[{"item_id":"e1400000-0000-4000-8000-00000000000a","qty_baru":17}]');
- perform pg_temp.ok((select count(*)=2 and sum(debit)=200 and sum(credit)=200 from journal_lines where entry_id=(r->>'journal_id')::uuid),'gain: Dr 1301 / Cr 5902 at buy price');
+ perform pg_temp.ok((select count(*)=2 and sum(debit)=240 and sum(credit)=240 from journal_lines where entry_id=(r->>'journal_id')::uuid),'gain: Dr 170001 / Cr 810004 at the latest known layer cost (120, PENYESUAIAN-MODAL-WAJIB), not the master buy price');
  plan:=preview_stock_document_correction('adjustment',(r->>'adjustment_id')::uuid,'[{"item_id":"e1400000-0000-4000-8000-00000000000a","qty":16}]'::jsonb);
- perform pg_temp.ok((plan->>'value_before')::numeric=200 and (plan->>'value_after')::numeric=100,'official correction reads the atomic document');
+ perform pg_temp.ok((plan->>'value_before')::numeric=240 and (plan->>'value_after')::numeric=120,'official correction reads the atomic document and keeps its original line cost (120)');
 end$$;
 rollback;
 

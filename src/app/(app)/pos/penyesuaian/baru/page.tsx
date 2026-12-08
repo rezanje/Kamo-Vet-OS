@@ -1,10 +1,10 @@
-import { PreservedForm } from "@/components/LocalTransactionDraft";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { hariIniWIB } from "@/lib/tanggal";
 import { simpanPenyesuaian } from "../actions";
 import { BarisForm, type BarangStok } from "./BarisForm";
+import { FormPenyesuaian } from "./FormPenyesuaian";
 import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 
 type Rel<T> = T | T[] | null;
@@ -27,6 +27,13 @@ export default async function PenyesuaianBaruPage({
 }) {
   const { wh, error } = await searchParams;
   const supabase = await createClient();
+  // Peran menentukan siapa yang boleh mengisi modal barang yang belum punya modal (kolom "Modal per unit").
+  let peran: string | null = null;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: me } = await supabase.from("profiles").select("role").eq("id", user?.id ?? "").maybeSingle();
+    peran = (me as { role?: string } | null)?.role ?? null;
+  } catch { peran = null; }
 
   const { data: whRaw } = await supabase
     .from("warehouses").select("id, code, name").eq("is_active", true).order("name");
@@ -82,7 +89,7 @@ export default async function PenyesuaianBaruPage({
       </div>
 
       {dipilih && (
-        <PreservedForm action={simpanPenyesuaian}>
+        <FormPenyesuaian action={simpanPenyesuaian}>
           <input type="hidden" name="warehouse_id" value={dipilih.id} />
           {/* Satu kunci per formulir: kirim ulang formulir yang sama tidak memposting dua kali. */}
           <input type="hidden" name="request_key" value={crypto.randomUUID()} />
@@ -112,9 +119,9 @@ export default async function PenyesuaianBaruPage({
               </div>
             </div>
 
-            <BarisForm key={dipilih.id} scope={`inventory-adjustment:${dipilih.id}`} barang={barang} />
+            <BarisForm key={dipilih.id} scope={`inventory-adjustment:${dipilih.id}`} barang={barang} warehouseId={dipilih.id} peran={peran} />
           </div>
-        </PreservedForm>
+        </FormPenyesuaian>
       )}
     </>
   );
