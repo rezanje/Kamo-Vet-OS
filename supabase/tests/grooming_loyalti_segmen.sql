@@ -1,4 +1,4 @@
--- Segmen Grooming (migrasi 20261225200000_grooming_loyalti_segmen.sql). BODY saja: dirangkai oleh scripts/test-segmen-grooming-postgres.py dengan prelude (fixture + pembantu)
+-- Segmen Grooming (migrasi 20261225500000_grooming_loyalti_segmen.sql). BODY saja: dirangkai oleh scripts/test-segmen-grooming-postgres.py dengan prelude (fixture + pembantu)
 -- dari supabase/tests/grooming_loyalti.sql (sampai baris '1. Sebelum aktif'). Satu transaksi, selalu ROLLBACK. Semua data fiktif.
 create function pg_temp.sge(p_uid uuid, p_args text default '') returns text language sql as $$ select pg_temp.q(p_uid, 'select public.loyalti_grooming_segmen(' || p_args || ')::text') $$;
 create function pg_temp.sg(p_uid uuid, p_args text default '') returns jsonb language plpgsql as $$
