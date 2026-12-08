@@ -289,8 +289,8 @@ select pg_temp.ok(position('r.buy_price,''penyesuaian''' in pg_get_functiondef('
 create function pg_temp.dig(no text) returns text language sql as $$
  select concat_ws('/',
   left(md5(coalesce((select string_agg(a.code||':'||l.debit||':'||l.credit,'|' order by a.code,l.debit,l.credit) from public.journal_lines l join public.coa_accounts a on a.id=l.account_id join public.journal_entries e on e.id=l.entry_id where e.source='penyesuaian' and e.source_ref=no),'')),6),
-  left(md5(coalesce((select string_agg(i.code||':'||m.qty||':'||m.unit_cost,'|' order by i.code) from public.stock_moves m join public.items i on i.id=m.item_id where m.source='penyesuaian' and m.source_ref=no),'')),6),
-  left(md5(coalesce((select string_agg(i.code||':'||l.qty_in||':'||l.qty_left||':'||l.unit_cost,'|' order by i.code) from public.stock_layers l join public.items i on i.id=l.item_id where l.source='penyesuaian' and l.source_ref=no),'')),6),
+  left(md5(coalesce((select string_agg(i.code||':'||m.qty||':'||trim_scale(m.unit_cost),'|' order by i.code) from public.stock_moves m join public.items i on i.id=m.item_id where m.source='penyesuaian' and m.source_ref=no),'')),6),
+  left(md5(coalesce((select string_agg(i.code||':'||l.qty_in||':'||l.qty_left||':'||trim_scale(l.unit_cost),'|' order by i.code) from public.stock_layers l join public.items i on i.id=l.item_id where l.source='penyesuaian' and l.source_ref=no),'')),6),
   left(md5(coalesce((select string_agg(i.nama||':'||i.selisih||':'||i.nilai,'|' order by i.nama) from public.inventory_adjustment_items i join public.inventory_adjustments a on a.id=i.adjustment_id where a.no_adj=no),'')),6),
   left(md5(coalesce((select a.nilai_masuk||':'||a.nilai_keluar from public.inventory_adjustments a where a.no_adj=no),'')),6))$$;
 create temp table z1 as select pg_temp.post(pg_temp.owner(),'pm-z1',pg_temp.wa(),pg_temp.rows('y1:12'),null,'hilang')->'r' r;   -- y1: 15 -> 12 (kurang saja)
