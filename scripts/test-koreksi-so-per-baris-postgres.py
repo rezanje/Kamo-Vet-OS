@@ -74,7 +74,8 @@ def build_chain(db, exclude=()):
         (tmp / 'supabase/tests/fixtures').mkdir(parents=True)
         (tmp / 'supabase/tests/fixtures/hosted_auth_uid.sql').write_text((ROOT / 'supabase/tests/fixtures/hosted_auth_uid.sql').read_text())
         for f in MIGRATIONS.glob('*.sql'):
-            if f.name != CAND and f.name not in exclude:
+            # Migrasi yang LEBIH BARU dari kandidat tidak ikut: kandidat dites pada rantai yang berlaku saat ia ditulis (migrasi lebih baru, mis. penyesuaian_modal_wajib, boleh mengubah fungsi yang dipatok md5-nya oleh kandidat).
+            if f.name < CAND and f.name not in exclude:
                 (tmp / 'supabase/migrations' / f.name).symlink_to(f)
         old = bp.fixture.ROOT
         bp.fixture.ROOT = tmp
