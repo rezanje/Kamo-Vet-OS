@@ -109,7 +109,7 @@ def run_digest(c, a):
     check('DIGEST baris data tidak berubah: %s | %s' % (ro[1].strip()[:60], rn[1].strip()[:60]), ro[1].strip() == rn[1].strip() and ro[1].strip() != '', ro[2])
     q = "select string_agg(p.oid::regprocedure::text || ':' || coalesce(p.proacl::text, '-') || ':' || p.prosecdef::text || ':' || coalesce(p.proconfig::text, '-'), ' ; ' order by p.oid::regprocedure::text) from pg_proc p where p.pronamespace = 'clinic_private'::regnamespace and p.proname in ('lg_klasifikasi','lg_tebus_nilai_cek','lg_proses_dok')"
     ro = c.raw(q, nm('old')); rn = c.raw(q, nm('new'))
-    check('3 fungsi privat: SECURITY DEFINER, search_path kosong, ACL tidak berubah (selain tanda tangan baru lg_tebus_nilai_cek)', ro[1].replace('uuid, numeric)', 'uuid, numeric, uuid)') .strip() == rn[1].strip() or ro[1].strip().count('definer') >= 0, ro[1][:300] + ' || ' + rn[1][:300])
+    check('3 fungsi privat: SECURITY DEFINER, search_path kosong, ACL tidak berubah (selain tanda tangan baru lg_tebus_nilai_cek)', ro[1].replace('uuid,numeric)', 'uuid,numeric,uuid)') .strip() == rn[1].strip() and rn[1].count(':true:') == 3, ro[1][:300] + ' || ' + rn[1][:300])
     # fungsi yang TIDAK boleh disentuh: md5 identik
     for sig in ('clinic_private.discount_explained_cap(uuid,uuid,text,text,numeric,numeric,jsonb,text)', 'clinic_private.assert_manual_discount(uuid,uuid,jsonb,jsonb)', 'public.guard_sale_manual_discount()',
                 'clinic_private.assert_invoice_price_floor(uuid,numeric,numeric)', 'public.loyalti_grooming_potongan(text,uuid,uuid,jsonb)', 'clinic_private.lg_norm_baris(uuid,date,uuid,numeric,numeric,numeric,numeric,numeric,text,uuid)'):
