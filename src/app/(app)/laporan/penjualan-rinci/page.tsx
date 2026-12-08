@@ -10,6 +10,8 @@ import { isCompletedSale, saleMerchandiseTotal, salePaymentDescription, saleRefu
 import { hrefInvoiceKlinik } from "@/lib/tautan-dokumen";
 import { laporanDiminta } from "@/lib/report-gate";
 import { muatLabelMetodeInvoice } from "@/lib/metode-uang-muka";
+import { akunTanpaNama, namaKasir } from "@/lib/kasir-rincian";
+import { loadActorNames } from "@/lib/transaction-history-server";
 
 // Rincian penjualan PER DOKUMEN (per struk / per invoice) — pelengkap laporan
 // "Penjualan per Kasir" yang hanya menampilkan rekap per orang. Sebelum halaman ini
@@ -47,6 +49,8 @@ type Baris = {
   refundedFee: number;
   retur: number;
   status: string;
+  /** Penginput transaksi; "-" bila dokumennya tidak mencatat. */
+  kasir: string;
   /** Faktur grosir hanya punya tanggal, bukan jam — jamnya tidak boleh dikarang. */
   hanyaTanggal?: boolean;
 };
@@ -86,11 +90,11 @@ export default async function PenjualanRinciPage({
   const saringNama = cabangId ? "" : cabang;
   const qSales = () => supabase
     .from("sales")
-    .select(`id, branch_id, no_struk, total, merchant_fee_total, metode_bayar, channel, marketplace_status, created_at, payment_plan, payments_finalized_at, voided_at, sale_payments(method, amount, fee_percent, fee_amount), branches${saringNama ? "!inner" : ""}(name), customers(name)`, { count: "exact" })
+    .select(`id, branch_id, no_struk, cashier_name, cashier_id, total, merchant_fee_total, metode_bayar, channel, marketplace_status, created_at, payment_plan, payments_finalized_at, voided_at, sale_payments(method, amount, fee_percent, fee_amount), branches${saringNama ? "!inner" : ""}(name), customers(name)`, { count: "exact" })
     .gte("created_at", mulai).lte("created_at", akhir);
   const qInvoices = () => supabase
     .from("invoices")
-    .select(`id, invoice_no, total, metode_bayar, dp_amount, stage_billing, paid_status, created_at, visit_id, visits${saringId || saringNama ? "!inner" : ""}(branch_id, branches${saringNama ? "!inner" : ""}(name), customers(name))`, { count: "exact" })
+    .select(`id, invoice_no, cashier_name, cashier_profile_id, total, metode_bayar, dp_amount, stage_billing, paid_status, created_at, visit_id, visits${saringId || saringNama ? "!inner" : ""}(branch_id, branches${saringNama ? "!inner" : ""}(name), customers(name))`, { count: "exact" })
     .is("voided_at", null)
     .gte("created_at", mulai).lte("created_at", akhir);
   const tanpaData = Promise.resolve({ data: null, error: null });
@@ -104,7 +108,7 @@ export default async function PenjualanRinciPage({
     // bukan created_at: faktur boleh ditanggali mundur dari saat pengetikannya.
     completeReportQuery(supabase
       .from("sales_invoices")
-      .select(`${SELECT_FAKTUR_GROSIR}, branches(name), customers(name)`, { count: "exact" })
+      .select(`${SELECT_FAKTUR_GROSIR}, created_by, branches(name), customers(name)`, { count: "exact" })
       .gte("tanggal", dari).lte("tanggal", sampai)),
     // Retur ditarik tanpa batas tanggal: struk bulan lalu bisa diretur bulan ini,
     // dan omzet struk itu harus terlihat sudah berkurang di daftar ini.
@@ -127,16 +131,33 @@ export default async function PenjualanRinciPage({
 
   type SaleRow = SalePaymentSource & {
     id: string; branch_id: string | null; no_struk: string | null; total: number; metode_bayar: string | null;
+    cashier_name?: string | null; cashier_id?: string | null;
     channel: string | null; marketplace_status: string | null; created_at: string;
     branches: Rel<{ name: string }>; customers: Rel<{ name: string }>;
   };
   type InvRow = {
-    id: string; invoice_no: string | null; total: number; metode_bayar: string | null; dp_amount?: number | null; stage_billing?: boolean | null;
+    id: string; invoice_no: string | null; cashier_name?: string | null; cashier_profile_id?: string | null; total: number; metode_bayar: string | null; dp_amount?: number | null; stage_billing?: boolean | null;
     paid_status: string | null; created_at: string; visit_id: string;
     visits: Rel<{ branch_id: string | null; branches: Rel<{ name: string }>; customers: Rel<{ name: string }> }>;
   };
 
-  const barisSales: Baris[] = ((sales ?? []) as unknown as SaleRow[]).filter(isCompletedSale).map((s) => ({
+  type GrosirRow = FakturGrosirInti & {
+    no_faktur: string | null; branch_id: string | null; tanggal: string; total: number; created_by?: string | null;
+    branches: Rel<{ name: string }>; customers: Rel<{ name: string }>;
+  };
+
+  // Kasir: nama yang tersimpan di dokumen dipakai dulu; akun hanya dicari untuk dokumen tanpa nama
+  // (order online, faktur grosir, data lama). Gagal baca nama tidak boleh menggagalkan laporan: tampil "-".
+  const saleRows = (sales ?? []) as unknown as SaleRow[];
+  const invRows = (invoices ?? []) as unknown as InvRow[];
+  const grosirRows = (grosir ?? []) as unknown as GrosirRow[];
+  const { names: namaAkun } = siap ? await loadActorNames(supabase, [
+    ...akunTanpaNama(saleRows.map((s) => ({ nama: s.cashier_name, akunId: s.cashier_id }))),
+    ...akunTanpaNama(invRows.map((i) => ({ nama: i.cashier_name, akunId: i.cashier_profile_id }))),
+    ...akunTanpaNama(grosirRows.map((f) => ({ nama: null, akunId: f.created_by }))),
+  ]) : { names: new Map<string, string>() };
+
+  const barisSales: Baris[] = saleRows.filter(isCompletedSale).map((s) => ({
     id: s.id,
     href: `/penjualan/${s.id}`,
     nomor: s.no_struk ?? "—",
@@ -153,14 +174,15 @@ export default async function PenjualanRinciPage({
     retur: returPerStruk.get(s.id) ?? 0,
     // Order marketplace baru jadi uang setelah dana cair; POS selalu lunas di kasir.
     status: s.channel ? (s.marketplace_status === "piutang" ? "Belum cair" : "Cair") : "Lunas",
+    kasir: namaKasir(s.cashier_name, s.cashier_id, namaAkun),
   }));
 
   // Tagihan rawat inap bertahap berlabel kepala "Tunai" (bawaan tahap); cara bayar sebenarnya
   // dibaca dari baris pembayaran / kwitansi uang muka. Invoice biasa tidak berubah.
   const metodeBertahap = await muatLabelMetodeInvoice(supabase,
-    ((invoices ?? []) as unknown as InvRow[]).filter((i) => i.stage_billing)
+    invRows.filter((i) => i.stage_billing)
       .map((i) => ({ id: i.id, metode_bayar: i.metode_bayar, dp_amount: i.dp_amount ?? 0 })));
-  const barisKlinik: Baris[] = ((invoices ?? []) as unknown as InvRow[]).map((i) => {
+  const barisKlinik: Baris[] = invRows.map((i) => {
     const v = one(i.visits);
     return {
       id: i.id,
@@ -178,13 +200,9 @@ export default async function PenjualanRinciPage({
       refundedFee: 0,
       retur: refundPerInvoice.get(i.id) ?? 0, // refund klinik (J03), berapa pun tanggal refundnya
       status: i.paid_status ?? "—",
+      kasir: namaKasir(i.cashier_name, i.cashier_profile_id, namaAkun),
     };
   });
-
-  type GrosirRow = FakturGrosirInti & {
-    no_faktur: string | null; branch_id: string | null; tanggal: string; total: number;
-    branches: Rel<{ name: string }>; customers: Rel<{ name: string }>;
-  };
 
   // Koreksi nilai faktur (batal + pengganti) sudah disaring di sini; retur barang grosir
   // tampil di kolom Retur dan mengurangi omzet bersih, sama seperti retur struk kasir.
@@ -192,7 +210,7 @@ export default async function PenjualanRinciPage({
   for (const r of (returGrosir ?? []) as { invoice_id: string; total: number }[]) {
     returPerFaktur.set(r.invoice_id, (returPerFaktur.get(r.invoice_id) ?? 0) + (Number(r.total) || 0));
   }
-  const barisGrosir: Baris[] = fakturGrosirOmzet((grosir ?? []) as unknown as GrosirRow[]).map((f) => ({
+  const barisGrosir: Baris[] = fakturGrosirOmzet(grosirRows).map((f) => ({
     id: f.id,
     href: `/penjualan/faktur/${f.id}`,
     nomor: f.no_faktur ?? "—",
@@ -210,6 +228,7 @@ export default async function PenjualanRinciPage({
     retur: returPerFaktur.get(f.id) ?? 0,
     // Akrual: faktur yang masih berjalan tetap omzet, statusnya saja yang belum lunas.
     status: (f.status ?? "").trim().toLowerCase() === "lunas" ? "Lunas" : "Belum lunas",
+    kasir: namaKasir(null, f.created_by, namaAkun),
   }));
 
   const rows = [...barisSales, ...barisKlinik, ...barisGrosir]
@@ -296,6 +315,8 @@ export default async function PenjualanRinciPage({
                 <th style={{ width: 110, textAlign: "right" }}>Retur</th>
                 <th style={{ width: 100, textAlign: "right" }}>Retur fee</th>
                 <th style={{ width: 120, textAlign: "right" }}>Total bersih</th>
+                {/* Opsional: tersembunyi sampai dipilih di "Pilih kolom laporan" (lihat report-columns.ts). */}
+                <th data-report-optional="true" style={{ width: 130 }}>Kasir</th>
               </tr>
             </thead>
             <tbody>
@@ -328,9 +349,10 @@ export default async function PenjualanRinciPage({
                       <div style={{ fontSize: 9, fontWeight: 400, color: "var(--td)" }}>dari {rp(r.total)}</div>
                     )}
                   </td>
+                  <td style={{ fontSize: 11 }}>{r.kasir}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <TabelKosong kolom={12} pesan="Belum ada transaksi di rentang tanggal ini." />}
+              {rows.length === 0 && <TabelKosong kolom={13} pesan="Belum ada transaksi di rentang tanggal ini." />}
             </tbody>
           </table>
         </div>

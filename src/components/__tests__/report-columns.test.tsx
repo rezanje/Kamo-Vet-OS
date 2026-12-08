@@ -112,3 +112,41 @@ it("uses fresh merged cells after a server refresh at the same applied URL", asy
   expect(host.querySelector("tbody td")?.getAttribute("colspan")).toBe("2");
   expect(displayTable(host.querySelector("table")!)).toEqual([["Barang", "Total"], ["Belum ada data", ""]]);
 });
+
+const withKasir = <table><thead><tr><th>Barang</th><th>Qty</th><th>Total</th><th data-report-optional="true">Kasir</th></tr></thead><tbody><tr><td>Obat</td><td>2</td><td>300</td><td>ANISA</td></tr></tbody></table>;
+
+it("kolom opsional Kasir: tidak tampil bawaan, muncul di pilihan, tampil setelah dipilih dan diterapkan", async () => {
+  await render(withKasir);
+  expect(displayTable(host.querySelector("table")!)[0]).toEqual(["Barang", "Qty", "Total"]);
+  const boxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(boxes).toHaveLength(4);
+  expect(boxes[3].parentElement?.textContent).toBe("Kasir");
+  expect(boxes[3].checked).toBe(false);
+  await act(async () => boxes[3].click());
+  await click("Terapkan kolom");
+  const applied = new URL(state.href, "https://example.com");
+  expect(JSON.parse(applied.searchParams.get("kolom")!)).toEqual({ [Object.keys(JSON.parse(applied.searchParams.get("kolom")!))[0]]: [3] });
+  expect(applied.searchParams.get("kolom")).toMatch(/-1\+"/);
+  state.search = applied.searchParams.toString(); await render(withKasir);
+  expect(displayTable(host.querySelector("table")!)).toEqual([["Barang", "Qty", "Total", "Kasir"], ["Obat", "2", "300", "ANISA"]]);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  // Kasir dicentang lagi lalu dimatikan -> kembali ke bawaan tanpa parameter kolom.
+  const lagi = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(lagi[3].checked).toBe(true);
+  await act(async () => lagi[3].click());
+  await click("Terapkan kolom");
+  expect(new URL(state.href, "https://example.com").searchParams.has("kolom")).toBe(false);
+});
+
+it("pilihan kolom lama (dibuat sebelum kolom Kasir ada) tetap berlaku dan Kasir tetap tersembunyi", async () => {
+  const kunci = inspectReportTables((() => { const d = document.createElement("div"); d.innerHTML = "<table><thead><tr><th>Barang</th><th>Qty</th><th>Total</th></tr></thead></table>"; return d; })()).tables[0].key;
+  state.search = new URLSearchParams({ kolom: JSON.stringify({ [kunci]: [1] }) }).toString(); await render(withKasir);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(displayTable(host.querySelector("table")!)[0]).toEqual(["Barang", "Total"]);
+});
+
+it("tombol pengembali menyebut kolom standar bila ada kolom opsional", async () => {
+  await render(withKasir);
+  await click("Kembalikan kolom standar");
+  expect(new URL(state.href, "https://example.com").searchParams.has("kolom")).toBe(false);
+});

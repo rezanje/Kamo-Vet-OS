@@ -34,8 +34,8 @@ describe('private report configurations',()=>{
  });
  it('isolates user keys and round-trips only bounded valid saved filters',()=>{
   expect(reportPresetKey('one')).not.toBe(reportPresetKey('two'));
-  const saved=saveReportPreset([], {id:'one',name:'Vaksin bulanan',href:'/laporan/promo?dari=2026-10-01&sampai=2026-10-31',savedAt:'2026-10-23T00:00:00Z'});
-  expect(readReportPresets(JSON.stringify(saved))).toEqual(saved);
+ const saved=saveReportPreset([], {id:'one',name:'Vaksin bulanan',href:'/laporan/promo?dari=2026-10-01&sampai=2026-10-31',savedAt:'2026-10-23T00:00:00Z'});
+ expect(readReportPresets(JSON.stringify(saved))).toEqual(saved);
   expect(()=>readReportPresets('{')).toThrow();
   expect(()=>readReportPresets('[{"id":"x","name":"x","href":"https://evil.test","savedAt":"today"}]')).toThrow();
   expect(()=>saveReportPreset(saved,{...saved[0],id:'two',name:'   '})).toThrow();
@@ -43,7 +43,7 @@ describe('private report configurations',()=>{
  it('updates the named configuration without dropping other reports',()=>{
   const first={id:'a',name:'A',href:'/laporan/promo',savedAt:'2026-10-23T00:00:00Z'};
   const second={...first,id:'b',name:'B',href:'/laporan/pembelian'};
-  const saved=saveReportPreset(saveReportPreset([],first),second);
+ const saved=saveReportPreset(saveReportPreset([],first),second);
   const updated=saveReportPreset(saved,{...first,href:'/laporan/promo?dari=2026-11-01'});
   expect(updated).toHaveLength(2);expect(updated.find(x=>x.id==='b')).toEqual(second);
   expect(updated.find(x=>x.id==='a')?.href).toContain('2026-11');
@@ -62,4 +62,12 @@ it('reopens the historical valuation report with its as-of date and branches, ke
  expect(readReportPresets(JSON.stringify([{id:'h',name:'Valuasi akhir Oktober',href,savedAt:'2026-10-27T00:00:00Z'}]))[0].href).toBe(href);
  expect(reportPresetHref('/laporan/nilai-persediaan','tanggal=2026-10-22&cabang=b1')).toBe('/laporan/nilai-persediaan?cabang=b1');
  expect(()=>reportPresetHref('/laporan/nilai-persediaan/historis/unduh','')).toThrow();
+});
+it('keeps a saved Rincian Penjualan column choice made before Kasir existed, and accepts the new Kasir choice',()=>{
+ const lama=reportPresetHref('/laporan/penjualan-rinci',`dari=2026-10-01&kolom=${encodeURIComponent('{"t12345678-1":[2,5]}')}`);
+ expect(new URL(lama,'https://x.test').searchParams.get('kolom')).toBe('{"t12345678-1":[2,5]}');
+ const baru=reportPresetHref('/laporan/penjualan-rinci',`kolom=${encodeURIComponent('{"t12345678-1+":[12],"t12345678-1":[2]}')}`);
+ const saved=[{id:'a',name:'Lama',href:lama,savedAt:'2026-10-24T00:00:00Z'},{id:'b',name:'Dengan kasir',href:baru,savedAt:'2026-12-08T00:00:00Z'}];
+ expect(readReportPresets(JSON.stringify(saved)).map(x=>x.href)).toEqual([lama,baru]);
+ expect(new URL(baru,'https://x.test').searchParams.get('kolom')).toBe('{"t12345678-1":[2],"t12345678-1+":[12]}');
 });

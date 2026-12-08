@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { applyReportColumns, inspectReportTables, normalizeReportColumns, type ReportColumnSelection, type ReportColumnTable } from "@/lib/report-columns";
+import { applyReportColumns, effectiveHiddenColumns, inspectReportTables, normalizeReportColumns, OPTIONAL_SHOWN_SUFFIX, type ReportColumnSelection, type ReportColumnTable } from "@/lib/report-columns";
 
 function appliedColumns(query: string): string {
   const values = new URLSearchParams(query).getAll("kolom");
@@ -72,9 +72,10 @@ function ColumnBoundary({ children, path, query }: { children: ReactNode; path: 
     {active && (tables.length > 0 || unsupported > 0 || error) && <details className="crm-sec no-print" style={{ marginBottom: 8, padding: "8px 12px" }}>
       <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 11.5 }}>Pilih kolom laporan</summary>
       <p style={{ fontSize: 12 }}>Pilih kolom yang ditampilkan, lalu terapkan. Minimal satu kolom per tabel; total perhitungan tetap mengikuti laporan asal.</p>
+      {tables.some(table => table.optional.length > 0) && <p style={{ fontSize: 12 }}>Kolom yang tidak dicentang (mis. Kasir) tidak ikut tampil, tercetak, maupun terunduh sampai dipilih lalu diterapkan.</p>}
       {unsupported > 0 && <p style={{ fontSize: 12 }}>{unsupported} tabel dengan struktur khusus tetap ditampilkan lengkap.</p>}
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>{tables.map((table, tableIndex) => {
-        const hidden = draft[table.key] ?? [];
+        const hidden = effectiveHiddenColumns(table, draft);
         return <fieldset key={table.key} style={{ margin: "0 0 12px", minWidth: 0, flex: "1 1 240px", maxWidth: "100%", border: "1px solid #e2e8f0", borderRadius: 6 }}>
           <legend>Tabel {tableIndex + 1}</legend>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{table.labels.map((label, index) => {
@@ -82,7 +83,10 @@ function ColumnBoundary({ children, path, query }: { children: ReactNode; path: 
             return <label key={index} style={{ display: "flex", gap: 8, alignItems: "baseline", overflowWrap: "anywhere" }}>
               <input type="checkbox" checked={checked} disabled={checked && hidden.length >= table.labels.length - 1} onChange={event => {
                 const visible = event.target.checked;
-                setDraft(previous => ({ ...previous, [table.key]: visible ? (previous[table.key] ?? []).filter(value => value !== index) : [...(previous[table.key] ?? []), index] }));
+                // Optional columns are remembered as "shown" (default hidden); the others as "hidden".
+                const optional = table.optional.includes(index), key = optional ? table.key + OPTIONAL_SHOWN_SUFFIX : table.key;
+                const adds = optional ? visible : !visible;
+                setDraft(previous => ({ ...previous, [key]: adds ? [...(previous[key] ?? []).filter(value => value !== index), index] : (previous[key] ?? []).filter(value => value !== index) }));
               }} />
               {label || `Kolom ${index + 1}`}
             </label>;
@@ -91,7 +95,7 @@ function ColumnBoundary({ children, path, query }: { children: ReactNode; path: 
       })}</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {tables.length > 0 && <button type="button" className="btn-def" disabled={!ready} onClick={() => navigate(draft)}>Terapkan kolom</button>}
-        <button type="button" className="btn-def" onClick={() => navigate({})}>Tampilkan semua kolom</button>
+        <button type="button" className="btn-def" onClick={() => navigate({})}>{tables.some(table => table.optional.length > 0) ? "Kembalikan kolom standar" : "Tampilkan semua kolom"}</button>
       </div>
     </details>}
     <div id="laporan-isi" ref={report}>{children}</div>

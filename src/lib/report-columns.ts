@@ -1,7 +1,23 @@
 export type ReportColumnSelection = Record<string, number[]>;
-export type ReportColumnTable = { key: string; labels: string[]; table: HTMLTableElement };
+export type ReportColumnTable = { key: string; labels: string[]; table: HTMLTableElement; optional: number[] };
 
-/** URL contract: header fingerprint + duplicate occurrence -> hidden zero-based indices. */
+/**
+ * Optional columns: a header cell marked `data-report-optional` is HIDDEN by default, so a report can offer an
+ * extra column without changing its screen, print or exports for anyone who did not tick it. Such a column is
+ * left out of the header fingerprint (saved choices made before it existed stay valid) and is switched on through
+ * the companion key `<table key>+`, which lists the optional indices that are shown.
+ */
+export const OPTIONAL_SHOWN_SUFFIX = "+";
+
+/** Zero-based indices hidden for a table: explicit choices plus every optional column not switched on. */
+export function effectiveHiddenColumns(table: Pick<ReportColumnTable, "key" | "optional">, selection: ReportColumnSelection): number[] {
+  const hidden = new Set(selection[table.key] ?? []);
+  const shown = new Set(selection[table.key + OPTIONAL_SHOWN_SUFFIX] ?? []);
+  for (const index of table.optional) if (!shown.has(index)) hidden.add(index);
+  return [...hidden].sort((a, b) => a - b);
+}
+
+/** URL contract: header fingerprint + duplicate occurrence -> hidden zero-based indices (`+` key: optional indices shown). */
 export function normalizeReportColumns(raw: string | null): string {
   if (raw === null || raw === "") return "";
   if (raw.length > 3000) throw new Error("Pilihan kolom terlalu panjang.");
@@ -11,7 +27,7 @@ export function normalizeReportColumns(raw: string | null): string {
   if (keys.length > 20) throw new Error("Terlalu banyak tabel.");
   const result: ReportColumnSelection = {};
   for (const key of keys) {
-    if (!/^t[0-9a-f]{8}-(?:[1-9]|1[0-9]|20)$/.test(key)) throw new Error("Tabel tidak valid.");
+    if (!/^t[0-9a-f]{8}-(?:[1-9]|1[0-9]|20)\+?$/.test(key)) throw new Error("Tabel tidak valid.");
     const indices: unknown = (parsed as Record<string, unknown>)[key];
     if (!Array.isArray(indices) || indices.length > 100 || indices.some(index => !Number.isInteger(index) || index < 0 || index > 99)) {
       throw new Error("Nomor kolom tidak valid.");
@@ -45,10 +61,11 @@ export function inspectReportTables(root: HTMLElement): { tables: ReportColumnTa
       && [...table.rows].every(row => [...row.cells].every(cell => cell.rowSpan === 1) && [...row.cells].reduce((sum, cell) => sum + cell.colSpan, 0) === width);
     if (!rectangular) { unsupported++; continue; }
     const labels = cells.map(cell => (cell.textContent ?? "").replace(/\s+/g, " ").trim());
-    const fingerprint = headerFingerprint(labels);
+    const optional = cells.flatMap((cell, index) => cell.hasAttribute("data-report-optional") ? [index] : []);
+    const fingerprint = headerFingerprint(labels.filter((_, index) => !optional.includes(index)));
     const occurrence = (occurrences.get(fingerprint) ?? 0) + 1;
     occurrences.set(fingerprint, occurrence);
-    tables.push({ key: `${fingerprint}-${occurrence}`, labels, table });
+    tables.push({ key: `${fingerprint}-${occurrence}`, labels, table, optional });
   }
   return { tables, unsupported };
 }
@@ -57,15 +74,20 @@ export function inspectReportTables(root: HTMLElement): { tables: ReportColumnTa
 export function applyReportColumns(tables: ReportColumnTable[], selection: ReportColumnSelection): () => void {
   const canonical = normalizeReportColumns(JSON.stringify(selection));
   const choices: ReportColumnSelection = canonical ? JSON.parse(canonical) : {};
-  for (const [key, hidden] of Object.entries(choices)) {
-    const table = tables.find(table => table.key === key);
-    if (!table || hidden.length >= table.labels.length || hidden.some(index => index >= table.labels.length)) {
-      throw new Error("Pilihan kolom tidak cocok dengan tabel ini.");
-    }
+  for (const [key, indices] of Object.entries(choices)) {
+    const shownKey = key.endsWith(OPTIONAL_SHOWN_SUFFIX);
+    const table = tables.find(table => table.key === (shownKey ? key.slice(0, -1) : key));
+    if (!table || indices.some(index => index >= table.labels.length)) throw new Error("Pilihan kolom tidak cocok dengan tabel ini.");
+    // `+` lists only optional columns; plain choices never name one (those follow the default or the `+` list).
+    if (indices.some(index => table.optional.includes(index) !== shownKey)) throw new Error("Pilihan kolom tidak cocok dengan tabel ini.");
+    if (!shownKey && indices.length >= table.labels.length) throw new Error("Pilihan kolom tidak cocok dengan tabel ini.");
+  }
+  for (const table of tables) {
+    if (effectiveHiddenColumns(table, choices).length >= table.labels.length) throw new Error("Pilihan kolom tidak cocok dengan tabel ini.");
   }
   const restores: (() => void)[] = [];
   for (const { key, table } of tables) {
-    const hidden = new Set(choices[key] ?? []);
+    const hidden = new Set(effectiveHiddenColumns({ key, optional: tables.find(t => t.key === key)!.optional }, choices));
     if (!hidden.size) continue;
     for (const row of [...table.rows]) {
       let index = 0;
