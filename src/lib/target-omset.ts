@@ -13,8 +13,11 @@ export const FUNGSI_TARGET_OMSET = "dashboard_target_omset";
 /** Peran yang melihat omzet di Dashboard — daftar yang sama dengan kartu Ringkasan Transaksi dan fungsi database. */
 export const PERAN_TARGET_OMSET = PERAN_RINGKASAN;
 export const bolehLihatTargetOmset = bolehLihatRingkasan;
-/** Peran yang boleh mengisi target (kebijakan tulis tabel sales_targets: OWNER / ADMIN / ADMIN_UMUM): hanya mereka diberi tautan ke layar Target. */
-export const PERAN_ISI_TARGET = ["OWNER", "ADMIN", "ADMIN_UMUM"] as const;
+/**
+ * Peran yang diberi tautan ke layar Target: Owner dan Admin. Layar itu bisa dibuka Finance (hanya baca) dan menu Penjualan hanya diberikan ke Admin/Finance
+ * (role_modules), jadi Admin Umum — walau kebijakan tulis sales_targets mengizinkannya — tidak diberi tautan yang mungkin tertutup baginya.
+ */
+export const PERAN_ISI_TARGET = ["OWNER", "ADMIN"] as const;
 export const bolehIsiTarget = (role: string | null | undefined): boolean => (PERAN_ISI_TARGET as readonly string[]).includes((role ?? "").toUpperCase());
 export const HREF_TARGET = "/penjualan/target";
 

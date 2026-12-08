@@ -135,9 +135,9 @@ describe("peran dan teks", () => {
     for (const r of ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE", "owner"]) expect(bolehLihatTargetOmset(r)).toBe(true);
     for (const r of ["ADMIN_ONLINE", "STAFF", "DOCTOR", "", null, undefined]) expect(bolehLihatTargetOmset(r as string | null)).toBe(false);
   });
-  it("tautan isi target hanya untuk yang boleh menulis sales_targets (Owner/Admin/Admin Umum), bukan Finance", () => {
-    for (const r of ["OWNER", "ADMIN", "ADMIN_UMUM"]) expect(bolehIsiTarget(r)).toBe(true);
-    for (const r of ["FINANCE", "ADMIN_ONLINE", "STAFF", null]) expect(bolehIsiTarget(r as string | null)).toBe(false);
+  it("tautan isi target hanya untuk Owner dan Admin (Finance hanya baca; Admin Umum tidak punya menu Penjualan)", () => {
+    for (const r of ["OWNER", "ADMIN", "admin"]) expect(bolehIsiTarget(r)).toBe(true);
+    for (const r of ["ADMIN_UMUM", "FINANCE", "ADMIN_ONLINE", "STAFF", null]) expect(bolehIsiTarget(r as string | null)).toBe(false);
   });
   it("nama bulan Indonesia", () => {
     expect(namaBulan("2026-12")).toBe("Desember 2026");
