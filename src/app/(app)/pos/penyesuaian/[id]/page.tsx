@@ -106,7 +106,7 @@ export default async function PenyesuaianDetailPage({
       <div className="crm-sec">
         <SecHeader num="02" title="RINCIAN BARANG" desc={`${baris.length} barang · dinilai modal (HPP), bukan harga jual.`} />
         <div style={{ overflowX: "auto" }}>
-          <table className="tbl" style={{ minWidth: 640 }}>
+          <table className="tbl" style={{ minWidth: 720 }}>
             <thead>
               <tr>
                 <th>Kode #</th><th>Nama Barang</th>
@@ -114,6 +114,7 @@ export default async function PenyesuaianDetailPage({
                 <th style={{ textAlign: "right" }}>Jadi</th>
                 <th style={{ textAlign: "right" }}>Selisih</th>
                 <th>Satuan</th>
+                <th style={{ textAlign: "right" }}>Modal/unit</th>
                 <th style={{ textAlign: "right" }}>Nilai</th>
               </tr>
             </thead>
@@ -131,12 +132,13 @@ export default async function PenyesuaianDetailPage({
                       {Number(b.selisih) > 0 ? "+" : ""}{Number(b.selisih).toLocaleString("id-ID")}
                     </td>
                     <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{it?.unit ?? ""}</td>
+                    <td style={{ textAlign: "right", fontSize: 11, color: "var(--tm)" }}>{Number(b.selisih) !== 0 && Number(b.nilai) > 0 ? rp(Math.abs(Number(b.nilai) / Number(b.selisih))) : "—"}</td>
                     <td style={{ textAlign: "right", fontSize: 11.5 }}>{rp(Number(b.nilai))}</td>
                   </tr>
                 );
               })}
               {baris.length === 0 && (
-                <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
+                <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
                   Tidak ada rincian.
                 </td></tr>
               )}

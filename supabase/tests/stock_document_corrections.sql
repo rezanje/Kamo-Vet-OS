@@ -198,7 +198,9 @@ do $$declare doc uuid;plan jsonb;rows jsonb:='[{"item_id":"ef400000-0000-4000-80
  reset role;
  update items set buy_price=101 where id='ef400000-0000-4000-8000-000000000001';
  set local role authenticated;
- perform pg_temp.reject(format('select correct_stock_document(%L,%L,%L,%L,%L,%L)','adjustment',doc,rows,'Stale price','stale',plan->>'token'),'Preview berubah');
+ -- PENYESUAIAN-MODAL-WAJIB: koreksi yang menaikkan penyesuaian memakai MODAL BARIS ASAL (>0), bukan harga master saat ini:
+ -- harga master berubah tidak mengubah pratinjau dan token yang sudah dipegang tetap berlaku.
+ if (preview_stock_document_correction('adjustment',doc,rows))->>'token' is distinct from plan->>'token' then raise exception 'Preview must not depend on the current master price for a positive original line';end if;
  reset role;
  update items set buy_price=100 where id='ef400000-0000-4000-8000-000000000001';
  update accounting_locks set closed_until=current_date where id;

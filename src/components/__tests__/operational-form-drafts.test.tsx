@@ -19,7 +19,7 @@ const noop=async()=>{};
 async function remount(){await act(async()=>root.unmount());root=createRoot(container);}
 async function input(control:HTMLInputElement,value:string){await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(control,value);control.dispatchEvent(new Event("input",{bubbles:true}));});}
 const barang=[{item_id:"item-a",code:"A",nama:"Obat A",unit:"pcs",qty:10},{item_id:"item-b",code:"B",nama:"Obat B",unit:"pcs",qty:8}];
-async function adjustment(scope="inventory-adjustment:warehouse-a",action=noop){await act(async()=>root.render(<DraftUserProvider userId="user-a"><PreservedForm action={action}><BarisForm barang={barang} scope={scope}/></PreservedForm></DraftUserProvider>));}
+async function adjustment(scope="inventory-adjustment:warehouse-a",action=noop){await act(async()=>root.render(<DraftUserProvider userId="user-a"><PreservedForm action={action}><BarisForm barang={barang} scope={scope} warehouseId="warehouse-a" peran="ADMIN"/></PreservedForm></DraftUserProvider>));}
 it("restores adjustments hidden from the active search and isolates warehouses",async()=>{
  await adjustment();await input(container.querySelectorAll<HTMLInputElement>('input[type="number"]')[1],"5");await input(container.querySelector<HTMLInputElement>('input[placeholder^="Cari"]')!,"Obat A");
  const expected=container.querySelector<HTMLInputElement>('input[name="baris"]')!.value;
