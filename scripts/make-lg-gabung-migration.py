@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Membangkitkan supabase/migrations/20261225200000_lg_voucher_berdiri_sendiri.sql dari teks fungsi di migrasi grooming loyalti (20261224100000)
+"""Membangkitkan supabase/migrations/20261225300000_lg_voucher_berdiri_sendiri.sql dari teks fungsi di migrasi grooming loyalti (20261224100000)
 dengan jangkar yang dihitung PERSIS satu kali. Dipakai pada pengembangan; migrasi hasil bangkitan adalah artefak yang di-commit."""
 from pathlib import Path
 import re, sys, hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / 'supabase/migrations/20261224100000_grooming_loyalti.sql').read_text()
-OUT = ROOT / 'supabase/migrations/20261225200000_lg_voucher_berdiri_sendiri.sql'
+OUT = ROOT / 'supabase/migrations/20261225300000_lg_voucher_berdiri_sendiri.sql'
 ROLLBACK = Path('/opt/data/kamo-cost-missing-evidence/ship-lg-gabung/ROLLBACK.sql')
 
 
@@ -64,6 +64,8 @@ p = sub(p, 'create function clinic_private.lg_proses_dok(', 'create or replace f
 p = sub(p, 'v_tebus boolean := false; v_dv numeric;', 'v_tebus boolean := false; v_dv numeric; v_baris uuid;')
 p = sub(p, "select (x ->> 'nilai_gratis')::numeric into v_dv from jsonb_array_elements(v_k) x where x ->> 'jenis' = 'tebus';",
         "select (x ->> 'nilai_gratis')::numeric, (x ->> 'baris')::uuid into v_dv, v_baris from jsonb_array_elements(v_k) x where x ->> 'jenis' = 'tebus';")
+p = sub(p, "dokumen ini tidak memuat baris grooming yang layak (item daftar gratis, harga bersih > 0) untuk voucher loyalti %.", "dokumen ini tidak memuat baris grooming yang layak (item daftar gratis, harga > 0, TANPA promo atau diskon lain: voucher berdiri sendiri) untuk voucher loyalti %.")
+p = sub(p, "dokumen ini tidak memuat baris grooming yang layak untuk voucher loyalti %.", "dokumen ini tidak memuat baris grooming yang layak (TANPA promo atau diskon lain: voucher berdiri sendiri) untuk voucher loyalti %.")
 p = sub(p, 'perform clinic_private.lg_tebus_nilai_cek(v_lv, p_sumber, p_dok, p_customer, p_branch, v_dv);', 'perform clinic_private.lg_tebus_nilai_cek(v_lv, p_sumber, p_dok, p_customer, p_branch, v_dv, v_baris);', 2)
 
 HEAD = """-- VOUCHER GROOMING LOYALTI BERDIRI SENDIRI (keputusan Andri 8 Des 2026, opsi 1: "Voucher berdiri sendiri. Tidak ada potongan lain di baris grooming gratisnya.").
@@ -129,7 +131,7 @@ print('wrote', OUT, len(OUT.read_text()), 'bytes md5', hashlib.md5(OUT.read_byte
 k0 = fn(r'clinic_private\.lg_klasifikasi\(').replace('create function clinic_private.lg_klasifikasi(', 'create or replace function clinic_private.lg_klasifikasi(', 1)
 n0 = fn(r'clinic_private\.lg_tebus_nilai_cek\(')
 p0 = fn(r'clinic_private\.lg_proses_dok\(').replace('create function clinic_private.lg_proses_dok(', 'create or replace function clinic_private.lg_proses_dok(', 1)
-RB = """-- ROLLBACK voucher grooming loyalti berdiri sendiri (20261225200000): memulihkan teks LAMA lg_klasifikasi, lg_tebus_nilai_cek (6 argumen), lg_proses_dok dari migrasi 20261224100000. Tidak ada data yang berubah.
+RB = """-- ROLLBACK voucher grooming loyalti berdiri sendiri (20261225300000): memulihkan teks LAMA lg_klasifikasi, lg_tebus_nilai_cek (6 argumen), lg_proses_dok dari migrasi 20261224100000. Tidak ada data yang berubah.
 begin;
 set local lock_timeout = '5s';
 do $rb$ begin

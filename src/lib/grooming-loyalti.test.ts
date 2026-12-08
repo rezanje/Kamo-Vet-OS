@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batasiVoucherLoyalti, chipLoyalti, parseKodeLoyalti, type StatusKartu } from "./grooming-loyalti";
+import { batasiVoucherLoyalti, chipLoyalti, parseKodeLoyalti, type StatusKartu, sisaBarisLoyalti, PESAN_LYL_TANPA_BARIS, PESAN_LYL_DISKON_LAIN } from "./grooming-loyalti";
 
 const kartu = (over: Partial<StatusKartu> = {}): StatusKartu => ({ aktif: true, ambang: 6, stempel: 2, bebas: 2, menujuVoucher: 3, berhak: false, kartuBerakhir: "2027-04-30", voucher: [], ...over });
 
@@ -42,3 +42,22 @@ describe("chipLoyalti", () => {
     expect(c.gratis).toBe(true); expect(c.rincian).toContain("LYL-AAAA-BBBB"); expect(c.rincian).toContain("kolom kode voucher");
   });
 });
+
+describe("voucher berdiri sendiri: sisa baris yang tidak boleh disentuh potongan lain", () => {
+  it("sisa = harga kotor baris - potongan voucher (tidak pernah negatif, bulat)", () => {
+    expect(sisaBarisLoyalti(1, 60000, 60000)).toBe(0);
+    expect(sisaBarisLoyalti(1, 60000, 40000)).toBe(20000);
+    expect(sisaBarisLoyalti(2, 60000, 60000)).toBe(60000);
+    expect(sisaBarisLoyalti(1, 60000, 90000)).toBe(0);
+    expect(sisaBarisLoyalti(1, 60000, -5)).toBe(60000);
+  });
+  it("masukan tidak valid = 0 (tidak pernah melonggarkan lantai karena NaN)", () => {
+    expect(sisaBarisLoyalti(Number.NaN, 60000, 0)).toBe(0);
+    expect(sisaBarisLoyalti(1, 0, 0)).toBe(0);
+  });
+  it("pesan untuk kasir tersedia dan menyebut voucher berdiri sendiri", () => {
+    expect(PESAN_LYL_TANPA_BARIS).toContain("berdiri sendiri");
+    expect(PESAN_LYL_DISKON_LAIN).toContain("berdiri sendiri");
+  });
+});
+

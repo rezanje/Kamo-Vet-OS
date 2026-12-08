@@ -184,6 +184,74 @@ begin
   end;
 end $g$;
 
+do $g3$
+#variable_conflict use_column
+declare c int; r text; k text; rl text; i int := 0;
+begin
+  -- ═══ G17 matriz peran: aturan berdiri sendiri sama untuk semua peran (lantai berlaku untuk semua; bukan soal izin diskon manual) ═══
+  -- pengguna 2 (STAFF) diubah perannya di dalam transaksi uji (superuser); diskon 70000 pada nota satu baris qty 2 (120000): 10000 hanya dapat jatuh pada sisa baris tebus
+  foreach rl in array array['ADMIN', 'FINANCE', 'DOCTOR', 'STAFF'] loop
+    i := i + 1;
+    perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+    update profiles set role = rl::user_role, is_active = true where id = 'fc100000-0000-4000-8000-000000000002';
+    c := 3170 + i; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c);
+    r := pg_temp.tpv(2, c, 6, 'g17f' || i, 120000, 70000, jsonb_build_array(pg_temp.ln(1, 60000, 2)), k, pg_temp.raw(k));
+    perform pg_temp.ok('G1701 peran ' || rl || ': diskon 10000 ekstra yang hanya dapat jatuh pada sisa baris tebus: ditolak (LG_VOUCHER_DISKON_LAIN atau LG_VOUCHER_POTONGAN_LEBIH)', pg_temp.pesan(r, 'LG_VOUCHER_(DISKON_LAIN|POTONGAN_LEBIH)'), r);
+    perform pg_temp.ok('G1702 peran ' || rl || ': yang ditolak tidak meninggalkan tebus', pg_temp.evs(c, 'tebus') = 0, 'tebus=' || pg_temp.evs(c, 'tebus'));
+    r := pg_temp.tpv(2, c, 6, 'g17o' || i, 120000, 60000, jsonb_build_array(pg_temp.ln(1, 60000, 2)), k, pg_temp.raw(k));
+    perform pg_temp.ok('G1703 peran ' || rl || ': diskon tepat voucher 60000: tidak ditolak aturan berdiri sendiri (hasil: ' || left(r, 40) || ')', r = 'ok', r);
+  end loop;
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  update profiles set role = 'STAFF', is_active = true where id = 'fc100000-0000-4000-8000-000000000002';
+end $g3$;
+
+-- petshop dengan poin ditukar (poin_digunakan > 0; poin adalah bagian dari diskon nota): salinan pg_temp.draft dengan kolom poin
+create function pg_temp.draft_poin(p_ref text, p_uid int, p_cust uuid, p_lines jsonb, p_disc numeric, p_poin numeric, p_camp text) returns uuid language plpgsql as $$
+declare doc uuid; sub numeric; tot numeric; l jsonb; u text := 'fc100000-0000-4000-8000-00000000000' || p_uid; sh uuid := case p_uid when 2 then 'fc600000-0000-4000-8000-000000000003' else 'fc600000-0000-4000-8000-000000000004' end::uuid; v_raw text;
+begin
+  perform pg_temp.as_(u); v_raw := pg_temp.raw(p_camp);
+  select sum((x ->> 'qty')::numeric * (x ->> 'harga')::numeric) into sub from jsonb_array_elements(p_lines) x;
+  tot := sub - p_disc;
+  set local role authenticated;
+  insert into sales(branch_id, customer_id, no_struk, subtotal, discount, diskon_kategori, manual_discount, total, metode_bayar, bayar, kembali, poin_earned, poin_digunakan, cashier_id, shift_id, payment_plan, checkout_key, checkout_fingerprint, voucher_code, campaign_code)
+    values ('fc200000-0000-4000-8000-000000000002', p_cust, p_ref, sub, p_disc, 0, 0, tot, 'Tunai', tot, 0, 0, p_poin, u::uuid, sh, case when tot = 0 then '[]'::jsonb else jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', tot)) end, 'k:' || p_ref, repeat('b', 64),
+            v_raw, p_camp) returning id into doc;
+  for l in select value from jsonb_array_elements(p_lines) loop
+    insert into sale_items(sale_id, item_id, nama, qty, harga, satuan, faktor, hpp, promo_discount)
+      values (doc, nullif(l ->> 'item', '')::uuid, 'baris', (l ->> 'qty')::numeric, (l ->> 'harga')::numeric, 'jasa', 1, 0, coalesce((l ->> 'pd')::numeric, 0));
+  end loop;
+  reset role;
+  return doc;
+end $$;
+create function pg_temp.jual_poin(p_ref text, p_c int, p_lines jsonb, p_disc numeric, p_poin numeric, p_camp text) returns text language plpgsql as $$
+declare d uuid;
+begin
+  begin d := pg_temp.draft_poin(p_ref, 2, pg_temp.cid(p_c), p_lines, p_disc, p_poin, p_camp);
+  exception when others then reset role; return 'ERR:' || sqlstate || ':' || sqlerrm; end;
+  return pg_temp.fin2(2, d);
+end $$;
+
+do $g4$
+#variable_conflict use_column
+declare c int; r text; k text;
+begin
+  -- ═══ G18 poin: tidak boleh memakan sisa baris tebus; boleh jatuh pada baris produk (petshop, STAFF) ═══
+  perform pg_temp.as_('fc100000-0000-4000-8000-000000000001');
+  c := 3181; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 5); k := pg_temp.kode(c);
+  perform pg_temp.rep(format($q$update public.customers set points = 100000 where id = %L$q$, pg_temp.cid(c)));
+  r := pg_temp.jual_poin('g18a', c, jsonb_build_array(pg_temp.sl2(1, 60000, 0, 2)), 70000, 10000, k);
+  perform pg_temp.ok('G1801 petshop STAFF: voucher 60000 + 10000 poin pada nota yang hanya punya baris tebus (qty 2): ditolak LG_VOUCHER_DISKON_LAIN (poin tidak boleh memakan sisa baris tebus)', pg_temp.pesan(r, 'LG_VOUCHER_DISKON_LAIN'), r);
+  perform pg_temp.ok('G1802 yang ditolak tidak meninggalkan tebus', pg_temp.evs(c, 'tebus') = 0, 'tebus=' || pg_temp.evs(c, 'tebus'));
+  c := 3182; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 5); k := pg_temp.kode(c);
+  perform pg_temp.rep(format($q$update public.customers set points = 100000 where id = %L$q$, pg_temp.cid(c)));
+  r := pg_temp.jual_poin('g18b', c, jsonb_build_array(pg_temp.sl2(1, 60000), pg_temp.sl2(4, 100000)), 70000, 10000, k);
+  perform pg_temp.ok('G1803 petshop STAFF: voucher 60000 + 10000 poin dengan baris produk 100000 pada nota yang sama: sah (poin jatuh pada produk)', r = 'ok' and pg_temp.nilai_gratis(c) = 60000, r);
+  c := 3183; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 5); k := pg_temp.kode(c);
+  perform pg_temp.rep(format($q$update public.customers set points = 100000 where id = %L$q$, pg_temp.cid(c)));
+  r := pg_temp.jual_poin('g18c', c, jsonb_build_array(pg_temp.sl2(1, 60000, 0, 2), pg_temp.sl2(4, 10000)), 75000, 15000, k);
+  perform pg_temp.ok('G1804 petshop STAFF: poin 15000 melebihi baris produk (10000) sehingga memakan sisa baris tebus qty 2: ditolak LG_VOUCHER_DISKON_LAIN', pg_temp.pesan(r, 'LG_VOUCHER_DISKON_LAIN|LG_VOUCHER_POTONGAN_LEBIH'), r);
+end $g4$;
+
 do $g2$
 declare n int;
 begin

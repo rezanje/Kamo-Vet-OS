@@ -53,7 +53,7 @@ describe("kasir petshop: kode loyalti", () => {
     expect(aksi.kodePemilik).toHaveBeenCalledWith("cust-a");
     expect(aksi.potongan).toHaveBeenCalledTimes(1);
     expect(aksi.potongan.mock.calls[0].slice(0, 2)).toEqual(["LYLV-AAAAAAAAAAAA", "cust-a"]);
-    expect(aksi.potongan.mock.calls[0][2]).toMatchObject([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, promo_id: null }]);
+    expect(aksi.potongan.mock.calls[0][2]).toMatchObject([{ item_id: "g1", qty: 1, harga: 100000, promo: 0 }]);
     expect(total()).toBe(40000);
   });
   it("sebelum database menjawab: potongan 0, total PENUH (aman, tidak lebih rendah dari server); sesudah jawaban: total turun", async () => {

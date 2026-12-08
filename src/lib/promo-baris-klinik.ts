@@ -41,6 +41,8 @@ export function alokasiPromoPerBaris(
   rincian: readonly Pick<RincianPromoKlinik, "item_id" | "potongan">[] | undefined,
   diskonInvoice: number,
   paketGratis: readonly string[] = [],
+  /** Indeks baris yang TIDAK boleh menerima potongan promo (baris grooming yang ditebus voucher loyalti: berdiri sendiri). */
+  kecuali: readonly number[] = [],
 ): number[] {
   const hasil: bigint[] = rows.map(() => NOL);
   const batas = BigInt(Math.max(0, Math.round((Number(diskonInvoice) || 0) * 100)));
@@ -69,7 +71,7 @@ export function alokasiPromoPerBaris(
 
   for (const [itemId, potongan] of perBarang) {
     if (potongan <= NOL) continue;
-    const idx = rows.map((l, i) => ({ l, i })).filter(({ l, i }) => l.item_id === itemId && nilai[i] > NOL && !gratis.has(i)).map(({ i }) => i);
+    const idx = rows.map((l, i) => ({ l, i })).filter(({ l, i }) => l.item_id === itemId && nilai[i] > NOL && !gratis.has(i) && !kecuali.includes(i)).map(({ i }) => i);
     const jumlahNilai = idx.reduce((a, i) => a + nilai[i], NOL);
     if (!idx.length || jumlahNilai <= NOL) continue;
     const total = potongan < jumlahNilai ? potongan : jumlahNilai;

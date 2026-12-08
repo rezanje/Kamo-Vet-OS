@@ -27,7 +27,7 @@ import { pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/vou
 import { muatPelanggan, useCariPelanggan } from "@/components/useCariPelanggan";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
 import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiCabang, statusLoyaltiKasir } from "@/app/kasir/loyalti-actions";
-import { usePotonganKodeLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
+import { usePraLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
 import { chipLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
 import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
@@ -258,7 +258,14 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
     const unit = katalog.find(item => item.id === line.item_id)?.units.find(unit => unit.unit === line.satuan);
     return {...line, officialPrice: unit?.sell_price, faktor: unit?.factor, manualOverride: line.harga !== unit?.sell_price};
   }));
-  const rincianPromo = legacyBaris(cart);
+  // VOUCHER LOYALTI BERDIRI SENDIRI (Andri 8 Des 2026): baris grooming yang ditebus ditanyakan ke database dari harga KOTOR (promo 0) lalu DIKELUARKAN dari promo dan diskon golongan (sama dengan server).
+  // Selama jawaban belum datang: tidak ada baris dikeluarkan dan potongan voucher 0 (total di layar lebih TINGGI, tidak pernah lebih rendah).
+  const praLoyalti = usePraLoyalti({ kode: voucher.trim() && cust?.id && branchId && kode.voucherCode && /^LYLV-/i.test(kode.voucherCode) ? kode.voucherCode : null, customerId: cust?.id ?? null,
+    ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, branchId, l),
+    lines: cart.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: 0 })) });
+  const barisLyl = praLoyalti && praLoyalti.baris !== null && praLoyalti.baris < cart.length ? praLoyalti.baris : null;
+  const cartPromo = barisLyl === null ? cart : cart.filter((_, i) => i !== barisLyl);
+  const rincianPromo = legacyBaris(cartPromo);
   // Promo "syarat -> hasil": komposer yang sama dengan server (checkoutSale). Pemilih (Otomatis / satu promo / Tanpa promo) hanya bila flag promo_picker
   // menyala untuk cabang ini DAN ada promo syarat-hasil aktif (sama dengan kasir petshop). Server menghitung ulang, menolak pilihan/angka yang basi,
   // dan melepas promo yang hadiahnya akan terjual di bawah HPP (layar tidak tahu HPP: tidak ada angka modal yang dikarang di sini).
@@ -267,7 +274,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
   const pilihanEfektif = pemilihAktif ? pilihan : "auto";
   const modePromo: "auto" | "tanpa" | "pilih" = pilihanEfektif === "none" ? "tanpa" : pilihanEfektif === "auto" ? "auto" : "pilih";
   const komposisi = shDefs.length === 0 ? null : composeSyaratHasilCart({
-    rows: cart.map(line => ({ ...line, officialPrice: katalog.find(item => item.id === line.item_id)?.units.find(unit => unit.unit === line.satuan)?.sell_price })),
+    rows: cartPromo.map(line => ({ ...line, officialPrice: katalog.find(item => item.id === line.item_id)?.units.find(unit => unit.unit === line.satuan)?.sell_price })),
     defs: shDefs, legacy: (list, only) => legacyBaris(list as unknown as typeof cart, only), mode: modePromo, pickId: modePromo === "pilih" ? pilihanEfektif : null,
     ...(pemilihAktif ? { legacyPromos: promoCabang.map((p) => ({ id: p.id, name: p.name })), withAlternatives: true } : {}),
   });
@@ -282,7 +289,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
   const promoDiscount = komposisi ? komposisi.savings.total : totalPotonganPromo(rincianPromo);
   const infoMap = useMemo(() => new Map(Object.entries(infoBarang)), [infoBarang]);
   const diskonKategori = diskonGolonganKeranjang(
-    aggregateServiceLines(cart), cust?.golonganId ? aturanDiskon[cust.golonganId] ?? [] : [],
+    aggregateServiceLines(cartPromo), cust?.golonganId ? aturanDiskon[cust.golonganId] ?? [] : [],
     cust?.golongan?.diskon_persen ?? 0, infoMap,
   );
   let tolakKode: string | null = null;
@@ -302,11 +309,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
     }
   }
   // GROOMING LOYALTI V1: kode loyalti hanya memotong SATU baris grooming termurah; jumlahnya dari database (sama dengan yang diwajibkan server saat bayar). Belum dijawab / gagal = 0 (total lebih tinggi, tidak lebih rendah).
-  const kodeLoyaltiPos = voucher.trim() && !tolakKode && cust?.id && branchId && kode.voucherCode && /^LYLV-/i.test(kode.voucherCode) ? kode.voucherCode : null;
-  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyaltiPos, customerId: cust?.id ?? null,
-    ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, branchId, l),
-    lines: cart.map((l, i) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: rincianPromo.find((h) => h.lineIndex === i)?.potongan ?? 0, promo_id: rincianPromo.find((h) => h.lineIndex === i)?.promoId ?? null })) });
-  if (loyaltiBatas !== null) voucherVal = Math.min(voucherVal, loyaltiBatas);
+  if (praLoyalti !== null) voucherVal = Math.min(voucherVal, praLoyalti.potongan);   // jawaban database (harga KOTOR baris yang bersih)
   // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.
   const [kartuLoyalti, setKartuLoyalti] = useState<{ id: string; s: StatusLoyalti } | null>(null);
   useEffect(() => {

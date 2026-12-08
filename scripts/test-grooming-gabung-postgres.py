@@ -17,7 +17,7 @@ import argparse, fcntl, importlib.util, json, os, re, subprocess, sys, tempfile,
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / 'supabase/migrations'
-CAND = '20261225200000_lg_voucher_berdiri_sendiri.sql'
+CAND = '20261225300000_lg_voucher_berdiri_sendiri.sql'
 SUITE = ROOT / 'supabase/tests/grooming_gabung.sql'
 SCRATCH = Path('/opt/data/cache/scratch')
 spec = importlib.util.spec_from_file_location('lgp_runner', ROOT / 'scripts/test-grooming-loyalti-postgres.py')
@@ -66,7 +66,7 @@ def with_cluster(a, fn):
 
 TPL = 'tpl_main'
 # Asersi yang tidak berubah oleh aturan baru (harus LULUS juga tanpa kandidat = RED hanya untuk aturan baru)
-REGRESI = ('G101', 'G303', 'G501', 'G601', 'G701', 'G801', 'G1001', 'G1004', 'G1101', 'G1301', 'G9003')
+REGRESI = ('G101', 'G303', 'G501', 'G601', 'G701', 'G801', 'G1001', 'G1004', 'G1101', 'G1301', 'G1601', 'G1703', 'G9003')
 MIN_ASSERT = 30
 
 

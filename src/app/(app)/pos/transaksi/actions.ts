@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PESAN_PELANGGAN_DISEMBUNYIKAN, pelangganDisembunyikan } from "@/lib/pelanggan-server";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
-import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
+import { batasiVoucherLoyalti, PESAN_LYL_DISKON_LAIN, PESAN_LYL_TANPA_BARIS, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { cekPeriode } from "@/lib/jurnal-guard";
 import { stockOut } from "@/lib/inventory";
@@ -146,6 +146,12 @@ export async function checkoutSale(formData: FormData) {
   }
   // Kode terikat promo: promo itu ikut dipotong di transaksi ini (juga yang tidak otomatis).
   const promoKodeId = kampanye?.promo_id ?? null;
+  // Voucher LOYALTI grooming BERDIRI SENDIRI (Andri 8 Des 2026): baris yang ditebus ditentukan dari HARGA KOTOR (promo 0) SEBELUM promo dihitung, dikeluarkan dari promo dan diskon golongan,
+  // lalu dipasang kembali tanpa potongan lain. Kode biasa: tidak ada panggilan tambahan.
+  const lylPra = kampanye?.voucher_code && !promoKodeId && customerId ? await bacaPotonganKodeLoyalti(supabase, { kode: kampanye.voucher_code, customerId, branchId,
+    rows: rows.map((r) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: 0 })) }) : null;
+  if (lylPra && lylPra.baris === null) redirect(`/pos/transaksi?error=${encodeURIComponent(PESAN_LYL_TANPA_BARIS)}`);
+  const barisLyl = lylPra && lylPra.baris !== null ? rows.splice(lylPra.baris, 1)[0] : null;
   const promoAktif = promoDenganKode(await loadPromoAktif(supabase, branchId, promoKodeId ? [promoKodeId] : []), promoKodeId);
   const legacyRincian = (list: { item_id: string | null; qty: number; harga: number }[], only?: string) => serviceLinePromos(
     only === undefined ? promoAktif : promoAktif.filter((p) => p.id === only),
@@ -233,6 +239,7 @@ export async function checkoutSale(formData: FormData) {
   if (mundur && promoKenaPadaKeranjang({ potonganPromo: rincianPromo, adaKlaim: rows.some(r => !!r.sh_claim), hitCount: composed?.hitCount })) {
     redirect(`/pos/transaksi?error=${encodeURIComponent(PESAN_MUNDUR_TANPA_PROMO)}`);
   }
+  if (barisLyl) rows.push(barisLyl);   // dipasang kembali TANPA promo di akhir; indeks promo lain tidak bergeser
   const potonganPromo = totalPotonganPromo(rincianPromo);
   // Rinciannya ikut disimpan ke baris struk (migrasi 0127) supaya laporan promo
   // bisa menyebut program mana yang menghabiskan uang, bukan cuma totalnya.
@@ -273,7 +280,7 @@ export async function checkoutSale(formData: FormData) {
         loadInfoBarang(supabase, cartIds),
       ]);
       diskonKategori = diskonGolonganKeranjang(
-        aggregateServiceLines(rows.map((l) => ({ ...l, item_id: l.item_id ?? "" }))),
+        aggregateServiceLines(rows.filter((l) => l !== barisLyl).map((l) => ({ ...l, item_id: l.item_id ?? "" }))),
         aturan, Number(kat.diskon_persen), infoBarang,
       );
       rupiahPerPoin = Number(kat.rupiah_per_poin);
@@ -292,14 +299,13 @@ export async function checkoutSale(formData: FormData) {
     });
     if (tolak) redirect(`/pos/transaksi?error=${encodeURIComponent(tolak)}`);
     voucherVal = potonganVoucher(dasarVoucher, v as VoucherRow);
-    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
-    if (voucherVal > 0) {
-      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r, i) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: promoPerLine.get(i)?.potongan ?? 0, promo_id: promoPerLine.get(i)?.promoId ?? null })) });
-      voucherVal = batasiVoucherLoyalti(voucherVal, kl);
-    }
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming (jumlah ditentukan database dari harga KOTOR baris yang bersih; trigger komit menolak yang tidak pas).
+    voucherVal = batasiVoucherLoyalti(voucherVal, lylPra);
   }
 
   const total = posNetTotal(subtotal, potonganPromo, diskonKategori, discount, voucherVal);
+  // Voucher loyalti berdiri sendiri: diskon manual tidak boleh menyentuh sisa baris grooming yang ditebus.
+  if (barisLyl && total < sisaBarisLoyalti(Number(barisLyl.qty), Number(barisLyl.harga), voucherVal) - 1) redirect(`/pos/transaksi?error=${encodeURIComponent(PESAN_LYL_DISKON_LAIN)}`);
   const invoiceSubtotal = roundPosMoney(subtotal);
   const invoiceDiscount = posNetTotal(invoiceSubtotal, total);
   const invoiceCategoryDiscount = Math.min(roundPosMoney(diskonKategori), invoiceDiscount);
