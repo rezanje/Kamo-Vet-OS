@@ -62,9 +62,10 @@ import { GroomingLoyaltiTab } from "@/app/(app)/crm/grooming-loyalti/GroomingLoy
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 
-const BARU_PENGATURAN = "/crm/grooming-loyalti", BARU_LAPORAN = "/crm/grooming-loyalti/laporan";
-const LAMA_PENGATURAN = "/pengaturan/grooming-loyalti", LAMA_LAPORAN = "/laporan/grooming-loyalti";
-const PASANGAN: [string, string][] = [[BARU_PENGATURAN, LAMA_PENGATURAN], [BARU_LAPORAN, LAMA_LAPORAN]];
+const BARU_PENGATURAN = "/crm/grooming-loyalti", BARU_LAPORAN = "/crm/grooming-loyalti/laporan", BARU_SEGMEN = "/crm/grooming-loyalti/segmen";
+const LAMA_PENGATURAN = "/pengaturan/grooming-loyalti", LAMA_LAPORAN = "/laporan/grooming-loyalti", LAMA_SEGMEN = "/laporan/grooming-loyalti/segmen";
+// Segmen Grooming (8 Des 2026) = halaman baru dengan hak buka = hak LAPORAN (alamat lama hanya acuan hak; tidak pernah ada halaman di sana).
+const PASANGAN: [string, string][] = [[BARU_PENGATURAN, LAMA_PENGATURAN], [BARU_LAPORAN, LAMA_LAPORAN], [BARU_SEGMEN, LAMA_SEGMEN], [BARU_SEGMEN + "/unduh", LAMA_SEGMEN + "/unduh"]];
 const rows = (role: string, ids: string[], submenus?: Record<string, string[]>) => ids.map(module_id => ({ role, module_id, ...(submenus?.[module_id] ? { submenus: submenus[module_id] } : {}) }));
 const ROLES = [...SEMUA_PERAN, ADMIN_ONLINE];
 
@@ -195,6 +196,16 @@ describe("hak buka: URL baru == URL lama untuk SETIAP peran dan aturan Akses Gru
     }
     expect(dicek).toBeGreaterThan(20000);
   });
+  it("Segmen Grooming: hak buka PERSIS hak laporan (sub-menu laporan.grooming-loyalti), bukan hak pengaturan; Finance boleh, Admin Online tidak", () => {
+    expect(submenuOfPath(BARU_SEGMEN)?.id).toBe("laporan.grooming-loyalti");
+    expect(submenuOfPath(BARU_SEGMEN + "/unduh")?.id).toBe("laporan.grooming-loyalti");
+    for (const role of ROLES) for (const ids of pilihan) for (const sm of submenuSet) {
+      const aturan = rows(role, ids, sm);
+      expect(bolehBukaPath(role, BARU_SEGMEN, aturan), `${role} ${ids.join("+")} ${JSON.stringify(sm)}`).toBe(bolehBukaPath(role, BARU_LAPORAN, aturan));
+    }
+    expect(bolehBukaPath("FINANCE", BARU_SEGMEN, [])).toBe(true);
+    expect(bolehBukaPath(ADMIN_ONLINE, BARU_SEGMEN, [])).toBe(false);
+  });
   it("tabel bawaan (tanpa aturan tersimpan) dipatok eksplisit", () => {
     const bawaan = (role: string) => [bolehBukaPath(role, BARU_PENGATURAN, []), bolehBukaPath(role, BARU_LAPORAN, [])];
     expect(bawaan("OWNER")).toEqual([true, true]);
@@ -225,7 +236,8 @@ describe("hak buka: URL baru == URL lama untuk SETIAP peran dan aturan Akses Gru
     expect(bolehBukaPath("STAFF", "/crm/komplain", [])).toBe(true);
   });
   it("tabel rute pindah: awalan terpanjang lebih dulu, padanan lama benar", () => {
-    expect(RUTE_PINDAH.map(r => [r.baru, r.lama])).toEqual([[BARU_LAPORAN, LAMA_LAPORAN], [BARU_PENGATURAN, LAMA_PENGATURAN]]);
+    expect(RUTE_PINDAH.map(r => [r.baru, r.lama])).toEqual([[BARU_SEGMEN, LAMA_SEGMEN], [BARU_LAPORAN, LAMA_LAPORAN], [BARU_PENGATURAN, LAMA_PENGATURAN]]);
+    expect(jalurHakLama(BARU_SEGMEN + "/unduh?format=xlsx")).toBe(LAMA_SEGMEN + "/unduh?format=xlsx");
     expect(jalurHakLama(BARU_LAPORAN + "?dari=1")).toBe(LAMA_LAPORAN + "?dari=1");
     expect(jalurHakLama(BARU_PENGATURAN + "/")).toBe(LAMA_PENGATURAN + "/");
     expect(resolveSubmenu("crm", BARU_PENGATURAN)).toEqual({ kind: "unmapped" });
