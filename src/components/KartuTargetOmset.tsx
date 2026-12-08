@@ -51,13 +51,12 @@ function PerCabang({ data }: { data: DataTargetOmset }) {
             <div key={c.id} data-cabang={c.nama} data-status={c.laju.status} style={{ minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11 }}>
                 <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }} title={c.nama}>{c.nama}</span>
-                <span style={{ flexShrink: 0, fontWeight: 700, color: w.teks }}>
-                  {c.laju.persen === null ? "belum ada target" : `${persenTeks(c.laju.persen)} · ${LABEL_STATUS_PENDEK[c.laju.status]}`}
-                </span>
+                <span style={{ flexShrink: 0, fontWeight: 700, color: w.teks }}>{c.laju.persen === null ? "" : persenTeks(c.laju.persen)}</span>
               </div>
               <Batang persen={c.laju.persen} waktu={c.laju.persen === null ? undefined : c.laju.persenWaktu} warna={w.batang} label={`Pencapaian ${c.nama}`} />
-              <div style={{ fontSize: 10, color: "var(--tm)" }}>
-                {rpJt(c.omzet)}{c.target === null ? "" : ` dari ${rpJt(c.target)}`}
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 10, color: "var(--tm)" }}>
+                <span>{rpJt(c.omzet)}{c.target === null ? "" : ` dari ${rpJt(c.target)}`}</span>
+                <span style={{ flexShrink: 0, fontWeight: 600, color: w.teks }}>{LABEL_STATUS_PENDEK[c.laju.status]}</span>
               </div>
             </div>
           );
