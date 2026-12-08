@@ -15,6 +15,8 @@ import { KartuFollowUpDashboard } from "@/components/KartuFollowUp";
 import { muatKartuMarketing } from "@/lib/marketing-followup-server";
 import { KartuRingkasanTransaksi } from "@/components/KartuRingkasanTransaksi";
 import { muatRingkasanTransaksi } from "@/lib/ringkasan-transaksi-server";
+import { KartuTargetOmset } from "@/components/KartuTargetOmset";
+import { muatTargetOmset } from "@/lib/target-omset-server";
 import { DashboardMarketing } from "@/components/DashboardMarketing";
 import { bacaFilterMarketing } from "@/lib/marketing-dashboard";
 import { muatDashboardMarketing, muatKartuFollowUpTersaring } from "@/lib/marketing-dashboard-server";
@@ -51,7 +53,7 @@ export default async function Dashboard({
     return <DashboardLain sudut={sudut} role={profile?.role ?? null} parameter={semuaParam} />;
   }
 
-  const [hasil, pendingWork, kartuStok, kartuMarketing, kartuRingkasan] = await Promise.all([
+  const [hasil, pendingWork, kartuStok, kartuMarketing, kartuRingkasan, kartuTarget] = await Promise.all([
     // Galat ringkasan keuangan tidak boleh menjatuhkan seluruh halaman (7 Nov 2026:
     // Owner hanya melihat "Application error"). Halaman tetap tampil dengan keterangannya.
     getDashboard(supabase as never, today).then(
@@ -68,6 +70,8 @@ export default async function Dashboard({
     muatKartuMarketing(supabase),
     // Ringkasan Transaksi & Pelanggan (permintaan Andri 29 Nov): hanya peran yang melihat omzet di sini; dijumlah di database; galat tidak menjatuhkan dashboard.
     muatRingkasanTransaksi(supabase, profile?.role ?? null, { periode: periodeParam, cabang: cabangParam, hariIni: hariIniWIB() }),
+    // Target Omset Bulan Ini (permintaan Andri 8 Des): omzet bulan berjalan vs target omzet bulanan (Penjualan > Target); peran yang sama dengan Ringkasan Transaksi; satu fungsi database; galat tidak menjatuhkan dashboard.
+    muatTargetOmset(supabase, profile?.role ?? null, hariIniWIB()),
   ]);
 
   if (!hasil.data) {
@@ -108,6 +112,8 @@ export default async function Dashboard({
         <Kpi label="Saldo Kas & Bank" value={rpJt(d.saldoKas)} tone="b" />
         <Kpi label="Piutang belum tertagih" value={rpJt(d.penjualan.belumLunas)} tone={d.penjualan.belumLunas > 0 ? "o" : "g"} />
       </div>
+
+      <KartuTargetOmset kartu={kartuTarget} />
 
       <KartuRingkasanTransaksi data={kartuRingkasan} sudut={sudut} />
 
