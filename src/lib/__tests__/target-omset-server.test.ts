@@ -25,7 +25,7 @@ describe("muatTargetOmset", () => {
   });
 
   it("peran berhak: SATU panggilan fungsi dengan tanggal WIB hari ini; angka dibaca; tautan isi target menurut peran", async () => {
-    for (const [role, bolehIsi] of [["OWNER", true], ["ADMIN", true], ["ADMIN_UMUM", false], ["FINANCE", false]] as const) {
+    for (const [role, bolehIsi] of [["OWNER", true], ["ADMIN", true], ["ADMIN_UMUM", true], ["FINANCE", false]] as const) {
       const k = klien(() => ({ data: hasil(), error: null }));
       const kartu = await muatTargetOmset(k.supabase, role, "2026-12-08");
       expect(k.panggilan).toEqual([{ nama: "dashboard_target_omset", args: { p_hari: "2026-12-08" } }]);

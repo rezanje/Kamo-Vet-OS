@@ -14,10 +14,10 @@ export const FUNGSI_TARGET_OMSET = "dashboard_target_omset";
 export const PERAN_TARGET_OMSET = PERAN_RINGKASAN;
 export const bolehLihatTargetOmset = bolehLihatRingkasan;
 /**
- * Peran yang diberi tautan ke layar Target: Owner dan Admin. Layar itu bisa dibuka Finance (hanya baca) dan menu Penjualan hanya diberikan ke Admin/Finance
- * (role_modules), jadi Admin Umum — walau kebijakan tulis sales_targets mengizinkannya — tidak diberi tautan yang mungkin tertutup baginya.
+ * Peran yang diberi tautan ke layar Target: yang boleh menulis sales_targets (kebijakan tulis: OWNER, ADMIN, ADMIN_UMUM; Admin Umum berperilaku sama dengan Admin,
+ * lib/peran-admin.ts). Finance hanya bisa membaca layar itu, jadi tidak diberi tautan.
  */
-export const PERAN_ISI_TARGET = ["OWNER", "ADMIN"] as const;
+export const PERAN_ISI_TARGET = ["OWNER", "ADMIN", "ADMIN_UMUM"] as const;
 export const bolehIsiTarget = (role: string | null | undefined): boolean => (PERAN_ISI_TARGET as readonly string[]).includes((role ?? "").toUpperCase());
 export const HREF_TARGET = "/penjualan/target";
 

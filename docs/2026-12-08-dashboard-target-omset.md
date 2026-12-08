@@ -9,7 +9,7 @@ Kartu di Dashboard (tampilan Keuangan), tepat di bawah empat angka ringkas dan d
   atau berbasis laba **diabaikan**.
   - Peran yang boleh membaca **semua** cabang aktif dan ada target perusahaan (cabang kosong): target perusahaan dipakai (aturan sama dengan laporan Operasional & Penjualan).
   - Selain itu: jumlah target cabang yang boleh dibaca peran itu. Omzet yang dibandingkan hanya dari cabang yang punya target; omzet cabang tanpa target disebut terpisah.
-  - Tidak ada target = kartu menulis "Target <bulan> belum diisi" (+ tautan ke Penjualan > Target untuk Owner dan Admin; peran lain diminta menghubungi Owner/Admin). Tidak ada angka karangan.
+  - Tidak ada target = kartu menulis "Target <bulan> belum diisi" (+ tautan ke Penjualan > Target untuk Owner, Admin, dan Admin Umum; Finance diminta menghubungi Owner/Admin). Tidak ada angka karangan.
 - **Persen tercapai** = omzet ÷ target. **Sisa target** = target − omzet (tidak negatif). **Hari berlalu** = tanggal hari ini (hari ini ikut dihitung walau belum selesai);
   **sisa hari** = hari dalam bulan − hari berlalu.
 - **Laju harian yang dibutuhkan** = sisa target ÷ sisa hari (di hari terakhir: seluruh sisa target harus tercapai hari itu; bila sudah tercapai: tidak ada).
