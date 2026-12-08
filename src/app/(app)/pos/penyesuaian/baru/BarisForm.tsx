@@ -99,15 +99,15 @@ export function BarisForm({ barang, scope, warehouseId, peran }: { barang: Baran
       </div>
 
       <div style={{ overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
-        <table className="tbl" style={{ minWidth: 760 }}>
+        <table className="tbl" style={{ minWidth: 700 }}>
           <thead>
             <tr>
               <th>Kode</th><th>Nama Barang</th>
-              <th style={{ textAlign: "right", width: 90 }}>Stok sistem</th>
-              <th style={{ width: 130 }}>Jumlah baru</th>
+              <th style={{ textAlign: "right", width: 80 }}>Stok sistem</th>
+              <th style={{ width: 110 }}>Jumlah baru</th>
               <th style={{ textAlign: "right", width: 80 }}>Selisih</th>
               <th style={{ width: 60 }}>Satuan</th>
-              <th style={{ width: 190 }} title="Modal (harga beli) per satuan barang. Hanya untuk barang yang bertambah.">Modal per unit (Rp)</th>
+              <th style={{ width: 170 }} title="Modal (harga beli) per satuan barang. Hanya untuk barang yang bertambah.">Modal per unit (Rp)</th>
             </tr>
           </thead>
           <tbody>
