@@ -57,7 +57,7 @@ describe("potonganKodeLoyaltiCabang", () => {
   });
   it("login: jawaban database dipakai apa adanya; kode biasa: nol RPC", async () => {
     st.rpc.mockResolvedValue({ data: { loyalti: true, kode: "LYL-AAAA-AAAA", customer_id: UUID, potongan: 60000, baris: "1" }, error: null });
-    expect(await potonganKodeLoyaltiCabang("LYLV-AAAAAAAAAAAA", UUID, UUID, lines)).toEqual({ potongan: 60000 });
+    expect(await potonganKodeLoyaltiCabang("LYLV-AAAAAAAAAAAA", UUID, UUID, lines)).toEqual({ potongan: 60000, baris: 0 });   // baris = indeks 0-based pada daftar terkirim (voucher berdiri sendiri: layar mengeluarkan baris itu dari promo/golongan)
     expect(st.rpc).toHaveBeenCalledWith("loyalti_grooming_potongan", expect.objectContaining({ p_customer: UUID, p_branch: UUID }));
     st.rpc.mockClear();
     expect(await potonganKodeLoyaltiCabang("HEMAT10", UUID, UUID, lines)).toBeNull();

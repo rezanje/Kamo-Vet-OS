@@ -15,8 +15,7 @@ import { hitungPromoKeranjangRinci, loadPromoAktif } from "./promo-hitung";
 import { diskonGolonganKeranjang, loadAturanDiskon, loadInfoBarang } from "./harga-golongan";
 import { pesanVoucherDitolak, potonganVoucher, normalizeKode, voucherBerlaku, type VoucherRow } from "./voucher";
 import { hariIniWIB } from "./tanggal";
-import { alokasiPromoPerBaris } from "./promo-baris-klinik";
-import { batasiVoucherLoyalti } from "./grooming-loyalti";
+import { batasiVoucherLoyalti, PESAN_LYL_TANPA_BARIS } from "./grooming-loyalti";
 import { bacaPotonganKodeLoyalti } from "./grooming-loyalti-server";
 import { bacaVoucherKode, loadActiveVouchers } from "./voucher-loader";
 import { bacaKode, bacaKodeKampanye, cekVoucherLewatKampanye, loadKodeKampanyeAktif, pesanKampanyeDitolak, promoDenganKode, type KodeKampanye } from "./kode-kampanye";
@@ -157,7 +156,8 @@ export function rincianPromoPerBarang(hasil: readonly { item_id: string; promoId
   return [...per.values()];
 }
 
-export type BarisPotongan = { item_id: string | null; qty: number; harga: number; jenis?: string; satuan?: string | null; package_item_id?: string | null };
+export type BarisPotongan = { item_id: string | null; qty: number; harga: number; jenis?: string; satuan?: string | null; package_item_id?: string | null;
+  /** Diskon persen baris (sudah termasuk dalam `harga` pemanggil): hanya dipakai menandai baris grooming yang TIDAK bersih untuk voucher loyalti. */ diskon_persen?: number };
 
 export type Potongan = {
   promo: number;
@@ -182,6 +182,11 @@ export type Potongan = {
   promoKampanyeTerpakai?: boolean;
   /** Rombongan (C05): promo kode kampanye berlaku di cabang ini hari ini. */
   promoKampanyeTersedia?: boolean;
+  /**
+   * Voucher LOYALTI grooming berdiri sendiri (Andri 8 Des 2026): baris grooming yang ditebus (indeks pada `rows` pemanggil) TIDAK ikut promo maupun diskon golongan;
+   * `sisa` = harga kotor baris itu dikurangi potongan voucher = bagian nota yang tidak boleh disentuh potongan lain (poin, diskon manual).
+   */
+  loyalti?: { baris: number; potongan: number; sisa: number };
 };
 
 const KOSONG: Potongan = { promo: 0, voucher: 0, golongan: 0, total: 0, tolakVoucher: null };
@@ -209,6 +214,8 @@ export async function hitungPotonganKlinik(
     promoKampanyeId?: string | null;
     /** False only when replaying a committed invoice without a pricing version. */
     groupServices?: boolean;
+    /** Rombongan: indeks baris (pada `rows`) yang ditebus voucher loyalti pada hewan ini; dikeluarkan dari promo dan diskon golongan. Tanpa ini, baris dicari sendiri bila kodenya kode loyalti. */
+    kecualiBaris?: number | null;
   },
 ): Promise<Potongan> {
   const rows = opts.rows.filter((l) => Number(l.qty) > 0);
@@ -223,12 +230,22 @@ export async function hitungPotonganKlinik(
 
   const kode = terbaca.voucherCode;
 
+  // Voucher LOYALTI berdiri sendiri: tentukan baris yang ditebus dari HARGA KOTOR (tanpa promo) SEBELUM promo/golongan dihitung; baris itu dikeluarkan dari keduanya.
+  let kecualiIdx: number | null = opts.kecualiBaris ?? null;
+  let lylPra: Awaited<ReturnType<typeof bacaPotonganKodeLoyalti>> = null;
+  if (kecualiIdx === null && kode && opts.customerId && opts.branchId) {
+    lylPra = await bacaPotonganKodeLoyalti(supabase, { kode, customerId: opts.customerId, branchId: opts.branchId,
+      rows: rows.map((l) => ({ item_id: l.item_id ?? null, qty: Number(l.qty), harga: Number(l.harga), diskon_persen: Number(l.diskon_persen) || 0, promo: 0 })) });
+    if (lylPra && lylPra.baris !== null) kecualiIdx = lylPra.baris;
+  }
+  const kecualiRow = opts.kecualiBaris != null ? (opts.rows[opts.kecualiBaris] ?? null) : kecualiIdx !== null ? (rows[kecualiIdx] ?? null) : null;
+
   // Promo otomatis: dari master, per baris, pakai mesin yang sama dengan petshop.
   const promoAktif = promoDenganKode(
     opts.branchId ? await loadPromoAktif(supabase, opts.branchId, terbaca.promoId ? [terbaca.promoId] : []) : [],
     terbaca.promoId,
   );
-  const pricingSource = rows.map(line => ({
+  const pricingSource = rows.filter((line) => line !== kecualiRow).map(line => ({
     item_id:line.item_id ?? "", qty:Number(line.qty), harga:Number(line.harga), satuan:line.satuan,
     item_type:line.jenis === "jasa" && line.item_id ? "Jasa" : "Persediaan",
     ...(line.package_item_id ? { package_item_id: line.package_item_id } : {}),
@@ -284,19 +301,19 @@ export async function hitungPotonganKlinik(
       adaPromoOtomatis: potonganPromo.length > 0,
     });
     if (!tolakVoucher) voucher = potonganVoucher(afterPromo, v as VoucherRow);
-    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
-    if (!tolakVoucher && voucher > 0 && opts.customerId && opts.branchId) {
-      const rincian = rincianPromoPerBarang(potonganPromo);
-      const promoBaris = alokasiPromoPerBaris(rows, rincian, promo, paketGratis);
-      const kl = await bacaPotonganKodeLoyalti(supabase, { kode, customerId: opts.customerId, branchId: opts.branchId, rows: rows.map((l, i) => ({ item_id: l.item_id ?? null, qty: Number(l.qty), harga: Number(l.harga), promo: promoBaris[i] ?? 0 })) });
-      voucher = batasiVoucherLoyalti(voucher, kl);
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming (jumlah ditentukan database dari harga KOTOR baris yang bersih; trigger komit menolak yang tidak pas).
+    if (!tolakVoucher && lylPra) {
+      if (lylPra.baris === null) { voucher = 0; tolakVoucher = PESAN_LYL_TANPA_BARIS; }
+      else voucher = batasiVoucherLoyalti(voucher, lylPra);
     }
   }
 
   // Total potongan tidak boleh melebihi tagihan — kalau lewat, DPP jadi minus dan
   // jurnal pendapatannya ikut salah.
   const total = Math.min(subtotal, promo + golongan + voucher);
-  return { promo, voucher, golongan, total, tolakVoucher, rincianPromo: rincianPromoPerBarang(potonganPromo), ...(paketGratis.length ? { paketGratis } : {}), ...kodeHasil,
+  const loyalti = kecualiRow && (lylPra || opts.kecualiBaris != null)
+    ? { baris: opts.rows.indexOf(kecualiRow), potongan: voucher, sisa: Math.max(0, Math.round(Number(kecualiRow.qty) * Number(kecualiRow.harga) - voucher)) } : undefined;
+  return { promo, voucher, golongan, total, tolakVoucher, rincianPromo: rincianPromoPerBarang(potonganPromo), ...(loyalti ? { loyalti } : {}), ...(paketGratis.length ? { paketGratis } : {}), ...kodeHasil,
     ...(opts.promoKampanyeId ? { promoKampanyeTerpakai, promoKampanyeTersedia } : {}) };
 }
 

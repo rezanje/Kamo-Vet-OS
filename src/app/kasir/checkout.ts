@@ -20,7 +20,7 @@ import { buildPromoSelection, composedToLine, composeHppSafe, composeSyaratHasil
 import { simpanBernomor } from "@/lib/simpan-bernomor";
 import { kasirManualDiscountUsed, manualDiscountAllowed, PESAN_DISKON_MANUAL_DITOLAK } from "@/lib/manual-discount";
 import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
-import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
+import { batasiVoucherLoyalti, PESAN_LYL_DISKON_LAIN, PESAN_LYL_TANPA_BARIS, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaTanggalMundurJual, cetakWaktuMundur, izinkanTanggalMundur, PESAN_MUNDUR_TANPA_PROMO, promoKenaPadaKeranjang, tolakKombinasiMundur } from "@/lib/jual-tanggal-mundur";
 import { hargaTingkat } from "@/lib/harga-tingkat";
@@ -318,6 +318,12 @@ export async function checkoutKasir(formData: FormData) {
   const kode = bacaKode(kodeMasuk, kampanye ? [kampanye] : []);
   const voucherCode = kode.voucherCode;
   const campaignCode = kode.kampanye?.code ?? null;
+  // Voucher LOYALTI grooming BERDIRI SENDIRI (Andri 8 Des 2026): baris grooming yang ditebus ditentukan dari HARGA KOTOR (promo 0) SEBELUM promo dihitung; baris itu dikeluarkan dari promo,
+  // diskon golongan, dan poin, lalu dipasang kembali tanpa potongan lain. Baris lain tetap normal. Kode biasa: tidak ada panggilan tambahan.
+  const lylPra = voucherCode && customerId ? await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId,
+    rows: rows.map((r) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: 0, item_discount_value: r.item_discount_value ?? null, item_discount_type: r.item_discount_type ?? null })) }) : null;
+  if (lylPra && lylPra.baris === null) redirect(`${failureUrl}${encodeURIComponent(PESAN_LYL_TANPA_BARIS)}`);
+  const barisLyl = lylPra && lylPra.baris !== null ? rows.splice(lylPra.baris, 1)[0] : null;
   const promoMaster = await loadPromoAktif(supabase, branchId, kode.promoId ? [kode.promoId] : []);
   const promoAktif = promoDenganKode(promoMaster, kode.promoId);
   // Evidence is reconstructed after official unit/branch/tier pricing, never
@@ -414,6 +420,7 @@ export async function checkoutKasir(formData: FormData) {
     const baris = rows[h.lineIndex];
     if (baris) baris.promo_discount = h.potongan;
   }
+  if (barisLyl) rows.push(barisLyl);   // dipasang kembali TANPA promo (promo_discount 0) di akhir; indeks promo lain tidak bergeser
   // Ringkasan promo untuk struk (audit/tampilan saja; uangnya ada di baris). Hanya bila promo syarat-hasil benar-benar dipakai
   // atau kasir memilih "tanpa promo" - selain itu kolom ini tidak ditulis sama sekali.
   const promoHeader = composed && (composed.strategy === "syarat_hasil" || promoMode !== "auto" || hppDropped.length > 0)
@@ -450,11 +457,8 @@ export async function checkoutKasir(formData: FormData) {
     });
     if (tolak) redirect(`${failureUrl}${encodeURIComponent(tolak)}`);
     voucherVal = potonganVoucher(afterItems, v as VoucherRow);
-    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming termurah (jumlah ditentukan database; trigger komit menolak yang tidak pas).
-    if (voucherVal > 0) {
-      const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId, branchId, rows: rows.map((r, li) => ({ item_id: r.item_id ?? null, qty: Number(r.qty), harga: Number(r.harga), promo: Number(r.promo_discount) || 0, promo_id: r.item_id && linePromoApplied(r) > 0 ? (promoPerItem.get(li) ?? null) : null, item_discount_value: r.item_discount_value ?? null, item_discount_type: r.item_discount_type ?? null })) });
-      voucherVal = batasiVoucherLoyalti(voucherVal, kl);
-    }
+    // Kode voucher LOYALTI grooming: potongan hanya satu baris grooming (jumlah ditentukan database dari harga KOTOR baris yang bersih; trigger komit menolak yang tidak pas).
+    voucherVal = batasiVoucherLoyalti(voucherVal, lylPra);
   }
 
   // poin divalidasi terhadap saldo pelanggan sebenarnya. Golongan pelanggan
@@ -486,7 +490,7 @@ export async function checkoutKasir(formData: FormData) {
         loadInfoBarang(supabase, cartIds),
       ]);
       diskonKategori = diskonGolonganKeranjang(
-        aggregateServiceLines(rows).map((l) => ({ item_id: l.item_id, qty: l.qty, harga: l.harga })),
+        aggregateServiceLines(rows.filter((r) => r !== barisLyl)).map((l) => ({ item_id: l.item_id, qty: l.qty, harga: l.harga })),
         aturan, Number(kat.diskon_persen), infoBarang,
       );
       rupiahPerPoin = Number(kat.rupiah_per_poin);
@@ -495,7 +499,10 @@ export async function checkoutKasir(formData: FormData) {
     redirect(`${failureUrl}${encodeURIComponent("Pilih pelanggan dulu untuk pakai poin")}`);
   }
 
-  poinDigunakan = Math.min(poinDigunakan, Math.floor(computeTotals(rows, diskon + diskonKategori, voucherVal, 0).total));
+  // Voucher loyalti berdiri sendiri: poin dan diskon manual tidak boleh menyentuh sisa baris grooming yang ditebus.
+  const sisaLyl = barisLyl ? sisaBarisLoyalti(Number(barisLyl.qty), Number(barisLyl.harga), voucherVal) : 0;
+  if (sisaLyl > 0 && computeTotals(rows, diskon + diskonKategori, voucherVal, 0).total < sisaLyl - 1) redirect(`${failureUrl}${encodeURIComponent(PESAN_LYL_DISKON_LAIN)}`);
+  poinDigunakan = Math.min(poinDigunakan, Math.max(0, Math.floor(computeTotals(rows, diskon + diskonKategori, voucherVal, 0).total) - sisaLyl));
   const potonganPoin = poinDigunakan * RUPIAH_PER_POIN;
   // Diskon golongan digabung ke potongan tingkat transaksi bersama diskon manual
   // kasir, jadi urutan §6 (item → transaksi → poin) tetap utuh.

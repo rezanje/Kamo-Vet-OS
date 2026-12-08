@@ -22,7 +22,7 @@ import { barisTagihanVisit, hitungPotonganKlinik, bagiPotongan, hargaNetto, nila
 import { catatRincianPromoKlinik } from "@/lib/rincian-promo-klinik";
 import { alokasiPromoPerBaris } from "@/lib/promo-baris-klinik";
 import { bacaPotonganKodeLoyalti } from "@/lib/grooming-loyalti-server";
-import { batasiVoucherLoyalti } from "@/lib/grooming-loyalti";
+import { batasiVoucherLoyalti, PESAN_LYL_DISKON_LAIN, PESAN_LYL_TANPA_BARIS, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { clinicServicePerformerInput, parseClinicPostingError, type ClinicInvoiceLineInput, type ClinicPostInvoiceParams } from "@/lib/klinik-posting";
 import { normalizeKode, pesanVoucherDitolak, potonganVoucher, type VoucherRow } from "@/lib/voucher";
 import { bacaVoucherKode } from "@/lib/voucher-loader";
@@ -347,7 +347,7 @@ export async function bayarVisit(formData: FormData) {
   const potonganP = existing ? null : mulai(hitungPotonganKlinik(supabase, {
     branchId, customerId: v?.customer_id ?? null,
     // Promo & voucher menghitung dari harga yang SUDAH kena diskon baris.
-    rows: rows.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: hargaNetto(l), jenis:l.jenis, satuan:l.satuan, ...(l.package_item_id ? { package_item_id: l.package_item_id } : {}) })),
+    rows: rows.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: hargaNetto(l), jenis:l.jenis, satuan:l.satuan, ...(l.package_item_id ? { package_item_id: l.package_item_id } : {}), diskon_persen: l.diskon_persen ?? 0 })),
     voucherCode: kodeDiketik, groupServices:groupedServicePricing,
   }));
   const poinP = mulai(bacaPoinPelanggan(supabase, v?.customer_id ?? null));
@@ -375,8 +375,11 @@ export async function bayarVisit(formData: FormData) {
   // berkali-kali lewat tombol Simpan.
   const poin = await poinP;
   const sebelumPoin = Math.min(subtotal, diskonManual + potongan.total);
+  // Voucher loyalti berdiri sendiri: poin dan diskon manual tidak boleh menyentuh sisa baris grooming yang ditebus (promo dan golongan sudah dikeluarkan dari baris itu).
+  const sisaLoyalti = "loyalti" in potongan && potongan.loyalti ? potongan.loyalti.sisa : 0;
+  if (sisaLoyalti > 0 && subtotal - sebelumPoin < sisaLoyalti - 1) redirect(`${back}?error=${encodeURIComponent(PESAN_LYL_DISKON_LAIN)}`);
   const poinDipakai = paidStatus === "Lunas"
-    ? poinTerpakai(Number(formData.get("poinDigunakan")) || 0, poin.saldo, subtotal - sebelumPoin)
+    ? poinTerpakai(Number(formData.get("poinDigunakan")) || 0, poin.saldo, Math.max(0, subtotal - sebelumPoin - sisaLoyalti))
     : 0;
   const potonganPoin = poinDipakai * RUPIAH_PER_POIN;
 
@@ -491,7 +494,7 @@ export async function bayarVisit(formData: FormData) {
       ...(groupedServicePricing ? {service_pricing_version:1 as const} : {}),
     },
     // Promo per baris (hanya jalur CREATE; koreksi mewarisi dari baris asal di database).
-    p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, "rincianPromo" in potongan ? potongan.rincianPromo : undefined, discount, "paketGratis" in potongan ? potongan.paketGratis : undefined)),
+    p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, "rincianPromo" in potongan ? potongan.rincianPromo : undefined, discount, "paketGratis" in potongan ? potongan.paketGratis : undefined, "loyalti" in potongan && potongan.loyalti ? [potongan.loyalti.baris] : [])),
   }, payments, demo, admission, cartVersionDari(formData));
   if (posted.error || !posted.invoiceNo) {
     redirect(`${back}?error=${encodeURIComponent(posted.invoiceId ? "Invoice sudah tersimpan, tetapi rinciannya belum dapat dibaca. Jangan menerima pembayaran ulang; muat ulang dan periksa invoice yang sama." : parseClinicPostingError(posted.error, uncertainPayment))}`);
@@ -649,6 +652,7 @@ export async function bayarRombongan(formData: FormData) {
   // (kesepakatan 2026-08-12) — kalau ditumpuk ke satu hewan, insentif dokter yang
   // menangani hewan itu ambles padahal bukan porsinya.
   type Siap = {
+    /** indeks baris grooming yang ditebus voucher loyalti pada hewan ini (diisi hanya pada hewan pembawa) */ loyaltiBaris?: number;
     b: typeof belum[number];
     salespersonId: string | null;
     rows: Awaited<ReturnType<typeof barisTagihanVisit>>;
@@ -724,6 +728,7 @@ export async function bayarRombongan(formData: FormData) {
   const dasarPerPet = siap.map((s) => Math.max(0, s.subtotal - s.potonganNonVoucher));
   let voucherTotal = 0;
   let petPembawaLoyalti: number | null = null;
+  let sisaPembawaLoyalti = 0;   // voucher loyalti berdiri sendiri: bagian nota hewan pembawa yang tidak boleh disentuh poin
   if (voucherCode && dasarPerPet.some((d) => d > 0)) {
     // Voucher bersasaran ikut diperiksa terhadap pemilik rombongan ini.
     const [vRow, { data: custRomb }] = await Promise.all([
@@ -742,12 +747,25 @@ export async function bayarRombongan(formData: FormData) {
     voucherTotal = potonganVoucher(dasarPerPet.reduce((a, d) => a + d, 0), vRow as VoucherRow);
     // Kode voucher LOYALTI grooming: satu baris grooming termurah di antara SEMUA hewan; seluruh potongan jatuh pada nota hewan itu (nota lain tidak membawa kode).
     if (voucherTotal > 0 && rombongan.customerId && cabangRombongan) {
-      const gabung = siap.flatMap((s, si) => {
-        const promoBaris = alokasiPromoPerBaris(s.rows, s.rincianPromo, s.potonganNonVoucher);
-        return s.rows.map((l, i) => ({ pet: si, row: { item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, diskon_persen: l.diskon_persen ?? 0, promo: promoBaris[i] ?? 0 } }));
-      });
+      // Baris yang ditebus dipilih dari HARGA KOTOR (promo 0): voucher berdiri sendiri, jadi promo tidak ikut menentukan barisnya.
+      const gabung = siap.flatMap((s, si) => s.rows.map((l) => ({ pet: si, row: { item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, diskon_persen: l.diskon_persen ?? 0, promo: 0 } })));
       const kl = await bacaPotonganKodeLoyalti(supabase, { kode: voucherCode, customerId: rombongan.customerId, branchId: cabangRombongan, rows: gabung.map((g) => g.row) });
-      if (kl) { voucherTotal = batasiVoucherLoyalti(voucherTotal, kl); petPembawaLoyalti = kl.baris !== null ? (gabung[kl.baris]?.pet ?? null) : null; }
+      if (kl) {
+        if (kl.baris === null) redirect(`${back}?error=${encodeURIComponent(PESAN_LYL_TANPA_BARIS)}`);
+        voucherTotal = batasiVoucherLoyalti(voucherTotal, kl); petPembawaLoyalti = gabung[kl.baris]?.pet ?? null;
+        if (petPembawaLoyalti !== null) {
+          // Hewan pembawa: hitung ulang promo dan diskon golongannya TANPA baris yang ditebus (baris itu tidak membawa potongan lain).
+          const sp = siap[petPembawaLoyalti]; const ri = gabung.slice(0, kl.baris).filter((g) => g.pet === petPembawaLoyalti).length;
+          const ulang = await hitungPotonganKlinik(supabase, {
+            branchId: sp.branchId, customerId: rombongan.customerId ?? null,
+            rows: sp.rows.map((line) => ({ item_id: line.item_id, qty: line.qty, harga: hargaNetto(line), jenis: line.jenis, satuan: line.satuan, diskon_persen: line.diskon_persen ?? 0 })),
+            ...(promoKampanyeId ? { promoKampanyeId } : {}), kecualiBaris: ri,
+          });
+          sp.potonganNonVoucher = ulang.total; sp.rincianPromo = ulang.rincianPromo ?? []; sp.loyaltiBaris = ri;
+          dasarPerPet[petPembawaLoyalti] = Math.max(0, sp.subtotal - ulang.total);
+          sisaPembawaLoyalti = sisaBarisLoyalti(sp.rows[ri].qty, hargaNetto(sp.rows[ri]), voucherTotal);
+        }
+      }
     }
   }
   const voucherPerPet = petPembawaLoyalti !== null
@@ -760,7 +778,7 @@ export async function bayarRombongan(formData: FormData) {
   // — perlakuannya persis voucher (permintaan Pak Aldi: poin di klinik harus sama
   // seperti di petshop).
   const poin = await poinP;
-  const dasarSetelahVoucher = dasarPerPet.map((d, i) => Math.max(0, d - voucherPerPet[i]));
+  const dasarSetelahVoucher = dasarPerPet.map((d, i) => Math.max(0, d - voucherPerPet[i] - (i === petPembawaLoyalti ? sisaPembawaLoyalti : 0)));
   const poinDipakai = poinTerpakai(
     poinDiminta, poin.saldo, dasarSetelahVoucher.reduce((a, d) => a + d, 0),
   );
@@ -799,7 +817,7 @@ export async function bayarRombongan(formData: FormData) {
         ...(pendamping ? { campaign_carrier_id: pendamping } : {}),
         service_pricing_version:1,
       },
-      p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, s.rincianPromo, discount)),
+      p_lines: barisUntukPosting(rows, false, alokasiPromoPerBaris(rows, s.rincianPromo, discount, [], s.loyaltiBaris !== undefined ? [s.loyaltiBaris] : [])),
     }, undefined, undefined, undefined, cartVersion ?? undefined);
     // Nota yang tersimpan sudah memakai kodenya (dihitung database), walau nomornya belum terbaca.
     if (posted.invoiceId) notaTersimpan++;
