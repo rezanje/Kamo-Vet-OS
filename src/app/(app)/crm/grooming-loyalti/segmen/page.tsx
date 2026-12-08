@@ -117,15 +117,15 @@ export default async function SegmenGroomingLoyaltiPage({ searchParams }: { sear
                   {URUTAN.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
                 </select></div>
               <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
-              <Link href={tautanSegmen(dasar, { segmen: f.segmen })} className="btn-def">Bersihkan</Link>
+              <Link href={tautanSegmen(dasar, { segmen: f.segmen })} className="btn-def" style={{ textDecoration: "none" }}>Bersihkan</Link>
             </div>
           </form>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8, fontSize: 11 }}>
             <span><b>{jawab.total.toLocaleString("id-ID")}</b> pelanggan sesuai saringan</span>
             {jawab.nomor_penuh ? (
               <>
-                <a className="btn-def" href={unduh("xlsx")} download><i className="ti ti-file-spreadsheet" /> Unduh Excel</a>
-                <a className="btn-def" href={unduh("csv")} download><i className="ti ti-file-text" /> Unduh CSV</a>
+                <a className="btn-def" style={{ textDecoration: "none" }} href={unduh("xlsx")} download><i className="ti ti-file-spreadsheet" /> Unduh Excel</a>
+                <a className="btn-def" style={{ textDecoration: "none" }} href={unduh("csv")} download><i className="ti ti-file-text" /> Unduh CSV</a>
                 <span style={{ color: "var(--td)" }}>Berkas memuat nomor HP lengkap: jangan dibagikan di luar tim.</span>
               </>
             ) : <span style={{ color: "var(--td)" }}>Nomor HP hanya 4 digit akhir untuk peran ini; unduhan hanya untuk Owner, Admin, Admin Umum.</span>}

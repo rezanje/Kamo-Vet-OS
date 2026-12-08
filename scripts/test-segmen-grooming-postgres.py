@@ -58,7 +58,7 @@ def with_cluster(a, fn):
             tmp = Path(tempfile.mkdtemp(prefix='segchain.', dir=str(SCRATCH)))
             (tmp / 'supabase/migrations').mkdir(parents=True)
             for f in tracked:
-                if f.endswith('.sql') and not f.endswith('99999999999999_none.sql') and Path(f).name != CAND:
+                if f.endswith('.sql') and not f.endswith('99999999999999_none.sql') and Path(f).name < CAND:
                     (tmp / 'supabase/migrations' / Path(f).name).symlink_to(ROOT / f)
             fixture.ROOT = tmp
             fixture.DisposablePostgres.bootstrap(Hook(db))
