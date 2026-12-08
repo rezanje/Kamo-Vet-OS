@@ -407,7 +407,7 @@ def main():
         assert pg.last("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public';") == str(int(n_sebelum) - 1), "rollback tidak menghapus tepat satu fungsi"
         assert pg.last("select count(*) from pg_proc where proname = 'loyalti_grooming_lencana';") == "0"
         pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")
-        assert not any(jalankan_semua(pg, ringkas=True)), "pasang ulang sesudah rollback tidak hijau"
+        assert not verifikasi(pg, ringkas=True), "pasang ulang sesudah rollback tidak hijau"
         print("PASS G: ROLLBACK.sql menghapus fungsi (tepat satu fungsi public hilang); pasang ulang hijau", flush=True)
     if args.json:
         Path(args.json).write_text(json.dumps(laporan, indent=1, default=str))
