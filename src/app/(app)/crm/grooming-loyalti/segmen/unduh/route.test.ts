@@ -79,7 +79,7 @@ describe("GET unduh segmen grooming", () => {
     const r = await minta("format=xlsx&segmen=belum_pernah&cari=Bu");
     expect(r.status).toBe(200);
     expect(r.headers.get("Content-Type")).toContain("spreadsheetml.sheet");
-    const book = new ExcelJS.Workbook(); await book.xlsx.load(Buffer.from(await r.arrayBuffer()));
+    const book = new ExcelJS.Workbook(); await book.xlsx.load(Buffer.from(await r.arrayBuffer()) as never);
     expect(book.worksheets.map((w) => w.name)).toEqual(["Segmen", "Keterangan"]);
     const s = book.getWorksheet("Segmen")!;
     expect(s.getRow(1).values).toContain("Sisa menuju gratis");
