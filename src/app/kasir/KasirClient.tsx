@@ -36,8 +36,8 @@ import { ServicePerformersField } from "@/components/ServicePerformersField";
 import { bulkFillServicePerformers, emptyServicePerformers, type ServicePerformersInput } from "@/lib/service-performers";
 import { KasirQuantityInput } from "./KasirQuantityInput";
 import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiKasir, statusLoyaltiKasir } from "./loyalti-actions";
-import { usePotonganKodeLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
-import { chipLoyalti } from "@/lib/grooming-loyalti";
+import { usePraLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
+import { chipLoyalti, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
 import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
@@ -403,7 +403,14 @@ export function KasirClient({
     const unit = items.find(item => item.id === line.item_id)?.satuan?.find(unit => unit.unit === line.satuan);
     return {...line, officialPrice: unit?.sell_price, faktor: unit?.factor, manualOverride: line.harga !== unit?.sell_price};
   })), [promoEfektif, items]);
-  const potonganLegacy = useMemo(() => legacyPromoRows(cart), [legacyPromoRows, cart]);
+  // VOUCHER LOYALTI BERDIRI SENDIRI (Andri 8 Des 2026): baris grooming yang ditebus ditanyakan ke database dari harga KOTOR (promo 0) lalu DIKELUARKAN dari promo, diskon golongan, dan poin
+  // (sama dengan server). Selama jawaban belum datang: tidak ada baris dikeluarkan dan potongan voucher 0 (total di layar lebih TINGGI, tidak pernah lebih rendah).
+  const vLyl = kodeTerbaca.voucherCode ? vouchers.find((x) => x.code === kodeTerbaca.voucherCode) : undefined;
+  const praLoyalti = usePraLoyalti({ kode: vLyl && cust?.id && /^LYLV-/i.test(vLyl.code) ? vLyl.code : null, customerId: cust?.id ?? null, ambil: potonganKodeLoyaltiKasir,
+    lines: cart.map((l) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: 0, item_discount_value: l.item_discount_value ?? null, item_discount_type: l.item_discount_type ?? null })) });
+  const barisLyl = praLoyalti && praLoyalti.baris !== null && praLoyalti.baris < cart.length ? praLoyalti.baris : null;
+  const cartPromo = useMemo(() => (barisLyl === null ? cart : cart.filter((_, i) => i !== barisLyl)), [cart, barisLyl]);
+  const potonganLegacy = useMemo(() => legacyPromoRows(cartPromo), [legacyPromoRows, cartPromo]);
   // Promo "syarat -> hasil" (bundling ala Accurate): hanya bila server mengirim definisinya (flag rilis DB menyala). Promo yang
   // bentrok dimenangkan yang lebih hemat bagi pelanggan; kode kampanye yang memaksa satu promo mematikannya; kasir bisa "Tanpa promo".
   // Angka di sini cuma untuk DITAMPILKAN, server menghitung ulang dan memecah baris yang diklaim.
@@ -414,15 +421,15 @@ export function KasirClient({
   const shDefs = kodeTerbaca.promoId ? NO_SH_DEFS : (syaratHasil?.defs ?? NO_SH_DEFS);
   const modePromo: "auto" | "tanpa" | "pilih" = pilihan === "none" ? "tanpa" : pilihan === "auto" ? "auto" : "pilih";
   const legacyDaftar = useMemo(() => promoEfektif.map((p) => ({ id: p.id, name: p.name })), [promoEfektif]);
-  const guardSig = useMemo(() => JSON.stringify([pilihan, cart.map((l) => [l.item_id, l.satuan ?? "", l.qty, l.harga, l.item_discount_type ?? "", l.item_discount_value ?? 0])]), [pilihan, cart]);
+  const guardSig = useMemo(() => JSON.stringify([pilihan, cartPromo.map((l) => [l.item_id, l.satuan ?? "", l.qty, l.harga, l.item_discount_type ?? "", l.item_discount_value ?? 0])]), [pilihan, cartPromo]);
   const guardIni = guard && guard.sig === guardSig ? guard : null;
   const dikecualikan = guardIni?.excluded.map((e) => e.promo_id) ?? [];
   const komposisi = useMemo(() => shDefs.length === 0 ? null : composeSyaratHasilCart({
-    rows: cart.map(line => ({ ...line, officialPrice: line.hargaNormal ?? items.find(item => item.id === line.item_id)?.satuan?.find(unit => unit.unit === line.satuan)?.sell_price, minSellBase: line.minJual ?? 0 })),
+    rows: cartPromo.map(line => ({ ...line, officialPrice: line.hargaNormal ?? items.find(item => item.id === line.item_id)?.satuan?.find(unit => unit.unit === line.satuan)?.sell_price, minSellBase: line.minJual ?? 0 })),
     defs: shDefs, legacy: (list, only) => legacyPromoRows(list as unknown as CartLine[], only), mode: modePromo, pickId: modePromo === "pilih" ? pilihan : null,
     excludedIds: dikecualikan, legacyPromos: legacyDaftar, withAlternatives: true,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [shDefs, cart, items, legacyPromoRows, modePromo, pilihan, legacyDaftar, guardIni]);
+  }), [shDefs, cartPromo, items, legacyPromoRows, modePromo, pilihan, legacyDaftar, guardIni]);
   // Hadiah di bawah modal (HPP) tidak diketahui layar: server dimintai pendapat (hanya penasihat). Pembayaran ditahan HANYA selama jawaban
   // benar-benar ditunggu (paling lama GUARD_TIMEOUT_MS). Bila cek gagal / lewat batas waktu, kasir tidak dikunci: dicoba ulang otomatis sekali,
   // ada tombol "Coba lagi", dan server tetap penentu (melepas promo di bawah modal sendiri dengan catatan, menolak angka layar yang basi).
@@ -438,7 +445,7 @@ export function KasirClient({
     let batas: ReturnType<typeof setTimeout> | undefined, ulang: ReturnType<typeof setTimeout> | undefined;
     if (guardCoba.current.sig !== guardSig) guardCoba.current = { sig: guardSig, otomatis: 0 };
     const habis = new Promise<never>((_, tolak) => { batas = setTimeout(() => tolak(new Error("timeout")), GUARD_TIMEOUT_MS); });
-    Promise.race([quotePromoGuard({ cart: cart.map((l) => ({ item_id: l.item_id, satuan: l.satuan, qty: l.qty, harga: l.harga, item_discount_type: l.item_discount_type ?? null, item_discount_value: l.item_discount_value ?? null })), pick: pilihan }), habis])
+    Promise.race([quotePromoGuard({ cart: cartPromo.map((l) => ({ item_id: l.item_id, satuan: l.satuan, qty: l.qty, harga: l.harga, item_discount_type: l.item_discount_type ?? null, item_discount_value: l.item_discount_value ?? null })), pick: pilihan }), habis])
       .then((r) => { if (!batal) setGuard({ ...r, sig: guardSig, error: false }); })
       .catch(() => {
         if (batal) return;
@@ -464,12 +471,13 @@ export function KasirClient({
     [potonganLegacy],
   );
   // Baris keranjang + potongan promonya, dipakai semua perhitungan di bawah (bila ada klaim: baris yang sudah dipecah seperti di server).
-  const cartHitung = useMemo(
-    () => komposisi
+  const cartHitung = useMemo(() => {
+    const dasar = komposisi
       ? komposisi.rows.map((r) => composedToLine(r, false) as unknown as CartLine & { promo_discount: number })
-      : cart.map((l,index) => ({ ...l, promo_discount: promoPerItem.get(index)?.potongan ?? 0 })),
-    [cart, promoPerItem, komposisi],
-  );
+      : cartPromo.map((l,index) => ({ ...l, promo_discount: promoPerItem.get(index)?.potongan ?? 0 }));
+    // baris yang ditebus voucher loyalti dipasang kembali di akhir TANPA promo (sama dengan server)
+    return barisLyl === null ? dasar : [...dasar, { ...cart[barisLyl], promo_discount: 0 }];
+  }, [cart, cartPromo, barisLyl, promoPerItem, komposisi]);
 
   // Stok tidak boleh minus (10 Nov 2026): barang yang stoknya kurang menahan tombol Bayar.
   // Angka stok di layar diambil saat barang masuk keranjang; database memeriksa ulang saldo
@@ -493,10 +501,10 @@ export function KasirClient({
   const infoMap = useMemo(() => new Map(Object.entries(infoBarang)), [infoBarang]);
   const diskonKategori = useMemo(
     () => diskonGolonganKeranjang(
-      aggregateServiceLines(komposisi ? cartHitung : cart), cust?.golonganId ? (aturanDiskon[cust.golonganId] ?? []) : [],
+      aggregateServiceLines(barisLyl === null ? (komposisi ? cartHitung : cart) : (komposisi ? cartHitung.slice(0, -1) : cartPromo)), cust?.golonganId ? (aturanDiskon[cust.golonganId] ?? []) : [],
       cust?.diskonPersen ?? 0, infoMap,
     ),
-    [cart, cartHitung, komposisi, cust, aturanDiskon, infoMap],
+    [cart, cartPromo, barisLyl, cartHitung, komposisi, cust, aturanDiskon, infoMap],
   );
   const v = kodeTerbaca.voucherCode ? vouchers.find((x) => x.code === kodeTerbaca.voucherCode) : undefined;
   const kampanye = kodeTerbaca.kampanye;
@@ -512,9 +520,7 @@ export function KasirClient({
   }));
   // GROOMING LOYALTI V1: kode voucher LYLV-... (di balik kode kampanye LYL-...) hanya memotong SATU baris grooming termurah; jumlahnya dari database (RPC baca)
   // supaya total di layar sama dengan yang ditagih server. Selama jawaban belum datang, potongan ditampilkan 0 (total lebih tinggi, bukan lebih rendah). Kode lain: tidak ada panggilan.
-  const kodeLoyalti = v && !tolakVoucher && cust?.id && /^LYLV-/i.test(v.code) ? v.code : null;
-  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyalti, customerId: cust?.id ?? null, ambil: potonganKodeLoyaltiKasir,
-    lines: cartHitung.map((l, i) => ({ item_id: l.item_id ?? null, qty: l.qty, harga: l.harga, promo: lineDiscount(l), promo_id: komposisi ? ((l as unknown as { promo_id?: string | null }).promo_id ?? null) : (linePromoApplied(l as never) > 0 ? ((promoPerItem.get(i) as { promoId?: string } | undefined)?.promoId ?? null) : null) })) });
+  const loyaltiBatas = praLoyalti === null ? null : praLoyalti.potongan;   // jawaban database (harga KOTOR baris yang bersih); null = bukan kode loyalti
   const voucherLama = v && !tolakVoucher ? potonganVoucher(afterItems, v) : 0;
   const voucherVal = loyaltiBatas === null ? voucherLama : Math.min(voucherLama, loyaltiBatas);
   // Chip status kartu (kode voucher aktif ditampilkan supaya kasir dapat mengetiknya). Program mati / gagal baca = tidak tampil.
@@ -528,7 +534,8 @@ export function KasirClient({
   const chipKartu = cust?.id && kartuLoyalti?.id === cust.id ? chipLoyalti(kartuLoyalti.s) : null;
   const voucherInvalid = tolakVoucher !== null;
   const totals = computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, 0);
-  const maxPoin = cust ? Math.min(cust.points, Math.floor(totals.total)) : 0;
+  const sisaLyl = barisLyl === null ? 0 : sisaBarisLoyalti(cart[barisLyl].qty, cart[barisLyl].harga, voucherVal);   // poin tidak boleh menyentuh sisa baris yang ditebus
+  const maxPoin = cust ? Math.min(cust.points, Math.max(0, Math.floor(totals.total) - sisaLyl)) : 0;
   const poinUsed = Math.min(poin, maxPoin);
   const total = roundPosMoney(computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, poinUsed).total);
   const zeroPriceIssue = cashierPriceFloorIssue(cartHitung, total, cartHitung.map(() => 0));

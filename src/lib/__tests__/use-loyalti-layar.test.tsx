@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adalahKodeLoyalti, useKodeLoyaltiPemilik, usePotonganKodeLoyalti, type AmbilKodePemilik, type AmbilPotonganLoyalti, type BarisLayarLoyalti } from "../use-loyalti-layar";
+import { adalahKodeLoyalti, useKodeLoyaltiPemilik, usePotonganKodeLoyalti, usePraLoyalti, type AmbilKodePemilik, type AmbilPotonganLoyalti, type BarisLayarLoyalti } from "../use-loyalti-layar";
 
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
@@ -88,3 +88,40 @@ describe("useKodeLoyaltiPemilik", () => {
     expect(host.querySelector("[data-k]")!.textContent).toBe("");
   });
 });
+
+function Pra(p: { kode: string | null; cust: string | null; lines: BarisLayarLoyalti[]; ambil: AmbilPotonganLoyalti }) {
+  const v = usePraLoyalti({ kode: p.kode, customerId: p.cust, lines: p.lines, ambil: p.ambil });
+  return <span data-v>{v === null ? "null" : `${v.potongan}/${v.baris}`}</span>;
+}
+describe("usePraLoyalti (voucher berdiri sendiri: baris yang ditebus)", () => {
+  it("bukan kode loyalti: null; kode loyalti: 0/null sebelum dijawab (tidak ada baris dikeluarkan), lalu potongan dan indeks baris dari database", async () => {
+    const ambil = vi.fn();
+    await act(async () => root.render(<Pra kode="HEMAT10" cust="c" lines={baris(1)} ambil={ambil} />));
+    expect(nilai()).toBe("null"); expect(ambil).not.toHaveBeenCalled();
+    const t = tunda<{ potongan: number; baris: number | null }>(); const ambil2 = vi.fn(() => t.p);
+    await act(async () => root.render(<Pra kode="LYLV-AAAAAAAAAAAA" cust="c" lines={baris(1)} ambil={ambil2} />));
+    expect(nilai()).toBe("0/null");
+    await act(async () => { t.selesai({ potongan: 60000, baris: 0 }); await t.p; });
+    expect(nilai()).toBe("60000/0");
+  });
+  it("jawaban tanpa baris atau gagal: 0/null (total layar lebih tinggi, tidak ada baris dikeluarkan dari promo)", async () => {
+    await act(async () => root.render(<Pra kode="LYLV-AAAAAAAAAAAA" cust="c" lines={baris(1)} ambil={vi.fn(async () => ({ potongan: 0 }))} />));
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(nilai()).toBe("0/null");
+    await act(async () => root.render(<Pra kode="LYLV-AAAAAAAAAAAA" cust="c" lines={baris(2)} ambil={vi.fn(async () => { throw new Error("x"); })} />));
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(nilai()).toBe("0/null");
+  });
+  it("isi keranjang berubah (termasuk diskon persen baris): jawaban LAMA tidak dipakai", async () => {
+    const t1 = tunda<{ potongan: number; baris: number | null }>(); const t2 = tunda<{ potongan: number; baris: number | null }>();
+    const ambil = vi.fn().mockReturnValueOnce(t1.p).mockReturnValueOnce(t2.p);
+    await act(async () => root.render(<Pra kode="LYLV-AAAAAAAAAAAA" cust="c" lines={baris(1)} ambil={ambil} />));
+    await act(async () => { t1.selesai({ potongan: 60000, baris: 0 }); await t1.p; });
+    expect(nilai()).toBe("60000/0");
+    await act(async () => root.render(<Pra kode="LYLV-AAAAAAAAAAAA" cust="c" lines={[{ ...baris(1)[0], diskon_persen: 10 }]} ambil={ambil} />));
+    expect(nilai()).toBe("0/null");
+    await act(async () => { t2.selesai({ potongan: 0, baris: null }); await t2.p; });
+    expect(nilai()).toBe("0/null");
+  });
+});
+

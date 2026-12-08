@@ -45,7 +45,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     await ketik("LYL-AAAA-AAAA");
     expect(aksi.potongan).toHaveBeenCalledTimes(1);
     expect(aksi.potongan.mock.calls[0].slice(0, 3)).toEqual(["LYLV-AAAAAAAAAAAA", "cust-a", "b1"]);
-    expect(aksi.potongan.mock.calls[0][3]).toEqual([{ item_id: "g1", qty: 1, harga: 100000, promo: 0 }]);
+    expect(aksi.potongan.mock.calls[0][3]).toEqual([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, diskon_persen: 0 }]);
     expect(teks()).toContain("Potongan voucher");
     expect(teks()).toContain("- Rp 60.000");
     expect(host.querySelector<HTMLInputElement>('input[name="voucherCode"]')!.value).toBe("LYL-AAAA-AAAA");
@@ -64,13 +64,23 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     await ketik("LYL-AAAA-AAAA");
     expect(teks()).not.toContain("Potongan voucher");
   });
-  it("ada promo otomatis di keranjang: layar TIDAK dapat mempratinjau potongan loyalti (promo per baris ditentukan server): 0 + catatan, tanpa panggilan database", async () => {
+  it("ada promo otomatis pada baris grooming (voucher berdiri sendiri): layar tetap menanyakan baris tebus dari harga KOTOR (promo 0); baris itu dikeluarkan dari promo, jadi tidak ada potongan promo di nota", async () => {
+    aksi.potongan.mockResolvedValue({ potongan: 60000, baris: 0 });
     const promo = { id: "p", name: "Member Bronze", itemIds: ["g1"], minQty: null, maxQty: null, kelipatan: false, autoApply: true, discountType: "nominal" as const, discountValue: 27000 };
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, promos: [promo] }} />); });
     await ketik("LYL-AAAA-AAAA");
-    expect(aksi.potongan).not.toHaveBeenCalled();
+    expect(aksi.potongan).toHaveBeenCalled();
+    expect(aksi.potongan.mock.calls[0][3]).toEqual([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, diskon_persen: 0 }]);   // harga kotor, tanpa promo
+    expect(teks()).toContain("Potongan voucher");
+    expect(teks()).toContain("- Rp 60.000");
+    expect(teks()).not.toContain("Member Bronze");   // promo tidak mengenai baris yang ditebus
+  });
+  it("promo otomatis ada tetapi database menjawab TIDAK ada baris bersih (baris null): potongan 0 (total penuh), tidak pernah memotong nilai penuh voucher", async () => {
+    aksi.potongan.mockResolvedValue({ potongan: 0, baris: null });
+    const promo = { id: "p", name: "Member Bronze", itemIds: ["g1"], minQty: null, maxQty: null, kelipatan: false, autoApply: true, discountType: "nominal" as const, discountValue: 27000 };
+    await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, promos: [promo] }} />); });
+    await ketik("LYL-AAAA-AAAA");
     expect(teks()).not.toContain("Potongan voucher");
-    expect(host.querySelector('[data-testid="catatan-kode-loyalti"]')).not.toBeNull();
   });
   it("pelanggan / cabang tidak diketahui: 0 + catatan (tidak pernah memotong nilai penuh voucher)", async () => {
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, branchId: null }} />); });

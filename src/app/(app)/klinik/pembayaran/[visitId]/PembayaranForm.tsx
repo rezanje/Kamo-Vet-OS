@@ -33,7 +33,8 @@ import { pesanVoucherDitolak, potonganVoucher } from "@/lib/voucher";
 import { bacaKode, pesanKampanyeDitolak, pesanVoucherLewatKampanye, promoDenganKode } from "@/lib/kode-kampanye";
 import { hargaNetto, nilaiBaris, type BekalPotongan } from "@/lib/tagihan-klinik";
 import { potonganKodeLoyaltiCabang } from "@/app/kasir/loyalti-actions";
-import { usePotonganKodeLoyalti } from "@/lib/use-loyalti-layar";
+import { usePraLoyalti } from "@/lib/use-loyalti-layar";
+import { sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { pecahPaket, type ResepPaket } from "@/lib/paket-klinik";
 import { pulihkanMetodeDraf } from "@/lib/metode-bayar";
 import { hargaMinimumUntuk, paketDiBawahHpp, parsePriceFloorRows, type PriceFloorRow } from "@/lib/price-floor-message";
@@ -570,22 +571,32 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   // harga yang sudah didiskon, urutannya sama dengan kasir petshop.
   const subtotal = barisSemua.reduce((a, r) => a + nilaiBaris(r), 0);
 
-  // Potongan ditampilkan di layar dengan rumus yang sama dengan server. Server
-  // tetap menghitung ulang saat menyimpan — ini supaya kasir bisa menyebut angka
-  // ke pemilik SEBELUM menekan bayar, bukan supaya layar menentukan uang.
-  // Only pricing groups equivalent services; saved rows retain their separate performers.
-  const barisPotongan = aggregateServiceLines([
-    ...obat.map(row => ({...row, item_type:row.jenis === "jasa" ? "Jasa" : "Persediaan"})),
-    ...jasa.map(row => ({...row, item_type:row.item_id ? "Jasa" : "Persediaan"})),
-  ].filter(row => row.deskripsi.trim() && row.qty > 0).map(row => ({
-    item_id:row.item_id ?? "", qty:row.qty, harga:hargaNetto(row), satuan:row.satuan, item_type:row.item_type,
-    // Promo gratis pada paket (Andri 29 Nov): penanda paket sama persis dengan yang dikirim ke server (butuh item_id dan jumlah paket > 0).
-    ...(row.package_item_id && row.item_id && Number(row.package_qty) > 0 ? { package_item_id: row.package_item_id } : {}),
-  })));
   // Kode kampanye (C05): terikat voucher → syarat voucher itu; terikat promo → promo itu ikut dipotong.
   const kodeTerbaca = bacaKode(voucher, bekal.kodeKampanye ?? []);
   const kampanye = kodeTerbaca.kampanye;
   const promoEfektif = promoDenganKode(bekal.promos, kodeTerbaca.promoId);
+  const voucherRow = kodeTerbaca.voucherCode ? bekal.vouchers.find((v) => v.code === kodeTerbaca.voucherCode) : undefined;
+  // VOUCHER LOYALTI BERDIRI SENDIRI (Andri 8 Des 2026): baris grooming yang ditebus ditanyakan ke database dari harga KOTOR (promo 0) lalu DIKELUARKAN dari promo dan diskon golongan (sama dengan server).
+  // Sama dengan server: harga bersih setelah diskon baris + penanda diskon baris (baris berdiskon tidak layak ditebus). Belum dijawab / gagal: tidak ada baris dikeluarkan dan potongan voucher 0 (total lebih TINGGI).
+  const barisHitung = [
+    ...obat.map(row => ({...row, item_type:row.jenis === "jasa" ? "Jasa" : "Persediaan"})),
+    ...jasa.map(row => ({...row, item_type:row.item_id ? "Jasa" : "Persediaan"})),
+  ].filter(row => row.deskripsi.trim() && row.qty > 0);
+  const barisRpc = barisHitung.filter((row) => row.item_id);
+  const praLoyalti = usePraLoyalti({ kode: !editMode && voucherRow && bekal.customerId && bekal.branchId && /^LYLV-/i.test(voucherRow.code) ? voucherRow.code : null, customerId: bekal.customerId ?? null,
+    ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, bekal.branchId ?? "", l),
+    lines: barisRpc.map((row) => ({ item_id: row.item_id ?? null, qty: row.qty, harga: hargaNetto(row), promo: 0, diskon_persen: row.diskon_persen ?? 0 })) });
+  const barisLyl = praLoyalti && praLoyalti.baris !== null ? (barisRpc[praLoyalti.baris] ?? null) : null;
+
+  // Potongan ditampilkan di layar dengan rumus yang sama dengan server. Server
+  // tetap menghitung ulang saat menyimpan — ini supaya kasir bisa menyebut angka
+  // ke pemilik SEBELUM menekan bayar, bukan supaya layar menentukan uang.
+  // Only pricing groups equivalent services; saved rows retain their separate performers.
+  const barisPotongan = aggregateServiceLines(barisHitung.filter((row) => row !== barisLyl).map(row => ({
+    item_id:row.item_id ?? "", qty:row.qty, harga:hargaNetto(row), satuan:row.satuan, item_type:row.item_type,
+    // Promo gratis pada paket (Andri 29 Nov): penanda paket sama persis dengan yang dikirim ke server (butuh item_id dan jumlah paket > 0).
+    ...(row.package_item_id && row.item_id && Number(row.package_qty) > 0 ? { package_item_id: row.package_item_id } : {}),
+  })));
   const hasilPromo = editMode ? [] : hitungPromoKeranjang(promoEfektif, barisPotongan);
   const promoVal = hasilPromo.reduce((a, p) => a + p.potongan, 0);
   // Andri 9 Nov: kasir harus tahu promo APA yang memotong dan di barang mana,
@@ -595,7 +606,6 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
     barisPotongan, bekal.aturanDiskon, bekal.golonganPersen, new Map(Object.entries(bekal.infoBarang)),
   );
   const dasarVoucher = Math.max(0, subtotal - promoVal);
-  const voucherRow = kodeTerbaca.voucherCode ? bekal.vouchers.find((v) => v.code === kodeTerbaca.voucherCode) : undefined;
   const tolakKampanye = kampanye && !editMode ? pesanKampanyeDitolak(kampanye,
     promoEfektif.some((p) => p.id === kodeTerbaca.promoId), hasilPromo.some((p) => p.promoId === kodeTerbaca.promoId)) : null;
   const tolakVoucher = voucher.trim() === "" ? null : tolakKampanye ?? (editMode ? null : pesanVoucherLewatKampanye(kodeTerbaca, bekal.kodeKampanye ?? [])) ?? (kampanye && !kampanye.voucher_code ? null : pesanVoucherDitolak(voucherRow ?? null, bekal.hariIni, {
@@ -605,9 +615,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   // GROOMING LOYALTI V1: kode loyalti hanya memotong SATU baris grooming termurah; jumlahnya dari database (sama dengan yang diwajibkan server saat bayar). Belum dijawab / gagal / tidak dapat dipratinjau
   // (ada promo otomatis di keranjang, atau pelanggan/cabang tidak diketahui) = 0: total di layar lebih TINGGI, tidak pernah lebih rendah dari yang ditagih; kasir diberi catatan.
   const adalahKodeLoyalti = !editMode && !!voucherRow && !tolakVoucher && /^LYLV-/i.test(voucherRow.code);
-  const kodeLoyalti = adalahKodeLoyalti && bekal.customerId && bekal.branchId && promoVal === 0 && voucherRow ? voucherRow.code : null;
-  const loyaltiBatas = usePotonganKodeLoyalti({ kode: kodeLoyalti, customerId: bekal.customerId ?? null, ambil: (k, c, l) => potonganKodeLoyaltiCabang(k, c, bekal.branchId ?? "", l),
-    lines: [...obat, ...jasa].filter((row) => row.deskripsi.trim() && row.qty > 0 && row.item_id).map((row) => ({ item_id: row.item_id ?? null, qty: row.qty, harga: hargaNetto(row), promo: 0 })) });   // sama dengan server: harga bersih setelah diskon baris
+  const loyaltiBatas = praLoyalti === null ? null : praLoyalti.potongan;   // jawaban database (harga KOTOR baris yang bersih)
   const voucherLama = !editMode && voucherRow && !tolakVoucher ? potonganVoucher(dasarVoucher, voucherRow) : 0;
   const voucherVal = adalahKodeLoyalti ? Math.min(voucherLama, loyaltiBatas ?? 0) : voucherLama;
 
@@ -618,7 +626,9 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   // Poin: mesin & batasnya sama dengan kasir petshop (1 poin = Rp1), dan hanya
   // dipotong saat tagihan dilunasi — server menegakkan ulang batas ini.
   const [poinPakai, setPoinPakai] = useState(0);
-  const poinMaks = Math.min(bekal.poinSaldo, dppSebelumPoin);
+  // poin tidak boleh menyentuh sisa baris grooming yang ditebus voucher loyalti (sama dengan server)
+  const sisaLyl = barisLyl && adalahKodeLoyalti ? sisaBarisLoyalti(barisLyl.qty, hargaNetto(barisLyl), voucherVal) : 0;
+  const poinMaks = Math.min(bekal.poinSaldo, Math.max(0, dppSebelumPoin - sisaLyl));
   const poinDipakai = Math.min(Math.max(0, Math.floor(poinPakai)), poinMaks);
 
   const dpp = Math.max(0, dppSebelumPoin - poinDipakai);

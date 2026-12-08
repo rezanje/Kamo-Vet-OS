@@ -50,3 +50,15 @@ export function chipLoyalti(s: StatusKartu): ChipLoyalti {
   return { tampil: true, gratis: false, judul: `Grooming ke-${Math.min(s.ambang, s.stempel + 1)} dari ${s.ambang}`,
     rincian: `${sisa} grooming lagi sebelum kode voucher gratis terbit.${sampai}` };
 }
+
+/** Pesan bila kode voucher loyalti diketik tetapi keranjang tidak punya baris grooming yang BERSIH (voucher berdiri sendiri, Andri 8 Des 2026). */
+export const PESAN_LYL_TANPA_BARIS = "Voucher grooming gratis berdiri sendiri: hanya berlaku untuk satu baris grooming yang TIDAK membawa promo atau diskon lain. Keranjang ini tidak punya baris seperti itu: hapus diskon pada baris grooming, atau tambahkan grooming yang tanpa promo.";
+
+/** Bagian nota yang tidak boleh disentuh potongan lain (poin, diskon manual): harga kotor baris yang ditebus dikurangi potongan voucher. */
+export function sisaBarisLoyalti(qty: number, harga: number, potongan: number): number {
+  const kotor = Number(qty) * Number(harga);
+  return Number.isFinite(kotor) && kotor > 0 ? Math.max(0, Math.round(kotor - Math.max(0, Number(potongan) || 0))) : 0;
+}
+
+/** Pesan bila diskon manual/poin akan menyentuh baris grooming yang ditebus voucher loyalti. */
+export const PESAN_LYL_DISKON_LAIN = "Voucher grooming gratis berdiri sendiri: diskon manual atau poin tidak boleh mengenai baris grooming yang memakai voucher. Kurangi diskon/poin agar hanya mengenai barang lain.";

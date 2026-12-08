@@ -126,6 +126,8 @@ begin
     insert into public.sale_items(sale_id, nama, item_id, qty, harga, promo_discount, promo_id, source_position, created_at)
       values (s, 'Grooming', (l ->> 'item')::uuid, coalesce((l ->> 'qty')::numeric, 1), (l ->> 'harga')::numeric, coalesce((l ->> 'pd')::numeric, 0), (l ->> 'promo')::uuid, n, p_waktu);
   end loop;
+  -- (Voucher berdiri sendiri, 8 Des 2026) header subtotal = jumlah kotor baris, seperti struk nyata (lantai 'tidak ada potongan lain pada baris tebus' membaca subtotal - diskon).
+  update public.sales set subtotal = (select coalesce(sum(si.qty * si.harga), 0) from public.sale_items si where si.sale_id = s) where id = s;
   perform set_config('session_replication_role', 'origin', true);
   return s;
 end $$;
@@ -417,7 +419,7 @@ begin
   d := pg_temp.dkv(pg_temp.c(24), 0, k, jsonb_build_array(pg_temp.ln1('1', 60000, 1, 30000), pg_temp.ln1('4', 50000)), 110000, 60000);
   r := pg_temp.strict(d, pg_temp.c(24));
   select * into e from public.loyalti_grooming_event where dokumen_id = d and jenis = 'tebus';
-  perform pg_temp.ok('D12 baris dengan promo 50% (bersih 30000) vs 50000: yang termurah BERSIH (item 1) ditebus, potongan voucher 30000 (promo 30000 + voucher 30000 = diskon nota 60000)', r not like 'ERR:%' and e.item_id = 'e0000000-0000-0000-0000-000000000001' and e.nilai_gratis = 30000, r || ' ' || coalesce(e.nilai_gratis::text, '-'));
+  perform pg_temp.ok('D12 (voucher berdiri sendiri, 8 Des 2026) baris item 1 membawa promo 30000 -> TIDAK layak ditebus; baris BERSIH item 4 (50000) ditebus penuh 50000 (promo 30000 pada baris lain + voucher 50000 = diskon nota 80000 sah; 60000 juga sah karena lebih kecil dari batas)', r not like 'ERR:%' and e.item_id = 'e0000000-0000-0000-0000-000000000004' and e.nilai_gratis = 50000, r || ' ' || coalesce(e.item_id::text, '-') || ' ' || coalesce(e.nilai_gratis::text, '-'));
   -- baris yang sudah Rp0 karena promo lain tidak layak ditebus
   for n in 1..5 loop i := pg_temp.kd(pg_temp.c(25), 60 - n); end loop; perform pg_temp.sync(pg_temp.c(25));
   lv := pg_temp.lv(pg_temp.c(25)); k := lv.kode;

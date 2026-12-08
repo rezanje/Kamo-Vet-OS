@@ -368,12 +368,12 @@ begin
   perform pg_temp.rep($r$insert into public.promo_items(promo_id, item_id) values ('fc700000-0000-4000-8000-000000000001', 'fc400000-0000-4000-8000-000000000002')$r$);
   c := 2011; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c);
   r := pg_temp.tpv(2, c, 6, 'x2-f', 50000, 50000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 25000)), k, pg_temp.raw(k));
-  perform pg_temp.ok('X206 mixed dengan promo master 50% (promo baris 25000, bersih 25000): voucher memotong 25000 (bersih), diskon nota 50000 -> sah; nilai_gratis 25000', r = 'ok' and (select nilai_gratis from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) and jenis = 'tebus') = 25000, r);
+  perform pg_temp.ok('X206 (voucher berdiri sendiri, 8 Des 2026) promo master 50% (25000) pada SATU-SATUNYA baris grooming + kode: ditolak LG_VOUCHER_TANPA_BARIS (baris yang ditebus tidak boleh membawa potongan lain)', pg_temp.pesan(r, 'LG_VOUCHER_TANPA_BARIS') and pg_temp.evs(c, 'tebus') = 0, r);
   c := 2012; perform pg_temp.cust(c); perform pg_temp.g5k(c, 5); k := pg_temp.kode(c);
-  r := pg_temp.tpv(2, c, 6, 'x2-g', 100000, 75000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 25000), pg_temp.ln(1, 50000)), k, pg_temp.raw(k));
-  perform pg_temp.ok('X207 promo master 50% + voucher pada nota 100000: diskon nota 75000 (25000 lebih dari 25000 promo + 25000 voucher): ditolak LG_VOUCHER_POTONGAN_LEBIH', pg_temp.pesan(r, 'LG_VOUCHER_POTONGAN_LEBIH'), r);
-  r := pg_temp.tpv(2, c, 6, 'x2-h', 100000, 50000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 25000), pg_temp.ln(1, 50000)), k, pg_temp.raw(k));
-  perform pg_temp.ok('X208 diskon nota 50000 tepat (promo 25000 + voucher 25000 pada baris termurah bersih): sah, baris item 1 jadi stempel', r = 'ok' and (select nilai_gratis from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) and jenis = 'tebus') = 25000 and pg_temp.evs(c, 'stempel') = 6, r);
+  r := pg_temp.tpv(2, c, 6, 'x2-g', 100000, 100000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 25000), pg_temp.ln(1, 50000)), k, pg_temp.raw(k));
+  perform pg_temp.ok('X207 promo master 25000 pada baris LAIN + voucher 50000 pada baris bersih, diskon nota 100000 (25000 lebih dari 25000 promo + 50000 voucher): ditolak LG_VOUCHER_POTONGAN_LEBIH', pg_temp.pesan(r, 'LG_VOUCHER_POTONGAN_LEBIH'), r);
+  r := pg_temp.tpv(2, c, 6, 'x2-h', 100000, 75000, jsonb_build_array(pg_temp.ln(2, 50000, 1, 25000), pg_temp.ln(1, 50000)), k, pg_temp.raw(k));
+  perform pg_temp.ok('X208 diskon nota 75000 tepat (promo 25000 pada baris berpromo + voucher 50000 pada baris bersih): sah; baris item 2 (berpromo) menjadi stempel', r = 'ok' and (select nilai_gratis from public.loyalti_grooming_event where customer_id = pg_temp.cid(c) and jenis = 'tebus') = 50000 and pg_temp.evs(c, 'stempel') = 6, r);
 end $x2$;
 
 create function pg_temp.dpv(p_camp text) returns uuid language plpgsql as $$
