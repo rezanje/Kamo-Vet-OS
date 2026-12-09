@@ -31,3 +31,8 @@ Unduh Excel: OWNER dan ADMIN saja.
 ## Teknis
 Migrasi `20261121100000_marketing_follow_up.sql`: fungsi baca SECURITY DEFINER (supaya "terakhir datang" melihat semua cabang), output dibatasi
 cabang terakhir yang boleh diakses pemanggil (`user_can_access_branch`). Uji native PG17: `scripts/test-marketing-follow-up-postgres.py`.
+
+## Naskah WhatsApp dan Pipeline Follow-up (9 Des 2026)
+
+Tombol "Buka WhatsApp" di halaman ini memakai naskah dari CRM > Pipeline follow-up > Template pesan (kode `L_LAMA`, `L_GROOMING`, `L_KLINIK`, `L_BARU`) yang dapat disunting Owner/Admin Umum dengan riwayat versi. Bila naskah kosong, nonaktif, atau fungsi `followup_template_lama` tidak tersedia, halaman memakai teks bawaan lama di `pesanWhatsapp()` (perilaku lama tidak berubah). Variabel yang tersedia: `{nama} {nama_pelanggan} {nama_hewan} {cabang} {alamat} {telepon} {tanggal} {promo}` (variabel kosong diganti kata netral).
+Pipeline per cabang (daftar kerja, penugasan, izin/STOP, kelompok pembanding, pelacakan Datang 14 hari) ada di `/crm/pipeline-follow-up`; menu bawaan MATI sampai Owner menyalakannya. Sistem belum mengirim WhatsApp: lihat `docs/evidence/2026-12-09-followup-pipeline/`.

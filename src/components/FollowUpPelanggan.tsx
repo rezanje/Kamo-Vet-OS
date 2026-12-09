@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import {
   BATAS_BARIS_CABANG, BATAS_CATATAN, DEPAN_PILIHAN, HASIL_KONTAK, INTERVAL_GROOMING, KETERANGAN_RIWAYAT, MASA_TUNGGU_PILIHAN, PERIODE_LAMA,
-  STATUS_KONTAK, TAB_FOLLOWUP, kelompokPerCabang, kelompokPerPemilik, kunciPermintaan, periksaIsianKontak, pesanWhatsapp, ringkasHewan,
+  STATUS_KONTAK, TAB_FOLLOWUP, kelompokPerCabang, kelompokPerPemilik, kunciPermintaan, periksaIsianKontak, pesanWhatsapp, ringkasHewan, type NaskahLama,
   rupiah, tanggalPendek, tanggalWib, tautanFilter, tautanWhatsapp, teksHariLalu, teksTerlewat,
   type BarisFollowUp, type FilterFollowUp, type HasilDaftar, type KartuPemilik, type TabId,
 } from "@/lib/marketing-followup";
@@ -69,10 +69,10 @@ function Fakta({ tab, b }: { tab: TabId; b: BarisFollowUp }) {
   );
 }
 
-function Kartu({ tab, k, klinik, onCatat }: { tab: TabId; k: KartuPemilik; klinik: string | null; onCatat: (k: KartuPemilik) => void }) {
+function Kartu({ tab, k, klinik, naskah, onCatat }: { tab: TabId; k: KartuPemilik; klinik: string | null; naskah: NaskahLama | null; onCatat: (k: KartuPemilik) => void }) {
   const semuaSudah = k.baris.every(b => b.dihubungi?.sudah);
   const hewan = [...new Set(k.baris.flatMap(b => b.hewan))];
-  const wa = tautanWhatsapp(k.wa ?? k.hp, pesanWhatsapp(tab, { pemilik: k.nama, hewan, klinik }));
+  const wa = tautanWhatsapp(k.wa ?? k.hp, pesanWhatsapp(tab, { pemilik: k.nama, hewan, klinik, naskah }));
   return (
     <div className="fu-card" data-kartu data-sudah={semuaSudah ? "true" : "false"}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
@@ -174,8 +174,8 @@ function Saringan({ f, data }: { f: FilterFollowUp; data: HasilDaftar }) {
   );
 }
 
-export function FollowUpPelanggan({ data, filter, bolehUnduh, catat, namaKlinik = null }: {
-  data: HasilDaftar; filter: FilterFollowUp; bolehUnduh: boolean; catat: CatatFn; namaKlinik?: string | null;
+export function FollowUpPelanggan({ data, filter, bolehUnduh, catat, namaKlinik = null, naskah = null }: {
+  data: HasilDaftar; filter: FilterFollowUp; bolehUnduh: boolean; catat: CatatFn; namaKlinik?: string | null; naskah?: NaskahLama | null;
 }) {
   const router = useRouter();
   const [sasaran, setSasaran] = useState<{ kartu: KartuPemilik; kunci: Map<string, string> } | null>(null);
@@ -250,7 +250,7 @@ export function FollowUpPelanggan({ data, filter, bolehUnduh, catat, namaKlinik 
             <div style={{ fontSize: 12.5, fontWeight: 700, margin: "4px 0 6px" }}>{g.nama} <span style={{ fontWeight: 400, color: "var(--tm)" }}>({totalCabang.toLocaleString("id-ID")})</span></div>
             {totalCabang > g.baris.length && <div style={{ fontSize: 10.5, color: "#b45309", marginBottom: 6 }}>Menampilkan {g.baris.length} teratas dari {totalCabang.toLocaleString("id-ID")}. Persempit dengan saringan atau unduh Excel.</div>}
             <div className="fu-grid">
-              {kartu.map(k => <Kartu key={`${g.id}:${k.customer_id}`} tab={tab} k={k} klinik={namaKlinik ?? g.nama} onCatat={buka} />)}
+              {kartu.map(k => <Kartu key={`${g.id}:${k.customer_id}`} tab={tab} k={k} klinik={namaKlinik ?? g.nama} naskah={naskah} onCatat={buka} />)}
             </div>
           </section>
         );

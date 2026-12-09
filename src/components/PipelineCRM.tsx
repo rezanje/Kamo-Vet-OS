@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { KETERANGAN_RIWAYAT, kunciPermintaan, pesanWhatsapp, tanggalPendek, tautanWhatsapp, type KartuPemilik, type TabId } from "@/lib/marketing-followup";
+import { KETERANGAN_RIWAYAT, kunciPermintaan, pesanWhatsapp, type NaskahLama, tanggalPendek, tautanWhatsapp, type KartuPemilik, type TabId } from "@/lib/marketing-followup";
 import type { CatatHasil, CatatInput } from "@/lib/marketing-followup-server";
 import {
   AKSI_TAHAP, BATAS_CATATAN_PIPELINE, BATAS_KARTU_PER_TAHAP, BOOKING_MAKS_HARI, JENDELA_DATANG, JENIS_PIPELINE, PERIODE_PIPELINE, TAHAP_PAPAN, TAHAP_TUTUP,
@@ -135,7 +135,7 @@ function KartuPelanggan({ k, filter, onPindah, onCatat }: {
 }
 
 // ───────────── tindak lanjut ─────────────
-function PanelTindak({ tindak, onCatat, filter }: { tindak: HasilTindak; onCatat: (k: KartuPipeline | BarisTindak) => void; filter: FilterPipeline }) {
+function PanelTindak({ tindak, onCatat, filter, naskah }: { tindak: HasilTindak; onCatat: (k: KartuPipeline | BarisTindak) => void; filter: FilterPipeline; naskah: NaskahLama | null }) {
   const [semua, setSemua] = useState(false);
   const tampil = semua ? tindak.baris : tindak.baris.slice(0, 8);
   return (
@@ -151,7 +151,7 @@ function PanelTindak({ tindak, onCatat, filter }: { tindak: HasilTindak; onCatat
         <>
           <div style={{ display: "grid", gap: 6 }}>
             {tampil.map(b => {
-              const wa = tautanWhatsapp(b.wa ?? b.hp, pesanWhatsapp(tabDariJenis(b.jenis), { pemilik: b.nama, hewan: [], klinik: b.cabang }));
+              const wa = tautanWhatsapp(b.wa ?? b.hp, pesanWhatsapp(tabDariJenis(b.jenis), { pemilik: b.nama, hewan: [], klinik: b.cabang, naskah }));
               return (
                 <div key={b.customer_id} className="fu-card" data-baris-tindak style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
                   <Link href={tautanPipeline(filter, { riwayat: b.customer_id })} style={{ fontWeight: 700, fontSize: 12.5, color: "inherit", overflowWrap: "anywhere" }}>{b.nama}</Link>
@@ -253,9 +253,9 @@ function Linimasa({ r, filter }: { r: HasilRiwayat | { galat: string }; filter: 
 }
 
 // ───────────── halaman ─────────────
-export function PipelineCRM({ papan, tindak, baru, filter, riwayat, bolehUnduh, catat, pindah }: {
+export function PipelineCRM({ papan, tindak, baru, filter, riwayat, bolehUnduh, catat, pindah, naskah = null }: {
   papan: HasilPapan; tindak: HasilTindak; baru: JumlahBaru | null; filter: FilterPipeline; riwayat: HasilRiwayat | { galat: string } | null;
-  bolehUnduh: boolean; catat: CatatFn; pindah: PindahFn;
+  bolehUnduh: boolean; catat: CatatFn; pindah: PindahFn; naskah?: NaskahLama | null;
 }) {
   const router = useRouter();
   const [pindahKe, setPindahKe] = useState<{ s: SasaranPindah; kunci: string } | null>(null);
@@ -298,7 +298,7 @@ export function PipelineCRM({ papan, tindak, baru, filter, riwayat, bolehUnduh, 
 
       <FollowUpTab aktif="pipeline" />
 
-      <PanelTindak tindak={tindak} filter={filter} onCatat={k => setCatatKe({ k, kunci: kunciPermintaan() })} />
+      <PanelTindak tindak={tindak} filter={filter} naskah={naskah} onCatat={k => setCatatKe({ k, kunci: kunciPermintaan() })} />
 
       <Saringan f={filter} papan={papan} />
 

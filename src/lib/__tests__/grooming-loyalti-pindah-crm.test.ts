@@ -236,7 +236,8 @@ describe("hak buka: URL baru == URL lama untuk SETIAP peran dan aturan Akses Gru
     expect(bolehBukaPath("STAFF", "/crm/komplain", [])).toBe(true);
   });
   it("tabel rute pindah: awalan terpanjang lebih dulu, padanan lama benar", () => {
-    expect(RUTE_PINDAH.map(r => [r.baru, r.lama])).toEqual([[BARU_SEGMEN, LAMA_SEGMEN], [BARU_LAPORAN, LAMA_LAPORAN], [BARU_PENGATURAN, LAMA_PENGATURAN]]);
+    // Pipeline Follow-up (9 Des 2026) menambah satu baris di depan: hak buka = hak halaman Follow up pelanggan (lihat followup-pipeline-guard.test.ts).
+    expect(RUTE_PINDAH.map(r => [r.baru, r.lama])).toEqual([["/crm/pipeline-follow-up", "/crm/follow-up"], [BARU_SEGMEN, LAMA_SEGMEN], [BARU_LAPORAN, LAMA_LAPORAN], [BARU_PENGATURAN, LAMA_PENGATURAN]]);
     expect(jalurHakLama(BARU_SEGMEN + "/unduh?format=xlsx")).toBe(LAMA_SEGMEN + "/unduh?format=xlsx");
     expect(jalurHakLama(BARU_LAPORAN + "?dari=1")).toBe(LAMA_LAPORAN + "?dari=1");
     expect(jalurHakLama(BARU_PENGATURAN + "/")).toBe(LAMA_PENGATURAN + "/");
