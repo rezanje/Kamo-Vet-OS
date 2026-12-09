@@ -2,7 +2,7 @@
   "regions": [
     "icn1"
   ],
-  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ':(exclude)supabase' ':(exclude)docs' ':(exclude)Dokumen' ':(exclude)design-reference' ':(exclude)scripts' ':(exclude).agents' ':(exclude).claude' ':(exclude).github' ':(exclude)*.md' ':(exclude)skills-lock.json' ':(exclude).mcp.json' ':(exclude)vitest.config.ts'",
+  "ignoreCommand": "sh scripts/vercel-ignore-build.sh",
   "crons": [
     {
       "path": "/api/cron/akhir-bulan",
