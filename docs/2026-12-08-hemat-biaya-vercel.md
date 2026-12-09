@@ -53,3 +53,10 @@ Data dari API Vercel (project `kamo-vet-os`, team Kamo Group):
 - Spend Management: batas $50/bulan + notifikasi.
 - Cek komponen platform $40 (Billing, Members).
 - Bayar invoice Desember $81,06.
+
+## Insiden 9 Des 2026 — rilis tertolak
+
+Merge PR #683 (1ac59bc) dan dua merge sesudahnya (2dda84b, ce97f24) ditolak Vercel sebelum build:
+"`ignoreCommand` should NOT be longer than 256 characters". Produksi tetap melayani versi sebelumnya.
+Perbaikan: logika dipindah ke `scripts/vercel-ignore-build.sh`, `ignoreCommand` = `sh scripts/vercel-ignore-build.sh`
+(33 karakter), plus tes `src/lib/__tests__/vercel-config.test.ts` yang menjaga batas itu.
