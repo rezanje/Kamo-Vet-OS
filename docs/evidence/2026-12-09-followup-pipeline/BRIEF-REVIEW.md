@@ -33,12 +33,12 @@ Ditulis sebagai bahan reviewer independen. Penulis tidak menilai kode sendiri se
 2. `clinic_private.fu_cek`: urutan aturan (STOP, kontrol, status tutup, izin wajib, jeda 7 hari, 3/30 hari, jam 09-19 WIB hanya untuk api_wa, kelayakan pelanggan). Perhatikan batas inklusif/eksklusif (mutan M07-M10 membuktikan batasnya diuji).
 3. `followup_catat_kontak`: idempotensi lewat `request_key` (UNIQUE) dan transisi status; 3 tidak dibalas menutup kasus.
 4. `fu_pilih`/`followup_buat_kasus`: penggantian kasus prioritas rendah dan kontrol; `statement_timeout 120s`, 16k pelanggan diuji (1,2 dtk).
-5. Hak panggil fungsi: `revoke ... from public, anon, service_role`, `grant ... to authenticated`; uji dengan hak bawaan ala Supabase (EXECUTE otomatis ke anon/authenticated/service_role) agar REVOKE eksplisit benar-benar diuji.
+5. Hak panggil fungsi dan hak tabel: `revoke ... from public, anon, service_role`, `grant execute ... to authenticated`; tabel followup_* RLS aktif dan tertutup dari klien (hanya lewat fungsi SECURITY DEFINER). Di hosted, skema public memberi hak bawaan penuh ke anon/authenticated/service_role pada objek baru; pemeriksaan pasang (`FU_CHECK`) menolak migrasi bila ada yang masih terbuka.
 6. `rute-pindah.ts`: hak buka rute baru = hak Follow up pelanggan; STAFF baru dapat membuka jika Akses Grup memberi sub-menu itu (lihat PLAN-RILIS langkah akses).
 7. `followup_template_lama` dan `isiNaskah` (TypeScript) harus selaras dengan `fu_render` (SQL): fallback kata netral dan perapihan spasi.
 
 ## Bukti (lihat folder bukti)
-- GREEN 178/178 (dua kali: klaster polos dan klaster dengan hak bawaan ala Supabase); baseline RED: suite gagal total tanpa kandidat (0 lulus).
+- GREEN 178/178 (dua kali: klaster polos dan klaster yang meniru hak bawaan Supabase hosted di skema public: tabel, fungsi, dan sequence baru otomatis terbuka ke anon/authenticated/service_role, dibaca dari `pg_default_acl` hosted; REVOKE eksplisit migrasi + pemeriksaan pasang menutupnya); baseline RED: suite gagal total tanpa kandidat (0 lulus).
 - Digest 11.827 objek lama identik sebelum/sesudah (fungsi+ACL, trigger, kolom, constraint, policy, index, ACL/RLS); baris data lama tidak berubah; 10 fungsi yang dipakai (mis. `lg_segmen_kartu`, `user_can_access_branch`) identik; `promo_release_flags` tidak disentuh.
 - Rollback: digest setelah ROLLBACK == digest sebelum kandidat; 0 objek tersisa; pasang ulang berhasil; rollback berjalan saat tabel berisi data.
 - Perf 16.300 pelanggan: hitung kandidat 1,24 dtk, buat kasus 0,9-1,2 dtk, daftar kerja 0,03 dtk, ringkasan <0,01 dtk, ekspor 0,04 dtk.
