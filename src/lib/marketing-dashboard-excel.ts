@@ -84,7 +84,7 @@ function saring(kolom: Kolom[], baris: Sel[][], uang: boolean): [Kolom[], Sel[][
 
 // ───────────── promo ─────────────
 export async function berkasPromo(p: Promo, k: Konteks): Promise<Uint8Array> {
-  const book = new ExcelJS.Workbook(); book.creator = "VetOS";
+  const book = new ExcelJS.Workbook(); book.creator = "Kamo Group";
   const ring: Kolom[] = [{ judul: "Jenis", fmt: "teks" }, { judul: "Jumlah promo/kode terpakai", fmt: "bil" }, { judul: "Kali dipakai (dokumen)", fmt: "bil" }, { judul: "Omzet dokumen (Rp)", fmt: "rp" }, { judul: "Potongan (Rp)", fmt: "rp" }, { judul: "Rata-rata nilai (Rp)", fmt: "rp" }];
   const [rk, rb] = saring(ring, JENIS_PROMO.map((j) => [LABEL_JENIS_PROMO[j], p.blok[j].jumlah, p.blok[j].dipakai, p.blok[j].omzet, p.blok[j].diskon, p.blok[j].rata]), k.uang);
   lembar(book, "Ringkasan", "Efektivitas promo & voucher", [...infoDasar(k), ["Dokumen pada periode (kasir + klinik)", String(p.dokumen)],
@@ -107,7 +107,7 @@ export async function berkasPromo(p: Promo, k: Konteks): Promise<Uint8Array> {
 
 // ───────────── pelanggan ─────────────
 export async function berkasPelanggan(daftar: Pelanggan[], k: Konteks): Promise<Uint8Array> {
-  const book = new ExcelJS.Workbook(); book.creator = "VetOS";
+  const book = new ExcelJS.Workbook(); book.creator = "Kamo Group";
   const p = daftar[0];
   const ring: Kolom[] = [{ judul: "Angka", fmt: "teks", lebar: 40 }, { judul: "Nilai", fmt: "bil" }, { judul: "Keterangan", fmt: "teks", lebar: 70 }];
   const baris: Sel[][] = [
@@ -148,7 +148,7 @@ export async function berkasPelanggan(daftar: Pelanggan[], k: Konteks): Promise<
 
 // ───────────── terlaris ─────────────
 export async function berkasTerlaris(t: Terlaris, k: Konteks): Promise<Uint8Array> {
-  const book = new ExcelJS.Workbook(); book.creator = "VetOS";
+  const book = new ExcelJS.Workbook(); book.creator = "Kamo Group";
   const rk: Kolom[] = [{ judul: "Bagian", fmt: "teks" }, { judul: "Jumlah terjual", fmt: "bil" }, { judul: "Omzet (Rp)", fmt: "rp" }, { judul: "Jenis barang/layanan", fmt: "bil" }];
   const [r1, r2] = saring(rk, (["semua", "Petshop", "Klinik"] as const).map((b) => [b === "semua" ? "Semua" : b, t.hasil[b].qty, t.hasil[b].omzet, t.hasil[b].jumlahBarang]), k.uang);
   lembar(book, "Ringkasan", "Produk & layanan terlaris", [...infoDasar(k), ["Biaya bukan dagangan (ongkir, registrasi, voucher)", `${t.biayaLain.baris} baris${k.uang && t.biayaLain.omzet !== null ? `, Rp ${Math.round(t.biayaLain.omzet).toLocaleString("id-ID")}` : ""}`]], r1, r2);
@@ -197,7 +197,7 @@ const barisKlinik = (label: string, m: MetrikCorong): Sel[] => {
 };
 
 export async function berkasHasil(h: HasilFollowUp, k: Konteks): Promise<Uint8Array> {
-  const book = new ExcelJS.Workbook(); book.creator = "VetOS";
+  const book = new ExcelJS.Workbook(); book.creator = "Kamo Group";
   const info: [string, string][] = [...infoDasar(k), ["Jendela datang", `${h.hari} hari sesudah tanggal kontak`], ["Sifat angka", "KORELASI, bukan bukti sebab-akibat (pelanggan bisa datang tanpa dihubungi)"],
     ["Booking online", h.bookingTabel > 0 ? "dicocokkan lewat nomor HP" : "BELUM TERBACA: belum ada satu pun booking online tercatat di sistem"],
     ["Pembanding (lama tidak balik, tidak dihubungi)", h.kontak.pembanding.matang ? `${h.kontak.pembanding.kembali} dari ${h.kontak.pembanding.populasi} kembali dalam ${h.hari} hari` : "belum matang"]];

@@ -11,8 +11,8 @@ import { tanggalSel } from "./saldo-awal-faktur";
 
 export const MAKS_BARIS_TRANSFER = 200;
 export const MAKS_BYTE_TRANSFER = 1_000_000;
-export const NAMA_TEMPLATE_XLSX = "Format-Impor-Transfer-Kas-Bank-VetOS.xlsx";
-export const NAMA_TEMPLATE_CSV = "Format-Impor-Transfer-Kas-Bank-VetOS.csv";
+export const NAMA_TEMPLATE_XLSX = "Format-Impor-Transfer-Kas-Bank-KamoGroup.xlsx";
+export const NAMA_TEMPLATE_CSV = "Format-Impor-Transfer-Kas-Bank-KamoGroup.csv";
 export const SHEET_TRANSFER = "Transfer";
 export const SHEET_REKENING = "Daftar rekening";
 export const SHEET_CABANG = "Daftar cabang";
@@ -416,7 +416,7 @@ export async function buatTemplateTransferXlsx(rekening: RekeningImpor[], cabang
   const namaCabang = (cabang ? cabang.filter((c) => c.is_active).map((c) => c.name) : [...new Set(aktif.map((r) => r.cabang).filter((n): n is string => !!n))])
     .sort((a, b) => a.localeCompare(b, "id"));
   const book = new ExcelJS.Workbook();
-  book.creator = "VetOS";
+  book.creator = "Kamo Group";
   book.calcProperties.fullCalcOnLoad = true;
   const sheet = book.addWorksheet(SHEET_TRANSFER, { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = KOLOM_TRANSFER.map((header, i) => ({ header, width: [14, 28, 44, 28, 44, 18, 36, 20, 14][i] }));
@@ -509,7 +509,7 @@ export type HasilBarisXlsx = {
 };
 export async function buatHasilTransferXlsx(rows: HasilBarisXlsx[]): Promise<Uint8Array> {
   const book = new ExcelJS.Workbook();
-  book.creator = "VetOS";
+  book.creator = "Kamo Group";
   const sheet = book.addWorksheet("Hasil impor", { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = ["Baris", "Tanggal", "Cabang Asal", "Rekening Asal", "Cabang Tujuan", "Rekening Tujuan", "Nominal", "Biaya Admin", "Keterangan", "Status", "Nomor Transfer", "Pesan"]
     .map((header, i) => ({ header, width: [7, 12, 26, 32, 26, 32, 16, 12, 34, 16, 18, 60][i] }));

@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     return new NextResponse(await buatTemplateRincianGrup(), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": 'attachment; filename="Contoh-Rincian-Grup-VetOS.xlsx"',
+        "Content-Disposition": 'attachment; filename="Contoh-Rincian-Grup-KamoGroup.xlsx"',
         "Cache-Control": "no-store",
       },
     });
@@ -32,8 +32,8 @@ export async function GET(request: Request) {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": isCategoryTemplate
-        ? 'attachment; filename="Format-Kategori-Subkategori-VetOS.xlsx"'
-        : 'attachment; filename="Format-Impor-Barang-VetOS.xlsx"',
+        ? 'attachment; filename="Format-Kategori-Subkategori-KamoGroup.xlsx"'
+        : 'attachment; filename="Format-Impor-Barang-KamoGroup.xlsx"',
       "Cache-Control": "no-store",
     },
   });

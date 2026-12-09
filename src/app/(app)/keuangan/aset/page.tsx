@@ -191,7 +191,7 @@ export default async function AsetPage({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="crm-sec">
-        <SecHeader num="03" title="SALDO AWAL ASET" desc="Khusus aset yang sudah dimiliki sebelum memakai VetOS. Tidak membuat jurnal historis." />
+        <SecHeader num="03" title="SALDO AWAL ASET" desc="Khusus aset yang sudah dimiliki sebelum memakai Kamo Group. Tidak membuat jurnal historis." />
         <PreservedForm action={tambahSaldoAwalAset}>
           <div className="frow" style={{ marginBottom: 10 }}>
             <div><label className="flab">Nama aset</label><input className="fi" name="nama" required /></div>

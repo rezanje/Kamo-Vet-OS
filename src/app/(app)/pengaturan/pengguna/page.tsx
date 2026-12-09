@@ -87,7 +87,7 @@ export default async function PenggunaPage({
       )}
 
       <div className="crm-sec">
-        <SecHeader num="01" title="DAFTAR PENGGUNA" desc="Semua akun login VetOS beserta role, cabang, dan status." />
+        <SecHeader num="01" title="DAFTAR PENGGUNA" desc="Semua akun login Kamo Group beserta role, cabang, dan status." />
         <form method="get" role="search" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", margin: "8px 0 10px" }}>
           <input className="fi" type="search" name="q" defaultValue={q ?? ""} aria-label="Cari pengguna"
             placeholder="Cari nama, NIK, cabang, atau role…" style={{ flex: "1 1 240px", minWidth: 0 }} autoFocus={!!q} />

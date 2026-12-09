@@ -231,7 +231,7 @@ export function resolveInitialStockSourceScope(
   const candidateBranches = exactBranches.length
     ? exactBranches
     : branches.filter((item) => [item.code, item.name].some((value) => isScopeCandidate(value, branchSource.value)));
-  if (!candidateBranches.length) return { ok: false, message: `Cabang ${branchSource.value} dari file belum tersedia di VetOS.` };
+  if (!candidateBranches.length) return { ok: false, message: `Cabang ${branchSource.value} dari file belum tersedia di Kamo Group.` };
 
   const exactCandidates = candidateBranches.flatMap((branch) => warehouses
     .filter((warehouse) => warehouse.branch_id === branch.id

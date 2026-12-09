@@ -114,7 +114,7 @@ export function InventoryAccountingForm({ batches, accounts, initialRunId = "" }
           {valuation.line_rounding && <><dt>Baris dengan dua layer HPP sen</dt><dd style={{ margin: 0 }}>{valuation.line_rounding.split_lines} dari {valuation.source_lines ?? "?"} baris sumber</dd></>}
           {valuation.allocated_source_row != null && <><dt>Baris alokasi residu</dt><dd style={{ margin: 0 }}>{valuation.allocated_source_row}</dd></>}
         </dl>
-        <p>Total sumber dihitung dari file. Cocokkan dengan laporan persediaan Accurate; selisih pembulatan adalah penjelasan tertulis bila Neraca VetOS berbeda dari Accurate. Jurnal tetap seimbang: debit persediaan dan kredit ekuitas sama dengan total diposting.</p></section>}
+        <p>Total sumber dihitung dari file. Cocokkan dengan laporan persediaan Accurate; selisih pembulatan adalah penjelasan tertulis bila Neraca Kamo Group berbeda dari Accurate. Jurnal tetap seimbang: debit persediaan dan kredit ekuitas sama dengan total diposting.</p></section>}
       <section aria-label="Rekonsiliasi per barang dan gudang" style={{ overflowX: "auto" }}>
         <h3 style={{ fontSize: 14 }}>Dasar stok per barang dan gudang</h3>
         <p>{report.status === "posted" ? "Bandingkan baris batch dengan layer dan kartu stok saat posting. Stok hari ini bisa berkurang karena pemakaian." : "Baris batch siap ditinjau; layer dan kartu stok baru ada setelah posting."} Nilai batch mengikuti normalisasi impor, bukan total kontrol Accurate eksternal.</p>

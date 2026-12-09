@@ -49,7 +49,7 @@ export async function readPromoExcel(bytes: Uint8Array): Promise<PromoExcelRow[]
 
 export async function makePromoExcelTemplate(): Promise<Uint8Array> {
   const book = new ExcelJS.Workbook();
-  book.creator = "VetOS";
+  book.creator = "Kamo Group";
   const sheet = book.addWorksheet("Promo", { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = [
     { header: HEADERS[0], key: "code", width: 24 },
@@ -76,7 +76,7 @@ export async function makePromoExcelTemplate(): Promise<Uint8Array> {
   guide.columns = [{ width: 26 }, { width: 90 }];
   [
     ["Satu baris", "Satu SKU + satuan + diskon. Boleh ada SKU sama untuk satuan berbeda; jangan ulang kombinasi SKU+satuan."],
-    ["Kode Barang", "Isi kode SKU tepat seperti di master VetOS. Simpan kode yang berawalan nol sebagai teks."],
+    ["Kode Barang", "Isi kode SKU tepat seperti di master Kamo Group. Simpan kode yang berawalan nol sebagai teks."],
     ["Satuan", "Tulis satuan persis seperti yang terdaftar untuk SKU tersebut (contoh: PCS, DUS, 1/2KG, 400gr, 800GR, KG). Huruf besar/kecil dan karakter harus sama; salah ketik seperti 400g4 ditolak, tidak diperbaiki otomatis."],
     ["Jenis Diskon", "Isi Persen, Nominal, atau Harga Akhir (Harga Akhir Promo juga dikenali)."],
     ["Nilai Diskon", "Isi angka positif. Persen maksimal 100. Nominal adalah potongan rupiah per satuan yang dipilih. Harga Akhir adalah harga jual akhir promo per barang dan satuan, dalam rupiah. Tulis angka polos tanpa titik, koma, atau Rp pemisah ribuan (contoh: 18500); angka berformat seperti 18.500 atau Rp 18.500 ditolak karena ambigu."],

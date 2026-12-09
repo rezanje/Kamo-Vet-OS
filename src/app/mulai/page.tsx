@@ -78,7 +78,7 @@ export default async function MulaiPage({
           <>
             <Tile href="/me" icon="ti-user-heart" color="var(--sb)" title="Dashboard Pribadi" desc="Quest, KPI, absensi & pengajuan cuti kamu." />
             {menuKhusus.length > 0 && (menuKhusus.some(m => m.id === "dashboard")
-              ? <Tile href="/" icon="ti-layout-dashboard" color="var(--sb)" title="Dashboard VetOS" desc={`Menu kamu: ${menuKhusus.map(m => m.label).join(", ")}.`} />
+              ? <Tile href="/" icon="ti-layout-dashboard" color="var(--sb)" title="Dashboard Kamo Group" desc={`Menu kamu: ${menuKhusus.map(m => m.label).join(", ")}.`} />
               : <Tile href={menuKhusus[0].href} icon="ti-layout-grid" color="var(--sb)" title="Menu Kerja" desc={`Menu kamu: ${menuKhusus.map(m => m.label).join(", ")}.`} />)}
             {bolehBukaPath(role, "/kasir", aturan) && <Tile href="/mulai/cabang?mode=petshop" icon="ti-building-store" color="var(--acc)" title="Petshop" desc="Mulai shift, transaksi kasir, pengeluaran & persediaan toko." />}
             {bolehBukaPath(role, "/klinik", aturan) && <Tile href="/mulai/cabang?mode=klinik" icon="ti-stethoscope" color="var(--acc)" title="Klinik" desc="Pilih cabang untuk operasional klinik." />}
@@ -112,7 +112,7 @@ export default async function MulaiPage({
             <Link href="/" prefetch={false} style={{ textDecoration: "none" }}>
               <div className="mulai-tile">
                 <i className="ti ti-layout-dashboard" style={{ fontSize: 40, color: "var(--sb)" }} />
-                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--tx)" }}>Dashboard VetOS</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--tx)" }}>Dashboard Kamo Group</div>
                 <div style={{ fontSize: 11, color: "var(--tm)", textAlign: "center" }}>Klinik, CRM, Keuangan, HRIS, laporan — semua modul.</div>
               </div>
             </Link>
