@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VetOS",
+  title: "Kamo Group",
   description: "Kamo Group — platform manajemen klinik hewan",
 };
 

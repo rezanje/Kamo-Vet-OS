@@ -88,7 +88,7 @@ async function check(render: () => Promise<React.ReactNode>, invoiceCode: string
     const body = paper(renderToStaticMarkup(await render()));
     const expected = name.trim() || code;
     expect((body.querySelector(".crm-sec") ?? body).textContent?.trim().startsWith(expected)).toBe(true);
-    expect(body.textContent).not.toMatch(/KAMO PET CARE|KAMO PETSHOP|Cabang Kunjungan Salah|Perusahaan Bukan Cabang|selected-west/);
+    expect(body.textContent).not.toMatch(/Kamo Group|KAMO PETSHOP|Cabang Kunjungan Salah|Perusahaan Bukan Cabang|selected-west/);
     for (const text of [invoiceCode, "Pelanggan Uji", "Rp 111.000"]) expect(body.textContent).toContain(text);
     if (invoiceCode === "INV-001") {
       expect(body.textContent).toContain("Rp 11.000");

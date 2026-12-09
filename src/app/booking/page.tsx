@@ -6,8 +6,8 @@ import { kirimBooking } from "./actions";
 import { BookingKlinikProvider, BookingKop, PilihKlinikBooking, type KlinikBooking } from "@/components/BookingKop";
 
 export const metadata = {
-  title: "Booking Klinik — Kamo Pet Care",
-  description: "Pesan jadwal periksa hewan peliharaan di klinik Kamo Pet Care.",
+  title: "Booking Klinik — Kamo Group",
+  description: "Pesan jadwal periksa hewan peliharaan di klinik Kamo Group.",
 };
 
 // Halaman publik: dibuka tanpa login, jadi sengaja tidak memakai kerangka aplikasi

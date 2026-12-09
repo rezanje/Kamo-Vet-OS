@@ -8,7 +8,7 @@ const Konteks = createContext<{ pilihan: string; setPilihan: (id: string) => voi
 
 /**
  * Halaman booking publik: kop mengikuti KLINIK yang dipilih pengunjung (atau `awal` dari tautan ?cabang=).
- * Belum ada klinik terpilih = kop umum lama (teks "KAMO PET CARE"). Logo cabang tidak tampil di halaman publik:
+ * Belum ada klinik terpilih = kop umum: logo utama Kamo Group (nama perusahaan). Logo cabang tidak tampil di halaman publik:
  * berkas logo ada di bucket privat dan pengunjung tanpa login tidak bisa membuat tautannya; yang tampil logo cakar bawaan.
  */
 export function BookingKlinikProvider({ klinik, awal, children }: { klinik: KlinikBooking[]; awal: string; children: ReactNode }) {
@@ -26,7 +26,8 @@ export function BookingKop() {
           <KopCabang nama={k.name} alamat={k.alamat} telepon={k.telepon} logoUrl={null} ukuranNama={22} warnaNama="#1e3a8a" ukuranKontak={11} />
         </div>
       ) : (
-        <div style={{ fontSize: 22, fontWeight: 800, color: "#1e3a8a" }}>KAMO PET CARE</div>
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/kamo-logo.png" alt="Kamo Group" width={180} height={84} style={{ display: "block", width: 180, height: "auto", margin: "0 auto" }} />
       )}
       <div style={{ fontSize: 13, color: "#4b5563", marginTop: 6 }}>
         Booking jadwal periksa hewan kesayangan

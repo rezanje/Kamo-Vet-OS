@@ -85,8 +85,7 @@ export function Sidebar({ branches, fullName, role, aksesModul = [] }: Props) {
           <img src="/kamo-mark.png" alt="Kamo Group" width={24} height={24} />
         </div>
         <div className="sb-brand">
-          <div>VetOS</div>
-          <div>PT Kamo Group</div>
+          <div>Kamo Group</div>
         </div>
         <button type="button" className="sb-toggle" onClick={toggleCollapsed} title={collapsed ? "Perbesar menu" : "Kecilkan menu"}>
           <i className={`ti ti-chevron-${collapsed ? "right" : "left"}`} />

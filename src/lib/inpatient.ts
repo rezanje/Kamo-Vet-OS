@@ -24,8 +24,8 @@ export function isTerminal(c: Condition): boolean {
 
 // Template WA khusus RIP (bukan template monitoring rutin) — dikirim via Fonnte setelah review dokter.
 // `branchName` = nama cabang kunjungan bila diketahui (dipakai di isi pesan DAN sebagai penutup);
-// kalau tidak diketahui (null/kosong) isi pesan memakai "klinik kami" dan penutupnya merek lama.
-export const WA_PENUTUP_CADANGAN = "KAMO PET CARE";
+// kalau tidak diketahui (null/kosong) isi pesan memakai "klinik kami" dan penutupnya nama perusahaan (Kamo Group).
+export const WA_PENUTUP_CADANGAN = "Kamo Group";
 export function ripWaMessage(petName: string, ownerName: string, branchName: string | null | undefined): string {
   const cabang = typeof branchName === "string" ? branchName.replace(/\s+/g, " ").trim() : "";
   return (

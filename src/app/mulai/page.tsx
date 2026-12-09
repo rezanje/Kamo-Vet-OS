@@ -143,7 +143,7 @@ export default async function MulaiPage({
         </button>
       </form>
 
-      <div className="pshop-card" style={{ fontSize: 10.5, color: "var(--td)" }}>VetOS · PT Kamo Group</div>
+      <div className="pshop-card" style={{ fontSize: 10.5, color: "var(--td)" }}>Kamo Group</div>
     </div>
   );
 }

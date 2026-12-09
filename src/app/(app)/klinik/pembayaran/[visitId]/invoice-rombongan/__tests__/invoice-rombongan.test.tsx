@@ -188,7 +188,7 @@ describe("invoice gabungan: kop cabang penerbit", () => {
     expect(k).toContain(`src="https://storage.test/sign/${LOGO}?token=t"`); expect(k).not.toContain("data-kop-logo-bawaan");
     expect(h.indexOf('data-kop="cabang"')).toBeLessThan(h.indexOf("INVOICE GABUNGAN</div>"));
     expect(h).toContain("border-bottom:2px solid #16213e"); expect(h).toContain("width:46px;height:46px");
-    expect(h).not.toContain("cabang-terpilih-lain"); expect(h).not.toContain("KAMO PET CARE");
+    expect(h).not.toContain("cabang-terpilih-lain"); expect(h).not.toContain("Kamo Group");
   });
 
   it("tagihan dari beberapa cabang: hanya daftar nama cabang, tanpa alamat/telepon/logo (aturan struk gabungan)", async () => {

@@ -150,11 +150,11 @@ export function rataIntervalGabungan(profil: ProfilPelanggan[]): { rata: number 
 
 /**
  * Pesan WA pembuka untuk pelanggan dorman. Tanpa janji diskon (penawaran ditentukan marketing).
- * Tempat berkunjung = nama cabang pertama pelanggan bila tercatat; kalau tidak (kosong atau "—") merek lama "Kamo Pet Care".
+ * Tempat berkunjung = nama cabang pertama pelanggan bila tercatat; kalau tidak (kosong atau "—") nama perusahaan "Kamo Group".
  */
 export function pesanRetensi(nama: string, cabang: string | null | undefined): string {
   const c = typeof cabang === "string" ? cabang.replace(/\s+/g, " ").trim() : "";
-  const tempat = c && c !== "—" ? c : "Kamo Pet Care";
+  const tempat = c && c !== "—" ? c : "Kamo Group";
   return `Halo Kak ${nama}, sudah lama tidak berkunjung ke ${tempat}. ` +
     `Apa kabar anabulnya? Kalau berkenan, boleh dibalas pesan ini untuk atur jadwal kunjungan ya. Terima kasih!`;
 }

@@ -36,7 +36,7 @@ describe("RekamMedisKop", () => {
     expect(h).toContain("Telp. 0251 1234");
     expect(h).not.toContain(KOP_TAGLINE);
   });
-  it("kunjungan tanpa cabang (impor lama): nama cadangan KAMO PET CARE + tagline + logo cakar", () => {
+  it("kunjungan tanpa cabang (impor lama): nama cadangan Kamo Group + tagline + logo cakar", () => {
     for (const nama of [null, undefined, "", "   "]) {
       const h = html({ nama });
       expect(h).toContain(KOP_NAMA_CADANGAN);

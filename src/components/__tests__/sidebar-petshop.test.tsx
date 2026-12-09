@@ -46,3 +46,14 @@ describe("Petshop shortcuts in the admin sidebar", () => {
     expect(html).toMatch(/href="\/pos"[^>]*class="sbi"/);
   });
 });
+
+describe("Sidebar: nama perusahaan", () => {
+  it("kepala sidebar menampilkan 'Kamo Group' dan logo, tanpa 'PT Kamo Group' / 'VetOS' sebagai nama perusahaan", () => {
+    const html = render("OWNER");
+    const kepala = html.slice(html.indexOf("sb-logo"), html.indexOf("sb-branch"));
+    expect(kepala).toContain("Kamo Group");
+    expect(kepala).toContain("/kamo-mark.png");
+    expect(kepala).not.toContain("PT Kamo Group");
+    expect(kepala).not.toContain("VetOS");
+  });
+});

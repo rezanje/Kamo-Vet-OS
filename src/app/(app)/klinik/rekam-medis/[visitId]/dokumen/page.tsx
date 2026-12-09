@@ -305,7 +305,7 @@ export default async function DokumenRekamMedisPage({ params }: { params: Promis
           <div style={{ border: ".5px solid var(--bd)", borderRadius: 8, padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
             <div style={{ fontSize: 9.5, flex: 1 }}>
               <div style={{ fontWeight: 800, color: BLUE, marginBottom: 3 }}>INFORMASI KLINIK</div>
-              <div style={{ fontWeight: 600 }}>{branch?.name ?? "KAMO PET CARE"}</div>
+              <div style={{ fontWeight: 600 }}>{branch?.name ?? "Kamo Group"}</div>
               <div style={{ color: "var(--tm)" }}>{cust?.phone ? `WA ${cust.phone}` : "Kamo Group"}</div>
             </div>
             <div style={{ width: 58, height: 58, background: "repeating-conic-gradient(#141413 0% 25%, #fff 0% 50%) 50%/8px 8px", border: ".5px solid var(--bd)", flexShrink: 0 }} title="QR Rekam Medis" />

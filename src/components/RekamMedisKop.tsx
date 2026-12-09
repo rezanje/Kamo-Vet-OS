@@ -1,12 +1,12 @@
 import { KopCabang } from "@/components/KopCabang";
 
-export const KOP_NAMA_CADANGAN = "KAMO PET CARE";
+export const KOP_NAMA_CADANGAN = "Kamo Group";
 export const KOP_TAGLINE = "WE CARE, THEY DESERVE";
 
 /**
  * Sisi kiri kop dokumen klinik (rekam medis, resep, formulir persetujuan): logo + nama + baris kontak CABANG kunjungan.
  * - logo: logo cabang bila ada; kalau tidak, logo cakar bawaan.
- * - nama: nama cabang sungguhan; "KAMO PET CARE" hanya bila kunjungan tidak punya cabang (mis. impor lama).
+ * - nama: nama cabang sungguhan; "Kamo Group" (nama perusahaan) hanya bila kunjungan tidak punya cabang (mis. impor lama).
  * - baris kecil: alamat · telepon bila diisi; kalau tidak, tagline lama.
  * Tampilannya dipegang KopCabang (dipakai juga oleh invoice); komponen ini hanya menetapkan cadangan nama dan tagline.
  */
