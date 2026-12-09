@@ -12,7 +12,7 @@ function unduhXlsx(base64: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const a = document.createElement("a");
-  a.href = url; a.download = "Hasil-Impor-Transfer-VetOS.xlsx"; a.click();
+  a.href = url; a.download = "Hasil-Impor-Transfer-KamoGroup.xlsx"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

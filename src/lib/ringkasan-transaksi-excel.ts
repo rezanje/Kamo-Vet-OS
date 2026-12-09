@@ -337,7 +337,7 @@ function susunPerCabang(book: ExcelJS.Workbook, data: KartuLengkap, perCabang: r
 /** Susun berkas .xlsx dari data kartu. `tanggalUnduh` = teks tanggal/jam WIB (diberikan pemanggil supaya uji deterministik). */
 export async function susunBerkasRingkasan(data: KartuLengkap, opsi: { tanggalUnduh: string; perCabang?: readonly RingkasanCabang[] }): Promise<Uint8Array> {
   const book = new ExcelJS.Workbook();
-  book.creator = "VetOS";
+  book.creator = "Kamo Group";
   susunRingkasan(book, data, opsi.tanggalUnduh, !!opsi.perCabang);
   if (opsi.perCabang) susunPerCabang(book, data, opsi.perCabang);
   susunTeratas(book, data);

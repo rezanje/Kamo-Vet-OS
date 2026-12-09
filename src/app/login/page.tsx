@@ -32,7 +32,7 @@ export default async function LoginPage({
 
           <div className="fg">
             <label className="flab">Email</label>
-            <input className="fi" name="email" type="email" required placeholder="nama@vetos.local" />
+            <input className="fi" name="email" type="email" required placeholder="nama@email.com" />
           </div>
 
           <div className="fg">

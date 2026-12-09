@@ -55,7 +55,7 @@ function setCellStyle(cell: ExcelJS.Cell, options: { fill?: string; bold?: boole
 /** Format yang persis dibaca oleh impor Barang & Jasa serta saldo stok awal. */
 export async function buatTemplateImporBarang() {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "VetOS";
+  workbook.creator = "Kamo Group";
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("Barang & Jasa", {
@@ -99,7 +99,7 @@ export async function buatTemplateImporBarang() {
     ["Contoh bertingkat", "PCS | harga jual #1: 35000 | Satuan #2: DUS | Rasio #2: 24 | harga jual #2: 800000. Kolom satuan #3 sampai #5 dikosongkan bila tidak dipakai."],
     ["Subkategori", "Download Format Kategori & Subkategori terpisah. Di file barang, isi Kategori Barang dengan kategori paling bawah; misalnya ALAT GROOMING."],
     ["Saldo awal", "Untuk stok, isi Cabang Saldo, Gudang Saldo Awal, Kuantitas Saldo Awal, Satuan Saldo Awal, Nilai Satuan, dan Per Tanggal."],
-    ["Nama tujuan", "Nama cabang dan gudang harus sama persis seperti yang tersedia di VetOS."],
+    ["Nama tujuan", "Nama cabang dan gudang harus sama persis seperti yang tersedia di Kamo Group."],
     ["Jasa", "Untuk SVC, kosongkan semua kolom saldo stok."],
     ["Tanggal", "Gunakan format YYYY-MM-DD, misalnya 2026-09-10."],
   ];
@@ -128,7 +128,7 @@ export async function buatTemplateImporBarang() {
 /** Format kategori terpisah agar hubungan induk/subkategori tidak tertukar dengan master barang. */
 export async function buatTemplateKategoriImporBarang() {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "VetOS";
+  workbook.creator = "Kamo Group";
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("Kategori Barang", {

@@ -23,7 +23,7 @@ describe("template route", () => {
       const res = await GET(req());
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("spreadsheetml");
-      expect(res.headers.get("content-disposition")).toContain("Format-Impor-Transfer-Kas-Bank-VetOS.xlsx");
+      expect(res.headers.get("content-disposition")).toContain("Format-Impor-Transfer-Kas-Bank-KamoGroup.xlsx");
       expect(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString()).toBe("PK");
     }
   });

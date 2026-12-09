@@ -15,7 +15,7 @@ export async function GET() {
   return new NextResponse(await makePromoExcelTemplate() as unknown as BodyInit,{
     headers:{
       "Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition":'attachment; filename="Format-Impor-Promo-VetOS.xlsx"',
+      "Content-Disposition":'attachment; filename="Format-Impor-Promo-KamoGroup.xlsx"',
       "Cache-Control":"no-store",
     },
   });

@@ -14,8 +14,18 @@ describe("GET /pos/sku/impor/template?jenis=rincian-grup", () => {
   it("mengirim xlsx contoh Rincian Grup untuk OWNER/ADMIN", async () => {
     const res = await GET(new Request("http://x/pos/sku/impor/template?jenis=rincian-grup"));
     expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Disposition")).toContain("Contoh-Rincian-Grup-VetOS.xlsx");
+    expect(res.headers.get("Content-Disposition")).toContain("Contoh-Rincian-Grup-KamoGroup.xlsx");
     expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+  });
+
+  it("nama berkas unduhan Format Impor Barang dan Format Kategori memakai KamoGroup (bukan VetOS)", async () => {
+    const barang = await GET(new Request("http://x/pos/sku/impor/template"));
+    expect(barang.headers.get("Content-Disposition")).toContain("Format-Impor-Barang-KamoGroup.xlsx");
+    const kategori = await GET(new Request("http://x/pos/sku/impor/template?jenis=kategori"));
+    expect(kategori.headers.get("Content-Disposition")).toContain("Format-Kategori-Subkategori-KamoGroup.xlsx");
+    for (const r of [barang, kategori, await GET(new Request("http://x/pos/sku/impor/template?jenis=rincian-grup"))]) {
+      expect(r.headers.get("Content-Disposition") ?? "").not.toMatch(/vetos/i);
+    }
   });
 
   it("menolak peran lain", async () => {

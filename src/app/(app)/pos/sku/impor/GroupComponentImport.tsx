@@ -67,7 +67,7 @@ export function GroupComponentImport() {
         <a
           className="btn-def"
           href="/pos/sku/impor/template?jenis=rincian-grup"
-          download="Contoh-Rincian-Grup-VetOS.xlsx"
+          download="Contoh-Rincian-Grup-KamoGroup.xlsx"
           style={{ textDecoration: "none" }}
         >
           <i className="ti ti-download" /> Unduh contoh (.xlsx)

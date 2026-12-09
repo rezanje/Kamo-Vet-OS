@@ -7,7 +7,7 @@
 import ExcelJS from "exceljs";
 import { angka } from "./impor-csv";
 
-export const TEMPLATE_SALDO_AWAL_FAKTUR = "Format-Saldo-Awal-Faktur-VetOS.xlsx";
+export const TEMPLATE_SALDO_AWAL_FAKTUR = "Format-Saldo-Awal-Faktur-KamoGroup.xlsx";
 export const SHEET_SALDO_AWAL_FAKTUR = "Saldo Awal Faktur";
 export const KOLOM_SALDO_AWAL_FAKTUR = [
   "Jenis", "Kode Pihak", "Nama Pihak", "No Faktur", "Tanggal Faktur", "Jatuh Tempo", "Sisa Tagihan", "Total Faktur Asli", "Keterangan",
@@ -218,7 +218,7 @@ export function ringkasFile(rows: BarisSaldoAwalFaktur[]) {
 
 export async function buatTemplateSaldoAwalFaktur(): Promise<Uint8Array> {
   const book = new ExcelJS.Workbook();
-  book.creator = "VetOS";
+  book.creator = "Kamo Group";
   const sheet = book.addWorksheet(SHEET_SALDO_AWAL_FAKTUR, { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = KOLOM_SALDO_AWAL_FAKTUR.map((header, i) => ({ header, width: [10, 14, 32, 22, 15, 15, 18, 18, 36][i] }));
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -234,10 +234,10 @@ export async function buatTemplateSaldoAwalFaktur(): Promise<Uint8Array> {
   [
     ["Satu baris", "Satu faktur yang MASIH TERBUKA per tanggal cutover (Accurate tutup 31 Oktober 2026). Faktur lunas tidak perlu diisi."],
     ["Jenis", "HUTANG = tagihan pemasok ke kita. PIUTANG = tagihan kita ke pelanggan."],
-    ["Kode Pihak", "Opsional, kode pemasok/pelanggan di Accurate untuk jejak audit. Pencocokan ke master VetOS memakai Nama Pihak."],
-    ["Nama Pihak", "Harus sama dengan nama di master pemasok/pelanggan VetOS (huruf besar/kecil dan spasi ganda diabaikan). Pihak yang belum ada ditolak: buat dulu di master."],
+    ["Kode Pihak", "Opsional, kode pemasok/pelanggan di Accurate untuk jejak audit. Pencocokan ke master Kamo Group memakai Nama Pihak."],
+    ["Nama Pihak", "Harus sama dengan nama di master pemasok/pelanggan Kamo Group (huruf besar/kecil dan spasi ganda diabaikan). Pihak yang belum ada ditolak: buat dulu di master."],
     ["No Faktur", "Nomor faktur di Accurate. Hutang: nomor dari pemasok, tidak boleh ganda per pemasok. Piutang: nomor faktur kita, tidak boleh ganda sama sekali."],
-    ["Tanggal Faktur", "Isi bila tersedia: tanggal faktur asli (format tanggal Excel atau DD/MM/YYYY), tidak boleh sesudah tanggal saldo awal. Boleh dikosongkan bila Accurate tidak punya; VetOS tidak mengisi tanggal pengganti. Kolomnya tetap harus ada."],
+    ["Tanggal Faktur", "Isi bila tersedia: tanggal faktur asli (format tanggal Excel atau DD/MM/YYYY), tidak boleh sesudah tanggal saldo awal. Boleh dikosongkan bila Accurate tidak punya; Kamo Group tidak mengisi tanggal pengganti. Kolomnya tetap harus ada."],
     ["Jatuh Tempo", "Isi bila tersedia; tidak boleh sebelum tanggal faktur. Boleh dikosongkan bila tidak ada. Kolomnya tetap harus ada."],
     ["Tanpa tanggal", "Faktur tanpa tanggal tetap masuk total hutang/piutang dan tetap bisa dibayar. Umurnya tidak dihitung: tampil di kelompok \"Tanpa jatuh tempo\" (hutang) atau \"Tanpa tanggal faktur\" (piutang). Isi yang salah ketik atau error Excel (mis. #N/A) tetap ditolak."],
     ["Sisa Tagihan", "SISA yang belum dibayar per tanggal cutover, bukan total faktur. Rupiah bulat, lebih dari 0. Titik/koma ribuan boleh."],
