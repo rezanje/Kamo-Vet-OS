@@ -41,9 +41,12 @@ Cluster = lg.Cluster
 def cand_text(): return (MIGRATIONS / CAND).read_text()
 
 
-# Supabase hosted memberi EXECUTE ke anon/authenticated/service_role pada fungsi BARU lewat hak bawaan skema. Klaster uji tidak punya itu; di sini ditiru supaya
-# REVOKE eksplisit migrasi benar-benar diuji (mutan yang membuangnya baru terbunuh bila hak bawaan ada).
-DEFPRIV = "alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;\nalter default privileges in schema clinic_private grant execute on functions to anon, authenticated, service_role;\n"
+# Supabase hosted memberi hak bawaan di skema public (dibaca dari pg_default_acl hosted, 9 Des 2026): tabel arwdDxtm, fungsi EXECUTE, sequence rwU ke anon/authenticated/service_role.
+# Klaster uji tidak punya itu; di sini ditiru (ditambah fungsi di clinic_private sebagai asumsi terburuk) supaya REVOKE eksplisit migrasi benar-benar diuji.
+DEFPRIV = ("alter default privileges in schema public grant all on tables to anon, authenticated, service_role;\n"
+           "alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;\n"
+           "alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;\n"
+           "alter default privileges in schema clinic_private grant execute on functions to anon, authenticated, service_role;\n")
 def cand_dp(): return DEFPRIV + cand_text()
 
 
@@ -96,7 +99,7 @@ def run_green(c, a):
     check('GREEN suite Pipeline Follow-up pada kandidat (%d asersi lulus, %d gagal)' % (len(passes), len(fails)), rc == 0 and not fails and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
     c.clone('cand_dp'); c.apply('cand_dp', cand_dp())
     rc, passes, fails, why = run_suite(c, 'cand_dp')
-    check('GREEN suite dengan HAK BAWAAN ala Supabase (EXECUTE otomatis ke anon/authenticated/service_role pada fungsi baru): %d lulus, %d gagal' % (len(passes), len(fails)), rc == 0 and not fails and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
+    check('GREEN suite dengan HAK BAWAAN ala Supabase hosted (tabel/fungsi/sequence baru otomatis terbuka ke anon/authenticated/service_role): %d lulus, %d gagal' % (len(passes), len(fails)), rc == 0 and not fails and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:3]))
     try: c.apply('cand', cand_text()); twice = False
     except RuntimeError: twice = True
     check('pemasangan kedua gagal tertutup (FU_PRECONDITION: sudah terpasang)', twice)
