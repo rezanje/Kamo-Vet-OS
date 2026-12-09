@@ -21,3 +21,23 @@ Berlaku untuk semua agen (Claude, Codex, dll.) yang mengerjakan ID checklist KAM
    Google Sheet. Bedakan **batch yang berhasil dirilis** dari **ID yang selesai seluruhnya**.
    Jangan mengklaim simulasi/UAT pengguna lulus bila belum dilakukan.
 4. Google Sheet dipegang Wowo — agen tidak mengubahnya.
+
+# Aturan rilis & biaya Vercel (wajib, berlaku 9 Des 2026)
+
+Setiap merge ke `main` = satu build Vercel berbayar (tagihan Nov 2026 $81 karena 145 rilis/bulan).
+Arsip lengkap: `docs/2026-12-08-hemat-biaya-vercel.md`.
+
+1. **Rilis terjadwal**: perubahan aplikasi non-darurat digabung dan di-merge ke `main` hanya pukul
+   13.00 dan 21.00 WIB, satu merge per jadwal. Di luar jadwal hanya **darurat**: kasir tidak bisa
+   transaksi, pendaftaran/pembayaran klinik macet, tidak bisa login, aplikasi terus menyimpan data salah.
+2. **Fitur baru** (kolom/laporan/alur/tombol baru, perubahan skema) hanya setelah Reza menyetujui.
+3. **Koreksi data tanpa jatah**: PR yang hanya mengubah `supabase/`, `docs/`, `scripts/` atau `*.md`
+   tidak memicu build (`ignoreCommand` di `vercel.json`). Jangan campur koreksi data dengan perubahan
+   `src/` dalam satu PR. Koreksi keuangan ≥ Rp5 juta, periode tutup buku, hapus data, atau >100 baris
+   harus izin Reza; koreksi besar dijalankan setelah 21.00.
+4. **Dilarang tanpa izin Reza**: mengubah pengaturan Vercel/Supabase (paket, mesin build, add-on
+   berbayar, Observability, domain, anggota, ukuran database), menambah cron, polling, atau interval
+   penyegaran otomatis yang lebih sering.
+5. Build Vercel melewati lint & typecheck (`next.config.ts`) karena `Technical checks` wajib lulus di
+   setiap PR ke `main`; jangan menonaktifkan atau melewati check itu.
+6. Lebih dari 3 rilis dalam sehari (termasuk darurat) → lapor ke Reza hari itu juga.

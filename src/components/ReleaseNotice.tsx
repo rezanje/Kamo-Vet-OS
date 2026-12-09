@@ -23,7 +23,9 @@ export function ReleaseNotice({ version }: { version: string }) {
       finally { busy = false; }
     }
     void check();
-    const timer = setInterval(() => void check(), 120000);
+    // 5 menit: setiap cek = satu panggilan server berbayar per tab terbuka. Saat tab kembali
+    // terlihat tetap dicek langsung (dibatasi 1 menit oleh lastCheck).
+    const timer = setInterval(() => void check(), 300000);
     document.addEventListener("visibilitychange", check);
     return () => { stopped = true; clearInterval(timer); document.removeEventListener("visibilitychange", check); };
   }, [version]);

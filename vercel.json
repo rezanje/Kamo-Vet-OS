@@ -1,8 +1,17 @@
 {
-  "regions": ["icn1"],
+  "regions": [
+    "icn1"
+  ],
+  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ':(exclude)supabase' ':(exclude)docs' ':(exclude)Dokumen' ':(exclude)design-reference' ':(exclude)scripts' ':(exclude).agents' ':(exclude).claude' ':(exclude).github' ':(exclude)*.md' ':(exclude)skills-lock.json' ':(exclude).mcp.json' ':(exclude)vitest.config.ts'",
   "crons": [
-    { "path": "/api/cron/akhir-bulan", "schedule": "0 1 1 * *" },
-    { "path": "/api/cron/wa-engine", "schedule": "0 2 * * *" }
+    {
+      "path": "/api/cron/akhir-bulan",
+      "schedule": "0 1 1 * *"
+    },
+    {
+      "path": "/api/cron/wa-engine",
+      "schedule": "0 2 * * *"
+    }
   ],
   "git": {
     "deploymentEnabled": {

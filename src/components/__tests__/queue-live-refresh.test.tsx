@@ -24,7 +24,7 @@ it("tidak membuka langganan Realtime (beban database terbesar 1 Nov 2026)", asyn
   expect(mock.createClient).not.toHaveBeenCalled();
 });
 it("memperbarui antrian berkala selama layar terlihat", async () => {
-  expect(ANTRIAN_REFRESH_MS).toBe(20_000);
+  expect(ANTRIAN_REFRESH_MS).toBe(30_000);
   await render(); await tick(ANTRIAN_REFRESH_MS - 1); expect(mock.refresh).not.toHaveBeenCalled();
   await tick(251); expect(mock.refresh).toHaveBeenCalledOnce();
   await tick(ANTRIAN_REFRESH_MS); expect(mock.refresh).toHaveBeenCalledTimes(2);
