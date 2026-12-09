@@ -2,17 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { HALAMAN_PIPELINE, HASIL_KONTAK, SALURAN, adalahUuid, pesanGalat, type Hasil } from "@/lib/followup-pipeline";
+import { HALAMAN_PIPELINE, adalahUuid, kodeGalat, pesanGalat, type Hasil } from "@/lib/followup-pipeline";
+import { catatHasilKontak } from "@/lib/followup-catat-server";
 
 // Semua aksi: validasi bentuk di sini, lalu SELURUH aturan (peran, cabang, STOP, jeda 7 hari, 3 per 30 hari, jam, kontrol) ditegakkan fungsi database.
 // Tidak ada yang mengirim WhatsApp: saluran api_wa ditolak database selama pengirim belum aktif.
-const TGL = /^\d{4}-\d{2}-\d{2}$/;
 const KODE = /^[A-Za-z][A-Za-z0-9_]{0,9}$/;
+
+/** Kode galat asli (bukan teks layar) masuk log server supaya dukungan bisa menelusuri; layar hanya memuat kalimat ramah. */
+function lapor<T>(r: Hasil<T>, fn: string, mentah?: string): Hasil<T> {
+  if (!r.ok) console.warn(`[followup] ${fn} ditolak: ${r.kode ?? "-"}${mentah ? ` | ${String(mentah).slice(0, 200)}` : ""}`);
+  return r;
+}
 
 async function panggil<T = unknown>(fn: string, args: Record<string, unknown>, segarkan = true): Promise<Hasil<T>> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(fn, args);
-  if (error) return { ok: false, pesan: pesanGalat(error) };
+  if (error) return lapor({ ok: false, pesan: pesanGalat(error), kode: kodeGalat(error) }, fn, error.message);
   if (segarkan) revalidatePath(HALAMAN_PIPELINE, "layout");
   return { ok: true, data: data as T };
 }
@@ -40,13 +46,9 @@ export async function catatAksiAksi(i: { kasus: string; aksi: "salin_naskah" | "
 }
 
 export async function catatKontakAksi(i: { kasus: string; saluran: string; hasil: string; catatan: string; janji: string; kunci: string; kodeTemplate: string | null }): Promise<Hasil> {
-  const h = HASIL_KONTAK.find((x) => x.id === i?.hasil);
-  if (!h || !adalahUuid(i.kasus) || !adalahUuid(i.kunci) || !SALURAN.some((s) => s.id === i.saluran) || typeof i.catatan !== "string" || (i.kodeTemplate !== null && !KODE.test(i.kodeTemplate))) return tidakLengkap;
-  if (h.id === "janji_datang" && !TGL.test(i.janji)) return { ok: false, pesan: "Isi tanggal janji datang." };
-  return panggil("followup_catat_kontak", {
-    p_kasus: i.kasus, p_saluran: i.saluran, p_hasil: h.id, p_jenis: h.jenis, p_catatan: i.catatan.trim().slice(0, 500) || null,
-    p_janji: h.id === "janji_datang" ? i.janji : null, p_kode_template: i.kodeTemplate, p_request_key: i.kunci,
-  });
+  const r = await catatHasilKontak(await createClient(), i);
+  if (r.ok || r.sebagian) revalidatePath(HALAMAN_PIPELINE, "layout");
+  return lapor(r, "followup_catat_kontak");
 }
 
 export async function izinSetAksi(i: { customer: string; status: string; sumber: string; catatan: string }): Promise<Hasil> {

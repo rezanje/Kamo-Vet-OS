@@ -46,21 +46,75 @@ export type Kartu = {
   template_kode: string | null; naskah_catatan: string | null; siap: Siap; api_wa_aktif: boolean;
   riwayat: { waktu: string; jenis: string; saluran: string; hasil: string; catatan: string | null; oleh: string | null }[];
 };
-export type Hasil<T = unknown> = { ok: true; data: T; pesan?: string } | { ok: false; pesan: string };
+export type Hasil<T = unknown> = { ok: true; data: T; pesan?: string } | { ok: false; pesan: string; kode?: string; sebagian?: boolean };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const adalahUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
-/** Pesan galat database -> kalimat untuk layar (kode FU_* dibuang; galat tak dikenal tidak membocorkan detail). */
+const GALAT_UMUM = "Belum bisa diproses. Muat ulang halaman lalu coba lagi.";
+/** Kalimat ramah per kode galat fungsi database (tanpa kode, tanpa istilah teknis). Kode asli tetap ada di `kodeGalat` untuk title/log. */
+const PESAN_FU: Record<string, string> = {
+  FU_BALASAN: "Catat dulu bahwa pesan sudah dikirim (pilih \"Pesan sudah saya kirim\"), lalu catat balasan pelanggan.",
+  FU_JEDA: "Pelanggan ini baru saja dihubungi. Jeda antar kontak belum lewat, coba lagi nanti.",
+  FU_MAKS_30_HARI: "Batas kontak pelanggan dalam 30 hari sudah tercapai. Tunggu sampai kontak paling lama lewat 30 hari.",
+  FU_JAM: "Di luar jam kirim. Coba lagi pada jam kerja.",
+  FU_JANJI: "Isi tanggal janji datang (hari ini atau sesudahnya).",
+  FU_PARAM: "Isian belum sesuai. Periksa lagi isiannya, lalu coba lagi.",
+  FU_AKSES_CABANG: "Kasus ini hanya bisa dibuka atau dicatat oleh petugas yang ditugaskan di cabangnya (atau Owner/Admin Umum).",
+  FU_AKSES: "Akun Anda tidak berhak melakukan ini. Minta Owner menambahkan Anda sebagai petugas follow-up.",
+  FU_KONTROL: "Pelanggan ini masuk kelompok pembanding (kontrol) selama pilot, jadi belum boleh dihubungi.",
+  FU_STOP: "Pelanggan ini sudah minta STOP. Tidak boleh dihubungi lagi.",
+  FU_STOP_PERMANEN: "Pelanggan ini sudah minta STOP. Statusnya tidak bisa diubah lagi.",
+  FU_IZIN_WAJIB: "Saat ini hanya pelanggan yang sudah memberi izin yang boleh dihubungi.",
+  FU_PELANGGAN: "Pelanggan ini belum bisa dihubungi: nomor tidak sah, ada komplain yang masih terbuka, atau datanya disembunyikan.",
+  FU_API_BELUM_AKTIF: "Pengiriman WhatsApp dari sistem belum aktif. Kirim lewat WhatsApp Anda sendiri, lalu catat hasilnya.",
+  FU_NONAKTIF: "Menu Pipeline Follow-up belum dinyalakan oleh Owner.",
+  FU_KASUS_TIDAK_ADA: "Kasus tidak ditemukan. Muat ulang halaman lalu coba lagi.",
+  FU_KASUS_TUTUP: "Kasus ini sudah ditutup (selesai, ditolak, atau pelanggan sudah datang), jadi tidak bisa dicatat atau diambil lagi.",
+  FU_KUNCI_DIPAKAI: "Permintaan ini sudah dipakai untuk kasus lain. Muat ulang halaman lalu coba lagi.",
+  FU_SUDAH_DITUGASKAN: "Kasus ini sudah dipegang petugas lain.",
+  FU_PETUGAS: "Akun itu tidak bisa menjadi petugas follow-up. Pilih akun aktif berperan Admin, Staff, atau Dokter.",
+  FU_CABANG: "Pilih cabang pilot yang aktif.",
+  FU_IZIN_TETAP: "Catatan izin tidak bisa diubah atau dihapus.",
+  FU_JEJAK_TETAP: "Catatan ini tidak bisa diubah atau dihapus.",
+  FU_KASUS_TETAP: "Data kasus ini tidak bisa diubah atau dihapus; tutup kasus lewat status.",
+  FU_NASKAH: "Naskah belum memenuhi syarat. Periksa panjang naskah, variabel, dan baris STOP.",
+};
+
+/** Kode FU_* dari galat database ("" bila bukan galat fungsi follow-up). Hanya untuk title/log, tidak untuk layar. */
+export function kodeGalat(err: { message?: string; code?: string } | null | undefined): string {
+  const f = /(FU_[A-Z0-9_]+)/.exec(String(err?.message ?? ""));
+  return f ? f[1] : String(err?.code ?? "");
+}
+
+/** Pesan galat database -> kalimat Indonesia untuk layar (kode FU_* dan kalimat mentah database tidak ditampilkan; galat tak dikenal tidak membocorkan detail). */
 export function pesanGalat(err: { message?: string; code?: string } | null | undefined): string {
   const m = String(err?.message ?? "");
   const kode = String(err?.code ?? "");
-  const f = /(FU_[A-Z0-9_]+):\s*(.+)/.exec(m);
-  if (f) return f[2].trim();
+  const f = /(FU_[A-Z0-9_]+)(?::[ \t]*([^\n]*))?/.exec(m);
+  if (f) {
+    const [, fu, detail = ""] = f;
+    if (fu === "FU_JEDA") {
+      const d = /dihubungi (\d{2}-\d{2}-\d{4} \d{2}:\d{2}).*?(\d+) hari/.exec(detail);
+      if (d) return `Pelanggan ini sudah dihubungi pada ${d[1]}. Tunggu minimal ${d[2]} hari sejak kontak terakhir sebelum menghubungi lagi.`;
+    }
+    if (fu === "FU_MAKS_30_HARI") {
+      const d = /dihubungi (\d+) kali dalam 30 hari \(batas (\d+)\)/.exec(detail);
+      if (d) return `Pelanggan ini sudah dihubungi ${d[1]} kali dalam 30 hari (batas ${d[2]}). Tunggu sampai kontak paling lama lewat 30 hari.`;
+    }
+    if (fu === "FU_JAM") {
+      const d = /jam (\d{2}:\d{2})-(\d{2}:\d{2})/.exec(detail);
+      if (d) return `Di luar jam kirim (${d[1]}-${d[2]} WIB). Coba lagi pada jam kerja.`;
+    }
+    // Kalimat naskah dari database sudah berbahasa awam dan memuat angka/variabel yang berguna; hanya bentuk yang dikenal dipakai.
+    if (fu === "FU_NASKAH" && /^(naskah|variabel) [^\n]{3,200}$/.test(detail)) return detail.charAt(0).toUpperCase() + detail.slice(1);
+    return PESAN_FU[fu] ?? GALAT_UMUM;
+  }
   if (kode === "42501") return "Akun Anda tidak berhak melakukan ini.";
+  if (kode === "23505") return "Catatan ini sudah tercatat. Muat ulang halaman untuk melihat hasilnya.";
   if (kode === "PGRST202" || kode === "42883") return "Fitur belum terpasang di database.";
   if (kode === "57014") return "Permintaan terlalu lama. Persempit saringan lalu coba lagi.";
-  return "Belum bisa diproses. Muat ulang halaman lalu coba lagi.";
+  return GALAT_UMUM;
 }
 
 /** Saringan halaman daftar (dari URL). Nilai di luar daftar dibuang ke bawaan. */

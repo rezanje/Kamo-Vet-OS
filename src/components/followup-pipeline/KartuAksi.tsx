@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   CATATAN_HUBUNGI_NONAKTIF, HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, SALURAN, hubungiNonaktif, tautanWa, type Hasil, type Kartu,
@@ -15,12 +15,14 @@ type Props = {
   ambil: (kasus: string) => Promise<Hasil>;
 };
 
+const BANTU_HASIL = "Pilih hasil yang terjadi. Kalau pelanggan sudah membalas, pilih tanggapannya; kontak pertama otomatis ikut tercatat.";
 const cancelEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") e.preventDefault(); };
 const kunciBaru = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : "00000000-0000-4000-8000-" + String(Date.now()).padStart(12, "0"));
 
 export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
   const router = useRouter();
-  const [pesan, setPesan] = useState<{ ok: boolean; teks: string } | null>(null);
+  const [pesan, setPesan] = useState<{ ok: boolean; teks: string; kode?: string } | null>(null);
+  const bantuId = useId();
   const [hasil, setHasil] = useState("");
   const [saluran, setSaluran] = useState("manual_wa");
   const [catatan, setCatatan] = useState("");
@@ -49,11 +51,15 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
       const r = await catatKontak({ kasus: kartu.id, saluran, hasil, catatan, janji, kunci: kunci.current, kodeTemplate: kartu.template_kode });
       setSibuk(false);
       if (r.ok) {
-        const d = r.data as { peringatan?: string | null; status?: string } | undefined;
-        setPesan({ ok: true, teks: `Tersimpan. Status: ${d?.status ?? "-"}.${d?.peringatan ? " " + d.peringatan : ""}` });
+        const d = r.data as { peringatan?: string | null; status?: string; kontak_otomatis?: boolean } | undefined;
+        setPesan({ ok: true, teks: `Tersimpan${d?.kontak_otomatis ? " (pesan terkirim dan balasan pelanggan)" : ""}. Status: ${d?.status ?? "-"}.${d?.peringatan ? " " + d.peringatan : ""}` });
         kunci.current = kunciBaru(); setHasil(""); setCatatan(""); setJanji("");
         router.refresh();
-      } else setPesan({ ok: false, teks: r.pesan });
+      } else {
+        // Gagal (termasuk setengah jalan): isian dan kunci TETAP, jadi menekan Simpan lagi aman diulang (database mengenali kunci yang sama).
+        setPesan({ ok: false, teks: r.pesan, kode: r.kode });
+        if (r.sebagian) router.refresh();
+      }
     });
   }
   function ambilKasus() {
@@ -98,10 +104,11 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
             </select>
           </label>
           <label style={{ fontSize: 12 }}>Hasil
-            <select value={hasil} onChange={(e) => setHasil(e.target.value)} style={{ display: "block", width: "100%" }}>
+            <select value={hasil} onChange={(e) => setHasil(e.target.value)} aria-describedby={bantuId} style={{ display: "block", width: "100%" }}>
               <option value="">Pilih hasil…</option>
               {HASIL_KONTAK.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
             </select>
+            <span id={bantuId} data-hasil-bantu style={{ display: "block", fontSize: 11, color: "var(--td)", marginTop: 4 }}>{BANTU_HASIL}</span>
           </label>
           {hasil === "janji_datang" && (
             <label style={{ fontSize: 12 }}>Tanggal janji datang
@@ -114,7 +121,7 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
           <div><button type="button" className="btn-acc" onClick={simpan} disabled={sibuk || !hasil}><i className="ti ti-check" /> Simpan hasil</button></div>
         </div>
       </section>
-      {pesan && <div role={pesan.ok ? "status" : "alert"} className="p2ban" style={{ background: pesan.ok ? "#ecfdf5" : "#fef2f2", color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</div>}
+      {pesan && <div role={pesan.ok ? "status" : "alert"} title={pesan.ok ? undefined : pesan.kode || undefined} className="p2ban" style={{ background: pesan.ok ? "#ecfdf5" : "#fef2f2", color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</div>}
     </div>
   );
 }

@@ -1,20 +1,56 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, VARIABEL_NASKAH, adalahUuid, amankanSelCsv, argumenKerja, bacaFilterKerja, hubungiNonaktif, pesanGalat, queryKerja, ringkasAlasan, tautanWa } from "../followup-pipeline";
+import { HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, VARIABEL_NASKAH, adalahUuid, amankanSelCsv, argumenKerja, bacaFilterKerja, hubungiNonaktif, kodeGalat, pesanGalat, queryKerja, ringkasAlasan, tautanWa } from "../followup-pipeline";
 import { isiNaskah, pesanWhatsapp, type NaskahLama } from "../marketing-followup";
 
 const migrasi = readFileSync(join(__dirname, "../../../supabase/migrations/20261225700000_followup_pipeline.sql"), "utf8");
 const U = "b0000000-0000-4000-8000-000000000002";
 
 describe("pesanGalat", () => {
-  it("membuang kode FU_* dan menampilkan kalimat database", () => {
-    expect(pesanGalat({ message: "FU_JEDA: pelanggan ini baru dihubungi 2 hari lalu (jeda minimal 7 hari)", code: "P0001" })).toBe("pelanggan ini baru dihubungi 2 hari lalu (jeda minimal 7 hari)");
+  it("kode FU_* tidak pernah tampil; JEDA memakai kalimat ramah dengan tanggal dari database", () => {
+    const p = pesanGalat({ message: "FU_JEDA: Pelanggan ini sudah dihubungi 05-12-2026 10:00. Jeda minimal 7 hari antar kontak.", code: "P0001" });
+    expect(p).toBe("Pelanggan ini sudah dihubungi pada 05-12-2026 10:00. Tunggu minimal 7 hari sejak kontak terakhir sebelum menghubungi lagi.");
+    expect(pesanGalat({ message: "FU_JEDA: format lain", code: "P0001" })).toBe("Pelanggan ini baru saja dihubungi. Jeda antar kontak belum lewat, coba lagi nanti.");
   });
   it("galat tak dikenal tidak membocorkan detail teknis", () => {
     const p = pesanGalat({ message: 'relation "followup_kasus" does not exist at line 4', code: "XX000" });
     expect(p).not.toMatch(/relation|followup_kasus|line 4/);
     expect(pesanGalat({ message: "x", code: "42501" })).toMatch(/tidak berhak/);
+    expect(pesanGalat({ message: "FU_BARU_TAK_DIKENAL: sesuatu", code: "P0001" })).toBe("Belum bisa diproses. Muat ulang halaman lalu coba lagi.");
+  });
+  it("FU_BALASAN: arahan jelas, tanpa kode", () => {
+    expect(pesanGalat({ message: "FU_BALASAN: belum ada kontak yang dibalas; catat sebagai kontak", code: "P0001" }))
+      .toBe('Catat dulu bahwa pesan sudah dikirim (pilih "Pesan sudah saya kirim"), lalu catat balasan pelanggan.');
+  });
+  it("tabel pemetaan: setiap kode FU_* yang bisa muncul di layar punya kalimat ramah (tanpa kode, tanpa istilah database)", () => {
+    const kodeDiMigrasi = [...new Set([...migrasi.matchAll(/raise exception '(FU_[A-Z0-9_]+)\b/g)].map((m) => m[1]))].filter((k) => k !== "FU_CHECK" && k !== "FU_PRECONDITION");
+    const kodeDariFuCek = [...new Set([...migrasi.matchAll(/'kode', '(FU_[A-Z0-9_]+)'/g)].map((m) => m[1]))];
+    const semua = [...new Set([...kodeDiMigrasi, ...kodeDariFuCek, "FU_JAM", "FU_MAKS_30_HARI"])];
+    expect(semua.length).toBeGreaterThan(15);
+    const umum = "Belum bisa diproses. Muat ulang halaman lalu coba lagi.";
+    for (const k of semua) {
+      const p = pesanGalat({ message: `${k}: pesan mentah database`, code: "P0001" });
+      expect(p, k).not.toMatch(/FU_|[a-z]+_[a-z]+/);
+      expect(p, k).not.toMatch(/pesan mentah/);
+      expect(p, k).toMatch(/^[A-Z]/);
+      if (k !== "FU_PARAM") expect(p, k).not.toBe(umum);
+      expect(kodeGalat({ message: `${k}: x`, code: "P0001" }), k).toBe(k);
+    }
+  });
+  it("tujuh kode utama di form Catat hasil", () => {
+    const e = (message: string, code = "P0001") => pesanGalat({ message, code });
+    expect(e("FU_MAKS_30_HARI: Pelanggan ini sudah dihubungi 3 kali dalam 30 hari (batas 3).")).toBe("Pelanggan ini sudah dihubungi 3 kali dalam 30 hari (batas 3). Tunggu sampai kontak paling lama lewat 30 hari.");
+    expect(e("FU_JAM: Pengiriman otomatis hanya jam 09:00-19:00 WIB.")).toBe("Di luar jam kirim (09:00-19:00 WIB). Coba lagi pada jam kerja.");
+    expect(e("FU_JANJI: tanggal janji datang wajib diisi dan tidak boleh sudah lewat")).toBe("Isi tanggal janji datang (hari ini atau sesudahnya).");
+    expect(e("FU_PARAM: hasil tidak dikenal")).toBe("Isian belum sesuai. Periksa lagi isiannya, lalu coba lagi.");
+    expect(e("FU_AKSES_CABANG: hanya petugas yang ditugaskan di cabangnya (atau Owner/Admin Umum) yang bisa mencatat kontak kasus ini", "42501")).toBe("Kasus ini hanya bisa dibuka atau dicatat oleh petugas yang ditugaskan di cabangnya (atau Owner/Admin Umum).");
+    expect(e("FU_KONTROL: Pelanggan ini kelompok kontrol pengukuran: tidak boleh dihubungi selama pilot.")).toBe("Pelanggan ini masuk kelompok pembanding (kontrol) selama pilot, jadi belum boleh dihubungi.");
+    expect(e("FU_NASKAH: naskah 30 sampai 1200 huruf")).toBe("Naskah 30 sampai 1200 huruf");
+  });
+  it("kunci kembar (klik ganda serentak) ditampilkan sebagai sudah tercatat, bukan galat teknis", () => {
+    const p = pesanGalat({ message: 'duplicate key value violates unique constraint "followup_kontak_request_key_key"', code: "23505" });
+    expect(p).toMatch(/sudah tercatat/i); expect(p).not.toMatch(/duplicate|constraint|followup_kontak/);
   });
 });
 
