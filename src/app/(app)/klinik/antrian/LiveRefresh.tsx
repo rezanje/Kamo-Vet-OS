@@ -11,8 +11,11 @@ import { useRouter } from "next/navigation";
  * `realtime.list_changes` (±3 kali per detik) — penyumbang beban terbesar database
  * kelas Micro yang tumbang 1 Nov 2026 (±16% waktu database). Polling ringan ini
  * hanya membaca saat layar terlihat.
+ *
+ * 30 detik (sebelumnya 20): tiap penyegaran = satu render server berbayar di Vercel, dikali
+ * jumlah layar antrian yang terbuka seharian. Saat tab kembali aktif/online tetap langsung segar.
  */
-export const ANTRIAN_REFRESH_MS = 20_000;
+export const ANTRIAN_REFRESH_MS = 30_000;
 
 export function LiveRefresh({ branchId }: { branchId: string }) {
   const router = useRouter();
