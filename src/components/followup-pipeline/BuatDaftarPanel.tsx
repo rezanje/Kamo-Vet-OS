@@ -42,8 +42,8 @@ export function BuatDaftarPanel({ cabang, segmen, buat }: Props) {
       <label style={{ fontSize: 12 }}>Cabang<select value={cab} onChange={(e) => setCab(e.target.value)} style={{ display: "block" }}>{cabang.map((c) => <option key={c.cabang_id} value={c.cabang_id}>{c.nama}</option>)}</select></label>
       <label style={{ fontSize: 12 }}>Segmen<select value={seg} onChange={(e) => setSeg(e.target.value)} style={{ display: "block" }}><option value="">Semua segmen aktif</option>{segmen.map((s) => <option key={s.kode} value={s.kode}>{s.kode} · {s.nama}</option>)}</select></label>
       <label style={{ fontSize: 12 }}>Maks.<input inputMode="numeric" value={maks} onChange={(e) => setMaks(e.target.value.replace(/\D/g, ""))} style={{ display: "block", width: 70 }} /></label>
-      <button type="button" className="back-btn" onClick={() => jalankan(true)} disabled={sibuk}><i className="ti ti-calculator" /> Hitung dulu</button>
-      <button type="button" className="btn-primary" onClick={() => jalankan(false)} disabled={sibuk}><i className="ti ti-list-details" /> Buat daftar</button>
+      <button type="button" className="btn-def" onClick={() => jalankan(true)} disabled={sibuk}><i className="ti ti-calculator" /> Hitung dulu</button>
+      <button type="button" className="btn-acc" onClick={() => jalankan(false)} disabled={sibuk}><i className="ti ti-list-details" /> Buat daftar</button>
       {pesan && <div role={pesan.ok ? "status" : "alert"} style={{ flexBasis: "100%", fontSize: 12, color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</div>}
     </div>
   );

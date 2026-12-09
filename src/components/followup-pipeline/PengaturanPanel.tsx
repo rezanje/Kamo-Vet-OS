@@ -48,8 +48,8 @@ export function PengaturanPanel(p: Props) {
         <div style={{ fontSize: 12.5, marginTop: 6 }}>Menu Pipeline: <b>{p.aktif ? "NYALA" : "MATI (disembunyikan dari petugas)"}</b> · Pengiriman WhatsApp sistem: <b>{p.apiWaAktif ? "nyala" : "belum aktif"}</b> · Kelompok pembanding: <b>{p.kontrolPersen}%</b></div>
         {p.owner && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-            <button type="button" className="back-btn" disabled={sibuk} onClick={() => jalan(() => p.setelan({ aktif: !p.aktif }), p.aktif ? "Menu dimatikan." : "Menu dinyalakan.")}>{p.aktif ? "Matikan menu" : "Nyalakan menu"}</button>
-            <button type="button" className="back-btn" disabled={sibuk} onClick={() => jalan(() => p.setelan({ izinWajib: !p.izinWajib }), "Pengaturan izin tersimpan.")}>Wajib ada izin pelanggan: {p.izinWajib ? "ya (klik untuk mematikan)" : "tidak (klik untuk mewajibkan)"}</button>
+            <button type="button" className="btn-def" disabled={sibuk} onClick={() => jalan(() => p.setelan({ aktif: !p.aktif }), p.aktif ? "Menu dimatikan." : "Menu dinyalakan.")}>{p.aktif ? "Matikan menu" : "Nyalakan menu"}</button>
+            <button type="button" className="btn-def" disabled={sibuk} onClick={() => jalan(() => p.setelan({ izinWajib: !p.izinWajib }), "Pengaturan izin tersimpan.")}>Wajib ada izin pelanggan: {p.izinWajib ? "ya (klik untuk mematikan)" : "tidak (klik untuk mewajibkan)"}</button>
           </div>
         )}
         {!p.owner && <div style={{ fontSize: 11, color: "var(--td)", marginTop: 6 }}>Hanya Owner yang menyalakan menu dan mengubah aturan.</div>}
@@ -61,7 +61,7 @@ export function PengaturanPanel(p: Props) {
           <tbody>
             {p.cabang.map((c) => (
               <tr key={c.cabang_id}><td>{c.nama}</td><td>{c.aktif ? "ikut" : "tidak ikut"}</td><td>pembanding {c.kontrol ? "ya" : "tidak"}</td>
-                <td>{p.owner && <button type="button" className="back-btn" disabled={sibuk} onClick={() => jalan(() => p.cabangAtur({ cabang: c.cabang_id, aktif: !c.aktif, kontrol: null }), "Cabang diperbarui.")}>{c.aktif ? "Keluarkan" : "Ikutkan"}</button>}</td></tr>
+                <td>{p.owner && <button type="button" className="btn-def" disabled={sibuk} onClick={() => jalan(() => p.cabangAtur({ cabang: c.cabang_id, aktif: !c.aktif, kontrol: null }), "Cabang diperbarui.")}>{c.aktif ? "Keluarkan" : "Ikutkan"}</button>}</td></tr>
             ))}
           </tbody>
         </table>
@@ -75,7 +75,7 @@ export function PengaturanPanel(p: Props) {
             {p.petugas.length === 0 && <tr><td>Belum ada petugas.</td></tr>}
             {p.petugas.map((x) => (
               <tr key={x.user_id}><td>{x.nama} <span style={{ color: "var(--td)" }}>({x.peran})</span></td><td>{x.cabang.join(", ") || "tanpa cabang"}</td><td>{x.aktif ? "aktif" : "nonaktif"}</td>
-                <td><button type="button" className="back-btn" disabled={sibuk} onClick={() => jalan(() => p.petugasAtur({ user: x.user_id, aktif: !x.aktif, catatan: "" }), "Petugas diperbarui.")}>{x.aktif ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>
+                <td><button type="button" className="btn-def" disabled={sibuk} onClick={() => jalan(() => p.petugasAtur({ user: x.user_id, aktif: !x.aktif, catatan: "" }), "Petugas diperbarui.")}>{x.aktif ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>
             ))}
           </tbody>
         </table>
@@ -83,7 +83,7 @@ export function PengaturanPanel(p: Props) {
           <select aria-label="Tambah petugas" value={calon} onChange={(e) => setCalon(e.target.value)}>
             <option value="">Pilih akun…</option>{p.calon.map((c) => <option key={c.user_id} value={c.user_id}>{c.nama} ({c.peran}; {c.cabang.join(", ") || "tanpa cabang"})</option>)}
           </select>
-          <button type="button" className="back-btn" disabled={sibuk || !calon} onClick={() => jalan(() => p.petugasAtur({ user: calon, aktif: true, catatan: "" }), "Petugas ditambahkan.")}>Tambah petugas</button>
+          <button type="button" className="btn-def" disabled={sibuk || !calon} onClick={() => jalan(() => p.petugasAtur({ user: calon, aktif: true, catatan: "" }), "Petugas ditambahkan.")}>Tambah petugas</button>
         </div>
       </section>
 
@@ -99,7 +99,7 @@ export function PengaturanPanel(p: Props) {
                   <td><code>{a.kunci}</code>{!a.ditetapkan && <span style={{ color: "#b45309", fontWeight: 700 }}> · belum ditetapkan</span>}<div style={{ color: "var(--td)", fontSize: 11 }}>{a.catatan}</div></td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <input aria-label={a.kunci} value={nilai[a.kunci] ?? awal} disabled={!p.owner} onChange={(e) => setNilai((s) => ({ ...s, [a.kunci]: e.target.value }))} style={{ width: a.satuan === "teks" ? 200 : 80 }} /> {a.satuan !== "teks" && a.satuan}
-                    {p.owner && <button type="button" className="back-btn" style={{ marginLeft: 6 }} disabled={sibuk || nilai[a.kunci] === undefined || nilai[a.kunci] === awal} onClick={() => simpanAturan(a)}>Simpan</button>}
+                    {p.owner && <button type="button" className="btn-def" style={{ marginLeft: 6 }} disabled={sibuk || nilai[a.kunci] === undefined || nilai[a.kunci] === awal} onClick={() => simpanAturan(a)}>Simpan</button>}
                   </td>
                 </tr>
               );

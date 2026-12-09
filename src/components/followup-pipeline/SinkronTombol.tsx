@@ -20,7 +20,7 @@ export function SinkronTombol({ aksi }: { aksi: () => Promise<Hasil> }) {
   }
   return (
     <span>
-      <button type="button" className="back-btn" onClick={jalan} disabled={sibuk}><i className="ti ti-refresh" /> Hitung ulang Datang</button>
+      <button type="button" className="btn-def" onClick={jalan} disabled={sibuk}><i className="ti ti-refresh" /> Hitung ulang Datang</button>
       {pesan && <span role={pesan.ok ? "status" : "alert"} style={{ marginLeft: 8, fontSize: 12, color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</span>}
     </span>
   );

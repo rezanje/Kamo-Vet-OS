@@ -42,7 +42,7 @@ export function IzinPanel({ cari, setIzin, bolehIzin }: Props) {
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Catat izin atau STOP pelanggan</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
         <label style={{ fontSize: 12 }}>Nama atau 4 digit akhir nomor<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} style={{ display: "block" }} /></label>
-        <button type="button" className="back-btn" onClick={cariOrang} disabled={sibuk || q.trim().length < 3}><i className="ti ti-search" /> Cari</button>
+        <button type="button" className="btn-def" onClick={cariOrang} disabled={sibuk || q.trim().length < 3}><i className="ti ti-search" /> Cari</button>
         <label style={{ fontSize: 12 }}>Sumber<select value={sumber} onChange={(e) => setSumber(e.target.value)} style={{ display: "block" }}>{SUMBER.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       </div>
       {hasil && (
@@ -53,8 +53,8 @@ export function IzinPanel({ cari, setIzin, bolehIzin }: Props) {
               <tr key={o.id}>
                 <td><b>{o.nama}</b> <span style={{ color: "var(--td)" }}>{o.hp ?? "-"}</span></td><td>{STATUS_IZIN[o.izin] ?? o.izin}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
-                  <button type="button" className="back-btn" disabled={sibuk || o.izin === "stop" || o.izin === "izin"} onClick={() => ubah(o, "izin")}>Catat izin</button>{" "}
-                  <button type="button" className="back-btn" disabled={sibuk || o.izin === "stop"} onClick={() => ubah(o, "stop")} style={{ color: "#b91c1c" }}>Catat STOP</button>
+                  <button type="button" className="btn-def" disabled={sibuk || o.izin === "stop" || o.izin === "izin"} onClick={() => ubah(o, "izin")}>Catat izin</button>{" "}
+                  <button type="button" className="btn-def" disabled={sibuk || o.izin === "stop"} onClick={() => ubah(o, "stop")} style={{ color: "#b91c1c" }}>Catat STOP</button>
                 </td>
               </tr>
             ))}

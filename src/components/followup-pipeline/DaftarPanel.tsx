@@ -48,7 +48,7 @@ export function DaftarPanel({ baris, bolehTugaskan, petugas, tugaskan }: Props) 
             <option value="">Lepas penugasan (tanpa petugas)</option>
             {petugas.map((p) => <option key={p.user_id} value={p.user_id}>{p.nama} ({p.cabang.join(", ") || "tanpa cabang"})</option>)}
           </select>
-          <button type="button" className="back-btn" onClick={jalankan} disabled={sibuk || pilih.size === 0}><i className="ti ti-user-check" /> Tugaskan yang dicentang</button>
+          <button type="button" className="btn-def" onClick={jalankan} disabled={sibuk || pilih.size === 0}><i className="ti ti-user-check" /> Tugaskan yang dicentang</button>
           {pesan && <span role={pesan.ok ? "status" : "alert"} style={{ fontSize: 12, color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</span>}
         </div>
       )}
@@ -69,7 +69,7 @@ export function DaftarPanel({ baris, bolehTugaskan, petugas, tugaskan }: Props) 
                 <td><span style={{ color: warnaStatus[b.status_efektif] ?? "inherit", fontWeight: 600 }}>{b.status_efektif}</span>{b.is_kontrol === true && <span title="Kelompok pembanding"> · kontrol</span>}</td>
                 <td>{b.ditugaskan_nama ?? "-"}{b.milik_saya && <span style={{ color: "#2563eb" }}> (saya)</span>}</td>
                 <td>{tanggalPendek(b.jatuh_tempo)}</td>
-                <td><Link prefetch={false} href={`${HALAMAN_PIPELINE}/kartu/${b.id}`} className="back-btn">Buka kartu</Link></td>
+                <td><Link prefetch={false} href={`${HALAMAN_PIPELINE}/kartu/${b.id}`} className="btn-def">Buka kartu</Link></td>
               </tr>
             ))}
           </tbody>

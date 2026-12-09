@@ -74,16 +74,16 @@ export function TemplateEditor({ templates, cabang, boleh, simpan, pratinjau, ri
       <div>
         <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 4 }}>Variabel yang tersedia (klik untuk menyisipkan)</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {VARIABEL_NASKAH.map((x) => <button key={x.v} type="button" title={x.arti} disabled={!boleh} className="back-btn" style={{ padding: "2px 8px", fontSize: 11.5 }} onClick={() => sisip(x.v)}>{x.v}</button>)}
+          {VARIABEL_NASKAH.map((x) => <button key={x.v} type="button" title={x.arti} disabled={!boleh} className="btn-def" style={{ padding: "2px 8px", fontSize: 11.5 }} onClick={() => sisip(x.v)}>{x.v}</button>)}
         </div>
         <ul style={{ fontSize: 11, color: "var(--td)", margin: "6px 0 0", paddingLeft: 18 }}>{VARIABEL_NASKAH.map((x) => <li key={x.v}><code>{x.v}</code> {x.arti}</li>)}</ul>
       </div>
       <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={aktif} disabled={!boleh} onChange={(e) => setAktif(e.target.checked)} /> Naskah aktif (nonaktif = tidak dipakai; halaman lama memakai teks bawaannya)</label>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <label style={{ fontSize: 12 }}>Contoh untuk cabang <select value={cab} onChange={(e) => setCab(e.target.value)}><option value="">(cabang pilot pertama)</option>{cabang.map((c) => <option key={c.cabang_id} value={c.cabang_id}>{c.nama}</option>)}</select></label>
-        <button type="button" className="back-btn" onClick={lihatContoh} disabled={sibuk}><i className="ti ti-eye" /> Pratinjau</button>
-        {boleh && <button type="button" className="btn-primary" onClick={simpanTeks} disabled={sibuk || !berubah}><i className="ti ti-device-floppy" /> Simpan</button>}
-        <button type="button" className="back-btn" onClick={lihatRiwayat}><i className="ti ti-history" /> Riwayat perubahan</button>
+        <button type="button" className="btn-def" onClick={lihatContoh} disabled={sibuk}><i className="ti ti-eye" /> Pratinjau</button>
+        {boleh && <button type="button" className="btn-acc" onClick={simpanTeks} disabled={sibuk || !berubah}><i className="ti ti-device-floppy" /> Simpan</button>}
+        <button type="button" className="btn-def" onClick={lihatRiwayat}><i className="ti ti-history" /> Riwayat perubahan</button>
       </div>
       {lihat && (
         <div className="crm-sec" data-pratinjau>

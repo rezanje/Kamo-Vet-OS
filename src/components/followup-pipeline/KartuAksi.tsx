@@ -75,18 +75,18 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
           ? <pre data-naskah style={{ whiteSpace: "pre-wrap", margin: 0, fontFamily: "inherit", fontSize: 13, background: "#f9fafb", padding: 10, borderRadius: 8 }}>{naskah}</pre>
           : <div style={{ fontSize: 12.5 }}>Naskah untuk segmen ini belum aktif. Minta Owner/Admin Umum mengisinya di Template pesan.</div>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
-          <button type="button" className="back-btn" onClick={salin} disabled={!jalurManualAktif || !kartu.nomor_penuh_boleh}><i className="ti ti-copy" /> Salin naskah</button>
+          <button type="button" className="btn-def" onClick={salin} disabled={!jalurManualAktif || !kartu.nomor_penuh_boleh}><i className="ti ti-copy" /> Salin naskah</button>
           {jalurManualAktif && wa
-            ? <a className="back-btn" href={wa} target="_blank" rel="noopener noreferrer" onClick={bukaWa}><i className="ti ti-brand-whatsapp" /> Buka WhatsApp</a>
-            : <button type="button" className="back-btn" disabled title={!kartu.nomor_penuh_boleh ? "Nomor lengkap hanya untuk petugas yang ditugaskan." : "Belum bisa dihubungi saat ini."}><i className="ti ti-brand-whatsapp" /> Buka WhatsApp</button>}
-          <button type="button" className="back-btn" disabled aria-disabled="true" data-hubungi title={CATATAN_HUBUNGI_NONAKTIF}><i className="ti ti-send" /> Hubungi</button>
+            ? <a className="btn-def" href={wa} target="_blank" rel="noopener noreferrer" onClick={bukaWa}><i className="ti ti-brand-whatsapp" /> Buka WhatsApp</a>
+            : <button type="button" className="btn-def" disabled title={!kartu.nomor_penuh_boleh ? "Nomor lengkap hanya untuk petugas yang ditugaskan." : "Belum bisa dihubungi saat ini."}><i className="ti ti-brand-whatsapp" /> Buka WhatsApp</button>}
+          <button type="button" className="btn-def" disabled aria-disabled="true" data-hubungi title={CATATAN_HUBUNGI_NONAKTIF}><i className="ti ti-send" /> Hubungi</button>
           {nonaktif && <span data-hubungi-label style={{ fontSize: 11.5, color: "var(--td)" }}>{LABEL_HUBUNGI_NONAKTIF}</span>}
         </div>
         <div style={{ fontSize: 11, color: "var(--td)", marginTop: 6 }}>Satu klik = satu pelanggan. Pesan dikirim sendiri dari WhatsApp Anda; sistem tidak mengirim apa pun di tahap ini.</div>
       </section>
 
       {!kartu.milik_saya && !kartu.is_kontrol && terbuka && kartu.ditugaskan_ke == null && (
-        <button type="button" className="back-btn" onClick={ambilKasus} disabled={sibuk} style={{ justifySelf: "start" }}><i className="ti ti-hand-grab" /> Ambil kasus ini</button>
+        <button type="button" className="btn-def" onClick={ambilKasus} disabled={sibuk} style={{ justifySelf: "start" }}><i className="ti ti-hand-grab" /> Ambil kasus ini</button>
       )}
 
       <section className="crm-sec" aria-label="Catat hasil">
@@ -111,7 +111,7 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
           <label style={{ fontSize: 12 }}>Catatan (opsional, maks 500 huruf)
             <textarea value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={500} rows={3} style={{ display: "block", width: "100%" }} />
           </label>
-          <div><button type="button" className="btn-primary" onClick={simpan} disabled={sibuk || !hasil}><i className="ti ti-check" /> Simpan hasil</button></div>
+          <div><button type="button" className="btn-acc" onClick={simpan} disabled={sibuk || !hasil}><i className="ti ti-check" /> Simpan hasil</button></div>
         </div>
       </section>
       {pesan && <div role={pesan.ok ? "status" : "alert"} className="p2ban" style={{ background: pesan.ok ? "#ecfdf5" : "#fef2f2", color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</div>}
