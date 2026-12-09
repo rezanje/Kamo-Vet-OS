@@ -37,6 +37,24 @@ Status: **rencana** — belum dieksekusi. Menunggu nama domain + akses DNS dari 
 - Bookmark / shortcut layar utama di HP & PC kasir sebaiknya diganti ke alamat baru.
 - Tautan booking publik (`/booking`) yang sudah tersebar tetap jalan lewat redirect (langkah 5).
 
+## Printer struk setelah pindah alamat (cek 9 Des 2026)
+
+Cetak struk murni lewat dialog cetak browser (`window.print()` di `PrintButton`/`AutoPrint`, halaman
+`/kasir/struk/[saleId]?print=1`). Tidak ada bridge lokal, QZ Tray, WebUSB/Serial/Bluetooth, atau daftar domain
+yang diizinkan → **ganti domain tidak memutus printer dari sisi aplikasi**. Bila printer "tidak jalan" sesudah
+pindah, penyebab yang masuk akal ada di perangkat kasir:
+
+1. Shortcut kasir lama memakai flag Chrome `--kiosk-printing` (cetak langsung tanpa dialog) dan/atau `--app=<alamat lama>`.
+   Shortcut/bookmark baru tanpa flag → dialog cetak muncul lagi, atau terbuka di browser/profil lain.
+   Perbaikan: edit target shortcut lama, ganti alamatnya saja, flag dipertahankan.
+2. Alamat baru dibuka di browser/profil berbeda → pilihan printer, kertas 58 mm, margin, dan header/footer kembali bawaan.
+   Perbaikan: pakai menu **Tes printer** (`/kasir/printer`), pilih printer struk + 58 mm, cetak contoh sampai "KANAN" utuh.
+3. Printer jaringan/Wi-Fi dengan IP berubah, atau driver/antrean OS macet — tidak terkait domain, tapi sering
+   kebetulan berbarengan. Cek antrean printer di OS.
+
+Data yang perlu dari cabang: cabang mana, PC/HP apa, gejala persis (dialog tidak muncul / printer tidak ada di
+daftar / kertas keluar tapi kosong-terpotong / dulu langsung cetak sekarang muncul jendela), foto layar.
+
 ## Uji setelah pindah (di alamat baru, Production)
 
 - [ ] Login & logout, ganti cabang aktif
