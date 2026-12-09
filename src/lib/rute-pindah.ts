@@ -11,6 +11,9 @@ import { jalurBaku } from "./admin-online";
 
 export const RUTE_PINDAH: readonly { baru: string; lama: string }[] = [
   // Segmen Grooming (8 Des 2026): halaman baru, hak buka = hak LAPORAN (Finance ikut, Pengaturan tidak). Alamat lama tidak pernah ada (tanpa 308).
+  // Pipeline Follow-up Pelanggan (9 Des 2026): hak buka = hak halaman Follow up pelanggan (crm.follow-up-pelanggan, bawaan mati selain Owner; diberikan lewat Akses Grup).
+  // Hak sebenarnya (peran, petugas terdaftar, cabang, menu dinyalakan) diputuskan fungsi database followup_*; ini hanya pintu halaman.
+  { baru: "/crm/pipeline-follow-up", lama: "/crm/follow-up" },
   { baru: "/crm/grooming-loyalti/segmen", lama: "/laporan/grooming-loyalti/segmen" },
   { baru: "/crm/grooming-loyalti/laporan", lama: "/laporan/grooming-loyalti" },
   { baru: "/crm/grooming-loyalti", lama: "/pengaturan/grooming-loyalti" },

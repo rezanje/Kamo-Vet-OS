@@ -95,6 +95,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Grooming Loyalti", icon: "ti-scissors", ...B, nw: true, href: "/crm/grooming-loyalti" },
     // Follow up pelanggan (permintaan Pak Andri, 15 Nov 2026): lama tidak balik, pengingat grooming, follow up hari ini.
     { label: "Follow up pelanggan", icon: "ti-message-heart", ...A, nw: true, href: "/crm/follow-up" },
+    // Pipeline Follow-up (Andri, 9 Des 2026): daftar kerja per cabang, naskah, catat hasil, STOP/izin, template pesan. Menu hidup hanya bila Owner menyalakannya; hak buka = hak Follow up pelanggan (lib/rute-pindah.ts).
+    { label: "Pipeline follow-up", icon: "ti-list-check", ...A, nw: true, href: "/crm/pipeline-follow-up" },
     // Komplain Pelanggan (permintaan Pak Andri, 24 Nov 2026): daftar, dashboard, kategori. Hak ditentukan database, bukan modul (lihat SELALU_BOLEH di akses.ts).
     { label: "Komplain pelanggan", icon: "ti-message-report", ...A, nw: true, href: "/crm/komplain" },
     { label: "Dashboard komplain", icon: "ti-chart-bar", ...A, nw: true, href: "/crm/komplain/dashboard" },

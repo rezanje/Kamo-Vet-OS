@@ -47,7 +47,28 @@ export function normalisasiHp(input: string | null | undefined): string | null {
 }
 
 export type JenisPesan = TabId;
-export type KonteksPesan = { pemilik: string; hewan?: string[]; klinik?: string | null };
+/** Naskah dari tabel template pipeline (L_LAMA/L_GROOMING/L_KLINIK/L_BARU) yang diedit Owner/Admin Umum di CRM > Pipeline follow-up > Template pesan. Kosong/null = teks bawaan lama dipakai. */
+export type NaskahLama = {
+  lama_tidak_balik?: string | null; grooming?: string | null; followup_klinik?: string | null; baru_belum_balik?: string | null; promo?: string | null;
+  cabang?: Record<string, { nama: string | null; alamat: string | null; telepon: string | null }> | null;
+};
+export type KonteksPesan = { pemilik: string; hewan?: string[]; klinik?: string | null; naskah?: NaskahLama | null; tanggal?: string | null };
+
+/** Isi variabel naskah di sisi tampilan. Aturan sama dengan clinic_private.fu_render di database: variabel kosong diganti kata netral, spasi ganda dirapikan. */
+export function isiNaskah(teks: string, v: { nama: string; hewan: string; cabang: string | null; alamat: string | null; telepon: string | null; promo: string | null; tanggal?: string | null }): string {
+  const ada = (s: string | null | undefined) => (s && s.trim() ? s.trim() : null);
+  const bersih = (s: string) => s.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+  const nama = ada(bersih(v.nama).slice(0, 60)) ?? "Kakak";
+  let t = teks;
+  // Tanpa tanggal, "sekitar {tanggal}" menjadi "dalam waktu dekat" (bukan "sekitar -").
+  t = t.replace(/sekitar \{tanggal\}/g, ada(v.tanggal) ? `sekitar ${v.tanggal}` : "dalam waktu dekat");
+  const peta: Record<string, string> = {
+    "{nama_pelanggan}": nama, "{nama}": nama, "{nama_hewan}": ada(v.hewan) ?? "anabulnya", "{cabang}": ada(v.cabang) ?? "kami", "{alamat}": ada(v.alamat) ?? "cabang kami",
+    "{telepon}": ada(v.telepon) ?? "kami", "{tanggal}": ada(v.tanggal) ?? "waktu dekat", "{promo}": ada(v.promo) ?? "", "{petugas}": "tim kami", "{n_hari}": "beberapa", "{jumlah_stempel}": "-", "{sisa}": "-", "{bulan_tahun}": "-",
+  };
+  for (const [k, val] of Object.entries(peta)) t = t.split(k).join(val);
+  return t.replace(/ {2,}/g, " ").trim();
+}
 
 function sapaan(nama: string): string {
   const bersih = nama.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -62,6 +83,13 @@ function sebutHewan(hewan: string[] | undefined): string {
 
 /** Pesan pembuka singkat dan sopan; staf boleh mengubahnya di WhatsApp sebelum mengirim. Tidak pernah terkirim otomatis. */
 export function pesanWhatsapp(jenis: JenisPesan, k: KonteksPesan): string {
+  // Naskah milik pipeline (bisa diedit di Pengaturan template) dipakai bila terisi; bila kosong/nonaktif jatuh ke teks bawaan lama di bawah (perilaku lama tidak rusak).
+  const dari = k.naskah?.[jenisLogDari(jenis)];
+  if (dari && dari.trim()) {
+    const cab = k.klinik?.trim() || null;
+    const info = cab ? Object.values(k.naskah?.cabang ?? {}).find((c) => c.nama?.trim() === cab) : undefined;
+    return isiNaskah(dari, { nama: k.pemilik, hewan: sebutHewan(k.hewan), cabang: cab, alamat: info?.alamat ?? null, telepon: info?.telepon ?? null, promo: k.naskah?.promo ?? null, tanggal: k.tanggal ?? null });
+  }
   const salam = `Halo ${sapaan(k.pemilik)}`;
   const hewan = sebutHewan(k.hewan);
   const penutup = k.klinik?.trim() ? ` Terima kasih. — ${k.klinik.trim().slice(0, 60)}` : " Terima kasih.";
