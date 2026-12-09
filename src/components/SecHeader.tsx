@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 // Section header gaya referensi Kamo: badge nomor navy + judul.
-// Kanan: action (mis. tombol) kalau diisi, kalau tidak tampil branding KAMO.
+// Kanan: action (mis. tombol) kalau diisi, kalau tidak tampil logo utama Kamo Group (public/kamo-logo.png, 560x260).
 export function SecHeader({ num, title, desc, action }: { num: string; title: string; desc: string; action?: ReactNode }) {
   return (
     <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 14, paddingBottom: 12, borderBottom: ".5px solid var(--bd)" }}>
@@ -16,12 +16,8 @@ export function SecHeader({ num, title, desc, action }: { num: string; title: st
       </div>
       <div style={{ flexShrink: 0, textAlign: "right" }}>
         {action ?? (
-          <>
-            <div style={{ fontSize: 15, fontWeight: 900, color: "#141413", lineHeight: 1 }}>
-              KAM<i className="ti ti-paw" style={{ fontSize: 13, verticalAlign: -1 }} />
-            </div>
-            <div style={{ fontSize: 7.5, fontWeight: 600, color: "#9ca3af", letterSpacing: ".1em", marginTop: 2 }}>PET CARE</div>
-          </>
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/kamo-logo.png" alt="Kamo Group" width={96} height={45} style={{ display: "block", width: 96, height: "auto" }} />
         )}
       </div>
     </div>

@@ -67,13 +67,13 @@ describe.each([
   ["resep", resep, "RESEP"],
   ["formulir persetujuan", consent, "SURAT PERSETUJUAN TINDAKAN"],
 ])("kop %s per cabang kunjungan", (_nama, render, judul) => {
-  it("cabang lengkap: logo cabang, nama cabang, alamat + telepon; merek tetap 'KAMO PET CARE' dan tagline tidak ada; judul dokumen tetap", async () => {
+  it("cabang lengkap: logo cabang, nama cabang, alamat + telepon; nama perusahaan cadangan 'Kamo Group' dan tagline tidak ada; judul dokumen tetap", async () => {
     const h = await render();
     expect(h).toContain('data-kop="cabang"');
     expect(h).toContain("Kamo Pets Clinic Cimanggu");
     expect(h).toContain("Jl. Raya Cimanggu 12, Bogor · Telp. 0251 8888");
     expect(h).toContain('src="https://storage.test/sign/dokumen/logo.png?token=t1"');
-    expect(h).not.toContain("KAMO PET CARE"); expect(h).not.toContain("WE CARE, THEY DESERVE");
+    expect(h).not.toContain("Kamo Group"); expect(h).not.toContain("WE CARE, THEY DESERVE");
     expect(h).toContain(judul);
     expect(state.eqs).toContain(`branches.id=${BR}`);
     expect(state.signedPaths).toEqual([`dokumen:${LOGO}`]);
@@ -84,10 +84,10 @@ describe.each([
     expect(h).toContain("data-kop-logo-bawaan"); expect(h).toContain("Kamo Pets Clinic Cimanggu"); expect(h).toContain("WE CARE, THEY DESERVE");
     expect(h).not.toContain("<img"); expect(state.signedPaths).toEqual([]);
   });
-  it("kunjungan tanpa cabang: 'KAMO PET CARE' + tagline, tanpa membaca identitas", async () => {
+  it("kunjungan tanpa cabang: 'Kamo Group' + tagline, tanpa membaca identitas", async () => {
     state.branchId = null; state.branchName = null;
     const h = await render();
-    expect(h).toContain("KAMO PET CARE"); expect(h).toContain("WE CARE, THEY DESERVE");
+    expect(h).toContain("Kamo Group"); expect(h).toContain("WE CARE, THEY DESERVE");
     expect(state.eqs.some((e) => e.startsWith("branches."))).toBe(false);
   });
   it("gagal tautan logo atau gagal baca identitas: dokumen tetap tercetak dengan nama cabang", async () => {

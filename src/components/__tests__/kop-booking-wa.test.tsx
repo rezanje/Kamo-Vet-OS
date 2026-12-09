@@ -49,9 +49,10 @@ const halaman = async (sp: { cabang?: string; sukses?: string; error?: string } 
   renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve(sp) }));
 
 describe("halaman booking publik", () => {
-  it("belum ada klinik terpilih: kop umum lama (KAMO PET CARE), daftar klinik utuh, tanpa logo/alamat", async () => {
+  it("belum ada klinik terpilih: kop umum = logo Kamo Group (bukan teks merek lama), daftar klinik utuh, tanpa alamat", async () => {
     const h = await halaman();
-    expect(h).toContain("KAMO PET CARE");
+    expect(h).toContain('src="/kamo-logo.png"'); expect(h).toContain('alt="Kamo Group"');
+    expect(h).not.toContain("KAMO PET CARE"); expect(h).not.toContain("Kamo Pet Care");
     expect(h).not.toContain('data-kop="cabang"');
     expect(h).not.toContain("Jl. Raya Cimanggu");
     expect(h).toContain("Booking jadwal periksa hewan kesayangan");
@@ -63,7 +64,7 @@ describe("halaman booking publik", () => {
     expect(h).toContain("data-kop-logo-bawaan");
     expect(h).not.toContain("<img");
     expect(h).toContain("Jl. Raya Cimanggu 12, Bogor · Telp. 0251 8888");
-    expect(h).not.toContain(">KAMO PET CARE<");
+    expect(h).not.toContain("kamo-logo.png");
     expect(h).toContain("Booking jadwal periksa hewan kesayangan");
     expect(h).toMatch(/<option value="3c9fa638-[^"]+" selected/);
   });
@@ -76,7 +77,7 @@ describe("halaman booking publik", () => {
   it("?cabang= asal-asalan atau bukan klinik aktif: diabaikan, kop umum", async () => {
     for (const cabang of ["bukan-uuid", "00000000-0000-0000-0000-000000000000", "<script>alert(1)</script>"]) {
       const h = await halaman({ cabang });
-      expect(h).toContain("KAMO PET CARE");
+      expect(h).toContain('alt="Kamo Group"');
       expect(h).not.toContain('data-kop="cabang"');
       expect(h).not.toContain("<script>alert");
       // pilihan formulir tetap di placeholder "pilih klinik" (bukan klinik pertama yang terpilih diam-diam)
@@ -106,14 +107,14 @@ describe("kop booking mengikuti klinik yang dipilih di formulir", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const root = createRoot(el);
     await act(async () => { root.render(<BookingKlinikProvider klinik={KLINIK} awal=""><BookingKop /><form><PilihKlinikBooking /></form></BookingKlinikProvider>); });
-    expect(el.textContent).toContain("KAMO PET CARE");
+    expect(el.querySelector('img[alt="Kamo Group"]')).not.toBeNull();
     const sel = el.querySelector("select") as HTMLSelectElement;
     const ubah = async (v: string) => { await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!; set.call(sel, v);
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     }); };
     await ubah(A);
-    expect(el.textContent).not.toContain("KAMO PET CARE");
+    expect(el.querySelector('img[alt="Kamo Group"]')).toBeNull();
     expect(el.textContent).toContain("Kamo Pets Clinic Cimanggu");
     expect(el.textContent).toContain("Jl. Raya Cimanggu 12, Bogor · Telp. 0251 8888");
     await ubah(B);
@@ -136,28 +137,28 @@ describe("kop struk termal (komponen)", () => {
   });
 });
 
-describe("pesan WhatsApp memakai nama cabang, bukan merek 'KAMO PET CARE', bila cabang diketahui", () => {
+describe("pesan WhatsApp memakai nama cabang, bukan nama perusahaan cadangan 'Kamo Group', bila cabang diketahui", () => {
   it("rawat inap (duka): penutup dan isi = nama cabang kunjungan", () => {
     const m = ripWaMessage("Choco", "Susi", "Kamo Pets Clinic Cimanggu");
     expect(m).toContain("saat perawatan di Kamo Pets Clinic Cimanggu.");
     expect(m.trimEnd().endsWith("— Kamo Pets Clinic Cimanggu")).toBe(true);
-    expect(m).not.toContain("KAMO PET CARE");
+    expect(m).not.toContain("Kamo Group");
     expect(m).toContain("Choco"); expect(m).toContain("berduka");
   });
-  it("cabang tidak diketahui (null/kosong/spasi): 'klinik kami' di isi dan merek lama di penutup", () => {
+  it("cabang tidak diketahui (null/kosong/spasi): 'klinik kami' di isi dan nama perusahaan (Kamo Group) di penutup", () => {
     for (const b of [null, undefined, "", "   "]) {
       const m = ripWaMessage("Choco", "Susi", b);
       expect(m).toContain("saat perawatan di klinik kami.");
-      expect(m.trimEnd().endsWith("— KAMO PET CARE")).toBe(true);
+      expect(m.trimEnd().endsWith("— Kamo Group")).toBe(true);
     }
   });
   it("nama cabang dengan baris baru dirapikan satu baris", () => {
     expect(ripWaMessage("C", "S", "Kamo\n Pets  Clinic")).toContain("— Kamo Pets Clinic");
   });
-  it("retensi: tempat berkunjung = cabang pertama pelanggan; tidak tercatat ('—'/kosong/null) = merek lama", () => {
+  it("retensi: tempat berkunjung = cabang pertama pelanggan; tidak tercatat ('—'/kosong/null) = nama perusahaan Kamo Group", () => {
     expect(pesanRetensi("Budi", "Kamo Petshop Loji")).toContain("berkunjung ke Kamo Petshop Loji.");
-    expect(pesanRetensi("Budi", "Kamo Petshop Loji")).not.toContain("Kamo Pet Care");
-    for (const c of ["—", "", "  ", null, undefined]) expect(pesanRetensi("Budi", c)).toContain("berkunjung ke Kamo Pet Care.");
+    expect(pesanRetensi("Budi", "Kamo Petshop Loji")).not.toContain("Kamo Group");
+    for (const c of ["—", "", "  ", null, undefined]) expect(pesanRetensi("Budi", c)).toContain("berkunjung ke Kamo Group.");
     expect(pesanRetensi("Budi", "X")).toContain("Halo Kak Budi,");
     expect(pesanRetensi("Budi", "X")).not.toMatch(/diskon/i);
   });

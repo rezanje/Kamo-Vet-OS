@@ -17,14 +17,10 @@ export default async function LoginPage({
       }}
     >
       <form action={login} className="card" style={{ width: "100%", maxWidth: 380, padding: 0, overflow: "hidden" }}>
-        <div style={{ background: "linear-gradient(90deg, var(--posb-dk), var(--posb))", padding: "26px 28px", display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ width: 44, height: 44, borderRadius: 10, background: "rgba(255,255,255,.16)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <i className="ti ti-paw" style={{ fontSize: 22, color: "#fff" }} />
-          </div>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "#fff", letterSpacing: ".02em" }}>VetOS</div>
-            <div style={{ fontSize: 11.5, color: "rgba(255,255,255,.8)" }}>Masuk ke platform Kamo Group</div>
-          </div>
+        <div style={{ background: "#fff", borderBottom: "3px solid var(--posb)", padding: "24px 28px 18px", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/kamo-logo.png" alt="Kamo Group" width={180} height={84} style={{ display: "block", width: 180, height: "auto" }} />
+          <div style={{ fontSize: 12, color: "var(--tm)" }}>Masuk ke platform Kamo Group</div>
         </div>
 
         <div style={{ padding: "24px 28px 28px", display: "flex", flexDirection: "column", gap: 14 }}>

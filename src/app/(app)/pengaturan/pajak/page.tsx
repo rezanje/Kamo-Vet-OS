@@ -78,7 +78,7 @@ export default async function PajakPage({
           />
           <div className="fg">
             <label className="flab">Nama perusahaan</label>
-            <input className="fi" name="nama_perusahaan" defaultValue={nama} placeholder="PT Kamo Group" maxLength={120} />
+            <input className="fi" name="nama_perusahaan" defaultValue={nama} placeholder="Kamo Group" maxLength={120} />
           </div>
           <div className="fg">
             <label className="flab">NPWP</label>

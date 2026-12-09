@@ -78,7 +78,7 @@ export default async function Dashboard({
     return (
       <>
         <div className="pg-hd">Dashboard</div>
-        <div className="pg-sub">PT Kamo Group · Semua Cabang · Tahun {today.slice(0, 4)}</div>
+        <div className="pg-sub">Kamo Group · Semua Cabang · Tahun {today.slice(0, 4)}</div>
         <PilihSudut aktif={sudut} />
         <PendingWorkAlerts items={pendingWork} />
         <div className="card" role="alert">
@@ -101,7 +101,7 @@ export default async function Dashboard({
   return (
     <>
       <div className="pg-hd">Dashboard</div>
-      <div className="pg-sub">PT Kamo Group · Semua Cabang · Tahun {tahun}</div>
+      <div className="pg-sub">Kamo Group · Semua Cabang · Tahun {tahun}</div>
       <PilihSudut aktif={sudut} />
       <PendingWorkAlerts items={pendingWork} />
 

@@ -103,10 +103,8 @@ function SecHeader({ num, title, desc }: { num: string; title: string; desc: str
         </div>
       </div>
       <div style={{ flexShrink: 0, textAlign: "right" }}>
-        <div style={{ fontSize: 15, fontWeight: 900, color: "#141413", lineHeight: 1 }}>
-          KAM<i className="ti ti-paw" style={{ fontSize: 13, verticalAlign: -1 }} />
-        </div>
-        <div style={{ fontSize: 7.5, fontWeight: 600, color: "#9ca3af", letterSpacing: ".1em", marginTop: 2 }}>PET CARE</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/kamo-logo.png" alt="Kamo Group" width={96} height={45} style={{ display: "block", width: 96, height: "auto" }} />
       </div>
     </div>
   );

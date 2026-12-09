@@ -44,7 +44,7 @@ describe("KopCabang (kop bersama invoice dan dokumen klinik)", () => {
   });
   it("RekamMedisKop tetap memakai cadangan nama + tagline yang sama seperti sebelumnya", () => {
     const h = renderToStaticMarkup(<RekamMedisKop nama="  " />);
-    expect(h).toContain("KAMO PET CARE"); expect(h).toContain("WE CARE, THEY DESERVE"); expect(h).toContain("font-size:16px");
+    expect(h).toContain("Kamo Group"); expect(h).toContain("WE CARE, THEY DESERVE"); expect(h).toContain("font-size:16px");
   });
 });
 

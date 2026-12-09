@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Kop rekam medis = identitas CABANG KUNJUNGAN (logo, nama, alamat, telepon); kunjungan tanpa cabang tetap KAMO PET CARE.
+// Kop rekam medis = identitas CABANG KUNJUNGAN (logo, nama, alamat, telepon); kunjungan tanpa cabang tetap Kamo Group.
 // Halaman dirender sungguhan dengan sumber data tiruan.
 const BR = "3c9fa638-c99d-4bb7-925b-e28b6bdb4564";
 const state = vi.hoisted(() => ({
@@ -61,12 +61,12 @@ beforeEach(() => {
 });
 
 describe("kop rekam medis per cabang kunjungan", () => {
-  it("cabang lengkap: logo cabang (tautan bertanda tangan), nama cabang, alamat + telepon; KAMO PET CARE dan tagline tidak ada di kop", async () => {
+  it("cabang lengkap: logo cabang (tautan bertanda tangan), nama cabang, alamat + telepon; Kamo Group dan tagline tidak ada di kop", async () => {
     const h = await render(); const k = kop(h);
     expect(k).toContain("Kamo Pets Clinic Cimanggu");
     expect(k).toContain("Jl. Raya Cimanggu 12, Bogor · Telp. 0251 8888");
     expect(k).toContain('src="https://storage.test/sign/dokumen/logo.png?token=t1"');
-    expect(k).not.toContain("KAMO PET CARE");
+    expect(k).not.toContain("Kamo Group");
     expect(k).not.toContain("WE CARE, THEY DESERVE");
     expect(state.signedPaths).toEqual([`dokumen:cabang-logo/${BR}/1700000000000-ab12cd34.png`]);
   });
@@ -81,13 +81,13 @@ describe("kop rekam medis per cabang kunjungan", () => {
     expect(k).toContain("Kamo Pets Clinic Cimanggu");
     expect(k).toContain("data-kop-logo-bawaan");
     expect(k).toContain("WE CARE, THEY DESERVE");
-    expect(k).not.toContain("KAMO PET CARE");
+    expect(k).not.toContain("Kamo Group");
     expect(state.signedPaths).toEqual([]);
   });
-  it("kunjungan lama tanpa cabang (impor): KAMO PET CARE + tagline + logo cakar, tanpa membaca identitas cabang", async () => {
+  it("kunjungan lama tanpa cabang (impor): Kamo Group + tagline + logo cakar, tanpa membaca identitas cabang", async () => {
     state.visitBranchId = null; state.branchName = null;
     const k = kop(await render());
-    expect(k).toContain("KAMO PET CARE");
+    expect(k).toContain("Kamo Group");
     expect(k).toContain("WE CARE, THEY DESERVE");
     expect(k).toContain("data-kop-logo-bawaan");
     expect(state.selects.some((s) => s.startsWith("branches:"))).toBe(false);

@@ -62,7 +62,7 @@ export default async function SlipPage({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid #16213e", paddingBottom: 10, marginBottom: 12 }}>
               <div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: "var(--sb)" }}>SLIP GAJI</div>
-                <div style={{ fontSize: 11, color: "var(--tm)" }}>PT Kamo Group · periode {namaBulan}</div>
+                <div style={{ fontSize: 11, color: "var(--tm)" }}>Kamo Group · periode {namaBulan}</div>
               </div>
               <div style={{ textAlign: "right", fontSize: 11 }}>
                 <div style={{ fontWeight: 700 }}>{emp?.nama ?? "—"}</div>

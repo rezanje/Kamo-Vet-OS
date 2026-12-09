@@ -92,7 +92,7 @@ describe("kop invoice klinik per cabang penerbit", () => {
     expect(state.selects.some((s) => s.startsWith("invoices:") && s.includes("visits(branch_id, branches(name, code))"))).toBe(true);
     expect(h).not.toContain("Cabang Kunjungan Salah");
     expect(h).not.toContain("cabang-terpilih-lain");
-    expect(h).not.toContain("KAMO PET CARE");
+    expect(h).not.toContain("Kamo Group");
   });
   it("tanpa logo: logo cakar bawaan, tidak ada penandatanganan; alamat/telepon tetap tampil", async () => {
     state.identity = { data: { alamat: "Jl. Ciawi 1", telepon: null, logo_path: null }, error: null };
@@ -111,11 +111,11 @@ describe("kop invoice klinik per cabang penerbit", () => {
     state.identity = { data: { alamat: null, telepon: "0251 1234", logo_path: null }, error: null };
     expect(kop(await render())).toContain("Telp. 0251 1234");
   });
-  it("cabang invoice tidak tercatat: 'Cabang belum tercatat' seperti semula, tanpa membaca identitas, tanpa KAMO PET CARE", async () => {
+  it("cabang invoice tidak tercatat: 'Cabang belum tercatat' seperti semula, tanpa membaca identitas, tanpa Kamo Group", async () => {
     state.invoiceBranchId = null; state.branchName = null;
     const h = await render();
     expect(h).toContain("Cabang belum tercatat");
-    expect(h).not.toContain("KAMO PET CARE"); expect(h).not.toContain("Cabang Kunjungan Salah");
+    expect(h).not.toContain("Kamo Group"); expect(h).not.toContain("Cabang Kunjungan Salah");
     expect(state.eqs.some((e) => e.startsWith("branches."))).toBe(false);
     expect(h).toContain("INV-202611-1864");
   });
