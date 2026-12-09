@@ -98,6 +98,67 @@ describe("KartuAksi", () => {
   });
 });
 
+describe("KartuAksi: bahasa dan alur Catat hasil", () => {
+  const catatAksi = vi.fn(async () => ({ ok: true as const, data: {} }));
+  const catatKontak = vi.fn(async (i: Record<string, unknown>): Promise<{ ok: true; data: unknown } | { ok: false; pesan: string; kode?: string }> => { void i; return ok; });
+  const ambil = vi.fn(async () => ({ ok: true as const, data: {} }));
+  beforeEach(() => { catatAksi.mockClear(); catatKontak.mockReset(); catatKontak.mockResolvedValue(ok); ambil.mockClear(); });
+  const pilih = () => host.querySelectorAll("select")[1] as HTMLSelectElement;
+
+  it("baris bantu di bawah 'Hasil' menjelaskan bahwa kontak pertama ikut tercatat, dan terhubung ke pilihan (aria-describedby)", async () => {
+    await render(<KartuAksi kartu={kartu()} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} />);
+    const bantu = host.querySelector("[data-hasil-bantu]")!;
+    expect(bantu.textContent).toBe("Pilih hasil yang terjadi. Kalau pelanggan sudah membalas, pilih tanggapannya; kontak pertama otomatis ikut tercatat.");
+    expect(pilih().getAttribute("aria-describedby")).toBe(bantu.id);
+    expect(bantu.id).not.toBe("");
+    // baris bantu tampil sebelum memilih apa pun dan tidak menggeser pilihan lain
+    expect(host.querySelectorAll("select")).toHaveLength(2);
+  });
+  it("galat dari server tampil sebagai kalimat apa adanya tanpa kode; kodenya ada di title (untuk dukungan), bukan di teks", async () => {
+    catatKontak.mockResolvedValueOnce({ ok: false, pesan: "Isi tanggal janji datang (hari ini atau sesudahnya).", kode: "FU_JANJI" });
+    await render(<KartuAksi kartu={kartu()} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} />);
+    await isi(pilih(), "tertarik");
+    await klik(tombol("Simpan hasil")!);
+    const a = host.querySelector("[role=alert]")!;
+    expect(a.textContent).toBe("Isi tanggal janji datang (hari ini atau sesudahnya).");
+    expect(a.textContent).not.toMatch(/FU_/);
+    expect(a.getAttribute("title")).toBe("FU_JANJI");
+  });
+  it("balasan pertama (janji datang): satu tombol, satu panggilan; setelah sukses kunci baru dipakai untuk catatan berikutnya", async () => {
+    await render(<KartuAksi kartu={kartu()} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} />);
+    await isi(pilih(), "janji_datang");
+    await isi(host.querySelector("input[type=date]") as HTMLElement, "2026-12-11");
+    await isi(host.querySelector("textarea")!, "ini hanya contoh / sudah saya followup");
+    await klik(tombol("Simpan hasil")!);
+    expect(catatKontak).toHaveBeenCalledTimes(1);
+    expect(catatKontak.mock.calls[0][0]).toMatchObject({ hasil: "janji_datang", janji: "2026-12-11", saluran: "manual_wa" });
+    expect(host.querySelector("[role=status]")!.textContent).toContain("Tersimpan");
+  });
+  it("gagal setengah jalan: isian tetap ada dan Simpan ulang memakai KUNCI YANG SAMA (aman diulang, tanpa kontak ganda)", async () => {
+    catatKontak.mockResolvedValueOnce({ ok: false, pesan: "Pesan terkirim sudah tercatat, tetapi balasan pelanggan belum tersimpan. Tekan Simpan hasil sekali lagi.", kode: "08006" });
+    await render(<KartuAksi kartu={kartu()} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} />);
+    await isi(pilih(), "nanti");
+    await isi(host.querySelector("textarea")!, "masih mikir");
+    await klik(tombol("Simpan hasil")!);
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("sudah tercatat");
+    expect(pilih().value).toBe("nanti"); expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("masih mikir");
+    await klik(tombol("Simpan hasil")!);
+    expect(catatKontak).toHaveBeenCalledTimes(2);
+    expect(catatKontak.mock.calls[1][0].kunci).toBe(catatKontak.mock.calls[0][0].kunci);
+    expect(host.querySelector("[role=status]")!.textContent).toContain("Tersimpan");
+    // sesudah sukses, catatan berikutnya memakai kunci baru
+    await isi(pilih(), "tertarik"); await klik(tombol("Simpan hasil")!);
+    expect(catatKontak.mock.calls[2][0].kunci).not.toBe(catatKontak.mock.calls[1][0].kunci);
+  });
+  it("Enter di pilihan Hasil, di tanggal, dan di Lewat apa tidak menyimpan (aturan Enter tidak diubah)", async () => {
+    await render(<KartuAksi kartu={kartu()} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} />);
+    await isi(pilih(), "janji_datang");
+    for (const el of [...host.querySelectorAll("select"), host.querySelector("input[type=date]")!]) expect(enter(el).defaultPrevented).toBe(true);
+    expect(catatKontak).not.toHaveBeenCalled();
+    expect(host.querySelector("form")).toBeNull();
+  });
+});
+
 describe("TemplateEditor", () => {
   const templates = [{ kode: "G5a", judul: "Grooming telat", segmen: "G5a", teks: "Halo Kak {nama}, {nama_hewan} sudah waktunya grooming. Balas STOP bila tidak ingin menerima pesan.", catatan: null, aktif: true, versi: 1, diubah_pada: null }];
   const simpan = vi.fn(async () => ({ ok: true as const, data: { versi: 2 } }));

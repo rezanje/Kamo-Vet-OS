@@ -85,13 +85,13 @@ describe("kartu", () => {
     expect(state.rpc.filter((r) => r.name === "followup_buka_kartu")).toHaveLength(1);
     expect(h).toContain("081200000005"); expect(h).toContain("Salin naskah"); expect(h).toContain("Pengiriman WhatsApp belum aktif"); expect(h).toContain("Catat hasil");
   });
-  it("id tidak sah: tidak memanggil database; ditolak cabang: pesan database, tanpa nomor", async () => {
+  it("id tidak sah: tidak memanggil database; ditolak cabang: kalimat ramah tanpa kode, tanpa nomor", async () => {
     state.jawab.followup_status = { data: status() };
     expect(await bukaKartu("../../etc")).toContain("Kasus tidak ditemukan.");
     expect(state.rpc.some((r) => r.name === "followup_buka_kartu")).toBe(false);
     state.jawab.followup_buka_kartu = { error: { code: "42501", message: "FU_AKSES_CABANG: kasus tidak ditemukan di cabang yang boleh Anda akses" } };
     const h = await bukaKartu(KASUS);
-    expect(h).toContain("kasus tidak ditemukan di cabang yang boleh Anda akses"); expect(h).not.toMatch(/0812/);
+    expect(h).toContain("hanya bisa dibuka atau dicatat oleh petugas yang ditugaskan di cabangnya"); expect(h).not.toMatch(/FU_|0812/);
   });
 });
 
