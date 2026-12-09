@@ -20,7 +20,9 @@ it('keeps original escaped login errors and administrator help without demo disc
  const html=renderToStaticMarkup(await LoginPage({searchParams:Promise.resolve({error:'<img src=x onerror=alert(1)> sesi berakhir'})}));
  const host=document.createElement('div');host.innerHTML=html;
  expect(host.textContent?.includes('sesi berakhir')).toBe(true);
- expect(host.querySelector('img')===null).toBe(true);
+ // satu-satunya <img> halaman = logo Kamo Group; <img> dari teks galat harus tetap berupa teks (di-escape).
+ expect(host.querySelector('img:not([src="/kamo-logo.png"])')===null).toBe(true);
+ expect(host.querySelectorAll('img').length).toBe(1);
  expect(host.textContent?.includes('Hubungi admin Kamo Group')).toBe(true);
 });
 it('removes demo credential definitions from the server page, not just their CSS visibility',()=>{
