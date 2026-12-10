@@ -39,6 +39,7 @@ import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiKasir, statusLoyaltiKasir }
 import { usePraLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
 import { chipLoyalti, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import { TIER_BADGE } from "@/components/RingkasanPelangganKlinik";
 import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
 import { StokKurangDariPesan } from "@/components/StokKurangPopup";
@@ -110,13 +111,6 @@ const GUARD_RETRY_MS = 1000;
 // Kunci baris keranjang: barang + satuan.
 const kunciBaris = (l: { item_id: string; satuan?: string; row_key?: string }) => l.row_key || `${l.item_id}|${l.satuan ?? ""}`;
 
-const TIER_BADGE: Record<string, { bg: string; color: string }> = {
-  New: { bg: "#f1f5f9", color: "#475569" },
-  Bronze: { bg: "#fef3c7", color: "#92400e" },
-  Silver: { bg: "#f3f4f6", color: "#4b5563" },
-  Gold: { bg: "#fef9c3", color: "#713f12" },
-  Platinum: { bg: "#ede9fe", color: "#5b21b6" },
-};
 
 export function KasirClient({
   branchName, items, customers = TANPA_PELANGGAN, vouchers: vouchersUmum, kodeKampanye: kodeKampanyeUmum = [], hariIni, draftContext, shiftId, promos = [], promoHitung = [], syaratHasil,

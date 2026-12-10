@@ -3,6 +3,9 @@ import { BATAS_HASIL_PELANGGAN, filterCariPelanggan, type PelangganDasar } from 
 import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import type { CustRow } from "@/app/kasir/KasirClient";
 import type { Cust } from "@/app/(app)/pos/transaksi/PosClient";
+import { bacaStatusLoyalti } from "@/lib/grooming-loyalti-server";
+import { chipRingkasLoyalti } from "@/lib/grooming-loyalti-klinik";
+import type { ChipLoyalti } from "@/lib/grooming-loyalti";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 type Rel<T> = T | T[] | null;
@@ -114,4 +117,19 @@ export async function muatPelangganPos(supabase: Db, id: string): Promise<Cust |
     golonganId: k?.is_active ? c.category_id : null,
     golongan: k?.is_active ? { nama: k.nama, diskon_persen: Number(k.diskon_persen), rupiah_per_poin: k.rupiah_per_poin == null ? null : Number(k.rupiah_per_poin) } : null,
   };
+}
+
+/**
+ * Ringkasan pelanggan untuk form Rekam Medis klinik: data yang sama dengan strip kasir petshop + status Grooming Loyalti
+ * (teks ringkas klinik, tanpa kode voucher). Gagal baca apa pun = null: kotaknya tidak tampil, rekam medis tetap bisa diisi.
+ */
+export async function muatRingkasanPelangganKlinik(supabase: Db, id: string): Promise<{ cust: CustRow; loyalti: ChipLoyalti | null } | null> {
+  try {
+    const [cust, status] = await Promise.all([muatPelangganKasir(supabase, id), bacaStatusLoyalti(supabase, id)]);
+    if (!cust) return null;
+    const chip = status.aktif ? chipRingkasLoyalti(status) : null;
+    return { cust, loyalti: chip?.tampil ? chip : null };
+  } catch {
+    return null;
+  }
 }
