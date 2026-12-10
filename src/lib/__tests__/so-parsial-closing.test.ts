@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMBANG_MELEWATI_BATAS_SO_PARSIAL, bolehBukaDaftarSo, melewatiAmbang, muatRingkasanSoParsial, parseRingkasanSoParsial } from "@/lib/so-parsial-closing";
+import { AMBANG_MELEWATI_BATAS_SO_PARSIAL, bolehBukaDaftarSo, jenisBannerSoParsial, melewatiAmbang, muatRingkasanSoParsial, parseRingkasanSoParsial, selisihBersihJual } from "@/lib/so-parsial-closing";
 
 // Ringkasan SO PARSIAL di layar tutup shift = INFORMASI saja (baca). Rupiah = NILAI JUAL (keputusan Andri 7 Des 2026: modal/HPP tidak dicantumkan untuk peran mana pun).
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -64,13 +64,47 @@ describe("parseRingkasanSoParsial", () => {
   });
 });
 
-describe("batas MELEWATI BATAS (khusus SO parsial, atas NILAI JUAL kurang)", () => {
+describe("batas MELEWATI BATAS (khusus SO parsial, atas SELISIH BERSIH nilai jual = kurang dikurangi lebih; keputusan Andri 10 Des 2026)", () => {
+  // kurang/lebih dalam rupiah positif; plus dipasang apa adanya di jawaban database (jual_minus <= 0, jual_plus >= 0)
+  const kl = (kurang: number, lebih: number) => parseRingkasanSoParsial({ total_laporan: 1, total, nilai: { jual_minus: -kurang, jual_plus: lebih, jual_neto: lebih - kurang }, baris: [baris(1)] })!;
   it("konstanta Rp300.000", () => { expect(AMBANG_MELEWATI_BATAS_SO_PARSIAL).toBe(300_000); });
-  it("nilai jual kurang SAMA DENGAN atau lebih dari 300.000 = melewati; di bawahnya belum", () => {
-    expect(melewatiAmbang(parseRingkasanSoParsial(raw(-300_000))!)).toBe(true);
-    expect(melewatiAmbang(parseRingkasanSoParsial(raw(-300_001))!)).toBe(true);
-    expect(melewatiAmbang(parseRingkasanSoParsial(raw(-299_999))!)).toBe(false);
-    expect(melewatiAmbang(parseRingkasanSoParsial(raw(0))!)).toBe(false);
+  it("kasus LSP.00030 (WH CMS): kurang Rp553.000, lebih Rp556.000 = lebih bersih Rp3.000 -> TIDAK melewati, bukan merah", () => {
+    const r = kl(553_000, 556_000);
+    expect(selisihBersihJual(r)).toBe(3_000);
+    expect(melewatiAmbang(r)).toBe(false);
+    expect(jenisBannerSoParsial(r)).toBe("abu");
+  });
+  it("kurang 800.000 / lebih 100.000 = kurang bersih 700.000 -> melewati (merah)", () => {
+    const r = kl(800_000, 100_000);
+    expect(selisihBersihJual(r)).toBe(-700_000);
+    expect(melewatiAmbang(r)).toBe(true);
+    expect(jenisBannerSoParsial(r)).toBe("merah");
+  });
+  it("tepat di batas: kurang bersih 300.000 = melewati (>=); 299.999 = belum", () => {
+    expect(melewatiAmbang(kl(300_000, 0))).toBe(true);
+    expect(melewatiAmbang(kl(300_001, 0))).toBe(true);
+    expect(melewatiAmbang(kl(299_999, 0))).toBe(false);
+    expect(melewatiAmbang(kl(400_000, 100_000))).toBe(true); // bersih tepat 300.000 walau kurang dan lebih besar
+    expect(melewatiAmbang(kl(400_000, 100_001))).toBe(false); // bersih 299.999
+    expect(melewatiAmbang(kl(0, 0))).toBe(false);
+  });
+  it("lebih lebih besar dari kurang (lebih bersih) tidak pernah melewati, sebesar apa pun; kurang besar yang ditutup lebih tidak merah", () => {
+    expect(melewatiAmbang(kl(0, 5_000_000))).toBe(false);
+    expect(melewatiAmbang(kl(900_000, 1_000_000))).toBe(false);
+    expect(jenisBannerSoParsial(kl(0, 5_000_000))).toBe("abu");
+    expect(jenisBannerSoParsial(kl(900_000, 1_000_000))).toBe("abu");
+  });
+  it("kurang bersih di bawah batas = ambar (perhatian, bukan alarm); seimbang = abu", () => {
+    expect(jenisBannerSoParsial(kl(299_999, 0))).toBe("ambar");
+    expect(jenisBannerSoParsial(kl(1_000, 0))).toBe("ambar");
+    expect(jenisBannerSoParsial(kl(5_000, 5_000))).toBe("abu");
+  });
+  it("dihitung dari kurang + lebih yang dikirim database (bukan dari kurang saja), dibulatkan ke rupiah seperti yang tampil", () => {
+    expect(selisihBersihJual(parseRingkasanSoParsial(raw(-600_000))!)).toBe(-530_000);
+    expect(melewatiAmbang(parseRingkasanSoParsial(raw(-600_000))!)).toBe(true); // 600.000 - 70.000 = 530.000
+    expect(melewatiAmbang(parseRingkasanSoParsial(raw(-360_000))!)).toBe(false); // 360.000 - 70.000 = 290.000
+    expect(melewatiAmbang(kl(299_999.6, 0))).toBe(true); // tampil Rp300.000
+    expect(melewatiAmbang(kl(299_999.4, 0))).toBe(false); // tampil Rp299.999
   });
 });
 

@@ -1,17 +1,20 @@
 import Link from "next/link";
 import { angka } from "@/lib/opname-laporan";
-import { AMBANG_MELEWATI_BATAS_SO_PARSIAL, melewatiAmbang, type RingkasanSoParsial as Data } from "@/lib/so-parsial-closing";
+import { AMBANG_MELEWATI_BATAS_SO_PARSIAL, jenisBannerSoParsial, melewatiAmbang, selisihBersihJual, type RingkasanSoParsial as Data } from "@/lib/so-parsial-closing";
 
 /**
  * Banner SO PARSIAL di layar TUTUP SHIFT kasir (Andri 7 Des 2026): "berapa minus, balance, lebihnya".
- * Tiga angka besar KURANG • LEBIH • NETO (pcs dan jumlah barang). MERAH pekat bila ada selisih kurang (berapa pun nilainya),
- * AMBAR bila hanya ada lebih, abu-abu tenang bila tidak ada laporan / semua cocok. INFORMASI saja: stok dan jurnal tidak berubah.
+ * Judul = SELISIH BERSIH nilai jual (kurang dikurangi lebih, satu cabang satu hari); di bawahnya kurang • lebih • neto, dan tiga kotak KURANG • LEBIH • NETO (pcs, barang, Rupiah).
+ * Warna ditentukan SELISIH BERSIH (keputusan Andri 10 Des 2026, pilihan "neto"): MERAH pekat + MELEWATI BATAS hanya bila KURANG bersih >= Rp300.000;
+ * AMBAR bila kurang bersih di bawah batas; abu-abu tenang bila lebih bersih / seimbang / tidak ada laporan / semua cocok. Lebih bersih TIDAK pernah merah.
+ * INFORMASI saja: stok dan jurnal tidak berubah.
  * Rupiah = NILAI JUAL (harga jual x selisih; kurang / lebih / neto, satu cabang satu hari) untuk SEMUA peran termasuk kasir (keputusan Andri 7 Des 2026).
  * MODAL / HPP tidak pernah tampil di komponen ini.
  * Sengaja bukan <form>/<button submit>: Enter tidak bisa menutup banner atau mengirim penutupan shift; rincian memakai <details> bawaan browser.
  * Komponen sinkron (data dimuat halaman) supaya halaman tetap bisa dirender sinkron di tes.
  */
 const rp = (n: number) => `${n < 0 ? "−" : ""}Rp${Math.abs(Math.round(n)).toLocaleString("id-ID")}`;
+const rpTanda = (n: number) => `${Math.round(n) > 0 ? "+" : ""}${rp(n)}`; // neto: tanda + untuk lebih bersih (tanpa tanda terbaca seperti kurang)
 const pcs = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${angka(Math.abs(n))} pcs`;
 const MERAH = "#b91c1c";
 const sel = { padding: "3px 4px", borderBottom: "1px solid #e5e7eb", verticalAlign: "top" } as const;
@@ -37,15 +40,17 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
   }
   const t = data.total;
   const neto = t.qtyPlus - t.qtyMinus;
-  const jenis: "merah" | "ambar" | "abu" = t.jumlahMinus > 0 ? "merah" : t.jumlahPlus > 0 ? "ambar" : "abu";
-  const g = GAYA[jenis];
   const n = data.nilai;
-  const lewat = melewatiAmbang(data); // batas atas NILAI JUAL kurang
+  const bersih = selisihBersihJual(data); // negatif = kurang bersih
+  const jenis = jenisBannerSoParsial(data);
+  const g = GAYA[jenis];
+  const lewat = melewatiAmbang(data); // batas atas KURANG BERSIH nilai jual (kurang dikurangi lebih)
+  const adaSelisih = t.jumlahMinus + t.jumlahPlus > 0 || bersih !== 0;
   const judul = hariIni ? "HARI INI" : (tanggalLabel ?? "tanggal ini").toUpperCase();
-  // Dua potongan tak terputus supaya patah baris jatuh di antaranya (bukan di tengah "KURANG 5 / pcs").
-  const [kepala, isi] = jenis === "merah" ? [`SO PARSIAL ${judul}:`, `KURANG ${angka(t.qtyMinus)} pcs • ${t.jumlahMinus} barang`]
-    : jenis === "ambar" ? [`SO PARSIAL ${judul}:`, `LEBIH ${angka(t.qtyPlus)} pcs • ${t.jumlahPlus} barang`]
-      : [`SO parsial ${kapan}:`, `${data.totalLaporan} laporan, tidak ada selisih`];
+  // Dua potongan tak terputus supaya patah baris jatuh di antaranya (bukan di tengah "KURANG Rp5 / 000").
+  const [kepala, isi] = adaSelisih
+    ? [`SO PARSIAL ${judul}:`, bersih < 0 ? `Selisih bersih KURANG ${rp(-bersih)}` : bersih > 0 ? `Selisih bersih LEBIH ${rp(bersih)}` : "Selisih bersih Rp0 (seimbang)"]
+    : [`SO parsial ${kapan}:`, `${data.totalLaporan} laporan, tidak ada selisih`];
   const tanpaPatah = { whiteSpace: "nowrap", display: "inline-block" } as const;
 
   const kotak = (kode: string, label: string, besar: string, kecil: string, rupiahTeks: string | null) => (
@@ -60,7 +65,7 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
     <div data-so-parsial-tiga style={{ display: "flex", gap: 6, marginTop: 8 }}>
       {kotak("kurang", "KURANG", `${angka(t.qtyMinus)} pcs`, `${t.jumlahMinus} barang`, rp(Math.abs(n.jual_minus)))}
       {kotak("lebih", "LEBIH", `${angka(t.qtyPlus)} pcs`, `${t.jumlahPlus} barang`, rp(n.jual_plus))}
-      {kotak("neto", "NETO", neto === 0 ? "0 (seimbang)" : pcs(neto), `${t.jumlahMinus + t.jumlahPlus} barang selisih`, rp(n.jual_neto))}
+      {kotak("neto", "NETO", neto === 0 ? "0 (seimbang)" : pcs(neto), `${t.jumlahMinus + t.jumlahPlus} barang selisih`, rpTanda(n.jual_neto))}
     </div>
   );
 
@@ -71,10 +76,13 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
         <div>{data.totalLaporan} laporan · barang dihitung {t.jumlahDihitung}/{t.jumlahBarang} · perlu dicek {t.jumlahBendera} barang</div>
         <div data-so-parsial-satuan style={{ fontSize: 10.5, opacity: 0.85 }}>pcs = jumlah mentah semua satuan (KG, BOX, dan lainnya dijumlah apa adanya)</div>
         <div data-so-parsial-nilaijual style={{ marginTop: 4 }}>
-          <b>NILAI JUAL</b> (harga jual saat laporan disimpan, bukan pembukuan): kurang {rp(Math.abs(n.jual_minus))} · lebih {rp(n.jual_plus)} · neto {rp(n.jual_neto)}
+          <b>NILAI JUAL</b> (harga jual saat laporan disimpan, bukan pembukuan): kurang {rp(Math.abs(n.jual_minus))} · lebih {rp(n.jual_plus)} · neto {rpTanda(n.jual_neto)}
         </div>
         {lewat && (
-          <div style={{ marginTop: 4 }}>Informasi: nilai jual selisih kurang SO parsial melewati batas Rp{AMBANG_MELEWATI_BATAS_SO_PARSIAL.toLocaleString("id-ID")} (tidak memengaruhi stok/jurnal)</div>
+          <div data-so-parsial-kalimat-batas style={{ marginTop: 4 }}>Selisih bersih kurang SO parsial melewati batas Rp{AMBANG_MELEWATI_BATAS_SO_PARSIAL.toLocaleString("id-ID")} (tidak memengaruhi stok/jurnal)</div>
+        )}
+        {bersih >= AMBANG_MELEWATI_BATAS_SO_PARSIAL && (
+          <div data-so-parsial-catatan-lebih style={{ marginTop: 4 }}>Catatan: selisih lebih bersih {rp(bersih)} (netral, tidak memengaruhi stok/jurnal)</div>
         )}
         <div style={{ overflowX: "auto", marginTop: 6 }}>
           <table style={{ width: "100%", fontSize: 10.5, borderCollapse: "collapse" }}>
@@ -116,11 +124,12 @@ export function RingkasanSoParsial({ data, hariIni, tanggalLabel, linkDaftar }: 
   );
 
   return (
-    <div {...{ [`data-so-parsial-${jenis}`]: "" }} role="status" style={{ margin: "0 0 12px", padding: jenis === "abu" ? "8px 12px" : "12px 14px", borderRadius: 10, background: g.latar, color: g.teks, border: g.garis, ...(jenis === "merah" ? { boxShadow: "0 2px 8px rgba(127,29,29,.35)" } : {}) }}>
-      <div data-so-parsial-utama style={{ fontSize: jenis === "abu" ? 13 : 17, fontWeight: 800, lineHeight: 1.2 }}><span style={tanpaPatah}>{kepala}</span>{" "}<span style={tanpaPatah}>{isi}</span></div>
-      {jenis !== "abu" && (
+    <div {...{ [`data-so-parsial-${jenis}`]: "" }} role="status" style={{ margin: "0 0 12px", padding: adaSelisih ? "12px 14px" : "8px 12px", borderRadius: 10, background: g.latar, color: g.teks, border: g.garis, ...(jenis === "merah" ? { boxShadow: "0 2px 8px rgba(127,29,29,.35)" } : {}) }}>
+      <div data-so-parsial-utama style={{ fontSize: adaSelisih ? 17 : 13, fontWeight: 800, lineHeight: 1.2 }}><span style={tanpaPatah}>{kepala}</span>{" "}<span style={tanpaPatah}>{isi}</span></div>
+      {adaSelisih && (
         <div data-so-parsial-nilai style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>
-          <span style={tanpaPatah}>nilai jual {jenis === "merah" ? `kurang ${rp(Math.abs(n.jual_minus))}` : `lebih ${rp(n.jual_plus)}`}</span>
+          {/* tiga potongan tak terputus: di layar sempit patah baris jatuh di antaranya, bukan di tengah angka */}
+          <span style={tanpaPatah}>kurang {rp(Math.abs(n.jual_minus))}</span>{" · "}<span style={tanpaPatah}>lebih {rp(n.jual_plus)}</span>{" · "}<span style={tanpaPatah}>neto {rpTanda(n.jual_neto)}</span>
           {lewat && <>{" · "}<strong data-so-parsial-batas style={{ ...tanpaPatah, fontWeight: 900, textDecoration: "underline" }}>MELEWATI BATAS</strong></>}
         </div>
       )}
