@@ -1,5 +1,5 @@
 import { loadSaleReplacement } from "@/lib/sale-replacement";
-import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { createClient } from "@/lib/supabase/server";
 import { loadUnitOptions } from "@/lib/satuan";
 import { OnlineForm } from "./OnlineForm";
@@ -38,9 +38,9 @@ export default async function OnlineBaruPage({
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
-        <Link href="/penjualan/online" className="back-btn">
+        <BackLink href="/penjualan/online" className="back-btn">
           <i className="ti ti-arrow-left" /> Kembali
-        </Link>
+        </BackLink>
         <span style={{ color: "var(--td)" }}>·</span>
         <span style={{ fontSize: 13, fontWeight: 500 }}>Order Online Baru</span>
       </div>

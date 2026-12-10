@@ -1,11 +1,11 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
+import { BackLink } from "@/components/BackLink";
 import { PelangganPicker } from "@/components/PelangganPicker";
 
 // ponytail: baris item dinamis diserialisasi ke hidden JSON — pola sama dengan POForm.
 import type { SaleReplacement } from "@/lib/sale-replacement";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { SecHeader } from "@/components/SecHeader";
@@ -275,7 +275,7 @@ export function OnlineForm({
       </div>
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-        <Link href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Batal</Link>
+        <BackLink href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Batal</BackLink>
         <button type="submit" className="btn-acc">
           <i className="ti ti-device-floppy" /> Simpan order
         </button>

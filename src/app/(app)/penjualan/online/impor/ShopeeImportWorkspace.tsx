@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { analisisImpor, isPaket, kebutuhanIsiPaket, kunciBaris, satuanBarang, type AnalisisPesanan, type ExistingOrders } from "@/lib/shopee-import-match";
 import { ringkasImpor } from "@/lib/online-ringkasan-impor";
@@ -251,7 +251,7 @@ export function ShopeeImportWorkspace({ cabang, terkunci, defaultBranchId, isOwn
 
       {analisis.length > 0 && (
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          {!tanpaKembali && <Link href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Kembali</Link>}
+          {!tanpaKembali && <BackLink href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Kembali</BackLink>}
           <button type="button" className="btn-acc" disabled={busy || siap.length === 0} onClick={simpan}>
             <i className="ti ti-device-floppy" /> Simpan semua ({siap.length} pesanan)
           </button>
