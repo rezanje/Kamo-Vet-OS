@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { analisisImpor, isPaket, kebutuhanIsiPaket, kunciBaris, satuanBarang, type AnalisisPesanan, type ExistingOrders } from "@/lib/shopee-import-match";
+import { ringkasImpor } from "@/lib/online-ringkasan-impor";
+import { RingkasanImpor } from "./RingkasanImpor";
 import { pratinjauImporShopee, simpanImporShopee, type HasilImporOrder, type PratinjauImpor, type PilihanImpor } from "./actions";
 
 import { labelTipeGudang, type CabangImpor } from "@/lib/online-gudang";
@@ -43,6 +45,7 @@ export function ShopeeImportWorkspace({ cabang, terkunci, defaultBranchId, isOwn
     ? analisisImpor(preview.orders, preview.catalog, { existing: { ...preview.existing, ...saved }, overrides, konfirmasi, sertakan, satuan })
     : [], [preview, saved, overrides, konfirmasi, sertakan, satuan]);
   const siap = analisis.filter(a => a.saveable);
+  const ringkasan = useMemo(() => (analisis.length > 0 ? ringkasImpor(analisis, results) : null), [analisis, results]);
   // E2: barang Grup (paket/bundling) ditandai di pilihan barang.
   const catalogPicker = useMemo(() => (preview?.catalog ?? []).map(c => ({ id: c.id, code: c.code, name: isPaket(c) ? `${c.name} (paket)` : c.name })), [preview]);
 
@@ -136,6 +139,8 @@ export function ShopeeImportWorkspace({ cabang, terkunci, defaultBranchId, isOwn
       </div>
 
       {message && <div role="status" className="p2ban">{message}</div>}
+
+      {ringkasan && <RingkasanImpor r={ringkasan} />}
 
       {analisis.map(a => {
         const st = STATUS_LABEL[a.status];
