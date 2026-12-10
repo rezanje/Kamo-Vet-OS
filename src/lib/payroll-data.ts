@@ -7,7 +7,7 @@ import { bacaGajiPokok } from "./employee-salary";
 import { hitungGaji, type HariJadwal, type InputGaji, type RincianGaji } from "./payroll";
 import { getAturanGaji } from "./payroll-aturan";
 import { komisiPeriode } from "./komisi-data";
-import { rentangTanggal } from "./tanggal";
+import { tanggalTertutupCuti, type CutiDisetujui } from "./cuti";
 import { assertServiceAttributionReady } from "./commission-readiness";
 import { readCompleteList } from "./checked-list";
 import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover";
@@ -80,7 +80,7 @@ export async function kumpulkanDataGaji(
       .select("id, employee_id, tanggal, jam_masuk", { count: "exact" })
       .in("employee_id", batch).gte("tanggal", awal).lte("tanggal", akhir)),
     readEmployeeRows(ids, "Cuti penggajian", batch => supabase.from("leave_requests")
-      .select("id, employee_id, tanggal_mulai, tanggal_selesai, status", { count: "exact" })
+      .select("id, employee_id, jenis, tanggal_mulai, tanggal_selesai, tanggal_alfa, status", { count: "exact" })
       .in("employee_id", batch).eq("status", "Disetujui")),
     readEmployeeRows(ids, "Lembur penggajian", batch => supabase.from("overtime_requests")
       .select("id, employee_id, jam", { count: "exact" })
@@ -121,9 +121,10 @@ export async function kumpulkanDataGaji(
   }
 
   const cutiPer = new Map<string, string[]>();
-  for (const c of cutiData as unknown as { employee_id: string; tanggal_mulai: string; tanggal_selesai: string | null }[]) {
+  // Izin tanpa jatah cukup menyimpan tanggal_alfa: tanggal itu tetap bolos (potong gaji).
+  for (const c of cutiData as unknown as CutiDisetujui[]) {
     const arr = cutiPer.get(c.employee_id) ?? [];
-    arr.push(...rentangTanggal(c.tanggal_mulai, c.tanggal_selesai ?? c.tanggal_mulai));
+    arr.push(...tanggalTertutupCuti(c));
     cutiPer.set(c.employee_id, arr);
   }
 

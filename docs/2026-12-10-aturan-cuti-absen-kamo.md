@@ -1,7 +1,8 @@
 # Aturan cuti, izin, sakit, lembur & tukar jadwal — Kamo Group (10 Des 2026)
 
 Sumber: grup klinik (rekrutmen Kamo — mba Dea, Aldi, Anisa), diteruskan Reza.
-Status: **kebutuhan terkumpul, belum dibangun**. Fitur baru → tunggu persetujuan Reza.
+Status: **paket cuti dibangun** (disetujui Reza 10 Des, opsi A) — migrasi `20261226100000_cuti_jatah_lampiran.sql`,
+uji `scripts/test-cuti-jatah-postgres.py`. Pencairan sisa cuti, lembur 4×, tukar jadwal/libur, kalender: belum.
 
 ## 1. Kondisi aplikasi saat ini (dicek di main `296644d`)
 
@@ -22,7 +23,8 @@ Catatan: `leave_requests` jenis "Lembur" dan `overtime_requests` dobel jalur —
 
 ### Cuti tahunan
 - Berhak: **Dokter 15 hari/tahun**, **Office 12 hari/tahun**. Jabatan lain tidak punya jatah.
-- Baru berhak **setelah 1 tahun masa kerja** (dari tanggal masuk).
+  Disimpan per karyawan (`employees.jatah_cuti_tahunan`), diisi HR di /hris/cuti → Saldo cuti.
+- Baru berhak **setelah 1 tahun masa kerja** (dari tanggal masuk; `employees.tgl_masuk` wajib terisi).
 - Jatah berjalan per **tahun kalender**; tahun pertama berhak **proporsional**.
   Contoh klien: genap 1 tahun di Februari → tahun itu dapat 10 hari (12 − bulan ke-2), tahun berikutnya penuh 12.
   Rumus kerja: `jatah × (12 − bulan_genap_1_tahun) / 12`.
@@ -56,10 +58,24 @@ Catatan: `leave_requests` jenis "Lembur" dan `overtime_requests` dobel jalur —
 
 ## 3. Masih terbuka (ditanyakan ke mba Dea)
 
-1. Pencairan sisa cuti office dibayar bersama gaji Desember (sehingga ÷ 26)? Februari dibagi berapa bila rumus harian dipakai di bulan lain?
-2. Jatah proporsional yang tidak bulat (mis. dokter 15 × 10/12 = 12,5) dibulatkan ke bawah?
-3. Aturan "setelah 1 tahun + proporsional" juga berlaku untuk dokter?
-4. Potongan Alfa: tetap nominal per hari seperti sekarang, atau gaji pokok ÷ 25/26?
+1. Pencairan sisa cuti office dibayar bersama gaji Desember (sehingga ÷ 26)?
+2. Jatah proporsional yang tidak bulat (mis. dokter 15 × 10/12 = 12,5) dibulatkan ke bawah? — **dibangun: bulat ke bawah** (`private.cuti_hak`).
+3. Aturan "setelah 1 tahun + proporsional" juga berlaku untuk dokter? — **dibangun: berlaku untuk semua yang punya jatah**.
+4. Potongan Alfa: tetap nominal per hari seperti sekarang (`payroll_settings.bolos_per_hari`), atau gaji pokok ÷ 25/26?
+
+Jawaban 2/3 yang berbeda cukup mengubah `private.cuti_hak` (satu fungsi).
+
+## 3b. Detail teknis paket cuti
+
+- Hari dihitung = tanggal dalam rentang yang tidak dijadwalkan libur (`private.cuti_tanggal_kerja`); dihitung ulang saat diputuskan.
+- Satu pengajuan tidak boleh melewati pergantian tahun, maks 92 hari, mulai paling lama 31 hari ke belakang.
+- Pengajuan bentrok tanggal (Menunggu/Disetujui) ditolak.
+- Cuti: dicek saat diajukan (sisa − yang menunggu) dan saat disetujui (sisa). Izin: hari pertama ditutup sisa jatah,
+  sisanya disimpan di `tanggal_alfa`; penggajian (`tanggalTertutupCuti`) dan laporan absensi menghitungnya Alfa.
+- Cuti yang sudah disetujui sebelum fitur ini dihitung memotong jatah tahunnya (hari kalender). Izin lama tidak.
+- Baris jenis Lembur lama di tabel cuti tidak lagi dianggap alasan tidak masuk.
+- ADMIN tidak bisa menyetujui pengajuannya sendiri (OWNER bisa). Foto di bucket privat `cuti-lampiran`,
+  hanya bisa dilihat karyawan itu, pengelola cabangnya, dan FINANCE/OWNER.
 
 ## 4. Urutan usulan (menunggu persetujuan Reza)
 
