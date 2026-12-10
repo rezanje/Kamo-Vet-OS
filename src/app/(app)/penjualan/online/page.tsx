@@ -7,6 +7,10 @@ import { SecHeader } from "@/components/SecHeader";
 import { tandaiCair } from "./actions";
 import { CairSekaligusForm, type GrupPiutang } from "./CairSekaligusForm";
 import { hariIniWIB } from "@/lib/tanggal";
+import { SARINGAN_KOSONG, bacaSaringanOnline, type RingkasanJual } from "@/lib/online-ringkasan";
+import { muatRingkasanOnline, terapkanSaringanOnline } from "@/lib/online-ringkasan-server";
+import { RingkasanOnline } from "./RingkasanOnline";
+import { SaringanOnlineForm } from "./SaringanOnlineForm";
 
 type Row = {
   id: string;
@@ -35,17 +39,26 @@ const CHANNEL_STYLE: Record<string, { bg: string; fg: string }> = {
 export default async function PenjualanOnlinePage({
   searchParams,
 }: {
-  searchParams: Promise<{ success?: string; error?: string }>;
+  searchParams: Promise<{ success?: string; error?: string; dari?: string; sampai?: string; channel?: string; status?: string }>;
 }) {
-  const { success, error } = await searchParams;
+  const sp = await searchParams;
+  const { success, error } = sp;
+  const saringan = bacaSaringanOnline(sp);
+  const saringanAktif = JSON.stringify(saringan) !== JSON.stringify(SARINGAN_KOSONG);
   const supabase = await createClient();
 
-  const { data } = await supabase
-    .from("sales")
-    .select("id, no_struk, created_at, channel, buyer_name, external_ref, total, komisi, marketplace_status, customers(name)")
-    .not("channel", "is", null).is("voided_at", null)
-    .order("created_at", { ascending: false })
-    .limit(200);
+  // Tabel = 200 order terbaru sesuai saringan; angka ringkasan di atasnya dihitung dari SELURUH hasil saringan (satu jalur baca terverifikasi).
+  const dataTabel = terapkanSaringanOnline(
+    supabase.from("sales").select("id, no_struk, created_at, channel, buyer_name, external_ref, total, komisi, marketplace_status, customers(name)"),
+    saringan, false,
+  ).order("created_at", { ascending: false }).limit(200);
+  const ringkasanMuat: Promise<{ ringkasan: RingkasanJual | null; dibatalkan: number; galat: string | null }> = muatRingkasanOnline(supabase, saringan)
+    .then((r) => ({ ringkasan: r.ringkasan, dibatalkan: r.dibatalkan, galat: null }))
+    .catch((e: unknown) => {
+      console.error("[PenjualanOnlinePage] ringkasan gagal dimuat:", e);
+      return { ringkasan: null, dibatalkan: 0, galat: "Ringkasan belum dapat dimuat lengkap. Coba muat ulang halaman." };
+    });
+  const [{ data }, ringkasan] = await Promise.all([dataTabel, ringkasanMuat]);
   const rows = (data ?? []) as unknown as Row[];
 
   // Dihitung dari query terpisah (bukan dari `rows` yang dipaging 200) supaya order piutang
@@ -133,6 +146,8 @@ export default async function PenjualanOnlinePage({
             </div>
           }
         />
+        <SaringanOnlineForm saringan={saringan} aktif={saringanAktif} />
+        <RingkasanOnline hasil={ringkasan.ringkasan} dibatalkan={ringkasan.dibatalkan} saringan={saringan} tampil={rows.length} galat={ringkasan.galat} />
         <div style={{ overflowX: "auto" }}>
           <table className="tbl" style={{ minWidth: 900 }}>
             <thead>
@@ -193,7 +208,7 @@ export default async function PenjualanOnlinePage({
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
-                    Belum ada order online.
+                    {saringanAktif ? "Tidak ada order online sesuai saringan." : "Belum ada order online."}
                   </td>
                 </tr>
               )}

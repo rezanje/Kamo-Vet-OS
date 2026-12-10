@@ -38,7 +38,7 @@ describe("langit-langit jalur Admin Online (adminOnlineBolehBuka)", () => {
     "//penjualan/online/impor", "/login", "/login?error=x", "/auth/callback"];
   const DITOLAK = ["/", "/me", "/mulai", "/mulai/cabang", "/kasir", "/kasir/quest", "/pos", "/pos/shift", "/klinik", "/klinik/pasien", "/crm", "/hris", "/pengaturan", "/pengaturan/pengguna",
     "/pengaturan/akses-grup", "/perusahaan", "/buku-besar", "/kas-bank", "/pembelian", "/laporan", "/keuangan/jurnal", "/keuangan/laba-rugi", "/keuangan/neraca", "/penjualan", "/penjualan/online",
-    "/penjualan/online/baru", "/penjualan/online/impor/lain", "/penjualan/online/imporx", "/penjualan/online/impor/../baru", "/penjualan/online/./impor", "/penjualan/online/impor%2f..%2fbaru",
+    "/penjualan/online/baru", "/penjualan/online/unduh", "/penjualan/online/unduh?format=csv", "/penjualan/online/unduh?format=xlsx&channel=Shopee", "/penjualan/online/impor/lain", "/penjualan/online/imporx", "/penjualan/online/impor/../baru", "/penjualan/online/./impor", "/penjualan/online/impor%2f..%2fbaru",
     "/penjualan/online/impor%00", "/penjualan\\online\\impor", "/api/cari", "/api/pelanggan", "/api/impor/accurate/progres", "/api/dashboard/ringkasan-unduh", "/api/dashboard/marketing-unduh", "/loginx", "/authx", "/booking", "", "/%E0%A4%A"];
   for (const p of BOLEH) it(`boleh: ${JSON.stringify(p)}`, () => { expect(adminOnlineBolehBuka(p)).toBe(true); });
   for (const p of DITOLAK) it(`ditolak: ${JSON.stringify(p)}`, () => { expect(adminOnlineBolehBuka(p)).toBe(false); });
