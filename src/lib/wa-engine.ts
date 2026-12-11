@@ -1,4 +1,4 @@
-import { sendWA } from "./fonnte";
+import { kirimWA, type WaKirim } from "./wa-provider";
 import { tanggalWIB, geserHari } from "./tanggal";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,6 +76,11 @@ function pesan(trigger: TriggerKey, owner: string, pet: string, extra?: string) 
     pet_birthday: `selamat ulang tahun untuk ${anabul}`,
   };
   return [`Halo Kak ${nama}, ${pembuka[trigger]}.`, extra ?? null, "Balas pesan ini kalau mau atur jadwal ya. Terima kasih!"].filter(Boolean).join("\n\n");
+}
+
+/** Pengirim & id pesan untuk riwayat (kolom provider/provider_message_id, migrasi 20261220200000). */
+export function jejakProvider(result: WaKirim) {
+  return { provider: result.provider ?? null, provider_message_id: result.messageId ?? null };
 }
 
 export async function jalankanWaEngine(supabase: Db, now = new Date()) {
@@ -160,13 +165,13 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
     if (insertError?.code === "23505") continue;
     if (insertError || !log) throw new Error("Pesan WA belum bisa dicatat. Pemeriksaan dihentikan; periksa riwayat sebelum mencoba lagi.");
     created++;
-    const result = await sendWA(candidate.phone, candidate.message);
+    const result = await kirimWA(candidate.phone, candidate.message, { idempotencyKey });
     if (result.ok) {
-      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", log.id).select("id").maybeSingle();
+      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
       if (error || updated?.id !== log.id) throw new Error("Status WA belum bisa disimpan setelah provider menerima pesan. Periksa riwayat; jangan kirim ulang otomatis.");
       sent++;
     } else {
-      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "failed", error: result.reason ?? "Gagal kirim" }).eq("id", log.id).select("id").maybeSingle();
+      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "failed", error: result.reason ?? "Gagal kirim", ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
       if (error || updated?.id !== log.id) throw new Error("Status kegagalan WA belum bisa disimpan. Periksa riwayat sebelum mencoba lagi.");
       failed++;
     }
@@ -191,13 +196,13 @@ export async function kirimStrukWa(supabase: Db, input: {
     customer_id: input.customerId, phone: input.phone, trigger_key: "receipt", idempotency_key: idempotencyKey, message,
   }).select("id").maybeSingle();
   if (!log) return { ok: false, reason: "Struk WA sudah pernah diproses atau gagal dicatat" };
-  const result = await sendWA(input.phone, message);
+  const result = await kirimWA(input.phone, message, { idempotencyKey });
   const { data: updated, error } = await supabase.from("whatsapp_message_log").update(result.ok
-    ? { status: "sent", sent_at: new Date().toISOString() }
-    : { status: "failed", error: result.reason ?? "Gagal kirim" }).eq("id", log.id).select("id").maybeSingle();
+    ? { status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }
+    : { status: "failed", error: result.reason ?? "Gagal kirim", ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
   if (error || updated?.id !== log.id) return {
     ok: false,
     reason: result.ok ? "Provider menerima struk, tetapi status WA belum tersimpan. Periksa riwayat; jangan kirim ulang otomatis." : "Status kegagalan struk WA belum tersimpan. Periksa riwayat sebelum mencoba lagi.",
   };
-  return result;
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason };
 }
