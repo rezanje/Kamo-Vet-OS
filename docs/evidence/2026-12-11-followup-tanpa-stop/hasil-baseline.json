@@ -1,0 +1,19 @@
+{
+ "results": [
+  {
+   "case": "RED baseline: suite baru GAGAL tanpa kandidat (lulus 6, gagal 19; galat: )",
+   "status": "PASS",
+   "detail": "FAIL\tT01 followup_template_simpan: isi fungsi tidak memuat STOP sama sekali; tetap SECURITY DEFINER, VOLATILE, search_path kosong; hak hanya authenticated (anon/service_role/PUBLIC tidak)\t; FAIL\tT02 16 naskah bawaan = naskah lama dikurangi kalimat STOP, PERSIS (oracle dihitung di luar SQL migrasi dari berkas followup_pipeline)\tG1,G2G3,G4,G5,G6,G8,V1,V2,V3,C4,C1,C3,L_LAMA,L_GROOMING,L_KLINIK,L_BARU"
+  },
+  {
+   "case": "suite lama pada rantai tanpa kandidat tetap hijau (178 lulus)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "BASELINE: fungsi lama masih memuat aturan STOP; 16 naskah v1 dengan kalimat STOP",
+   "status": "PASS",
+   "detail": ""
+  }
+ ]
+}

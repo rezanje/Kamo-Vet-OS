@@ -1,11 +1,11 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
+import { BackLink } from "@/components/BackLink";
 import { PelangganPicker } from "@/components/PelangganPicker";
 
 // ponytail: baris item dinamis diserialisasi ke hidden JSON — pola sama dengan POForm.
 import type { SaleReplacement } from "@/lib/sale-replacement";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { SecHeader } from "@/components/SecHeader";
@@ -15,6 +15,9 @@ import { type ItemUnit } from "@/lib/satuan";
 import { usePreservedAction } from "@/components/LocalTransactionDraft";
 import { PostingRequestIdentity } from "@/components/PostingRequestIdentity";
 import { hariIniWIB } from "@/lib/tanggal";
+import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
+import { DEFINISI_KERANJANG, qtyTampil, ringkasKeranjang } from "@/lib/online-ringkasan";
+import { KartuTotalJual } from "@/components/KartuTotalJual";
 import { LampiranPicker } from "@/components/LampiranPicker";
 import { kelompokPerCabang, labelTipeGudang, type GudangOnline } from "@/lib/online-gudang";
 
@@ -84,9 +87,12 @@ export function OnlineForm({
   // Total dihitung dari itemsToSubmit (bukan seluruh rows) supaya preview selalu sama dengan
   // yang benar-benar tersimpan — baris tanpa item_id valid ikut di-drop dari total juga (I3).
   const total = itemsToSubmit.reduce((a, r) => a + (Number(r.qty) || 0) * (Number(r.harga) || 0), 0);
+  // Total berjalan di bawah keranjang: dari baris yang sama dengan yang dikirim (baris tanpa SKU master tidak dihitung).
+  const ringkas = ringkasKeranjang(rows.filter((r) => r.item_id || r.label.trim()));
 
   return (
-    <form action={save}>
+    // Enter di isian mana pun TIDAK pernah menyimpan order (stok & jurnal ikut berubah); hanya klik "Simpan order".
+    <form action={save} onKeyDownCapture={jagaEnterForm}>
       {replacement && <div className="p2ban">Pengganti {replacement.no_struk}. Pilih gudang cabang sumber, lalu periksa barang, harga, dan pembayaran sebelum menyimpan.</div>}
       {failure && <div role="alert" className="p2ban">{failure}</div>}
       <PostingRequestIdentity scope={replacement ? `online-replacement:${replacement.id}` : "online"} userId={userId} confirmedScope={confirmedScope} confirmedKey={confirmedKey} state={{snapshot:{rows,channel},reset:()=>{setRows([{...blank}]);setChannel("Shopee");},restore:value=>{
@@ -242,6 +248,25 @@ export function OnlineForm({
             })}
           </div>
 
+          <div data-keranjang style={{ marginTop: 10 }}>
+            <KartuTotalJual label="Total keranjang order" kartu={[
+              { label: "Produk", nilai: ringkas.produk, catatan: "barang master berbeda" },
+              { label: "Total qty", nilai: qtyTampil(ringkas.qty), catatan: "satuan per baris" },
+              { label: "Total harga", nilai: rp(ringkas.total), catatan: "qty × harga diisi" },
+            ]} />
+            {ringkas.barisDiabaikan > 0 && (
+              <div data-baris-diabaikan style={{ fontSize: 9.5, color: "#b45309", marginTop: 3 }}>
+                {ringkas.barisDiabaikan} baris belum dipilih dari master SKU — tidak dihitung dan tidak disimpan.
+              </div>
+            )}
+            <details style={{ marginTop: 3 }}>
+              <summary style={{ cursor: "pointer", fontSize: 9.5, color: "var(--tm)" }}>Arti angka</summary>
+              <ul style={{ fontSize: 9.5, color: "var(--tm)", margin: "3px 0 0 14px", padding: 0 }}>
+                {DEFINISI_KERANJANG.map((d) => <li key={d}>{d}</li>)}
+              </ul>
+            </details>
+          </div>
+
           <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 7 }}>
             Baris tanpa barang dari master SKU otomatis dihapus saat disimpan (stok &amp; HPP butuh
             SKU terdaftar) — tidak perlu dihapus manual sebelum submit.
@@ -250,7 +275,7 @@ export function OnlineForm({
       </div>
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-        <Link href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Batal</Link>
+        <BackLink href="/penjualan/online" className="btn-def" style={{ textDecoration: "none" }}>Batal</BackLink>
         <button type="submit" className="btn-acc">
           <i className="ti ti-device-floppy" /> Simpan order
         </button>
