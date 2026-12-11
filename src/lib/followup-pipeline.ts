@@ -78,7 +78,7 @@ const PESAN_FU: Record<string, string> = {
   FU_IZIN_TETAP: "Catatan izin tidak bisa diubah atau dihapus.",
   FU_JEJAK_TETAP: "Catatan ini tidak bisa diubah atau dihapus.",
   FU_KASUS_TETAP: "Data kasus ini tidak bisa diubah atau dihapus; tutup kasus lewat status.",
-  FU_NASKAH: "Naskah belum memenuhi syarat. Periksa panjang naskah, variabel, dan baris STOP.",
+  FU_NASKAH: "Naskah belum memenuhi syarat. Periksa panjang naskah dan variabel.",
 };
 
 /** Kode FU_* dari galat database ("" bila bukan galat fungsi follow-up). Hanya untuk title/log, tidak untuk layar. */
@@ -181,8 +181,6 @@ export const VARIABEL_NASKAH: readonly { v: string; arti: string }[] = [
   { v: "{sisa}", arti: "Sisa stempel menuju gratis" }, { v: "{n_hari}", arti: "Berapa hari sejak kunjungan terakhir" }, { v: "{tanggal}", arti: "Tanggal jadwal / jatuh tempo" },
   { v: "{bulan_tahun}", arti: "Bulan-tahun kunjungan terakhir" }, { v: "{petugas}", arti: "Nama petugas yang menghubungi" }, { v: "{promo}", arti: "Teks promo yang diisi admin (kosong bila belum diisi)" },
 ];
-
-export const OUTCOME_PERINGATAN = "Naskah wajib memuat baris STOP (contoh: Balas STOP bila tidak ingin menerima pesan.).";
 
 /** CSV: sel diamankan dari rumus (=, +, -, @, tab, CR di awal). */
 export function amankanSelCsv(v: unknown): string {
