@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { OUTCOME_PERINGATAN, VARIABEL_NASKAH, type Hasil } from "@/lib/followup-pipeline";
+import { VARIABEL_NASKAH, type Hasil } from "@/lib/followup-pipeline";
 
 // Template pesan (CRM > Follow-up pipeline > Template pesan). Owner/Admin Umum menyunting; yang lain hanya melihat.
 // Pilih segmen -> ubah teks -> pratinjau dengan data CONTOH -> simpan (versi naik, riwayat tersimpan). Tanpa <form>: Enter tidak menyimpan.
@@ -56,7 +56,6 @@ export function TemplateEditor({ templates, cabang, boleh, simpan, pratinjau, ri
     mulai(async () => { const r = await riwayat(kode); if (r.ok) setHist(r.data.baris); else setPesan({ ok: false, teks: r.pesan }); });
   }
   const berubah = aktifT ? teks !== aktifT.teks || aktif !== aktifT.aktif : false;
-  const tanpaStop = !/STOP/i.test(teks);
 
   return (
     <div onKeyDownCapture={cancelEnter} style={{ display: "grid", gap: 10 }}>
@@ -70,7 +69,7 @@ export function TemplateEditor({ templates, cabang, boleh, simpan, pratinjau, ri
       <label style={{ fontSize: 12 }}>Isi pesan (30 sampai 1200 huruf)
         <textarea ref={area} value={teks} onChange={(e) => setTeks(e.target.value)} rows={7} maxLength={1200} readOnly={!boleh} aria-label="Isi pesan" style={{ display: "block", width: "100%", maxWidth: 640 }} />
       </label>
-      <div style={{ fontSize: 11, color: tanpaStop ? "#b91c1c" : "var(--td)" }}>{teks.length}/1200 huruf. {tanpaStop ? OUTCOME_PERINGATAN : "Baris STOP ada."}</div>
+      <div style={{ fontSize: 11, color: "var(--td)" }}>{teks.length}/1200 huruf.</div>
       <div>
         <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 4 }}>Variabel yang tersedia (klik untuk menyisipkan)</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

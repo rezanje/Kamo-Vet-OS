@@ -48,6 +48,10 @@ describe("pesanGalat", () => {
     expect(e("FU_KONTROL: Pelanggan ini kelompok kontrol pengukuran: tidak boleh dihubungi selama pilot.")).toBe("Pelanggan ini masuk kelompok pembanding (kontrol) selama pilot, jadi belum boleh dihubungi.");
     expect(e("FU_NASKAH: naskah 30 sampai 1200 huruf")).toBe("Naskah 30 sampai 1200 huruf");
   });
+  it("naskah ditolak database: kalimat umum tidak lagi menyebut baris STOP", () => {
+    expect(pesanGalat({ message: "FU_NASKAH: bentuk lain yang tidak dikenal", code: "P0001" })).toBe("Naskah belum memenuhi syarat. Periksa panjang naskah dan variabel.");
+    expect(pesanGalat({ message: "FU_NASKAH: bentuk lain yang tidak dikenal", code: "P0001" })).not.toMatch(/STOP/);
+  });
   it("kunci kembar (klik ganda serentak) ditampilkan sebagai sudah tercatat, bukan galat teknis", () => {
     const p = pesanGalat({ message: 'duplicate key value violates unique constraint "followup_kontak_request_key_key"', code: "23505" });
     expect(p).toMatch(/sudah tercatat/i); expect(p).not.toMatch(/duplicate|constraint|followup_kontak/);

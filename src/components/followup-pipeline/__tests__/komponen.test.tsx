@@ -187,10 +187,23 @@ describe("TemplateEditor", () => {
     expect(host.textContent).toContain("hanya bisa melihat"); expect(tombol("Simpan")).toBeUndefined();
     expect(host.querySelector("textarea")!.readOnly).toBe(true);
   });
-  it("peringatan bila baris STOP hilang", async () => {
+  it("baris STOP tidak diwajibkan: tanpa STOP tidak ada peringatan merah, tombol Simpan aktif dan naskah terkirim apa adanya", async () => {
     await render(<TemplateEditor templates={templates} cabang={[]} boleh simpan={simpan} pratinjau={pratinjau} riwayat={riwayat} />);
-    await isi(host.querySelector("textarea")!, "Halo Kak {nama}, {nama_hewan} sudah waktunya grooming ya.");
-    expect(host.textContent).toContain("wajib memuat baris STOP");
+    const tanpaStop = "Halo Kak {nama}, {nama_hewan} sudah waktunya grooming ya. Mau kami jadwalkan? Telepon {telepon}.";
+    await isi(host.querySelector("textarea")!, tanpaStop);
+    expect(host.textContent).not.toMatch(/STOP/);
+    expect(host.textContent).not.toMatch(/wajib memuat/);
+    expect(tombol("Simpan")!.disabled).toBe(false);
+    await klik(tombol("Simpan")!);
+    expect(simpan).toHaveBeenCalledWith({ kode: "G5a", teks: tanpaStop, aktif: true });
+    expect(host.textContent).toContain("Tersimpan sebagai versi 2");
+  });
+  it("penghitung huruf tetap tampil (0 sampai 1200) dan tidak menyebut STOP, juga untuk naskah yang memuat STOP", async () => {
+    await render(<TemplateEditor templates={templates} cabang={[]} boleh simpan={simpan} pratinjau={pratinjau} riwayat={riwayat} />);
+    expect(host.textContent).toMatch(new RegExp(`${templates[0].teks.length}/1200 huruf`));
+    await isi(host.querySelector("textarea")!, "Halo Kak {nama}, naskah lama masih boleh memuat STOP.");
+    expect(host.textContent).toMatch(/\d+\/1200 huruf/);
+    expect(host.textContent).not.toMatch(/Baris STOP ada|wajib memuat/);
   });
 });
 
