@@ -50,6 +50,8 @@ import { RekamMedisGagalDimuat, RiwayatBersamaDetail } from "./RiwayatBersamaDet
 import { RekamLintasCabangDetail } from "./RekamLintasCabangDetail";
 import { bacaRekamLintasCabang } from "@/lib/riwayat-pasien-server";
 import { mulai } from "@/lib/u07-waktu";
+import { muatRingkasanPelangganKlinik } from "@/lib/pelanggan-server";
+import { RingkasanPelangganKlinik } from "@/components/RingkasanPelangganKlinik";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -100,7 +102,7 @@ export default async function RekamMedisPage({
     supabase.auth.getUser(),
     supabase
       .from("visits")
-      .select("id, pet_id, branch_id, legacy_source_key, archived_at, archive_reason, poli, status, dokter, doctor_id, pemeriksa_id, keluhan, created_at, source, checked_in_at, service_started_at, service_finished_at, checked_out_at, service_provider_id, pets(name, species, breed, weight, photo_url, created_at), customers(name, phone, address, tier)")
+      .select("id, pet_id, branch_id, legacy_source_key, archived_at, archive_reason, poli, status, dokter, doctor_id, pemeriksa_id, keluhan, created_at, source, checked_in_at, service_started_at, service_finished_at, checked_out_at, service_provider_id, customer_id, pets(name, species, breed, weight, photo_url, created_at), customers(name, phone, address, tier)")
       .eq("id", visitId)
       .maybeSingle(),
     // Rekam medis & invoice terakhir: dipakai hanya bila kunjungan sudah tersimpan,
@@ -197,6 +199,10 @@ export default async function RekamMedisPage({
 
   const pet = one(visit.pets);
   const cust = one(visit.customers);
+  // Ringkasan pelanggan ala kasir petshop (poin, tier, kategori, total/rata-rata transaksi, Grooming Loyalti): jalan bareng bacaan lain;
+  // gagal baca = kotak tidak tampil. Pemilik tampungan/impor yang belum diverifikasi tidak diberi ringkasan.
+  const ringkasanP = visit.customer_id && !isPlaceholderOwnerName(cust?.name)
+    ? mulai(muatRingkasanPelangganKlinik(supabase, visit.customer_id as string)) : null;
   const menungguBayar = visit.status === "Pembayaran";
   const selesai = visit.status === "Selesai";
   const recorded = menungguBayar || selesai; // rekam medis sudah disimpan
@@ -433,6 +439,7 @@ export default async function RekamMedisPage({
   const groomerInfo = groomerP ? await groomerP : null;
   const pemeriksaNama = pemeriksaP ? await pemeriksaP : null;
   const panelUbahDokter = ubahDokterP ? await ubahDokterP : PANEL_UBAH_DOKTER_TERSEMBUNYI;
+  const ringkasanPelanggan = ringkasanP ? await ringkasanP : null;
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
@@ -555,6 +562,8 @@ export default async function RekamMedisPage({
           })}
         </div>
       </div>
+
+      {ringkasanPelanggan && <RingkasanPelangganKlinik cust={ringkasanPelanggan.cust} loyalti={ringkasanPelanggan.loyalti} />}
 
       {/* Identitas pasien — hanya di mode read-only (form input punya kartu pasien sendiri) */}
       {recorded && (
