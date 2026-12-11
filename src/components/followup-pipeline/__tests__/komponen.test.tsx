@@ -193,7 +193,7 @@ describe("TemplateEditor", () => {
     await isi(host.querySelector("textarea")!, tanpaStop);
     expect(host.textContent).not.toMatch(/STOP/);
     expect(host.textContent).not.toMatch(/wajib memuat/);
-    expect(tombol("Simpan")!.disabled).toBe(false);
+    expect((tombol("Simpan") as HTMLButtonElement).disabled).toBe(false);
     await klik(tombol("Simpan")!);
     expect(simpan).toHaveBeenCalledWith({ kode: "G5a", teks: tanpaStop, aktif: true });
     expect(host.textContent).toContain("Tersimpan sebagai versi 2");
