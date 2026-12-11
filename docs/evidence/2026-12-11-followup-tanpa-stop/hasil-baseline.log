@@ -1,0 +1,7 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS RED baseline: suite baru GAGAL tanpa kandidat (lulus 6, gagal 19; galat: ) FAIL	T01 followup_template_simpan: isi fungsi tidak memuat STOP sama sekali; tetap SECURITY DEFINER, VOLATILE, search_path kosong; hak hanya authenticated (anon/service_role/PUBLIC tidak)	; FAIL	T02 16 naskah bawaan = naskah lama dikurangi kalimat STOP, PERSIS (oracle dihitung di luar SQL migrasi da
+PASS suite lama pada rantai tanpa kandidat tetap hijau (178 lulus) 
+PASS BASELINE: fungsi lama masih memuat aturan STOP; 16 naskah v1 dengan kalimat STOP 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 3 FAIL 0
+EXIT 0

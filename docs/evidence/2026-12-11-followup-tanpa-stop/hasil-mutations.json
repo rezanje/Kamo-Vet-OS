@@ -1,0 +1,363 @@
+{
+ "results": [
+  {
+   "case": "kontrol: kandidat asli lulus suite baru + skenario (0 gagal)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M01 aturan STOP wajib dikembalikan: dibunuh saat PASANG (pemeriksaan pemasangan)",
+   "status": "PASS",
+   "detail": ": 16 naskah bawaan diperbarui\nERROR:  FU_CHECK: aturan STOP masih ada di followup_template_simpan\nCONTEXT:  PL/pgSQL function inline_code_block line 5 at RAISE\n"
+  },
+  {
+   "case": "M01 aturan STOP wajib dikembalikan (pemeriksaan pasang dilonggarkan): dibunuh oleh 12 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M02 batas minimal 30 huruf dibuang : dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M02 batas minimal 30 huruf dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M03 batas maksimal 1200 dibuang : dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M03 batas maksimal 1200 dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M04 daftar putih variabel dibuang : dibunuh oleh 3 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 10})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M04 daftar putih variabel dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 3 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 10})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M05 gerbang peran: Admin pusat boleh: dibunuh saat PASANG (pemeriksaan pemasangan)",
+   "status": "PASS",
+   "detail": ": 16 naskah bawaan diperbarui\nERROR:  FU_CHECK: pemeriksaan lain followup_template_simpan hilang\nCONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE\n"
+  },
+  {
+   "case": "M05 gerbang peran: Admin pusat boleh (pemeriksaan pasang dilonggarkan): dibunuh oleh 3 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M06 gerbang peran dibuang: dibunuh saat PASANG (pemeriksaan pemasangan)",
+   "status": "PASS",
+   "detail": ": 16 naskah bawaan diperbarui\nERROR:  FU_CHECK: pemeriksaan lain followup_template_simpan hilang\nCONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE\n"
+  },
+  {
+   "case": "M06 gerbang peran dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M07 pagar Admin Online dibuang : EKUIVALEN perilaku (hanya gerbang md5 pemasangan ulang yang menolak): fu_gerbang() memanggil deny_admin_online() sendiri: panggilan langsung di fungsi simpan adalah lapisan KEDUA (",
+   "status": "PASS",
+   "detail": "CRASH idem ERROR:  FU_PRECONDITION: isi followup_template_simpan berubah dari yang diharapkan (md5 c"
+  },
+  {
+   "case": "M07 pagar Admin Online dibuang (pemeriksaan pasang dilonggarkan): EKUIVALEN perilaku (hanya gerbang md5 pemasangan ulang yang menolak): fu_gerbang() memanggil deny_admin_online() sendiri: panggilan langsung di fungsi simpan adalah lapisan KEDUA (",
+   "status": "PASS",
+   "detail": "CRASH idem ERROR:  FU_PRECONDITION: isi followup_template_simpan berubah dari yang diharapkan (md5 c"
+  },
+  {
+   "case": "M08 kode tidak dikenal diterima : dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 12})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M08 kode tidak dikenal diterima (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 12})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M09 versi tidak naik saat menyimpan : dibunuh oleh 8 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M09 versi tidak naik saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 8 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M10 riwayat tidak ditulis saat menyimpan : dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M10 riwayat tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M11 audit tidak ditulis saat menyimpan : dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M11 audit tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 3})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M12 pangkas spasi dibuang (btrim) : dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 5})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M12 pangkas spasi dibuang (btrim) (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 5})",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M13 parameter aktif diabaikan : dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 6} {\"ok\": true)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M13 parameter aktif diabaikan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({\"ok\": true, \"kode\": \"G1\", \"versi\": 6} {\"ok\": true)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M14 data: naskah yang sudah disunting ikut ditimpa : dibunuh oleh 5 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M15 data: versi tidak naik : dibunuh oleh 15 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M16 data: baris riwayat tidak ditulis : dibunuh oleh 6 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M17 data: audit tidak ditulis : dibunuh oleh 3 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M18 data: potongan salah (spasi tersisa di ujung) : dibunuh oleh 7 asersi (G1,G2G3,G4,G5,G6,G8,V1,V2,V3,C4,C1,C3,L_LAMA,L_GRO)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M19 data: naskah G1 dilewati: dibunuh saat PASANG (gerbang/prasyarat/pemeriksaan)",
+   "status": "PASS",
+   "detail": "emp\" does not exist, skipping\nERROR:  FU_CHECK: ada naskah bawaan yang masih memuat kalimat STOP\nCONTEXT:  PL/pgSQL function inline_code_block line 37 at RAISE\n"
+  },
+  {
+   "case": "M20 data: naskah nonaktif dilewati : dibunuh oleh 1 asersi (CRASH edited ERROR:  FU_CHECK: ada naskah bawaan yang masih )",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M21 data: naskah nonaktif diaktifkan : dibunuh oleh 1 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M22 data: pelaku dicatat sebagai Owner palsu : dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M23 gerbang md5: fungsi yang berubah pihak lain tetap ditimpa : dibunuh oleh 1 asersi (S07 fungsi diubah pihak lain: migrasi berhenti FU_)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M24 prasyarat tabel dibuang : dibunuh oleh 1 asersi (S09 tabel audit hilang: migrasi berhenti FU_PRECON)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M25 hak anon diberikan : dibunuh oleh 2 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "M26 hak authenticated dicabut : dibunuh oleh 12 asersi ()",
+   "status": "PASS",
+   "detail": ""
+  }
+ ],
+ "mutants": [
+  [
+   "M01 aturan STOP wajib dikembalikan",
+   "install"
+  ],
+  [
+   "M01 aturan STOP wajib dikembalikan (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M02 batas minimal 30 huruf dibuang ",
+   "asersi"
+  ],
+  [
+   "M02 batas minimal 30 huruf dibuang (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M03 batas maksimal 1200 dibuang ",
+   "asersi"
+  ],
+  [
+   "M03 batas maksimal 1200 dibuang (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M04 daftar putih variabel dibuang ",
+   "asersi"
+  ],
+  [
+   "M04 daftar putih variabel dibuang (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M05 gerbang peran: Admin pusat boleh",
+   "install"
+  ],
+  [
+   "M05 gerbang peran: Admin pusat boleh (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M06 gerbang peran dibuang",
+   "install"
+  ],
+  [
+   "M06 gerbang peran dibuang (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M07 pagar Admin Online dibuang ",
+   "ekuivalen"
+  ],
+  [
+   "M07 pagar Admin Online dibuang (pemeriksaan pasang dilonggarkan)",
+   "ekuivalen"
+  ],
+  [
+   "M08 kode tidak dikenal diterima ",
+   "asersi"
+  ],
+  [
+   "M08 kode tidak dikenal diterima (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M09 versi tidak naik saat menyimpan ",
+   "asersi"
+  ],
+  [
+   "M09 versi tidak naik saat menyimpan (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M10 riwayat tidak ditulis saat menyimpan ",
+   "asersi"
+  ],
+  [
+   "M10 riwayat tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M11 audit tidak ditulis saat menyimpan ",
+   "asersi"
+  ],
+  [
+   "M11 audit tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M12 pangkas spasi dibuang (btrim) ",
+   "asersi"
+  ],
+  [
+   "M12 pangkas spasi dibuang (btrim) (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M13 parameter aktif diabaikan ",
+   "asersi"
+  ],
+  [
+   "M13 parameter aktif diabaikan (pemeriksaan pasang dilonggarkan)",
+   "asersi"
+  ],
+  [
+   "M14 data: naskah yang sudah disunting ikut ditimpa ",
+   "asersi"
+  ],
+  [
+   "M15 data: versi tidak naik ",
+   "asersi"
+  ],
+  [
+   "M16 data: baris riwayat tidak ditulis ",
+   "asersi"
+  ],
+  [
+   "M17 data: audit tidak ditulis ",
+   "asersi"
+  ],
+  [
+   "M18 data: potongan salah (spasi tersisa di ujung) ",
+   "asersi"
+  ],
+  [
+   "M19 data: naskah G1 dilewati",
+   "install"
+  ],
+  [
+   "M20 data: naskah nonaktif dilewati ",
+   "asersi"
+  ],
+  [
+   "M21 data: naskah nonaktif diaktifkan ",
+   "asersi"
+  ],
+  [
+   "M22 data: pelaku dicatat sebagai Owner palsu ",
+   "asersi"
+  ],
+  [
+   "M23 gerbang md5: fungsi yang berubah pihak lain tetap ditimpa ",
+   "asersi"
+  ],
+  [
+   "M24 prasyarat tabel dibuang ",
+   "asersi"
+  ],
+  [
+   "M25 hak anon diberikan ",
+   "asersi"
+  ],
+  [
+   "M26 hak authenticated dicabut ",
+   "asersi"
+  ]
+ ],
+ "survived": []
+}

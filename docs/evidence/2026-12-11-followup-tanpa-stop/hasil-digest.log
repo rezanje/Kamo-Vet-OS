@@ -1,0 +1,23 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS DIGEST skema: dari 12117 objek (fungsi+ACL, trigger, kolom, constraint, policy, index, RLS/ACL tabel) tepat SATU berubah: ['Ffollowup_template_simpan(text,text,boolean)'] ['Ffollowup_template_simpan(text,text,boolean)']
+PASS followup_template_simpan: isi berubah (md5 lama 5660163d -> baru); ACL, SECURITY DEFINER, VOLATILE, search_path SAMA 5660163d6b9be3c4d3a8de52501e5a09|c26567c059594e67921fabbc72ef3c19|{postgres=X/postgres,authenticated=X/postgres}|true|v|{"search_path=\"\""} || 4f4e43aaea018e99c1daa652f70ca295|92a141f34350ac5ce048b7c94241b587|{postgres=X/postgres,authenticated=X/postgres}|true|v|{"search_path=\"\""}
+PASS isi fungsi baru = isi fungsi lama dikurangi TEPAT satu baris (aturan STOP); tidak ada perubahan lain, byte demi byte 1751 vs 1568
+PASS isi tabel followup_*: hanya followup_template, followup_template_riwayat, followup_audit yang berubah (['followup_audit', 'followup_template', 'followup_template_riwayat']) ['followup_audit', 'followup_template', 'followup_template_riwayat']
+PASS DIGEST baris data lama (jurnal, pelanggan, profil, invoice, struk, loyalti, flag, WA) tidak berubah 
+PASS penanganan STOP tidak disentuh: clinic_private.fu_cek definisi + ACL identik 5c81c30b646349128af49957da59d997 | 5c81c30b646349128af49957da59d997
+PASS penanganan STOP tidak disentuh: clinic_private.fu_set_izin definisi + ACL identik e63d52635b29a95d8997747f89f2e814 | e63d52635b29a95d8997747f89f2e814
+PASS penanganan STOP tidak disentuh: clinic_private.fu_tutup_karena_stop definisi + ACL identik 455aab1a148649dde950ed38938cb805 | 455aab1a148649dde950ed38938cb805
+PASS penanganan STOP tidak disentuh: public.fu_guard_izin definisi + ACL identik 7eb37974faf0c45deea91282fada9ddd | 7eb37974faf0c45deea91282fada9ddd
+PASS penanganan STOP tidak disentuh: public.fu_guard_kasus definisi + ACL identik d4e402d0b58a5e57cee8937dcb70ea37 | d4e402d0b58a5e57cee8937dcb70ea37
+PASS penanganan STOP tidak disentuh: public.fu_guard_jejak definisi + ACL identik 5c80f21c629e789b0413f4e58f21dda2 | 5c80f21c629e789b0413f4e58f21dda2
+PASS penanganan STOP tidak disentuh: public.followup_izin_set definisi + ACL identik 18b172a803a51554d26d2bbc3aadf8f6 | 18b172a803a51554d26d2bbc3aadf8f6
+PASS penanganan STOP tidak disentuh: public.followup_catat_kontak definisi + ACL identik ea222fa59e2d5378e9397ff775940dd6 | ea222fa59e2d5378e9397ff775940dd6
+PASS penanganan STOP tidak disentuh: clinic_private.fu_pelanggan_ok definisi + ACL identik 42cc7ec45f86065b2fd2fc432d07485d | 42cc7ec45f86065b2fd2fc432d07485d
+PASS penanganan STOP tidak disentuh: clinic_private.fu_pilih definisi + ACL identik fa7a7becf4e5d54b5cf9393d97418e29 | fa7a7becf4e5d54b5cf9393d97418e29
+PASS penanganan STOP tidak disentuh: public.followup_buat_kasus definisi + ACL identik f615ae05ce9db99efa5e45478fe8ad36 | f615ae05ce9db99efa5e45478fe8ad36
+PASS trigger STOP permanen (followup_izin, followup_izin_log, followup_kasus) identik 
+PASS Admin Online: guard_all()/fence_all() sesudah kandidat menambah apa pun? = 0/0 (diharapkan 0/0) 0/0
+PASS Admin Online: pagar deny_admin_online() masih dipanggil followup_template_simpan 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 19 FAIL 0
+EXIT 0

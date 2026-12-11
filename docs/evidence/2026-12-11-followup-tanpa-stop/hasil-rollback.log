@@ -1,0 +1,12 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS ROLLBACK: definisi + ACL followup_template_simpan sama dengan sebelum migrasi (8dca4f7d) 8dca4f7de9b1e23c4232e14822720703 | 8dca4f7de9b1e23c4232e14822720703
+PASS ROLLBACK: digest skema (semua objek) sebelum kandidat == sesudah rollback; kandidat mengubahnya 12117 596813ae3d0c55dcf29083d5dd8aa147 | 12117 4784f767278d36416d4dfdf580bfab6a | 12117 596813ae3d0c55dcf29083d5dd8aa147
+PASS ROLLBACK: 16 naskah kembali PERSIS naskah bawaan lama (dengan STOP), versi 3 (v1 bawaan, v2 migrasi, v3 pemulihan); bermasalah: [] 
+PASS ROLLBACK: riwayat bersifat tetap (48 baris = 3 per naskah) dan audit 32 baris ubah_naskah (16 migrasi + 16 rollback) 48/32
+PASS ROLLBACK: aturan STOP kembali ada di fungsi 
+PASS ROLLBACK: kandidat dapat dipasang ulang setelah rollback; 16 naskah tanpa STOP lagi 16
+PASS ROLLBACK: naskah yang disunting sesudah migrasi (G1) TIDAK ditimpa; 15 lainnya kembali ke versi dengan STOP Halo Kak {nama}, naskah baru yang disunting sesudah migrasi tanpa STOP.|3 | 15
+PASS ROLLBACK dijalankan sebelum migrasi (tidak ada yang perlu dipulihkan): fungsi sama, naskah tidak berubah 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 8 FAIL 0
+EXIT 0

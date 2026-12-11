@@ -3,6 +3,10 @@
 -- akun: owner ...01, admin ...02, admin umum ...03, finance ...04, staff1 ...05 (K1+P1), staff2 ...06 (tanpa cabang), dokter ...07, admin online ...08, finance nonaktif ...09, staffcab ...0a (P1 saja)
 create function pg_temp.u(p text) returns uuid language sql as $$ select ('a0000000-0000-0000-0000-' || case p when 'owner' then '000000000001' when 'admin' then '000000000002' when 'admu' then '000000000003' when 'fin' then '000000000004'
   when 'staff1' then '000000000005' when 'staff2' then '000000000006' when 'doc' then '000000000007' when 'ao' then '000000000008' when 'fin2' then '000000000009' when 'staffcab' then '00000000000a' end)::uuid $$;
+-- Tahap migrasi: sesudah *_followup_template_tanpa_stop fungsi simpan tidak lagi memuat aturan STOP dan 16 naskah bawaan berada di versi 2 (tanpa kalimat STOP).
+-- Suite yang sama hijau pada rantai SEBELUM dan SESUDAH migrasi itu; asersi yang berubah sengaja bercabang lewat dua pembantu ini (dibaca dari isi fungsi, bukan dari nama berkas).
+create function pg_temp.tanpa_stop() returns boolean language sql as $$ select not exists (select 1 from pg_proc p where p.oid = 'public.followup_template_simpan(text,text,boolean)'::regprocedure and p.prosrc ~* 'STOP') $$;
+create function pg_temp.v0() returns integer language sql as $$ select case when pg_temp.tanpa_stop() then 2 else 1 end $$;
 create function pg_temp.cu(n integer) returns uuid language sql as $$ select ('c1000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid $$;
 -- panggil fungsi publik sebagai akun: jsonb (galat = pengecualian) / teks galat
 create function pg_temp.f(p_who text, p_fn text, p_args text default '') returns jsonb language plpgsql as $$
@@ -33,8 +37,8 @@ begin
       or has_table_privilege('service_role', 'public.' || t, 'select, insert, update, delete')));
   perform pg_temp.ok('F03 flag rilis aktif dan saluran api_wa MATI saat dipasang; aturan interval vaksin/Feeder belum ditetapkan (NULL)', (select not aktif and not api_wa_aktif and not izin_wajib from public.followup_setting where id = 1)
     and (select count(*) from public.followup_aturan where nilai is null and teks is null) = 6 and (select count(*) from public.followup_aturan where kunci in ('vaksin_booster_hari', 'vaksin_lanjutan_min_hari', 'vaksin_lanjutan_maks_hari', 'feeder_min_qty', 'feeder_pola_nama', 'promo_teks') and nilai is null and teks is null) = 6);
-  perform pg_temp.ok('F04 17 segmen, 16 naskah (12 pipeline + 4 halaman lama); semua naskah memuat baris STOP persis', (select count(*) from public.followup_segmen) = 17 and (select count(*) from public.followup_template) = 16
-    and not exists (select 1 from public.followup_template where teks !~ 'Balas STOP bila tidak ingin menerima pesan'));
+  perform pg_temp.ok('F04 17 segmen, 16 naskah (12 pipeline + 4 halaman lama); naskah bawaan memuat baris STOP persis (sebelum migrasi tanpa-STOP) atau tidak memuat STOP sama sekali (sesudahnya)', (select count(*) from public.followup_segmen) = 17 and (select count(*) from public.followup_template) = 16
+    and (case when pg_temp.tanpa_stop() then not exists (select 1 from public.followup_template where teks ~* 'STOP') else not exists (select 1 from public.followup_template where teks !~ 'Balas STOP bila tidak ingin menerima pesan') end));
   perform pg_temp.ok('F05 urutan prioritas sesuai Rencana (G1 < V1 < V3 < V2a < G2 < G3 < V1b < G5a < G4 < V2b < G5b < V2c < C4 < C1 < C3 < G6 < G8)',
     (select string_agg(kode, ' ' order by prioritas) from public.followup_segmen) = 'G1 V1 V3 V2a G2 G3 V1b G5a G4 V2b G5b V2c C4 C1 C3 G6 G8');
   perform pg_temp.ok('F06 kontrol hanya untuk segmen besar (C4, C1, G6, G8); G1/V1/V3 tidak pernah kontrol', (select string_agg(kode, ' ' order by kode) from public.followup_segmen where kontrol_boleh) = 'C1 C4 G6 G8');
@@ -301,8 +305,8 @@ begin
   -- kartu
   kk := pg_temp.f('staff1', 'followup_buka_kartu', format('%L::uuid', pg_temp.ks(1)));
   perform pg_temp.ok('E09 kartu kasus MILIK petugas: nomor penuh + nomor_wa (62...) tampil', (kk ->> 'nomor_penuh') = '081200000001' and (kk ->> 'nomor_wa') = '6281200000001' and (kk ->> 'nomor_penuh_boleh') = 'true', kk::text);
-  perform pg_temp.ok('E10 naskah terisi dari data: nama pelanggan, nama hewan, nama cabang, alamat + telepon cabang dari tabel branches, nama petugas; tanpa {variabel} tersisa; ada baris STOP',
-    (kk ->> 'naskah') like '%Halo Kak Berhak Satu%' and (kk ->> 'naskah') like '%Hewan 1%' and (kk ->> 'naskah') like '%Klinik Satu%' and (kk ->> 'naskah') like '%Jl. Uji No. 1, Kota Uji%' and (kk ->> 'naskah') like '%0251-111222%' and (kk ->> 'naskah') !~ '[{}]' and (kk ->> 'naskah') like '%Balas STOP bila tidak ingin menerima pesan.', kk ->> 'naskah');
+  perform pg_temp.ok('E10 naskah terisi dari data: nama pelanggan, nama hewan, nama cabang, alamat + telepon cabang dari tabel branches, nama petugas; tanpa {variabel} tersisa; baris STOP ada (sebelum migrasi tanpa-STOP) atau tidak ada (sesudahnya)',
+    (kk ->> 'naskah') like '%Halo Kak Berhak Satu%' and (kk ->> 'naskah') like '%Hewan 1%' and (kk ->> 'naskah') like '%Klinik Satu%' and (kk ->> 'naskah') like '%Jl. Uji No. 1, Kota Uji%' and (kk ->> 'naskah') like '%0251-111222%' and (kk ->> 'naskah') !~ '[{}]' and (case when pg_temp.tanpa_stop() then (kk ->> 'naskah') !~* 'STOP' else (kk ->> 'naskah') like '%Balas STOP bila tidak ingin menerima pesan.' end), kk ->> 'naskah');
   kk := pg_temp.f('staff1', 'followup_buka_kartu', format('%L::uuid', pg_temp.ks(12)));
   perform pg_temp.ok('E11 kartu kasus BELUM ditugaskan ke petugas: nomor tersamar, nomor_penuh dan nomor_wa kosong', (kk -> 'nomor_penuh') = 'null'::jsonb and (kk -> 'nomor_wa') = 'null'::jsonb and (kk ->> 'nomor_penuh_boleh') = 'false' and (kk ->> 'hp') ~ '^••••[0-9]{4}$' and kk::text !~ '08120000');
   perform pg_temp.ok('E12 staffcab tidak bisa membuka kartu K1 (FU_AKSES_CABANG); petugas tidak bisa membuka kartu kontrol', pg_temp.ge('staffcab', 'followup_buka_kartu', format('%L::uuid', pg_temp.ks(1)), 'FU_AKSES_CABANG') and pg_temp.ge('staff1', 'followup_buka_kartu', format('%L::uuid', kc), 'FU_AKSES_CABANG'));
@@ -548,23 +552,23 @@ begin
   perform pg_temp.ok('H03 Owner dan ADMIN UMUM boleh menyimpan naskah; Admin pusat, petugas, Finance, Admin Online ditolak', pg_temp.ge('admin', 'followup_template_simpan', format('''G1'', %L', baru), 'FU_AKSES') and pg_temp.ge('staff1', 'followup_template_simpan', format('''G1'', %L', baru), 'FU_AKSES')
     and pg_temp.ge('fin', 'followup_template_simpan', format('''G1'', %L', baru), 'FU_AKSES') and pg_temp.ge('ao', 'followup_template_simpan', format('''G1'', %L', baru), 'ADMIN_ONLINE_FUNCTION_DENIED'));
   v := pg_temp.f('admu', 'followup_template_simpan', format('''G1'', %L', baru));
-  perform pg_temp.ok('H04 Admin Umum menyimpan: versi 2 + baris riwayat (teks baru, pelaku Admin Umum) + audit ubah_naskah', (v ->> 'versi') = '2' and (select teks from public.followup_template where kode = 'G1') = baru and exists (select 1 from public.followup_template_riwayat where kode = 'G1' and versi = 2 and oleh = pg_temp.u('admu') and teks = baru)
-    and (select count(*) from public.followup_template_riwayat where kode = 'G1') = 2 and exists (select 1 from public.followup_audit where aksi = 'ubah_naskah' and user_id = pg_temp.u('admu')), v::text);
+  perform pg_temp.ok('H04 Admin Umum menyimpan: versi 2 + baris riwayat (teks baru, pelaku Admin Umum) + audit ubah_naskah', (v ->> 'versi') = (pg_temp.v0() + 1)::text and (select teks from public.followup_template where kode = 'G1') = baru and exists (select 1 from public.followup_template_riwayat where kode = 'G1' and versi = pg_temp.v0() + 1 and oleh = pg_temp.u('admu') and teks = baru)
+    and (select count(*) from public.followup_template_riwayat where kode = 'G1') = pg_temp.v0() + 1 and exists (select 1 from public.followup_audit where aksi = 'ubah_naskah' and user_id = pg_temp.u('admu')), v::text);
   v := pg_temp.f('owner', 'followup_template_simpan', format('''G1'', %L', baru || ' '));
-  perform pg_temp.ok('H05 Owner juga bisa; versi bertambah 3; riwayat 3 baris', (v ->> 'versi') = '3' and (select count(*) from public.followup_template_riwayat where kode = 'G1') = 3);
-  perform pg_temp.ok('H06 validasi: tanpa STOP, variabel asing, terlalu pendek, kode asing ditolak (FU_NASKAH / FU_PARAM); naskah tidak berubah', pg_temp.ge('admu', 'followup_template_simpan', '''G1'', ''Halo Kak {nama}, ini pesan tanpa baris berhenti sama sekali ya''', 'FU_NASKAH')
+  perform pg_temp.ok('H05 Owner juga bisa; versi bertambah 2 kali (3 sebelum migrasi tanpa-STOP, 4 sesudahnya); riwayat sebanyak itu', (v ->> 'versi') = (pg_temp.v0() + 2)::text and (select count(*) from public.followup_template_riwayat where kode = 'G1') = pg_temp.v0() + 2);
+  perform pg_temp.ok('H06 validasi: tanpa STOP, variabel asing, terlalu pendek, kode asing ditolak (FU_NASKAH / FU_PARAM); naskah tidak berubah', (pg_temp.tanpa_stop() or pg_temp.ge('admu', 'followup_template_simpan', '''G1'', ''Halo Kak {nama}, ini pesan tanpa baris berhenti sama sekali ya''', 'FU_NASKAH'))
     and pg_temp.ge('admu', 'followup_template_simpan', '''G1'', ''Halo Kak {nama}, harga {harga} hari ini. Balas STOP bila tidak ingin menerima pesan.''', 'FU_NASKAH') and pg_temp.ge('admu', 'followup_template_simpan', '''G1'', ''Halo STOP''', 'FU_NASKAH')
     and pg_temp.ge('admu', 'followup_template_simpan', '''ZZ'', repeat(''x'', 40) || '' STOP''', 'FU_PARAM') and pg_temp.ge('admu', 'followup_template_simpan', format('''G1'', %L', repeat('x', 1195) || ' STOP lagi'), 'FU_NASKAH')
-    and (select versi from public.followup_template where kode = 'G1') = 3);
+    and (select versi from public.followup_template where kode = 'G1') = pg_temp.v0() + 2);
   perform pg_temp.ok('H07 riwayat TETAP: update/delete/truncate riwayat ditolak (FU_JEJAK_TETAP)', pg_temp.sx($r$ update public.followup_template_riwayat set teks = 'x' where kode = 'G1' $r$) ~ 'FU_JEJAK_TETAP' and pg_temp.sx($r$ delete from public.followup_template_riwayat where kode = 'G1' $r$) ~ 'FU_JEJAK_TETAP' and pg_temp.sx('truncate public.followup_template_riwayat') ~ 'FU_JEJAK_TETAP');
   v := pg_temp.f('admu', 'followup_template_riwayat_daftar', '''G1''');
-  perform pg_temp.ok('H08 riwayat dapat dibaca Owner/Admin Umum/Admin pusat (terbaru dulu); petugas ditolak', jsonb_array_length(v -> 'baris') = 3 and (v -> 'baris' -> 0 ->> 'versi') = '3' and (v -> 'baris' -> 0 ->> 'oleh') = 'Owner Uji' and (pg_temp.f('admin', 'followup_template_riwayat_daftar', '''G1''') ->> 'kode') = 'G1'
+  perform pg_temp.ok('H08 riwayat dapat dibaca Owner/Admin Umum/Admin pusat (terbaru dulu); petugas ditolak', jsonb_array_length(v -> 'baris') = pg_temp.v0() + 2 and (v -> 'baris' -> 0 ->> 'versi') = (pg_temp.v0() + 2)::text and (v -> 'baris' -> 0 ->> 'oleh') = 'Owner Uji' and (pg_temp.f('admin', 'followup_template_riwayat_daftar', '''G1''') ->> 'kode') = 'G1'
     and pg_temp.ge('staff1', 'followup_template_riwayat_daftar', '''G1''', 'FU_AKSES') and pg_temp.ge('admu', 'followup_template_riwayat_daftar', '''ZZ''', 'FU_PARAM'));
   -- pratinjau
   v := pg_temp.f('admu', 'followup_template_pratinjau', '''G1''');
   perform pg_temp.ok('H09 pratinjau memakai data CONTOH (Wulan Juliana, Doby, cabang pilot nyata), tanpa {variabel} tersisa, ada baris STOP, contoh=true', (v ->> 'contoh') = 'true' and (v ->> 'teks') like 'Halo Kak Wulan Juliana, kami dari %' and (v ->> 'teks') like '%Doby%' and (v ->> 'teks') !~ '[{}]' and (v ->> 'ada_stop') = 'true' and jsonb_array_length(v -> 'variabel_asing') = 0, v::text);
   v := pg_temp.f('admu', 'followup_template_pratinjau', format('''G1'', %L', 'Halo {nama} {harga} {promo} {jumlah_stempel} STOP'));
-  perform pg_temp.ok('H10 pratinjau teks yang belum disimpan: variabel asing dilaporkan ({harga}); {promo} kosong tidak meninggalkan spasi ganda; naskah tersimpan TIDAK berubah', (v -> 'variabel_asing') = '["{harga}"]'::jsonb and (v ->> 'teks') = 'Halo Wulan Juliana {harga} 4 STOP' and (select versi from public.followup_template where kode = 'G1') = 3, v::text);
+  perform pg_temp.ok('H10 pratinjau teks yang belum disimpan: variabel asing dilaporkan ({harga}); {promo} kosong tidak meninggalkan spasi ganda; naskah tersimpan TIDAK berubah', (v -> 'variabel_asing') = '["{harga}"]'::jsonb and (v ->> 'teks') = 'Halo Wulan Juliana {harga} 4 STOP' and (select versi from public.followup_template where kode = 'G1') = pg_temp.v0() + 2, v::text);
   perform pg_temp.ok('H11 pratinjau: hanya manajer (petugas/Finance ditolak); teks > 1200 ditolak', pg_temp.ge('staff1', 'followup_template_pratinjau', '''G1''', 'FU_AKSES') and pg_temp.ge('fin', 'followup_template_pratinjau', '''G1''', 'FU_AKSES') and pg_temp.ge('admu', 'followup_template_pratinjau', format('''G1'', %L', repeat('x', 1201)), 'FU_NASKAH'));
   -- naskah yang disunting muncul di kartu
   kk := pg_temp.f('staff1', 'followup_buka_kartu', format('%L::uuid', pg_temp.ks(1)));
@@ -589,7 +593,7 @@ begin
   perform pg_temp.f('admu', 'followup_template_simpan', format('''L_GROOMING'', %L, false', 'Halo Kak {nama}, kami dari {cabang}. {nama_hewan} sudah waktunya grooming lagi. Balas STOP bila tidak ingin menerima pesan.'));
   v := pg_temp.f('owner', 'followup_template_lama');
   perform pg_temp.ok('H18 template lama dinonaktifkan -> null (halaman memakai teks lama sebagai cadangan)', (v -> 'grooming') = 'null'::jsonb and (v ->> 'lama_tidak_balik') is not null);
-  perform pg_temp.ok('H19 konfigurasi menampilkan 16 naskah dengan versi, dan 13 variabel yang tersedia', jsonb_array_length(pg_temp.f('admu', 'followup_konfigurasi') -> 'template') = 16 and jsonb_array_length(pg_temp.f('admu', 'followup_konfigurasi') -> 'variabel') = 13 and (select (t ->> 'versi')::int from jsonb_array_elements(pg_temp.f('admu', 'followup_konfigurasi') -> 'template') t where t ->> 'kode' = 'G1') = 3);
+  perform pg_temp.ok('H19 konfigurasi menampilkan 16 naskah dengan versi, dan 13 variabel yang tersedia', jsonb_array_length(pg_temp.f('admu', 'followup_konfigurasi') -> 'template') = 16 and jsonb_array_length(pg_temp.f('admu', 'followup_konfigurasi') -> 'variabel') = 13 and (select (t ->> 'versi')::int from jsonb_array_elements(pg_temp.f('admu', 'followup_konfigurasi') -> 'template') t where t ->> 'kode' = 'G1') = pg_temp.v0() + 2);
 end $h$;
 
 -- ═════════ I. Izin/STOP + petugas + pagar akhir ═════════
