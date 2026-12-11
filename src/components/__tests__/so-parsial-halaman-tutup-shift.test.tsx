@@ -37,7 +37,8 @@ const shiftContoh = (): Row => ({
   closing_breakdown: { Tunai: 100 }, opened_at: "2026-12-06T23:00:00Z", closed_at: "2026-12-07T09:00:00Z", branches: { name: "Toko A", code: "A" }, profiles: { full_name: "Kasir A" },
 });
 const qty = { jumlah_barang: 5, jumlah_dihitung: 4, jumlah_belum_dihitung: 1, jumlah_minus: 2, jumlah_plus: 1, jumlah_sama: 1, qty_minus: 5, qty_plus: 2, jumlah_bendera: 2, jumlah_bergerak_sejak_kunci: 0, jumlah_berubah: null };
-const nilai = { jual_minus: -240_005, jual_plus: 70_000, jual_neto: -170_005 };
+// kurang bersih Rp800.005 (>= Rp300.000): banner merah + MELEWATI BATAS (aturan selisih bersih, 10 Des 2026)
+const nilai = { jual_minus: -870_005, jual_plus: 70_000, jual_neto: -800_005 };
 const jawab = { total_laporan: 1, nilai, total: { jumlah_barang: 5, jumlah_dihitung: 4, jumlah_minus: 2, qty_minus: 5, jumlah_plus: 1, qty_plus: 2, jumlah_bendera: 2 },
   baris: [{ laporan_id: U(1), order_id: U(2), no_bukti: "LSP.00001", tanggal: "2026-12-07", gudang: "Gudang A", cabang: "Toko A", revisi_terakhir: 1, ringkasan: qty, barang: [{ kode: "K1", nama: "Whiskas", satuan: "PCS", selisih: -5 }] }] };
 const teks = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent!.replace(/\s+/g, " ");
@@ -49,8 +50,9 @@ beforeEach(() => {
 
 it("layar sesudah tutup shift: banner merah dengan tanggal tutup (WIB) dan cabang shift; satu panggilan baca", async () => {
   const h = renderToStaticMarkup(await KasirRingkasan({ params: Promise.resolve({ shiftId: "shift-1" }) }));
-  expect(teks(h)).toContain("SO PARSIAL HARI INI: KURANG 5 pcs • 2 barang");
-  expect(teks(h)).toContain("nilai jual kurang Rp240.005");
+  expect(teks(h)).toContain("SO PARSIAL HARI INI: Selisih bersih KURANG Rp800.005");
+  expect(teks(h)).toContain("kurang Rp870.005 · lebih Rp70.000 · neto −Rp800.005 · MELEWATI BATAS");
+  expect(teks(h)).toContain("KURANG5 pcs2 barangRp870.005");
   // (kartu rincian kas punya "MODAL AWAL" laci: yang diperiksa hanya banner SO parsial)
   expect(new DOMParser().parseFromString(h, "text/html").querySelector("[data-so-parsial-merah]")!.textContent).not.toMatch(/modal|hpp/i);
   expect(teks(h)).toContain("RINCIAN TUTUP SHIFT");

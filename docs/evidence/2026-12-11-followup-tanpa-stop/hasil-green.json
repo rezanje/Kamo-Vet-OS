@@ -1,0 +1,89 @@
+{
+ "results": [
+  {
+   "case": "GREEN suite baru followup_template_tanpa_stop (25 asersi lulus, 0 gagal)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "GREEN suite lama followup_pipeline pada rantai SESUDAH migrasi (bercabang tahap): 178 lulus, 0 gagal",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "GREEN + HAK BAWAAN ala Supabase hosted suite baru followup_template_tanpa_stop (25 asersi lulus, 0 gagal)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "GREEN + HAK BAWAAN ala Supabase hosted suite lama followup_pipeline pada rantai SESUDAH migrasi (bercabang tahap): 178 lulus, 0 gagal",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "suite lama followup_pipeline pada rantai SEBELUM migrasi (tahap lama) tetap hijau: 178 lulus, 0 gagal",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "skenario edited: 5 asersi lulus, 0 gagal",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "skenario idem: 1 asersi lulus, 0 gagal",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "S07 fungsi diubah pihak lain: migrasi berhenti FU_PRECONDITION; 16 naskah tetap v1 + STOP, riwayat 16, audit 0, fungsi tidak ditimpa",
+   "status": "PASS",
+   "detail": "isi followup_template_simpan berubah dari yang diharapkan (md5 8e2606a411d694c372b429e9fa104032)\nCONTEXT:  PL/pgSQL function inline_code_block line 11 at RAISE\n | 16/16/0/8e2606a411d694c372b429e9fa104032"
+  },
+  {
+   "case": "S08 fungsi hilang: migrasi berhenti FU_PRECONDITION dan tidak mengubah naskah",
+   "status": "PASS",
+   "detail": "ERROR:  FU_PRECONDITION: public.followup_template_simpan belum ada\nCONTEXT:  PL/pgSQL function inline_code_block line 7 at RAISE\n"
+  },
+  {
+   "case": "S09 tabel audit hilang: migrasi berhenti FU_PRECONDITION",
+   "status": "PASS",
+   "detail": "ROR:  FU_PRECONDITION: tabel Pipeline Follow-up belum ada (pasang migrasi followup_pipeline dulu)\nCONTEXT:  PL/pgSQL function inline_code_block line 5 at RAISE\n"
+  },
+  {
+   "case": "S10 balapan: penyuntingan terbuka pada G1 saat migrasi jalan -> migrasi menunggu kunci baris (2.9 dtk), lalu TIDAK menimpa G1; 15 naskah lain dimigrasi",
+   "status": "PASS",
+   "detail": " | 2|true|1|15"
+  },
+  {
+   "case": "tanpa followup_pipeline terpasang: migrasi berhenti FU_PRECONDITION",
+   "status": "PASS",
+   "detail": "ERROR:  FU_PRECONDITION: tabel Pipeline Follow-up belum ada (pasang migrasi followup_pipeline dulu)\nCONTEXT:  PL/pgSQL function inline_code_block line 5 at RAISE\n"
+  },
+  {
+   "case": "migrasi tanpa drop/delete/truncate/alter table/grant/revoke (selain tabel temp pg_temp)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "migrasi hanya menulis ke ['followup_audit', 'followup_template', 'followup_template_riwayat', 'fu_seed_lama']",
+   "status": "PASS",
+   "detail": "['followup_audit', 'followup_template', 'followup_template_riwayat', 'fu_seed_lama']"
+  },
+  {
+   "case": "migrasi hanya membuat/mengganti SATU fungsi: public.followup_template_simpan",
+   "status": "PASS",
+   "detail": "['public.followup_template_simpan']"
+  },
+  {
+   "case": "migrasi tidak menyebut kirim WA / WA Engine dan tidak menyentuh penanganan STOP (followup_izin, fu_cek, fu_set_izin, FU_STOP)",
+   "status": "PASS",
+   "detail": ""
+  },
+  {
+   "case": "tidak ada begin/commit di tingkat atas migrasi (dibungkus penerap atomik)",
+   "status": "PASS",
+   "detail": ""
+  }
+ ]
+}

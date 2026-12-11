@@ -1,0 +1,56 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS kontrol: kandidat asli lulus suite baru + skenario (0 gagal) 
+PASS M01 aturan STOP wajib dikembalikan: dibunuh saat PASANG (pemeriksaan pemasangan) : 16 naskah bawaan diperbarui
+ERROR:  FU_CHECK: aturan STOP masih ada di followup_template_simpan
+CONTEXT:  PL/pgSQL function inline_code_block line 5 at RAISE
+
+PASS M01 aturan STOP wajib dikembalikan (pemeriksaan pasang dilonggarkan): dibunuh oleh 12 asersi () 
+PASS M02 batas minimal 30 huruf dibuang : dibunuh oleh 2 asersi () 
+PASS M02 batas minimal 30 huruf dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi () 
+PASS M03 batas maksimal 1200 dibuang : dibunuh oleh 2 asersi () 
+PASS M03 batas maksimal 1200 dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi () 
+PASS M04 daftar putih variabel dibuang : dibunuh oleh 3 asersi ({"ok": true, "kode": "G1", "versi": 10}) 
+PASS M04 daftar putih variabel dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 3 asersi ({"ok": true, "kode": "G1", "versi": 10}) 
+PASS M05 gerbang peran: Admin pusat boleh: dibunuh saat PASANG (pemeriksaan pemasangan) : 16 naskah bawaan diperbarui
+ERROR:  FU_CHECK: pemeriksaan lain followup_template_simpan hilang
+CONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE
+
+PASS M05 gerbang peran: Admin pusat boleh (pemeriksaan pasang dilonggarkan): dibunuh oleh 3 asersi () 
+PASS M06 gerbang peran dibuang: dibunuh saat PASANG (pemeriksaan pemasangan) : 16 naskah bawaan diperbarui
+ERROR:  FU_CHECK: pemeriksaan lain followup_template_simpan hilang
+CONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE
+
+PASS M06 gerbang peran dibuang (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi () 
+PASS M07 pagar Admin Online dibuang : EKUIVALEN perilaku (hanya gerbang md5 pemasangan ulang yang menolak): fu_gerbang() memanggil deny_admin_online() sendiri: panggilan langsung di fungsi simpan adalah lapisan KEDUA ( CRASH idem ERROR:  FU_PRECONDITION: isi followup_template_simpan berubah dari yang diharapkan (md5 c
+PASS M07 pagar Admin Online dibuang (pemeriksaan pasang dilonggarkan): EKUIVALEN perilaku (hanya gerbang md5 pemasangan ulang yang menolak): fu_gerbang() memanggil deny_admin_online() sendiri: panggilan langsung di fungsi simpan adalah lapisan KEDUA ( CRASH idem ERROR:  FU_PRECONDITION: isi followup_template_simpan berubah dari yang diharapkan (md5 c
+PASS M08 kode tidak dikenal diterima : dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 12}) 
+PASS M08 kode tidak dikenal diterima (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 12}) 
+PASS M09 versi tidak naik saat menyimpan : dibunuh oleh 8 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M09 versi tidak naik saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 8 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M10 riwayat tidak ditulis saat menyimpan : dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M10 riwayat tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M11 audit tidak ditulis saat menyimpan : dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M11 audit tidak ditulis saat menyimpan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 3}) 
+PASS M12 pangkas spasi dibuang (btrim) : dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 5}) 
+PASS M12 pangkas spasi dibuang (btrim) (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 5}) 
+PASS M13 parameter aktif diabaikan : dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 6} {"ok": true) 
+PASS M13 parameter aktif diabaikan (pemeriksaan pasang dilonggarkan): dibunuh oleh 2 asersi ({"ok": true, "kode": "G1", "versi": 6} {"ok": true) 
+PASS M14 data: naskah yang sudah disunting ikut ditimpa : dibunuh oleh 5 asersi () 
+PASS M15 data: versi tidak naik : dibunuh oleh 15 asersi () 
+PASS M16 data: baris riwayat tidak ditulis : dibunuh oleh 6 asersi () 
+PASS M17 data: audit tidak ditulis : dibunuh oleh 3 asersi () 
+PASS M18 data: potongan salah (spasi tersisa di ujung) : dibunuh oleh 7 asersi (G1,G2G3,G4,G5,G6,G8,V1,V2,V3,C4,C1,C3,L_LAMA,L_GRO) 
+PASS M19 data: naskah G1 dilewati: dibunuh saat PASANG (gerbang/prasyarat/pemeriksaan) emp" does not exist, skipping
+ERROR:  FU_CHECK: ada naskah bawaan yang masih memuat kalimat STOP
+CONTEXT:  PL/pgSQL function inline_code_block line 37 at RAISE
+
+PASS M20 data: naskah nonaktif dilewati : dibunuh oleh 1 asersi (CRASH edited ERROR:  FU_CHECK: ada naskah bawaan yang masih ) 
+PASS M21 data: naskah nonaktif diaktifkan : dibunuh oleh 1 asersi () 
+PASS M22 data: pelaku dicatat sebagai Owner palsu : dibunuh oleh 2 asersi () 
+PASS M23 gerbang md5: fungsi yang berubah pihak lain tetap ditimpa : dibunuh oleh 1 asersi (S07 fungsi diubah pihak lain: migrasi berhenti FU_) 
+PASS M24 prasyarat tabel dibuang : dibunuh oleh 1 asersi (S09 tabel audit hilang: migrasi berhenti FU_PRECON) 
+PASS M25 hak anon diberikan : dibunuh oleh 2 asersi () 
+PASS M26 hak authenticated dicabut : dibunuh oleh 12 asersi () 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 40 FAIL 0
+EXIT 0

@@ -10,7 +10,10 @@ import { isAdminRole } from "@/lib/peran-admin";
  * KEPUTUSAN PEMILIK (7 Des 2026): Rupiah yang tampil = NILAI JUAL (harga jual x selisih) untuk semua peran, termasuk kasir. MODAL / HPP TIDAK PERNAH
  * dihitung, dikirim, atau ditampilkan di layar ini (fungsi database tidak membacanya; parser menolak jawaban yang memuatnya).
  */
-/** Batas 'MELEWATI BATAS' khusus banner SO parsial: NILAI JUAL kurang per cabang per hari (keputusan Andri 7 Des 2026). Bukan batas alert "Selisih stok opname". */
+/**
+ * Batas 'MELEWATI BATAS' khusus banner SO parsial. Sejak 10 Des 2026 (Andri memilih "neto", kasus LSP.00030 WH CMS: kurang Rp553.000, lebih Rp556.000 tidak boleh merah)
+ * batas dihitung atas SELISIH BERSIH NILAI JUAL satu cabang satu hari = kurang dikurangi lebih, BUKAN atas sisi kurang saja. Bukan batas alert "Selisih stok opname".
+ */
 export const AMBANG_MELEWATI_BATAS_SO_PARSIAL = 300_000;
 export const BATAS_BARIS_PENUTUPAN = 10;
 
@@ -78,9 +81,22 @@ export function parseRingkasanSoParsial(raw: unknown): RingkasanSoParsial | null
   };
 }
 
-/** NILAI JUAL kurang (jumlah semua laporan aktif satu cabang satu hari) SAMA DENGAN ATAU LEBIH dari Rp300.000. */
+/**
+ * Selisih bersih NILAI JUAL (rupiah bulat, seperti yang tampil di layar) satu cabang satu hari = jual_minus + jual_plus dari jawaban database.
+ * Negatif = KURANG bersih, positif = LEBIH bersih, 0 = seimbang.
+ */
+export function selisihBersihJual(r: RingkasanSoParsial): number {
+  return Math.round(r.nilai.jual_minus + r.nilai.jual_plus) || 0; // `|| 0`: hindari -0
+}
+
+/** KURANG bersih (kurang dikurangi lebih, nilai jual, jumlah semua laporan aktif satu cabang satu hari) SAMA DENGAN ATAU LEBIH dari Rp300.000. Lebih bersih tidak pernah melewati. */
 export function melewatiAmbang(r: RingkasanSoParsial): boolean {
-  return Math.abs(r.nilai.jual_minus) >= AMBANG_MELEWATI_BATAS_SO_PARSIAL;
+  return selisihBersihJual(r) <= -AMBANG_MELEWATI_BATAS_SO_PARSIAL;
+}
+
+/** merah = melewati batas (alert); ambar = kurang bersih di bawah batas (perhatian, bukan alarm); abu = lebih bersih, seimbang, atau tanpa selisih. */
+export function jenisBannerSoParsial(r: RingkasanSoParsial): "merah" | "ambar" | "abu" {
+  return melewatiAmbang(r) ? "merah" : selisihBersihJual(r) < 0 ? "ambar" : "abu";
 }
 
 /**
