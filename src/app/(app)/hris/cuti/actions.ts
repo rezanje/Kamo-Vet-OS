@@ -3,51 +3,50 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { assertHrisManager } from "@/lib/master-guard";
+import { ajukanCutiDenganFoto } from "@/lib/cuti-unggah";
+import { pesanCuti } from "@/lib/cuti";
 
-// ponytail: insert pengajuan cuti/lembur dengan status default Menunggu.
+const kembali = (q: string): never => redirect(`/hris/cuti?${q}`);
+const gagal = (pesan: string): never => kembali(`error=${encodeURIComponent(pesan)}`);
+
+// HR mengajukan atas nama karyawan: aturan & foto sama dengan pengajuan karyawan sendiri (ajukan_cuti()).
 export async function ajukanCuti(formData: FormData) {
   const supabase = await assertHrisManager("/hris/cuti");
-
   const employeeId = String(formData.get("employee_id") ?? "").trim();
-  const jenis = String(formData.get("jenis") ?? "").trim();
-  const tanggalMulai = String(formData.get("tanggal_mulai") ?? "").trim();
-  const tanggalSelesai = String(formData.get("tanggal_selesai") ?? "").trim() || null;
-  const durasi = formData.get("durasi") ? Number(formData.get("durasi")) : null;
-  const alasan = String(formData.get("alasan") ?? "").trim() || null;
-
-  // ponytail: validasi field wajib sebelum insert.
-  if (!employeeId) {
-    redirect(`/hris/cuti?error=${encodeURIComponent("Karyawan wajib dipilih")}`);
-  }
-  if (!jenis) {
-    redirect(`/hris/cuti?error=${encodeURIComponent("Jenis pengajuan wajib dipilih")}`);
-  }
-  if (!tanggalMulai) {
-    redirect(`/hris/cuti?error=${encodeURIComponent("Tanggal mulai wajib diisi")}`);
-  }
-
-  const { error } = await supabase.from("leave_requests").insert({
-    employee_id: employeeId,
-    jenis,
-    tanggal_mulai: tanggalMulai,
-    tanggal_selesai: tanggalSelesai,
-    durasi: durasi,
-    alasan,
-    status: "Menunggu",
-  });
-
-  if (error) {
-    redirect(`/hris/cuti?error=${encodeURIComponent("Gagal menyimpan pengajuan")}`);
-  }
-
-  redirect("/hris/cuti?success=1");
+  if (!/^[0-9a-f-]{36}$/i.test(employeeId)) gagal("Karyawan wajib dipilih");
+  const hasil = await ajukanCutiDenganFoto(supabase, employeeId, formData, true);
+  if (!hasil.ok) gagal(hasil.pesan);
+  kembali("success=1");
 }
 
-// ponytail: approve atau tolak pengajuan — sama polanya seperti updateVisitStatus di antrian.
-export async function updateLeaveStatus(formData: FormData) {
+// Setujui/tolak lewat putuskan_cuti(): jatah dipotong, izin tanpa jatah dicatat Alfa.
+export async function setujuiCuti(formData: FormData) {
+  await putuskan(formData, true);
+}
+
+export async function tolakCuti(formData: FormData) {
+  await putuskan(formData, false);
+}
+
+async function putuskan(formData: FormData, setuju: boolean) {
   const supabase = await assertHrisManager("/hris/cuti");
-  const id = String(formData.get("id"));
-  const status = String(formData.get("status"));
-  await supabase.from("leave_requests").update({ status }).eq("id", id);
+  const id = String(formData.get("id") ?? "");
+  const catatan = String(formData.get("catatan") ?? "").trim() || null;
+  const { data, error } = await supabase.rpc("putuskan_cuti", { p_id: id, p_setuju: setuju, p_catatan: catatan });
+  if (error) gagal(pesanCuti(error, "Keputusan gagal disimpan, coba lagi."));
   revalidatePath("/hris/cuti");
+  revalidatePath("/hris/penggajian");
+  const alfa = Number((data as { hari_alfa?: number } | null)?.hari_alfa ?? 0);
+  kembali(setuju ? (alfa > 0 ? `success=alfa&n=${alfa}` : "success=setuju") : "success=tolak");
+}
+
+export async function aturJatahCuti(formData: FormData) {
+  const supabase = await assertHrisManager("/hris/cuti");
+  const employeeId = String(formData.get("employee_id") ?? "");
+  const jatah = Number(formData.get("jatah"));
+  if (!Number.isInteger(jatah) || jatah < 0 || jatah > 30) gagal("Jatah cuti tahunan 0 sampai 30 hari");
+  const { error } = await supabase.rpc("atur_jatah_cuti", { p_employee_id: employeeId, p_jatah: jatah });
+  if (error) gagal(pesanCuti(error, "Jatah cuti gagal disimpan, coba lagi."));
+  revalidatePath("/hris/cuti");
+  kembali("success=jatah#saldo");
 }

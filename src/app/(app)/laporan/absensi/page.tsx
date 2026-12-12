@@ -51,7 +51,7 @@ export default async function LaporanAbsensiPage({
     .select("id, employee_id, tanggal, work_shifts(is_libur, jam_masuk, jam_pulang)", { count: "exact" })
     .gte("tanggal", awal).lte("tanggal", akhirInklusif));
   const bacaCuti = () => completeReportQuery(supabase.from("leave_requests")
-    .select("id, employee_id, jenis, tanggal_mulai, tanggal_selesai", { count: "exact" })
+    .select("id, employee_id, jenis, tanggal_mulai, tanggal_selesai, tanggal_alfa", { count: "exact" })
     // Cuti yang mulai ≤ 6 bulan sebelum periode; yang sudah selesai sebelum periode diabaikan di rekap.
     .eq("status", "Disetujui").gte("tanggal_mulai", geserHari(awal, -186)).lte("tanggal_mulai", akhirInklusif));
   const [{ data: absen }, { data: karyawan }, { data: jadwalRaw }, { data: cutiRaw }, { data: setting }, { data: cabangList }] = await Promise.all([
