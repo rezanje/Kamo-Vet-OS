@@ -142,4 +142,20 @@ describe("kartu galat laporan yang berguna", () => {
     await render(`${GAGAL}&q=081234567890`);
     expect(host.textContent).not.toMatch(/\b0?8\d{8,12}\b/);
   });
+
+  it("batas galat Next hanya reset saat PATH berubah: kartu melepas dirinya begitu query berubah (klik tab/menu ke alamat polos yang sama)", async () => {
+    await render(GAGAL);
+    expect(reset).not.toHaveBeenCalled();
+    await render(GAGAL); // render ulang dengan query sama: tidak reset
+    expect(reset).not.toHaveBeenCalled();
+    await render(""); // tab/menu membuka alamat polos
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("tautan di kartu adalah <a> biasa (muat ulang penuh), bukan navigasi klien yang tidak mereset batas galat", async () => {
+    await render(GAGAL);
+    for (const teks of ["Hari ini", "7 hari terakhir", "Bulan ini", "Kembali ke halaman awal laporan"]) {
+      expect(link(teks).hasAttribute("data-prefetch"), teks).toBe(false);
+    }
+  });
 });

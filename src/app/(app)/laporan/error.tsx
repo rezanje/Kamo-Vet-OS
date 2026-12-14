@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, startTransition, useEffect } from "react";
+import { Suspense, startTransition, useEffect, useRef } from "react";
 import { bangunHrefRentang, labelTanggal, parameterIkut, rentangLaporanDariUrl, rentangPintas } from "@/lib/laporan-error-filter";
 import { tandaiLaporanGagal } from "@/lib/menu-last-path";
 import { PARAM_TAMPIL } from "@/lib/report-gate";
@@ -20,15 +19,16 @@ export default function ReportError({ reset }: { error?: Error & { digest?: stri
       <p style={{ margin: "0 0 6px" }}><strong>Laporan belum dapat dibaca lengkap.</strong></p>
       <p style={{ margin: 0 }}>Rentang atau cabang terlalu besar untuk dibaca sekali. Pilih rentang tanggal atau cabang yang lebih kecil, lalu klik Tampilkan.</p>
     </div>
-    <Suspense fallback={null}><FilterGalat pathname={pathname} /></Suspense>
+    <Suspense fallback={null}><FilterGalat pathname={pathname} reset={reset} /></Suspense>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
       <button type="button" className="btn-def" onClick={() => startTransition(() => { router.refresh(); reset(); })}>Muat ulang laporan</button>
-      <Link href={pathname} prefetch={false}>Kembali ke halaman awal laporan</Link>
+      {/* <a> biasa (muat ulang penuh): batas galat Next hanya reset bila PATH berubah, bukan bila query berubah. */}
+      <a href={pathname}>Kembali ke halaman awal laporan</a>
     </div>
   </div>;
 }
 
-function FilterGalat({ pathname }: { pathname: string }) {
+function FilterGalat({ pathname, reset }: { pathname: string; reset: () => void }) {
   const params = useSearchParams();
   const search = params.toString();
 
@@ -36,6 +36,13 @@ function FilterGalat({ pathname }: { pathname: string }) {
   useEffect(() => {
     try { tandaiLaporanGagal(window.sessionStorage, pathname, search); } catch { /* penyimpanan diblokir */ }
   }, [pathname, search]);
+
+  // Batas galat Next baru reset kalau PATH berubah. Klik tab/menu yang membuka alamat polos laporan yang sama
+  // hanya mengubah query, jadi kartu ini harus melepas dirinya sendiri begitu query berubah.
+  const awal = useRef(search);
+  useEffect(() => {
+    if (search !== awal.current) startTransition(() => reset());
+  }, [search, reset]);
 
   const rentang = rentangLaporanDariUrl(pathname, params);
   if (!rentang) return null;
@@ -65,9 +72,9 @@ function FilterGalat({ pathname }: { pathname: string }) {
       <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
     </form>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-      <Link className="btn-def" href={tautan(pintas.hariIni)} prefetch={false}>Hari ini</Link>
-      <Link className="btn-def" href={tautan(pintas.tujuhHari)} prefetch={false}>7 hari terakhir</Link>
-      <Link className="btn-def" href={tautan(pintas.bulanIni)} prefetch={false}>Bulan ini</Link>
+      <a className="btn-def" href={tautan(pintas.hariIni)}>Hari ini</a>
+      <a className="btn-def" href={tautan(pintas.tujuhHari)}>7 hari terakhir</a>
+      <a className="btn-def" href={tautan(pintas.bulanIni)}>Bulan ini</a>
     </div>
   </>;
 }
