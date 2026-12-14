@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
+import { PeringatanTransit } from "@/components/PeringatanTransit";
 import { updateRequestStatus } from "./actions";
 import { bisaCetakSuratJalan } from "@/lib/surat-jalan";
 
@@ -66,6 +67,8 @@ export default async function PermintaanPage({
           <i className="ti ti-alert-circle" /> {error}
         </div>
       )}
+
+      <PeringatanTransit />
 
       <div className="crm-sec">
         <SecHeader

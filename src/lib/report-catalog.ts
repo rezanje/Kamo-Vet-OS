@@ -12,6 +12,7 @@ function category(tile:Tile):string {
   if(/\/(absensi|gaji|kpi|gaji\/insentif-dokter)$/.test(path))return 'HRIS';
   if(/\/(rekap-klinik|anamnesa|jadwal-anabul|visit)$/.test(path))return 'Klinik';
   if(/\/(retensi|member|akuisisi|promo)$/.test(path))return 'Marketing & pelanggan';
+  if(path==='/laporan/stok-slow-moving/transit')return 'Persediaan';
   if(path==='/laporan/pembelian')return 'Pembelian';
   return 'Penjualan & operasional';
 }
