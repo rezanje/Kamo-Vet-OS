@@ -72,9 +72,9 @@ function FilterGalat({ pathname, reset }: { pathname: string; reset: () => void 
       <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
     </form>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-      <a className="btn-def" href={tautan(pintas.hariIni)}>Hari ini</a>
-      <a className="btn-def" href={tautan(pintas.tujuhHari)}>7 hari terakhir</a>
-      <a className="btn-def" href={tautan(pintas.bulanIni)}>Bulan ini</a>
+      <a className="btn-def" style={{ textDecoration: "none" }} href={tautan(pintas.hariIni)}>Hari ini</a>
+      <a className="btn-def" style={{ textDecoration: "none" }} href={tautan(pintas.tujuhHari)}>7 hari terakhir</a>
+      <a className="btn-def" style={{ textDecoration: "none" }} href={tautan(pintas.bulanIni)}>Bulan ini</a>
     </div>
   </>;
 }
