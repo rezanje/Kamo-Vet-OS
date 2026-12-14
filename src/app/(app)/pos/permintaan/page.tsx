@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { updateRequestStatus } from "./actions";
 import { bisaCetakSuratJalan } from "@/lib/surat-jalan";
+import { muatTransitTertahan, TRANSIT_TERTAHAN_PATH } from "@/lib/transit-tertahan";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -39,10 +40,14 @@ export default async function PermintaanPage({
   const { success, error } = await searchParams;
   const supabase = await createClient();
 
-  const { data } = await supabase
-    .from("stock_requests")
-    .select("id, no_request, status, priority, created_at, branches(code, name), warehouses!stock_requests_to_warehouse_id_fkey(code, name), stock_request_items(id)")
-    .order("created_at", { ascending: false });
+  const [{ data }, tertahan] = await Promise.all([
+    supabase
+      .from("stock_requests")
+      .select("id, no_request, status, priority, created_at, branches(code, name), warehouses!stock_requests_to_warehouse_id_fkey(code, name), stock_request_items(id)")
+      .order("created_at", { ascending: false }),
+    // Peringatan transit > 1 hari (permintaan Aldi 14 Des 2026); galat baca tidak menjatuhkan halaman.
+    muatTransitTertahan(supabase).then(rows => rows.filter(r => r.jenis === "Permintaan"), () => null),
+  ]);
 
   const reqs = (data ?? []) as unknown as Req[];
 
@@ -55,6 +60,13 @@ export default async function PermintaanPage({
         <span style={{ color: "var(--td)" }}>·</span>
         <span style={{ fontSize: 13, fontWeight: 500 }}>Permintaan Barang</span>
       </div>
+
+      {tertahan && tertahan.length > 0 && (
+        <div role="status" className="p2ban" style={{ background: "#fff7ed", border: ".5px solid #fdba74", color: "#b45309" }}>
+          <i className="ti ti-truck-delivery" /> {tertahan.length} permintaan sudah dikirim lebih dari 1 hari tapi belum diterima.{" "}
+          <Link href={TRANSIT_TERTAHAN_PATH} style={{ color: "#b45309", fontWeight: 600 }}>Lihat rinciannya →</Link>
+        </div>
+      )}
 
       {success && (
         <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>

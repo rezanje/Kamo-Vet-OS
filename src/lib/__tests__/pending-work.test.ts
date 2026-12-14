@@ -19,8 +19,10 @@ const AKSES_RPC = ["get_my_submenu_policy", "get_my_access_override"] as const;
 /** Panggilan RPC antrean (di luar bacaan hak akses akun). */
 const queueRpcCalls = (db: { rpc: { mock: { calls: unknown[][] } } }) => db.rpc.mock.calls.filter(c => !(AKSES_RPC as readonly unknown[]).includes(c[0]));
 
+type Hitung = { count: number | null; error: unknown };
 function fixture(roleModules: { role: string; module_id: string }[] = [], rulesError: unknown = null,
-  refunds: Record<RefundRpc, Record<string, unknown[]> | { error: unknown }> = defaultRefunds) {
+  refunds: Record<RefundRpc, Record<string, unknown[]> | { error: unknown }> = defaultRefunds,
+  transit: { stock_transfers: Hitung; stock_requests: Hitung } = { stock_transfers: { count: 0, error: null }, stock_requests: { count: 0, error: null } }) {
   const db = {
     from: vi.fn((table: string) => {
       const filters: [string, unknown][] = [];
@@ -30,11 +32,16 @@ function fixture(roleModules: { role: string; module_id: string }[] = [], rulesE
           return query;
         },
         eq: (column: string, value: unknown) => { filters.push([column, value]); return query; },
+        in: (column: string, values: unknown[]) => { filters.push([column, { in: values }]); return query; },
+        lt: (column: string, value: unknown) => { filters.push([column, { lt: value }]); return query; },
         then: (resolve: (value: unknown) => unknown) => {
           if (table === "role_modules") return Promise.resolve({
             data: rulesError ? null : roleModules.filter(row => filters.every(([column, value]) => row[column as keyof typeof row] === value)),
             error: rulesError,
           }).then(resolve);
+          if (table === "stock_transfers" || table === "stock_requests") {
+            return Promise.resolve(transit[table]).then(resolve);
+          }
           const rows = (table === "approval_requests" ? approvals : table === "purchase_correction_requests" ? corrections : orders)
             .filter(row => filters.every(([column, value]) => row[column as keyof typeof row] === value));
           return Promise.resolve({ count: rows.length, error: null }).then(resolve);
@@ -170,5 +177,16 @@ describe("pending action alerts", () => {
   it("keeps petshop refunds countable before the clinic refund database step exists, like the queue page", async () => {
     const db = fixture([], null, { get_sales_refund_requests: { pending: [{ id: "p" }] }, get_clinic_refund_requests: { error: { code: "PGRST202", message: "missing" } } });
     expect((await loadPendingWork(db, "FINANCE")).find(item => item.href === "/kas-bank/refund")?.count).toBe(1);
+  });
+
+  it("menghitung barang transit > 1 hari dari pemindahan + permintaan barang", async () => {
+    const db = fixture([], null, defaultRefunds, { stock_transfers: { count: 2, error: null }, stock_requests: { count: 1, error: null } });
+    expect((await loadPendingWork(db, "OWNER")).find(item => item.href === "/pos/pemindahan/transit"))
+      .toEqual({ label: "Barang transit lebih dari 1 hari belum diterima", href: "/pos/pemindahan/transit", count: 3 });
+  });
+
+  it("transit yang gagal dibaca tampil sebagai belum dapat dimuat, bukan nol", async () => {
+    const db = fixture([], null, defaultRefunds, { stock_transfers: { count: null, error: { message: "x" } }, stock_requests: { count: 0, error: null } });
+    expect((await loadPendingWork(db, "OWNER")).find(item => item.href === "/pos/pemindahan/transit")?.count).toBeNull();
   });
 });

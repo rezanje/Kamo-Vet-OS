@@ -7,7 +7,9 @@ import { compoundTable, compoundIngredientsTable, compoundReconciliationTable, i
 import { hppReportError } from "@/lib/hpp-reports-download";
 import { paginateReport } from "@/lib/hpp-reports";
 import { denganTampil } from "@/lib/report-gate";
+import { hariIniWIB } from "@/lib/tanggal";
 
+const tanggalPanjang = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString("id-ID", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
 const money = (value: number | null) => value === null ? "Belum lengkap" : `Rp ${value.toLocaleString("id-ID",{ minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const percent = (value: number | null) => value === null ? "—" : `${value.toLocaleString("id-ID",{ maximumFractionDigits: 2 })}%`;
 function cellText(value: ReportCell, column: ReportColumn): string {
@@ -73,7 +75,7 @@ export async function HppReportPage({ kind, params, siap }: {
   const pagination = paginateReport(table?.rows ?? [],params.halaman);
   const path = REPORT_PATHS[kind];
   const query = new URLSearchParams({ cabang: filters.cabang, q: filters.q,
-    ...(kind === "inventory" ? { gudang: filters.gudang, masalah: filters.masalah } : { dari: filters.dari, sampai: filters.sampai, dokter: filters.dokter, ...(reconciliationView ? { rincian: "rekonsiliasi" } : ingredientView ? { rincian: "bahan" } : {}) }) });
+    ...(kind === "inventory" ? { gudang: filters.gudang, masalah: filters.masalah, ...(filters.tanggal ? { tanggal: filters.tanggal } : {}) } : { dari: filters.dari, sampai: filters.sampai, dokter: filters.dokter, ...(reconciliationView ? { rincian: "rekonsiliasi" } : ingredientView ? { rincian: "bahan" } : {}) }) });
   // Halaman berikut/sebelumnya tetap membawa tampil=1 supaya tidak kembali kosong.
   const pageHref = (page: number) => denganTampil(`${path}?${query}&halaman=${page}`);
   const cards = inventory ? [
@@ -92,7 +94,7 @@ export async function HppReportPage({ kind, params, siap }: {
   ] : [];
   // Pesan gagal baca tetap ditampilkan walau laporan belum diminta.
   return <LaporanPage siap={siap || !!message} icon={kind === "inventory" ? "ti-package" : "ti-flask"}
-    title={kind === "inventory" ? `NILAI PERSEDIAAN ${method === "moving_average" ? "RATA-RATA BERGERAK" : "FIFO"} SAAT INI` : "HPP & MARGIN RACIKAN"}
+    title={kind === "inventory" ? `NILAI PERSEDIAAN ${method === "moving_average" ? "RATA-RATA BERGERAK" : "FIFO"} ${filters.tanggal ? `PER ${tanggalPanjang(filters.tanggal).toUpperCase()}` : "SAAT INI"}` : "HPP & MARGIN RACIKAN"}
     desc={kind === "inventory" ? "Saldo satuan dasar dan nilai persediaan, termasuk barang atau gudang nonaktif." : "Racikan yang sudah ditagih pada invoice aktif, dengan HPP historis setiap baris."}
     unduhTampilan={false}
     filter={<>
@@ -104,6 +106,8 @@ export async function HppReportPage({ kind, params, siap }: {
         <option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
       </select></div>
       {kind === "inventory" && <>
+        {/* Permintaan Aldi 14 Des 2026: nilai stok per tanggal tertentu (mis. pekan lalu). Kosong = hari ini. */}
+        <div><label className="flab">Per tanggal (WIB)</label><input className="fi" name="tanggal" type="date" defaultValue={filters.tanggal} max={hariIniWIB()} title="Kosongkan untuk posisi hari ini" /></div>
         <div><label className="flab">Gudang</label><select className="fi" name="gudang" defaultValue={filters.gudang}>
           <option value="">Semua gudang</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.type}){!warehouse.is_active ? " · nonaktif" : ""}</option>)}
         </select></div>
@@ -124,7 +128,7 @@ export async function HppReportPage({ kind, params, siap }: {
     </>}
     ringkasan={report ? <KartuAngka items={cards} /> : undefined}
   >
-    {kind === "inventory" && <p className="crm-sec" style={{ fontSize: 12 }}><Link href="/laporan/nilai-persediaan/historis">Lihat valuasi akhir tanggal dari event rata-rata bergerak →</Link> · Tanggal FIFO sebelum aktivasi belum dapat direkonstruksi.</p>}
+    {kind === "inventory" && <p className="crm-sec" style={{ fontSize: 12 }}>Isi <b>Per tanggal</b> untuk melihat nilai stok pada tanggal lampau (taksiran dari kartu stok). · <Link href="/laporan/nilai-persediaan/historis">Valuasi rata-rata bergerak vs buku besar →</Link></p>}
     {message ? <div className="p2ban" style={{ color: "#b91c1c" }}>{message}</div> : table && report ? <div className="crm-sec">
       <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
         <span style={{ fontSize: 11, color: "var(--td)" }}>Dibaca {reportWIB(report.readAt)} WIB</span>
@@ -134,6 +138,10 @@ export async function HppReportPage({ kind, params, siap }: {
           <a className="btn-def" href={`${path}/unduh?${query}&format=print`} target="_blank" rel="noopener noreferrer">Cetak / PDF lengkap</a>
         </div>
       </div>
+      {inventory?.asOf && <div role="status" className="p2ban" style={{ background: "#eff6ff", border: ".5px solid #93c5fd", color: "#1d4ed8", marginBottom: 12 }}>
+        Posisi akhir hari {tanggalPanjang(inventory.asOf)}: stok dan nilai hari ini dikurangi semua keluar-masuk barang di kartu stok sesudah tanggal itu.
+        Ini taksiran dari kartu stok, bukan angka tutup buku; koreksi harga beli yang tidak lewat kartu stok tidak ikut mundur.
+      </div>}
       <div style={{ overflowX: "auto" }}><table className="tbl" style={{ width: "100%", minWidth: 1600 }}>
         <thead><tr>{table.columns.map(column => <th key={column.label} style={{ textAlign: column.format ? "right" : "left" }}>{column.label}</th>)}</tr></thead>
         <tbody>{pagination.rows.map(row => <tr key={row.id}>{row.cells.map((value,index) => <td key={index} style={{ textAlign: table.columns[index].format ? "right" : "left", whiteSpace: table.columns[index].format ? "nowrap" : undefined }}>
@@ -151,7 +159,7 @@ export async function HppReportPage({ kind, params, siap }: {
       <div style={{ fontSize: 11, color: "var(--td)", marginTop: 14, lineHeight: 1.7 }}>
         {inventory ? <>
           {inventory.method === "moving_average" ? "Nilai persediaan memakai qty stok dikali HPP rata-rata bergerak per barang dan gudang. Stok negatif dengan HPP yang tersedia tetap menampilkan nilai negatif. Qty lapisan dipakai untuk rekonsiliasi fisik; harga lapisan tidak menentukan nilai rata-rata." : "Subtotal ber-HPP hanya menjumlahkan lapisan dengan harga pokok positif. Nilai lengkap dan HPP rata-rata ditampilkan setelah seluruh qty tercakup dan saldo stok cocok dengan lapisan."}
-          Lapisan kadaluarsa tetap bernilai. Selisih dapat berasal dari histori stok atau perubahan selama pembacaan; laporan ini tidak memperbaiki saldo dan tidak merekonstruksi tanggal lampau.
+          Lapisan kadaluarsa tetap bernilai. Selisih dapat berasal dari histori stok atau perubahan selama pembacaan; laporan ini tidak memperbaiki saldo. Posisi per tanggal lampau dihitung mundur dari kartu stok.
         </> : compound ? <>
           Penjualan memakai tanggal invoice dan diskon per item, termasuk invoice belum lunas. Diskon tingkat invoice dan pajak belum dialokasikan, sehingga jumlah ini bisa berbeda dari total pembayaran.
           Laba dan margin ringkasan hanya memakai penjualan yang HPP-nya tersedia ({money(compound.summary.coveredRevenue)} dari {money(compound.summary.revenue)}).

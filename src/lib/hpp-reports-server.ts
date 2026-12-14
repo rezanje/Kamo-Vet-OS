@@ -4,11 +4,13 @@ import { aturanEfektif, bacaTambahanAkses } from "./akses-akun";
 import { batasTanggalWIB } from "./laporan-transaksi";
 import { hariIniWIB } from "./tanggal";
 import { petaBerbatas } from "./konkuren-batas";
-import { compoundSales, compoundSummary, validReportDate, valueInventory, type Numeric, type InventoryMethod } from "./hpp-reports";
+import { compoundSales, compoundSummary, rollbackInventory, validReportDate, valueInventory, type Numeric, type InventoryMethod } from "./hpp-reports";
 
 export type ReportKind = "inventory" | "compound";
 export const REPORT_PATHS = { inventory: "/laporan/nilai-persediaan", compound: "/laporan/margin-racikan" } as const;
-export type ReportParams = { cabang?: string; gudang?: string; dokter?: string; dari?: string; sampai?: string; q?: string; masalah?: string; halaman?: string; rincian?: string };
+export type ReportParams = { cabang?: string; gudang?: string; dokter?: string; dari?: string; sampai?: string; q?: string; masalah?: string; halaman?: string; rincian?: string;
+  /** Nilai persediaan per tanggal (akhir hari WIB); kosong = hari ini. */
+  tanggal?: string };
 export type ReportFilters = Required<Omit<ReportParams,"halaman" | "rincian">>;
 export class ReportAccessError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -104,7 +106,43 @@ export function normalizeReportFilters(params: ReportParams): ReportFilters {
   const today = hariIniWIB();
   return { cabang: params.cabang ?? "", gudang: params.gudang ?? "", dokter: params.dokter ?? "",
     dari: params.dari || `${today.slice(0,8)}01`, sampai: params.sampai || today,
-    q: (params.q ?? "").trim().slice(0,120), masalah: params.masalah === "ya" ? "ya" : "" };
+    q: (params.q ?? "").trim().slice(0,120), masalah: params.masalah === "ya" ? "ya" : "",
+    // Tanggal hari ini / masa depan / tidak sah = posisi hari ini (kosong).
+    tanggal: params.tanggal && validReportDate(params.tanggal) && params.tanggal < today ? params.tanggal : "" };
+}
+
+/** Batas mundur nilai per tanggal: kartu stok setelah tanggal itu dibaca satu per satu, jadi rentangnya dijaga. */
+export const MAKS_HARI_MUNDUR_PERSEDIAAN = 93;
+function selisihHari(dari: string, sampai: string) {
+  return Math.round((Date.parse(`${sampai}T00:00:00Z`) - Date.parse(`${dari}T00:00:00Z`)) / 86_400_000);
+}
+type MoveRow = { id: string; warehouse_id: string; item_id: string; qty: Numeric; unit_cost: Numeric };
+/**
+ * Mutasi kartu stok sesudah `tanggal` untuk gudang terpilih. Tanggal sebelum kartu stok mulai
+ * dicatat ditolak — posisi lama tidak bisa direkonstruksi dan tidak boleh tampil seolah nol.
+ */
+async function movesAfter(client: SupabaseClient, tanggal: string, warehouseIds: string[], itemIds?: string[]): Promise<MoveRow[]> {
+  const today = hariIniWIB();
+  if (selisihHari(tanggal, today) > MAKS_HARI_MUNDUR_PERSEDIAAN) {
+    throw new ReportInputError(`Nilai per tanggal bisa dilihat paling jauh ${MAKS_HARI_MUNDUR_PERSEDIAAN} hari ke belakang. Pilih tanggal yang lebih dekat.`);
+  }
+  const first = await client.from("stock_moves").select("tanggal").order("tanggal", { ascending: true }).limit(1);
+  if (first.error) throw new Error(`Data laporan gagal dibaca: ${first.error.message}`);
+  const start = (first.data as { tanggal: string }[] | null)?.[0]?.tanggal;
+  if (start && tanggal < start) throw new ReportInputError(`Riwayat stok baru tercatat sejak ${start}. Pilih tanggal ${start} atau sesudahnya.`);
+  if (!warehouseIds.length) return [];
+  const rows: MoveRow[] = [];
+  for (let i = 0; i < warehouseIds.length; i += 50) {
+    const batch = warehouseIds.slice(i, i + 50);
+    rows.push(...await readReportRows<MoveRow>(async (from, to) => {
+      let query = client.from("stock_moves").select("id,warehouse_id,item_id,qty,unit_cost", { count: "exact" })
+        .in("warehouse_id", batch).gt("tanggal", tanggal);
+      if (itemIds) query = query.in("item_id", itemIds);
+      const result = await query.order("id").range(from, to);
+      return { data: result.data as MoveRow[] | null, error: result.error, count: result.count };
+    }, undefined, { paralel: 4 }));
+  }
+  return rows;
 }
 type Warehouse = { id: string; branch_id: string; code: string; name: string; type: string; is_active: boolean };
 type Item = { id: string; code: string; name: string; unit: string; is_active: boolean };
@@ -131,8 +169,13 @@ export async function loadInventoryReport(client: SupabaseClient, params: Report
     tableRows<Stock>(client,"stock",`id,warehouse_id,item_id,qty${method === "moving_average" ? ",average_cost" : ""}`, query => itemIds ? query.in("warehouse_id",warehouseIds).in("item_id",itemIds) : query.in("warehouse_id",warehouseIds)),
     tableRows<Layer>(client,"stock_layers","id,warehouse_id,item_id,qty_left,unit_cost", query => itemIds ? query.in("warehouse_id",warehouseIds).gt("qty_left",0).in("item_id",itemIds) : query.in("warehouse_id",warehouseIds).gt("qty_left",0)),
   ]) : [[],[]] as [Stock[],Layer[]];
-  const values = valueInventory(stock.map(row => ({ warehouseId: row.warehouse_id, itemId: row.item_id, qty: row.qty, averageCost: row.average_cost })),
+  const current = valueInventory(stock.map(row => ({ warehouseId: row.warehouse_id, itemId: row.item_id, qty: row.qty, averageCost: row.average_cost })),
     layers.map(row => ({ warehouseId: row.warehouse_id, itemId: row.item_id, qtyLeft: row.qty_left, unitCost: row.unit_cost })), method);
+  // Per tanggal lampau: posisi hari ini dikurangi mutasi kartu stok sesudah tanggal itu.
+  const values = filters.tanggal
+    ? rollbackInventory(current, (await movesAfter(client, filters.tanggal, warehouseIds, itemIds))
+      .map(row => ({ warehouseId: row.warehouse_id, itemId: row.item_id, qty: row.qty, unitCost: row.unit_cost })))
+    : current;
   const items = await byIds<Item>(client,"items","id,code,name,unit,is_active","id",values.map(row => row.itemId));
   const itemMap = new Map(items.map(row => [row.id,row]));
   const warehouseMap = new Map(warehouses.map(row => [row.id,row]));
@@ -148,7 +191,7 @@ export async function loadInventoryReport(client: SupabaseClient, params: Report
   const incomplete = rows.filter(row => row.value === null).length;
   const reconciliationCount = rows.filter(row => row.flags.length > 0).length;
   const pricedValue = rows.reduce((sum,row) => sum+row.pricedValue,0);
-  return { scope, filters, method, warehouses, rows, readAt: new Date().toISOString(),
+  return { scope, filters, method, warehouses, rows, readAt: new Date().toISOString(), asOf: filters.tanggal || null,
     summary: { count: rows.length, incomplete, reconciliationCount, pricedValue, value: incomplete ? null : pricedValue } };
 }
 
