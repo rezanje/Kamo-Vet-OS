@@ -36,6 +36,7 @@ export function rememberPath(store: Store | null | undefined, pathname: string, 
   const query = queryUntukDiingat(search);
   const full = `${pathname}${query ? `?${query}` : ""}`;
   if (!isSafeModulePath(mod, full)) return;
+  if (sudahGagal(store, full)) return;
   const all = read(store);
   all[mod] = full;
   try {
@@ -52,7 +53,7 @@ export function rememberPath(store: Store | null | undefined, pathname: string, 
 export function moduleHref(store: Store | null | undefined, moduleId: string, defaultHref: string, activeModuleId: string): string {
   if (moduleId === activeModuleId) return defaultHref;
   const saved = read(store)[moduleId];
-  return saved && isSafeModulePath(moduleId, saved) ? saved : defaultHref;
+  return saved && isSafeModulePath(moduleId, saved) && !sudahGagal(store, saved) ? saved : defaultHref;
 }
 
 // --- Laporan "dibekukan" di posisi terakhir (permintaan Reza 19 Nov 2026) ---
@@ -82,6 +83,7 @@ export function rememberPageUrl(store: Store | null | undefined, pathname: strin
   const query = queryUntukDiingat(search);
   // Hanya laporan yang sudah ditampilkan; kunjungan polos tidak menghapus posisi terakhir.
   if (!new URLSearchParams(query).getAll("tampil").includes("1")) return;
+  if (sudahGagal(store, `${pathname}?${query}`)) return;
   const all = readMap(store, LAST_PAGE_URL_KEY);
   all[pathname] = `${pathname}?${query}`;
   try {
@@ -99,7 +101,7 @@ export function rememberPageUrl(store: Store | null | undefined, pathname: strin
 export function lastPageUrl(store: Store | null | undefined, href: string): string {
   if (!store || !pathPolos(href)) return href;
   const saved = readMap(store, LAST_PAGE_URL_KEY)[href];
-  return typeof saved === "string" && saved.startsWith(`${href}?`) && !/[#\\]/.test(saved) ? saved : href;
+  return typeof saved === "string" && saved.startsWith(`${href}?`) && !/[#\\]/.test(saved) && !sudahGagal(store, saved) ? saved : href;
 }
 
 function readMap(store: Store, key: string): Record<string, string> {
@@ -108,5 +110,56 @@ function readMap(store: Store, key: string): Record<string, string> {
     return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
   } catch {
     return {};
+  }
+}
+
+// --- Laporan yang jatuh ke kartu galat tidak boleh diingat (keluhan Andri 14 Des 2026) ---
+// Rincian Penjualan rentang 1 Nov–12 Des gagal dibaca. Perekam posisi (IngatPosisiHalaman, di layout) tetap
+// menyimpan alamat bertanda tampil=1, sehingga tab, menu Laporan, dan Daftar Laporan terus membuka alamat yang
+// rusak, walau tabnya sudah ditutup. Kartu galat (laporan/error.tsx) menandai alamat itu: penyimpanan alamat
+// menolaknya, pembaca mengabaikannya, dan catatan lama dihapus. Per tab browser (sessionStorage).
+
+export const LAPORAN_GAGAL_KEY = "vetos:laporan-gagal";
+const BATAS_GAGAL = 30;
+
+function kanonik(pathname: string, search: string): string {
+  const query = queryUntukDiingat(search);
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+function kunciAlamat(alamat: string): string {
+  const at = alamat.indexOf("?");
+  return at < 0 ? alamat : kanonik(alamat.slice(0, at), alamat.slice(at + 1));
+}
+
+function sudahGagal(store: Store | null | undefined, alamat: string): boolean {
+  if (!store) return false;
+  let daftar: unknown;
+  try { daftar = JSON.parse(store.getItem(LAPORAN_GAGAL_KEY) ?? "[]"); } catch { return false; }
+  return Array.isArray(daftar) && daftar.includes(kunciAlamat(alamat));
+}
+
+/** Tandai alamat laporan ini gagal dibaca dan hapus catatan posisinya (alamat polos tetap bisa dibuka). */
+export function tandaiLaporanGagal(store: Store | null | undefined, pathname: string, search = ""): void {
+  if (!store || !pathPolos(pathname)) return;
+  const kunci = kanonik(pathname, search);
+  try {
+    const mentah = JSON.parse(store.getItem(LAPORAN_GAGAL_KEY) ?? "[]");
+    const daftar: string[] = Array.isArray(mentah) ? mentah.filter((x): x is string => typeof x === "string") : [];
+    if (!daftar.includes(kunci)) store.setItem(LAPORAN_GAGAL_KEY, JSON.stringify([...daftar, kunci].slice(-BATAS_GAGAL)));
+    // Catatan yang sudah terlanjur tersimpan (versi lama atau sebelum galat): hapus bila sama persis.
+    const halaman = readMap(store, LAST_PAGE_URL_KEY);
+    if (typeof halaman[pathname] === "string" && kunciAlamat(halaman[pathname]) === kunci) {
+      delete halaman[pathname];
+      store.setItem(LAST_PAGE_URL_KEY, JSON.stringify(halaman));
+    }
+    const mod = moduleOf(pathname);
+    const modul = read(store);
+    if (mod && typeof modul[mod] === "string" && sudahGagal(store, modul[mod])) {
+      delete modul[mod];
+      store.setItem(LAST_PATH_KEY, JSON.stringify(modul));
+    }
+  } catch {
+    // Penyimpanan penuh/rusak: abaikan; kartu galat tetap tampil.
   }
 }
