@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { bolehBatalKirim } from "@/lib/pemindahan";
+import { PeringatanTransit } from "@/components/PeringatanTransit";
 
 const STATUS_BADGE: Record<string, string> = {
   "Sedang dikirim": "b",
@@ -74,6 +75,8 @@ export default async function PemindahanPage({
           <i className="ti ti-alert-circle" /> {error}
         </div>
       )}
+
+      <PeringatanTransit />
 
       <div className="crm-sec">
         <SecHeader

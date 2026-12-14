@@ -263,6 +263,8 @@ export const TILES: Record<string, Tile[]> = {
     // Dashboard stok (permintaan Pak Andri, 13 Nov 2026): dari riwayat penjualan, semua gudang digabung.
     { label: "Stok Slow Moving / Berlebih", icon: "ti-snowflake", ...A, nw: true, href: "/laporan/stok-slow-moving" },
     { label: "Stok Harus Order", icon: "ti-shopping-cart", ...A, nw: true, href: "/laporan/stok-harus-order" },
+    // Stok Transit (Andri, 14 Des 2026): kiriman yang sudah keluar gudang asal tetapi belum diterima, dengan umur, asal/tujuan, barang, dan nilai HPP. Di bawah awalan /laporan/stok-slow-moving: memakai sub-menu Akses Grup yang sudah ada, tanpa migrasi katalog.
+    { label: "Stok Transit", icon: "ti-truck-delivery", ...A, nw: true, href: "/laporan/stok-slow-moving/transit" },
     // Obral Owner (Andri, 14 Nov 2026): barang persediaan yang dijual di bawah modal dengan alasan.
     { label: "Penjualan di Bawah Modal", icon: "ti-discount-2", ...A, nw: true, href: "/laporan/jual-bawah-modal" },
     // Rincian BMHP (permintaan Mba Anisa, Finance, Des 2026; dulu "Anomali BMHP"): semua tindakan klinik ber-BMHP beserta komponennya; anomali hanya sorotan. Rute tetap /laporan/jual-bawah-modal/anomali-bmhp (memakai sub-menu Penjualan di Bawah Modal). Hanya OWNER/ADMIN/ADMIN_UMUM/FINANCE (dijaga halaman).
