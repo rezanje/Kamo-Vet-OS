@@ -48,6 +48,17 @@ disk 76/100 GB, naik ±1–2 GB/hari (perlu dibersihkan terpisah, bukan karena W
 - HTTPS lewat Traefik yang sudah berjalan, subdomain mis. `wa.kamogroup.id` → IP VPS (DNS di Cloudflare milik Reza).
 - `CORS_ORIGINS` tidak perlu (dipanggil dari server Vercel, bukan browser).
 
+## Status pemasangan server (14 Des 2026, ±23.00 WIB, izin Reza)
+- Proyek Docker `kamo-openwa` di VPS Hostinger (`/docker/kamo-openwa`), image `ghcr.io/rmyndharis/openwa:0.38.0`,
+  mesin Baileys, `mem_limit 2g` / `cpus 1.0`, volume `kamo-openwa_kamo-openwa-data`, sehat (healthcheck `ready`).
+- Alamat sementara: `https://openwa-kamo.187-53-143-88.sslip.io` (HTTPS Let's Encrypt lewat Traefik; nama sslip.io menunjuk
+  ke IP VPS tanpa perlu mengubah DNS). Bisa diganti `wa.kamogroup.id` nanti: tambah DNS di Cloudflare + ganti label Traefik.
+- Kunci: `API_MASTER_KEY` (admin) disimpan di environment proyek Hostinger; kunci **operator** `kamo-vercel-operator` dibuat
+  untuk Vercel. Tidak ada kunci di repo/chat.
+- Uji asap: tanpa kunci → 401; versi 0.38.0; buat sesi → start → `qr_ready` + barcode PNG → hapus sesi (204). RAM diam ±250 MB.
+- Catatan: peringatan `TRUSTED_PROXIES` kosong (semua permintaan lewat Traefik berbagi satu batas laju) — aman karena hanya
+  KAMO yang memanggil.
+
 ## Tes
 - `src/lib/__tests__/wa-provider.test.ts` — urutan cabang → pusat → env, nomor nonaktif dilewati, tolak pasti → nomor berikut,
   tidak pasti → berhenti, server mati → Fonnte, belum ada nomor → pesan jelas, id cabang asal-asalan diabaikan.
