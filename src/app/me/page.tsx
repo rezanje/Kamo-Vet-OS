@@ -5,10 +5,11 @@ import { getMyEmployee } from "@/lib/employee";
 import { tombolAbsen, type BarisAbsenSaya } from "@/lib/absensi-mandiri";
 import { jamRingkas } from "@/lib/shift-master";
 import { geserHari } from "@/lib/tanggal";
-import { absenMandiri, ubahPasswordPribadi } from "./actions";
+import { absenMandiri, ajukanCutiPribadi, ubahPasswordPribadi } from "./actions";
 import { AbsenMandiri } from "./AbsenMandiri";
 import { KoreksiAbsenForm, type KoreksiSaya } from "./KoreksiAbsenForm";
-import { CutiForm } from "./CutiForm";
+import { CutiForm } from "@/components/cuti/CutiForm";
+import { LABEL_JENIS_CUTI, ringkasSaldoCuti, type SaldoCuti } from "@/lib/cuti";
 import { PengajuanCards, type Kasbon, type Lembur, type Reimburse } from "./PengajuanCards";
 import { PasswordForm } from "./PasswordForm";
 
@@ -48,7 +49,8 @@ export default async function MePage({
   let absenSaya: BarisAbsenSaya[] = [];
   let jadwal: JadwalSaya[] = [];
   let koreksi: KoreksiSaya[] = [];
-  let leaves: { jenis: string; tanggal_mulai: string; tanggal_selesai: string | null; durasi: number | null; status: string }[] = [];
+  let leaves: CutiSaya[] = [];
+  let saldoCuti: SaldoCuti | null = null;
   let lembur: Lembur[] = [];
   let kasbon: Kasbon[] = [];
   let reimburse: Reimburse[] = [];
@@ -56,7 +58,7 @@ export default async function MePage({
     const [{ data: k }, { data: a }, { data: l }, { data: ot }, { data: ca }, { data: rb }] = await Promise.all([
       supabase.from("kpi_records").select("metrik, target, realisasi, skor").eq("employee_id", emp.id).eq("periode", monthKey).order("metrik"),
       bacaAbsenSaya(supabase, emp.id, kemarin, wibDate),
-      supabase.from("leave_requests").select("jenis, tanggal_mulai, tanggal_selesai, durasi, status").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(10),
+      bacaCutiSaya(supabase, emp.id),
       supabase.from("overtime_requests").select("id, tanggal, jam, status").eq("employee_id", emp.id).order("tanggal", { ascending: false }).limit(6),
       supabase.from("cash_advances").select("id, tanggal, jumlah, tenor_bulan, status, cash_advance_installments(jumlah)").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(4),
       supabase.from("reimbursements").select("id, tanggal, kategori, jumlah, status").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(6),
@@ -73,7 +75,10 @@ export default async function MePage({
     jadwal = ((j ?? []) as unknown as { tanggal: string; work_shifts: JadwalSaya["shift"] | JadwalSaya["shift"][] }[])
       .map((x) => ({ tanggal: x.tanggal, shift: Array.isArray(x.work_shifts) ? (x.work_shifts[0] ?? null) : x.work_shifts }));
     koreksi = krError ? [] : ((kr ?? []) as KoreksiSaya[]);
-    leaves = l ?? [];
+    leaves = l;
+    // Paket cuti: fungsi saldo belum terpasang = kartu saldo tidak tampil, halaman tetap jalan.
+    const { data: sc } = await supabase.rpc("saldo_cuti", { p_tahun: Number(wibDate.slice(0, 4)) });
+    saldoCuti = ((sc ?? []) as SaldoCuti[]).find((x) => x.employee_id === emp.id) ?? null;
     lembur = (ot ?? []) as Lembur[];
     reimburse = (rb ?? []) as Reimburse[];
     kasbon = ((ca ?? []) as unknown as (Omit<Kasbon, "dibayar"> & { cash_advance_installments: { jumlah: number }[] })[])
@@ -220,34 +225,61 @@ export default async function MePage({
             <PengajuanCards hariIni={wibDate} lembur={lembur} kasbon={kasbon} reimburse={reimburse} />
           )}
 
-          {/* 4. Pengajuan Cuti/Izin */}
+          {/* 4. Pengajuan Cuti/Izin/Sakit/Cuti khusus */}
           <div className="card">
-            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--posb)", letterSpacing: ".04em", marginBottom: 8 }}><i className="ti ti-calendar-plus" /> PENGAJUAN CUTI / IZIN</div>
-            <CutiForm />
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--posb)", letterSpacing: ".04em", marginBottom: 8 }}><i className="ti ti-calendar-plus" /> PENGAJUAN CUTI / IZIN / SAKIT</div>
+            <CutiForm aksi={ajukanCutiPribadi} saldoTeks={emp ? ringkasSaldoCuti(saldoCuti, Number(wibDate.slice(0, 4))) : undefined} />
             <div style={{ fontSize: 10, fontWeight: 700, color: "var(--tm)", margin: "12px 0 6px" }}>RIWAYAT PENGAJUAN</div>
             {leaves.length === 0 ? (
               <div style={{ fontSize: 11, color: "var(--td)" }}>Belum ada pengajuan.</div>
             ) : (
-              <table className="tbl">
-                <thead><tr><th>Jenis</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Status</th></tr></thead>
-                <tbody>
-                  {leaves.map((l, i) => (
-                    <tr key={i}>
-                      <td>{l.jenis}</td>
-                      <td style={{ fontSize: 11 }}>{l.tanggal_mulai}</td>
-                      <td style={{ fontSize: 11 }}>{l.tanggal_selesai ?? "—"}</td>
-                      <td style={{ fontSize: 11 }}>{l.durasi ?? "—"}</td>
-                      <td><span className={`bge ${LEAVE_BADGE[l.status] ?? "o"}`}>{l.status}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div style={{ overflowX: "auto" }}>
+                <table className="tbl">
+                  <thead><tr><th>Jenis</th><th>Tanggal</th><th>Hari</th><th>Status</th><th>Keterangan</th></tr></thead>
+                  <tbody>
+                    {leaves.map((l, i) => (
+                      <tr key={i}>
+                        <td style={{ fontSize: 11 }}>{LABEL_JENIS_CUTI[l.jenis] ?? l.jenis}{l.kategori ? ` · ${l.kategori}` : ""}</td>
+                        <td style={{ fontSize: 11 }}>{l.tanggal_mulai}{l.tanggal_selesai && l.tanggal_selesai !== l.tanggal_mulai ? ` s/d ${l.tanggal_selesai}` : ""}</td>
+                        <td style={{ fontSize: 11 }}>{l.hari_kerja ?? l.durasi ?? "—"}</td>
+                        <td><span className={`bge ${LEAVE_BADGE[l.status] ?? "o"}`}>{l.status}</span></td>
+                        <td style={{ fontSize: 10.5, color: "var(--tm)" }}>{keteranganCuti(l)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </>
       )}
     </>
   );
+}
+
+type CutiSaya = {
+  jenis: string; kategori?: string | null; tanggal_mulai: string; tanggal_selesai: string | null; durasi: number | null;
+  hari_kerja?: number | null; hari_jatah?: number | null; tanggal_alfa?: string[] | null; status: string; catatan_penyetuju?: string | null;
+};
+
+function keteranganCuti(l: CutiSaya): string {
+  const bagian: string[] = [];
+  if (l.status === "Disetujui" && (l.hari_jatah ?? 0) > 0) bagian.push(`potong jatah ${l.hari_jatah} hari`);
+  if (l.status === "Disetujui" && (l.tanggal_alfa?.length ?? 0) > 0) bagian.push(`${l.tanggal_alfa!.length} hari Alfa (potong gaji)`);
+  if (l.catatan_penyetuju) bagian.push(l.catatan_penyetuju);
+  return bagian.join(" · ") || "—";
+}
+
+// Kolom paket cuti baru ada setelah migrasi 20261226100000 — sebelum itu dibaca tanpa kolom tersebut.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function bacaCutiSaya(supabase: any, employeeId: string): Promise<{ data: CutiSaya[] }> {
+  const baru = await supabase.from("leave_requests")
+    .select("jenis, kategori, tanggal_mulai, tanggal_selesai, durasi, hari_kerja, hari_jatah, tanggal_alfa, status, catatan_penyetuju")
+    .eq("employee_id", employeeId).neq("jenis", "Lembur").order("created_at", { ascending: false }).limit(10);
+  if (!baru.error) return { data: (baru.data ?? []) as CutiSaya[] };
+  const lama = await supabase.from("leave_requests").select("jenis, tanggal_mulai, tanggal_selesai, durasi, status")
+    .eq("employee_id", employeeId).order("created_at", { ascending: false }).limit(10);
+  return { data: (lama.data ?? []) as CutiSaya[] };
 }
 
 type JadwalSaya = {
