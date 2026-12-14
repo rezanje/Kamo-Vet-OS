@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getMyEmployee } from "@/lib/employee";
 import { hariIniWIB } from "@/lib/tanggal";
+import { ajukanCutiDenganFoto } from "@/lib/cuti-unggah";
 import {
   BUCKET_FOTO_ABSEN, MAKS_FOTO_BYTE, pathFotoAbsen, pesanAbsen, pesanSuksesAbsen, pesanUnggahFoto,
   type HasilAbsen, type JenisAbsen,
@@ -76,24 +77,14 @@ export async function ajukanKoreksiAbsen(formData: FormData) {
   redirect("/me?success=koreksi");
 }
 
+// Paket cuti: foto (wajib untuk Sakit) diunggah dulu, lalu ajukan_cuti() memeriksa jatah, foto, dan tanggal.
 export async function ajukanCutiPribadi(formData: FormData) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const emp = user ? await getMyEmployee(supabase as never, user.id) : null;
-  if (!emp) redirect(`/me?error=${encodeURIComponent("Akun belum tertaut ke data karyawan")}`);
-
-  const jenis = String(formData.get("jenis") ?? "").trim();
-  const tanggalMulai = String(formData.get("tanggal_mulai") ?? "").trim();
-  const tanggalSelesai = String(formData.get("tanggal_selesai") ?? "").trim() || null;
-  const durasi = formData.get("durasi") ? Number(formData.get("durasi")) : null;
-  const alasan = String(formData.get("alasan") ?? "").trim() || null;
-  if (!jenis || !tanggalMulai) redirect(`/me?error=${encodeURIComponent("Jenis & tanggal mulai wajib diisi")}`);
-
-  const { error } = await supabase.from("leave_requests").insert({
-    employee_id: emp!.id, jenis, tanggal_mulai: tanggalMulai, tanggal_selesai: tanggalSelesai,
-    durasi, alasan, status: "Menunggu",
-  });
-  if (error) redirect(`/me?error=${encodeURIComponent("Gagal simpan pengajuan")}`);
+  if (!emp) gagalMe("Akun belum tertaut ke data karyawan");
+  const hasil = await ajukanCutiDenganFoto(supabase, emp!.id, formData, false);
+  if (!hasil.ok) gagalMe(hasil.pesan);
   redirect("/me?success=cuti");
 }
 

@@ -113,7 +113,8 @@ export type JadwalLaporan = {
   employee_id: string; tanggal: string; is_libur: boolean; jam_masuk: string | null; jam_pulang: string | null;
 };
 export type AbsenLaporan = BarisAbsensi & { tanggal: string };
-export type CutiLaporan = { employee_id: string; jenis: string; tanggal_mulai: string; tanggal_selesai: string | null };
+// tanggal_alfa = izin disetujui tanpa jatah cukup: tanggal itu tetap Alpha (potong gaji).
+export type CutiLaporan = { employee_id: string; jenis: string; tanggal_mulai: string; tanggal_selesai: string | null; tanggal_alfa?: string[] | null };
 
 export type RekapAbsensiJadwal = RekapAbsensi & {
   pulangCepat: number;        // berapa HARI pulang sebelum jam shift selesai
@@ -165,7 +166,8 @@ export function rekapAbsensiJadwal(input: {
     const sampaiAsli = c.tanggal_selesai ?? c.tanggal_mulai;
     const sampai = sampaiAsli > input.akhir ? input.akhir : sampaiAsli;
     if (dari > sampai) continue;
-    for (const t of tanggalDalam(dari, sampai)) cutiPer.set(k(c.employee_id, t), c.jenis);
+    const alfa = new Set(c.tanggal_alfa ?? []);
+    for (const t of tanggalDalam(dari, sampai)) if (!alfa.has(t)) cutiPer.set(k(c.employee_id, t), c.jenis);
   }
 
   for (const a of input.absen) {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { bolehBatalKirim } from "@/lib/pemindahan";
+import { muatTransitTertahan, TRANSIT_TERTAHAN_PATH } from "@/lib/transit-tertahan";
 
 const STATUS_BADGE: Record<string, string> = {
   "Sedang dikirim": "b",
@@ -48,9 +49,11 @@ export default async function PemindahanPage({
   if (status) q = q.eq("status", status);
   if (gudang) q = q.or(`from_warehouse_id.eq.${gudang},to_warehouse_id.eq.${gudang}`);
 
-  const [{ data }, { data: whs }] = await Promise.all([
+  const [{ data }, { data: whs }, tertahan] = await Promise.all([
     q,
     supabase.from("warehouses").select("id, name").eq("is_active", true).neq("type", "TRANSIT").order("name"),
+    // Peringatan transit > 1 hari (permintaan Aldi 14 Des 2026); galat baca tidak menjatuhkan halaman.
+    muatTransitTertahan(supabase).catch(() => null),
   ]);
   const rows = (data ?? []) as unknown as Row[];
 
@@ -72,6 +75,13 @@ export default async function PemindahanPage({
       {error && (
         <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}>
           <i className="ti ti-alert-circle" /> {error}
+        </div>
+      )}
+
+      {tertahan && tertahan.length > 0 && (
+        <div role="status" className="p2ban" style={{ background: "#fff7ed", border: ".5px solid #fdba74", color: "#b45309" }}>
+          <i className="ti ti-truck-delivery" /> {tertahan.length} kiriman transit sudah lebih dari 1 hari belum diterima.{" "}
+          <Link href={TRANSIT_TERTAHAN_PATH} style={{ color: "#b45309", fontWeight: 600 }}>Lihat rinciannya →</Link>
         </div>
       )}
 

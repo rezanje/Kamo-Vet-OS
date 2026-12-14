@@ -528,7 +528,7 @@ export async function bayarVisit(formData: FormData) {
   const patient = Array.isArray(pet) ? pet[0] : pet;
   if (paidStatus === "Lunas" && v?.customer_id && cust?.phone) {
     const struk = {
-      invoiceNo, customerId: v.customer_id, phone: cust.phone, customerName: cust.name ?? "Kak", petName: patient?.name,
+      invoiceNo, customerId: v.customer_id, phone: cust.phone, customerName: cust.name ?? "Kak", petName: patient?.name, branchId: v.branch_id ?? null,
       total: total + demoCustomerFee, items: [...rows.map((r) => ({ deskripsi: r.deskripsi, qty: r.qty, harga: r.harga, diskon_persen: r.diskon_persen ?? 0,
           package_item_id: r.package_item_id ?? null, package_qty: r.package_qty ?? null, paket: null as { name: string | null } | null })),
         ...(demoCustomerFee > 0 ? [{deskripsi:"Admin pembayaran DEMO",qty:1,harga:demoCustomerFee,diskon_persen:0,package_item_id:null,package_qty:null,paket:null}] : [])],

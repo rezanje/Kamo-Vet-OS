@@ -11,7 +11,7 @@ import { canTransition, ripWaMessage, type Condition, type Role } from "@/lib/in
 import { parseClinicRecordError, toClinicCompoundRecipeInput } from "@/lib/klinik-posting";
 import { loadUnitOptions, pickUnit, type ItemUnit } from "@/lib/satuan";
 import { catatWaktu, mulai } from "@/lib/u07-waktu";
-import { sendWA } from "@/lib/fonnte";
+import { kirimWA } from "@/lib/wa-provider";
 import { hariIniWIB, waktuInputWIB } from "@/lib/tanggal";
 import { inpatientStaffInput } from '@/lib/clinical-staff';
 import { isMissingRpc, parseStayType, readStayTypesChecked } from "@/lib/inpatient-stay";
@@ -396,19 +396,19 @@ export async function sendRipWa(formData: FormData) {
 
   const { data: rec } = await supabase
     .from("inpatient_records")
-    .select("condition_status, visits(pets(name), customers(name, phone), branches(name))")
+    .select("condition_status, visits(branch_id, pets(name), customers(name, phone), branches(name))")
     .eq("id", recordId).maybeSingle();
   if (!rec || rec.condition_status !== "rip") redirect(`${back}?error=${encodeURIComponent("WA duka hanya untuk status RIP")}`);
 
   type Rel<T> = T | T[] | null;
   const one = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
-  const visit = one(rec!.visits as Rel<{ pets: Rel<{ name: string }>; customers: Rel<{ name: string; phone: string }>; branches: Rel<{ name: string }> }>);
+  const visit = one(rec!.visits as Rel<{ branch_id: string | null; pets: Rel<{ name: string }>; customers: Rel<{ name: string; phone: string }>; branches: Rel<{ name: string }> }>);
   const pet = one(visit?.pets ?? null);
   const cust = one(visit?.customers ?? null);
   const branch = one(visit?.branches ?? null);
   if (!cust?.phone) redirect(`${back}?error=${encodeURIComponent("Nomor HP pemilik tidak ada")}`);
 
-  const result = await sendWA(cust!.phone, ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null));
+  const result = await kirimWA(cust!.phone, ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null), { db: supabase, branchId: visit?.branch_id ?? null });
   redirect(result.ok ? `${back}?success=wa` : `${back}?error=${encodeURIComponent("WA gagal terkirim: " + (result.reason ?? ""))}`);
 }
 

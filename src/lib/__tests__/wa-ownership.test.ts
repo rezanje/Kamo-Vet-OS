@@ -24,6 +24,7 @@ describe("reminder setelah transfer kepemilikan", () => {
     const result = await jalankanWaEngine(db, new Date("2026-09-14T03:00:00Z"));
     expect(result.sent).toBe(2);
     expect(db.logs.map((row) => row.customer_id)).toEqual(["new", "new"]);
-    expect(vi.mocked(sendWA).mock.calls.every(([phone]) => phone === "08222222222")).toBe(true);
+    // Nomor dinormalisasi ke 62xx oleh jalur kirim (wa-provider, 29 Nov 2026) sebelum sampai ke Fonnte.
+    expect(vi.mocked(sendWA).mock.calls.every(([phone]) => phone === "628222222222")).toBe(true);
   });
 });

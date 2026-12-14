@@ -3,8 +3,7 @@
 
 export type WaResult = { ok: boolean; reason?: string };
 
-export async function sendWA(phone: string, message: string): Promise<WaResult> {
-  const token = process.env.FONNTE_TOKEN;
+export async function sendWA(phone: string, message: string, token: string | undefined = process.env.FONNTE_TOKEN): Promise<WaResult> {
   if (!token) {
     console.warn("[fonnte] FONNTE_TOKEN belum di-set — WA tidak terkirim.");
     return { ok: false, reason: "FONNTE_TOKEN belum dikonfigurasi (set di .env)" };
