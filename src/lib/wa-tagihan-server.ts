@@ -135,7 +135,7 @@ export async function jalankanBlastTagihan(supabase: Db, opts: { now?: Date; dry
       throw new Error("Rincian pengingat tagihan belum bisa dicatat. Pengiriman dihentikan; periksa riwayat sebelum mencoba lagi.");
     }
     hasil.created++;
-    const kirim = await kirimWA(k.phone, k.message, { idempotencyKey });
+    const kirim = await kirimWA(k.phone, k.message, { idempotencyKey, db: supabase, branchId: k.branchId });
     const { data: updated, error } = await supabase.from("whatsapp_message_log").update(kirim.ok
       ? { status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(kirim) }
       : { status: "failed", error: kirim.reason ?? "Gagal kirim", ...jejakProvider(kirim) }).eq("id", log.id).select("id").maybeSingle();

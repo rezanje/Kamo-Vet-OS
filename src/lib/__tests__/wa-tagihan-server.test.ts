@@ -89,7 +89,7 @@ describe("blast tagihan — server", () => {
     expect(log.every(l => l.trigger_key === "billing_reminder" && l.status === "sent" && l.provider === "openwa" && l.provider_message_id === "m-1")).toBe(true);
     expect(log.map(l => l.idempotency_key).sort()).toEqual(["billing:c1:b1:2026-11-30", "billing:c9:b1:2026-11-30"]);
     expect(d.tables.wa_billing_reminder_items.map(r => [r.ref_no, r.reminded_on])).toEqual(expect.arrayContaining([["INV-1", "2026-11-30"], ["FJ-1", "2026-11-30"]]));
-    expect(kirim).toHaveBeenCalledWith("62812345678 90".replace(" ", ""), expect.stringContaining("Halo Budi"), { idempotencyKey: "billing:c1:b1:2026-11-30" });
+    expect(kirim).toHaveBeenCalledWith("62812345678 90".replace(" ", ""), expect.stringContaining("Halo Budi"), expect.objectContaining({ idempotencyKey: "billing:c1:b1:2026-11-30", branchId: "b1" }));
     expect(d.tulis.findIndex(w => w.table === "wa_billing_reminder_items")).toBeLessThan(d.tulis.findIndex(w => w.op === "update"));
   });
   it("dijalankan dua kali di hari yang sama: tidak kirim dobel", async () => {

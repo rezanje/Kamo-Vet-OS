@@ -80,7 +80,7 @@ function pesan(trigger: TriggerKey, owner: string, pet: string, extra?: string) 
 
 /** Pengirim & id pesan untuk riwayat (kolom provider/provider_message_id, migrasi 20261225900000). */
 export function jejakProvider(result: WaKirim) {
-  return { provider: result.provider ?? null, provider_message_id: result.messageId ?? null };
+  return { provider: result.provider ?? null, provider_message_id: result.messageId ?? null, sender_session_id: result.provider === "openwa" ? result.sessionId ?? null : null };
 }
 
 export async function jalankanWaEngine(supabase: Db, now = new Date()) {
@@ -165,7 +165,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
     if (insertError?.code === "23505") continue;
     if (insertError || !log) throw new Error("Pesan WA belum bisa dicatat. Pemeriksaan dihentikan; periksa riwayat sebelum mencoba lagi.");
     created++;
-    const result = await kirimWA(candidate.phone, candidate.message, { idempotencyKey });
+    const result = await kirimWA(candidate.phone, candidate.message, { idempotencyKey, db: supabase, branchId: candidate.branchId });
     if (result.ok) {
       const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
       if (error || updated?.id !== log.id) throw new Error("Status WA belum bisa disimpan setelah provider menerima pesan. Periksa riwayat; jangan kirim ulang otomatis.");
@@ -180,7 +180,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
 }
 
 export async function kirimStrukWa(supabase: Db, input: {
-  invoiceNo: string; customerId: string; phone: string; customerName: string; petName?: string | null;
+  invoiceNo: string; customerId: string; phone: string; customerName: string; petName?: string | null; branchId?: string | null;
   total: number; items: { deskripsi: string; qty: number; harga: number }[];
 }) {
   const { data: settings, error: settingsError } = await supabase.from("wa_engine_settings").select("is_enabled").eq("id", true).maybeSingle();
@@ -193,10 +193,10 @@ export async function kirimStrukWa(supabase: Db, input: {
     "Simpan pesan ini sebagai bukti transaksi. Terima kasih!",
   ].join("\n\n");
   const { data: log } = await supabase.from("whatsapp_message_log").insert({
-    customer_id: input.customerId, phone: input.phone, trigger_key: "receipt", idempotency_key: idempotencyKey, message,
+    customer_id: input.customerId, branch_id: input.branchId ?? null, phone: input.phone, trigger_key: "receipt", idempotency_key: idempotencyKey, message,
   }).select("id").maybeSingle();
   if (!log) return { ok: false, reason: "Struk WA sudah pernah diproses atau gagal dicatat" };
-  const result = await kirimWA(input.phone, message, { idempotencyKey });
+  const result = await kirimWA(input.phone, message, { idempotencyKey, db: supabase, branchId: input.branchId });
   const { data: updated, error } = await supabase.from("whatsapp_message_log").update(result.ok
     ? { status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }
     : { status: "failed", error: result.reason ?? "Gagal kirim", ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();

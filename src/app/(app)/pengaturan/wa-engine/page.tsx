@@ -6,6 +6,7 @@ import { bolehKelolaMaster } from "@/lib/master-guard";
 import { WA_TRIGGERS } from "@/lib/wa-engine";
 import { jalankanWaManual, simpanWaSettings } from "./actions";
 import { WaTagihanPanel } from "./WaTagihanPanel";
+import { WaNomorPanel } from "./WaNomorPanel";
 import { statusPengirimWa } from "@/lib/wa-provider";
 
 export default async function WaEnginePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -32,10 +33,11 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
 
       {/* Tab Blast tagihan (29 Nov 2026) memakai rute yang sama supaya tidak menambah menu/hak akses baru. */}
       <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        <Link href="/pengaturan/wa-engine" className={sp.tab === "tagihan" ? "btn-def" : "btn-acc"}>Pengingat pelanggan</Link>
+        <Link href="/pengaturan/wa-engine" className={sp.tab === "tagihan" || sp.tab === "nomor" ? "btn-def" : "btn-acc"}>Pengingat pelanggan</Link>
         <Link href="/pengaturan/wa-engine?tab=tagihan" className={sp.tab === "tagihan" ? "btn-acc" : "btn-def"}>Blast tagihan</Link>
+        <Link href="/pengaturan/wa-engine?tab=nomor" className={sp.tab === "nomor" ? "btn-acc" : "btn-def"}>Nomor WA</Link>
       </div>
-      {sp.tab === "tagihan" ? <WaTagihanPanel sp={sp} /> : <>
+      {sp.tab === "nomor" ? <WaNomorPanel sp={sp} /> : sp.tab === "tagihan" ? <WaTagihanPanel sp={sp} /> : <>
       {sp.error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}><i className="ti ti-alert-circle" /> {sp.error}</div>}
       {sp.success === "settings" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengaturan WA tersimpan.</div>}
       {sp.success === "run" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pemeriksaan selesai: {sp.sent ?? 0} terkirim, {sp.failed ?? 0} gagal, {sp.created ?? 0} pesan baru.</div>}

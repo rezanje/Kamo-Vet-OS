@@ -138,6 +138,7 @@ export const ACTIVITY_ENTITIES: Record<string, string> = {
   wa_billing_settings: "Pengaturan Blast Tagihan WA",
   wa_billing_accounts: "Rekening Cabang Blast Tagihan",
   wa_billing_reminder_items: "Rincian Pengingat Tagihan WA",
+  wa_senders: "Nomor WA Pengirim Cabang",
   tier_settings: "Pengaturan Loyalitas",
   operational_alert_settings: "Pengaturan Alert Operasional",
   commission_rules: "Aturan Komisi Penjual",

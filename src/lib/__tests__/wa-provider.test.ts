@@ -13,7 +13,7 @@ describe("pemilihan pengirim", () => {
   });
   it("status layar tidak membuka rahasia dan menyebut yang kurang", () => {
     const s = statusPengirimWa(env({ WA_PROVIDER: "openwa", OPENWA_URL: "https://wa.contoh.test/rahasia/path" }));
-    expect(s).toMatchObject({ provider: "openwa", utamaSiap: false, kurang: ["OPENWA_API_KEY", "OPENWA_SESSION_ID"], cadangan: false, alamat: "https://wa.contoh.test" });
+    expect(s).toMatchObject({ provider: "openwa", utamaSiap: false, kurang: ["OPENWA_API_KEY"], cadangan: false, alamat: "https://wa.contoh.test" });
     expect(JSON.stringify(statusPengirimWa(env({ ...OPENWA, FONNTE_TOKEN: "f" })))).not.toContain("owa_k1_uji");
   });
   it("nomor dinormalisasi ke 62 dan nomor asal-asalan ditolak", () => {
@@ -28,7 +28,7 @@ describe("OpenWA", () => {
     const f = vi.fn(async () => Response.json({ messageId: "true_6281234567890@c.us_ABC", timestamp: 1 }, { status: 201 }));
     vi.stubGlobal("fetch", f);
     const hasil = await kirimWA("081234567890", "Halo", { env: OPENWA, idempotencyKey: "billing:a:b:2026-11-29" });
-    expect(hasil).toEqual({ ok: true, reason: undefined, provider: "openwa", messageId: "true_6281234567890@c.us_ABC" });
+    expect(hasil).toEqual({ ok: true, reason: undefined, provider: "openwa", messageId: "true_6281234567890@c.us_ABC", sessionId: "sesi-uuid" });
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://wa.contoh.test/api/sessions/sesi-uuid/messages/send-text");
     expect(init.headers).toMatchObject({ "X-API-Key": "owa_k1_uji", "Idempotency-Key": "billing:a:b:2026-11-29" });
@@ -81,5 +81,80 @@ describe("OpenWA", () => {
     const f = vi.fn(); vi.stubGlobal("fetch", f);
     expect((await kirimWA("12", "Halo", { env: OPENWA })).ok).toBe(false);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+// Nomor WA per cabang (14 Des 2026): pengirim dipilih dari tabel wa_senders — cabang → pusat → OPENWA_SESSION_ID.
+type Baris = { branch_id: string | null; session_id: string | null; is_active: boolean };
+const C1 = "11111111-1111-4111-8111-111111111111";
+function dbPalsu(rows: Baris[], gagal = false) {
+  const filter = vi.fn();
+  return {
+    filter,
+    from: (t: string) => ({
+      select: () => ({
+        or: async (f: string) => {
+          filter(t, f);
+          if (gagal) return { data: null, error: { message: "x" } };
+          return { data: rows.filter((r) => r.branch_id === null || f.includes(`branch_id.eq.${r.branch_id}`)), error: null };
+        },
+      }),
+    }),
+  };
+}
+const OPENWA_TANPA_SESI = env({ WA_PROVIDER: "openwa", OPENWA_URL: "https://wa.contoh.test", OPENWA_API_KEY: "owa_k1_uji" });
+const sesiDipakai = (f: ReturnType<typeof vi.fn>) => f.mock.calls.map((c) => String(c[0])).filter((u) => u.includes("/sessions/")).map((u) => u.split("/sessions/")[1].split("/")[0]);
+
+describe("nomor WA per cabang", () => {
+  it("memakai nomor cabang bila ada, bukan nomor pusat", async () => {
+    const f = vi.fn(async () => Response.json({ messageId: "m" }, { status: 201 })); vi.stubGlobal("fetch", f);
+    const db = dbPalsu([{ branch_id: null, session_id: "pusat", is_active: true }, { branch_id: C1, session_id: "cabang-1", is_active: true }]);
+    const hasil = await kirimWA("081234567890", "Halo", { env: OPENWA_TANPA_SESI, db, branchId: C1 });
+    expect(hasil).toMatchObject({ ok: true, provider: "openwa", sessionId: "cabang-1" });
+    expect(sesiDipakai(f)).toEqual(["cabang-1"]);
+  });
+  it("cabang belum punya nomor / nomornya dimatikan → nomor pusat", async () => {
+    const f = vi.fn(async () => Response.json({ messageId: "m" }, { status: 201 })); vi.stubGlobal("fetch", f);
+    const db = dbPalsu([{ branch_id: null, session_id: "pusat", is_active: true }, { branch_id: C1, session_id: "cabang-1", is_active: false }]);
+    expect(await kirimWA("081234567890", "Halo", { env: OPENWA_TANPA_SESI, db, branchId: C1 })).toMatchObject({ ok: true, sessionId: "pusat" });
+  });
+  it("nomor cabang PASTI menolak (belum tersambung) → dicoba lewat nomor pusat", async () => {
+    const f = vi.fn(async (url: string) => url.includes("cabang-1")
+      ? Response.json({ message: "Session not ready" }, { status: 409 })
+      : Response.json({ messageId: "m" }, { status: 201 }));
+    vi.stubGlobal("fetch", f);
+    const db = dbPalsu([{ branch_id: null, session_id: "pusat", is_active: true }, { branch_id: C1, session_id: "cabang-1", is_active: true }]);
+    expect(await kirimWA("081234567890", "Halo", { env: OPENWA_TANPA_SESI, db, branchId: C1 })).toMatchObject({ ok: true, sessionId: "pusat" });
+    expect(sesiDipakai(f)).toEqual(["cabang-1", "pusat"]);
+  });
+  it("hasil nomor cabang TIDAK PASTI → tidak dikirim ulang lewat nomor pusat (cegah pesan dobel)", async () => {
+    const f = vi.fn(async () => { throw Object.assign(new Error("timeout"), { name: "TimeoutError" }); }); vi.stubGlobal("fetch", f);
+    const db = dbPalsu([{ branch_id: null, session_id: "pusat", is_active: true }, { branch_id: C1, session_id: "cabang-1", is_active: true }]);
+    const hasil = await kirimWA("081234567890", "Halo", { env: env({ ...OPENWA_TANPA_SESI, FONNTE_TOKEN: "tok" }), db, branchId: C1 });
+    expect(hasil).toMatchObject({ ok: false, sessionId: "cabang-1" });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("server WA mati → tidak mencoba nomor lain di server yang sama, langsung cadangan Fonnte", async () => {
+    const f = vi.fn(async (url: string) => {
+      if (url.includes("fonnte")) return Response.json({ status: true });
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    });
+    vi.stubGlobal("fetch", f);
+    const db = dbPalsu([{ branch_id: null, session_id: "pusat", is_active: true }, { branch_id: C1, session_id: "cabang-1", is_active: true }]);
+    expect(await kirimWA("081234567890", "Halo", { env: env({ ...OPENWA_TANPA_SESI, FONNTE_TOKEN: "tok" }), db, branchId: C1 })).toMatchObject({ ok: true, provider: "fonnte" });
+    expect(sesiDipakai(f)).toEqual(["cabang-1"]);
+  });
+  it("belum ada nomor tersambung sama sekali → gagal dengan petunjuk ke layar Nomor WA, tanpa memanggil OpenWA", async () => {
+    const f = vi.fn(); vi.stubGlobal("fetch", f);
+    const hasil = await kirimWA("081234567890", "Halo", { env: OPENWA_TANPA_SESI, db: dbPalsu([]), branchId: C1 });
+    expect(hasil.ok).toBe(false); expect(hasil.reason).toContain("Nomor WA");
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("tabel tidak terbaca → tetap memakai OPENWA_SESSION_ID (cara lama) tanpa menebak; id cabang asal-asalan diabaikan", async () => {
+    const f = vi.fn(async () => Response.json({ messageId: "m" }, { status: 201 })); vi.stubGlobal("fetch", f);
+    expect(await kirimWA("081234567890", "Halo", { env: OPENWA, db: dbPalsu([], true), branchId: C1 })).toMatchObject({ ok: true, sessionId: "sesi-uuid" });
+    const db = dbPalsu([]);
+    await kirimWA("081234567890", "Halo", { env: OPENWA, db, branchId: "x),branch_id.not.is.null" });
+    expect(db.filter).toHaveBeenCalledWith("wa_senders", "branch_id.is.null");
   });
 });
