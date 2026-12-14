@@ -11,7 +11,7 @@ export const reportWIB = (value: string) => new Date(value).toLocaleString("id-I
 export function inventoryTable(report: InventoryReport): ReportTable {
   return { columns: [
     { label: "Cabang" }, { label: "Gudang / tipe" }, { label: "Kode" }, { label: "Barang" }, { label: "Satuan dasar" },
-    { label: "Qty stok", format: "qty" }, { label: "Qty lapisan", format: "qty" }, { label: "Selisih qty", format: "qty" },
+    { label: report.asOf ? "Qty stok per tanggal" : "Qty stok", format: "qty" }, { label: report.asOf ? "Qty lapisan (taksiran)" : "Qty lapisan", format: "qty" }, { label: "Selisih qty", format: "qty" },
     { label: "Qty tanpa HPP", format: "qty" }, { label: "Subtotal ber-HPP", format: "money" },
     { label: "Nilai lengkap", format: "money" }, { label: "HPP rata-rata", format: "money" },
     { label: "Status barang" }, { label: "Status gudang" }, { label: "Keterangan" },
@@ -84,6 +84,7 @@ export function reportContext(report: InventoryReport | CompoundReport): (string
     ["Cabang", report.scope.branches.find(branch => branch.id === f.cabang)?.name ?? (f.cabang || "Semua cabang")], ["Cari", f.q]];
   if ("warehouses" in report) {
     if (report.method === "moving_average") rows.push(["Metode HPP", "Rata-rata bergerak"]);
+    rows.push(["Posisi", report.asOf ? `Akhir hari ${report.asOf} WIB (taksiran dari kartu stok)` : "Hari ini"]);
     rows.push(["Gudang", report.warehouses.find(warehouse => warehouse.id === f.gudang)?.name ?? (f.gudang || "Semua gudang")],
       ["Cakupan", f.masalah ? "Perlu rekonsiliasi / HPP" : "Semua saldo"],
       ["Barang / gudang", report.summary.count], [report.method === "moving_average" ? "Subtotal saldo ber-HPP" : "Subtotal lapisan ber-HPP", report.summary.pricedValue],

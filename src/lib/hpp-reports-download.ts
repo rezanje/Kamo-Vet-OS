@@ -20,8 +20,8 @@ export async function downloadHppReport(client: SupabaseClient, kind: ReportKind
       const report = await loadInventoryReport(client,params);
       csv = inventoryCsv(report);
       metadata = reportContext(report);
-      filename = `nilai-persediaan-${hariIniWIB()}`;
-      title = `Nilai persediaan ${report.method === "moving_average" ? "rata-rata bergerak" : "FIFO"} saat ini`;
+      filename = `nilai-persediaan-${report.asOf ?? hariIniWIB()}`;
+      title = `Nilai persediaan ${report.method === "moving_average" ? "rata-rata bergerak" : "FIFO"} ${report.asOf ? `per akhir hari ${report.asOf} WIB (taksiran dari kartu stok)` : "saat ini"}`;
       readAt = report.readAt;
       context = report.method === "moving_average" ? "Nilai memakai qty stok dikali HPP rata-rata per barang dan gudang. Saldo negatif dengan HPP tersedia tetap bernilai negatif. Lapisan dipakai untuk rekonsiliasi fisik." : "Nilai lengkap dan HPP rata-rata tersedia hanya jika seluruh qty ber-HPP dan saldo cocok. Subtotal lapisan ber-HPP dapat belum lengkap.";
       tables = [{ name: "Persediaan", table: inventoryTable(report) }];

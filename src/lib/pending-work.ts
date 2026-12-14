@@ -7,6 +7,7 @@ import { bolehBukaPath } from "@/lib/akses";
 import { aturanEfektif, bacaTambahanAkses } from "@/lib/akses-akun";
 import { CORRECTION_QUEUE_PATH } from "@/lib/purchase-correction-requests";
 import { isAdminRole, peranPenyetujuEfektif } from "@/lib/peran-admin";
+import { TRANSIT_TERTAHAN_PATH, batasWaktuTransit } from "@/lib/transit-tertahan";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
@@ -77,6 +78,20 @@ export async function loadPendingWork(db: AnyClient, role: string | null): Promi
       count: firstPageCount, hasMore: valid && results.some(result => (result.data as unknown[]).length >= 100) };
   }, () => ({ label: "Refund transfer belum selesai", href: "/kas-bank/refund", count: null })));
 
+  // Barang transit > 1 hari (permintaan Aldi 14 Des 2026): pemindahan + permintaan barang yang belum diterima.
+  if (canOpen(TRANSIT_TERTAHAN_PATH)) {
+    const batas = batasWaktuTransit();
+    const label = "Barang transit lebih dari 1 hari belum diterima";
+    requests.push(Promise.all([
+      db.from("stock_transfers").select("id", { count: "exact", head: true })
+        .eq("proses", "Kirim Barang").in("status", ["Sedang dikirim", "Diterima Sebagian"]).lt("created_at", batas),
+      db.from("stock_requests").select("id", { count: "exact", head: true }).eq("status", "Dikirim").lt("shipped_at", batas),
+    ]).then((results: { count: number | null; error: unknown }[]) => ({
+      label, href: TRANSIT_TERTAHAN_PATH,
+      count: results.every(r => !r.error && typeof r.count === "number") ? results.reduce((n, r) => n + (r.count as number), 0) : null,
+    }), () => ({ label, href: TRANSIT_TERTAHAN_PATH, count: null })));
+  }
+
   return (await Promise.all(requests)).filter(item => item.count === null || item.count > 0);
   } catch {
     return [
@@ -84,6 +99,7 @@ export async function loadPendingWork(db: AnyClient, role: string | null): Promi
       ...(["OWNER", "ADMIN", "ADMIN_UMUM"].includes(role) ? [{ label: "Perintah bayar menunggu persetujuan", href: "/pembelian/perintah-bayar?pending=1", count: null }] : []),
       ...(role === "OWNER" ? [{ label: "Permintaan koreksi pembelian", href: CORRECTION_QUEUE_PATH, count: null }] : []),
       { label: "Refund transfer belum selesai", href: "/kas-bank/refund", count: null },
+      { label: "Barang transit lebih dari 1 hari belum diterima", href: TRANSIT_TERTAHAN_PATH, count: null },
     ].filter(item => canOpen(item.href));
   }
 }
