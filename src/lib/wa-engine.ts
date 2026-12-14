@@ -78,7 +78,7 @@ function pesan(trigger: TriggerKey, owner: string, pet: string, extra?: string) 
   return [`Halo Kak ${nama}, ${pembuka[trigger]}.`, extra ?? null, "Balas pesan ini kalau mau atur jadwal ya. Terima kasih!"].filter(Boolean).join("\n\n");
 }
 
-/** Pengirim & id pesan untuk riwayat (kolom provider/provider_message_id, migrasi 20261220200000). */
+/** Pengirim & id pesan untuk riwayat (kolom provider/provider_message_id, migrasi 20261225900000). */
 export function jejakProvider(result: WaKirim) {
   return { provider: result.provider ?? null, provider_message_id: result.messageId ?? null };
 }

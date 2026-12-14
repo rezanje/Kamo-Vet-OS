@@ -36,7 +36,7 @@ cadangan. Tambah **blast tagihan**: pengingat ke pelanggan yang tagihannya belum
 - Jadwal: ikut cron harian yang sudah ada `/api/cron/wa-engine` (Vercel, 02.00 UTC = **09.00 WIB**). Pengingat retensi dan blast
   tagihan jalan terpisah (gagal satu tidak menghentikan yang lain). Hari kirim dipilih di layar.
 
-### 3. Database — `supabase/migrations/20261220200000_wa_openwa_blast_tagihan.sql` (BELUM diterapkan)
+### 3. Database — `supabase/migrations/20261225900000_wa_openwa_blast_tagihan.sql` (BELUM diterapkan)
 - `whatsapp_message_log`: kolom `provider`, pemicu `billing_reminder`; hak baca/tulis ditambah Admin Umum & Finance.
 - `wa_billing_settings` (1 baris, MATI, aturan & template NULL), `wa_billing_accounts` (kosong), `wa_billing_reminder_items`.
 - RLS: Owner/Admin/Admin Umum/Finance aktif; kasir tidak melihat apa pun. Log aktivitas metadata-only.
