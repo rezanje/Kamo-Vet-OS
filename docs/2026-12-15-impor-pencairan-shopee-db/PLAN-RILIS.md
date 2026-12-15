@@ -1,4 +1,4 @@
-# PLAN RILIS — Impor Pencairan Shopee, bagian DB (b)
+# PLAN RILIS — Impor Pencairan Shopee (DB (b) + aplikasi (c)/(d), satu PR #698)
 Status: DRAFT. **Butuh ACC Reza** sebelum apa pun dijalankan di hosted. Tidak ada migrasi produksi yang dijalankan oleh PR ini.
 
 ## Urutan (DB dulu, baru aplikasi)
@@ -16,3 +16,16 @@ Status: DRAFT. **Butuh ACC Reza** sebelum apa pun dijalankan di hosted. Tidak ad
 - Blokir mismatch membandingkan mutasi bank dengan jumlah dana SEMUA baris berkas.
 - komisi per order = total − dana (≈ potongan berkas, toleransi Rp 1) agar jurnal seimbang dan pembatalan per order tepat.
 - Rollback: lihat ROLLBACK.md.
+
+## Bagian aplikasi (c) parser/pratinjau + (d) layar konfirmasi — urutan rilis
+Satu PR (#698) memuat DB + aplikasi, tetapi RILISNYA berurutan:
+1. **DB dulu**: langkah 1–6 di atas (ACC Reza, pra-cek read-only, backup + readback, apply migrasi, readback). Aplikasi TIDAK boleh naik sebelum fungsi `online_disburse_import` ada di hosted (tombol akan gagal dengan galat database).
+2. **PR #697** (perbaikan kecil: batas 1000 baris pada daftar piutang pencairan; aplikasi saja) adalah PR terpisah. Keduanya mengubah `src/app/(app)/penjualan/online/page.tsx`: gabungkan #697 dulu, lalu pastikan #698 mergeable/CI hijau di head terbaru.
+3. **Aplikasi** naik di slot rilis biasa **13:00 atau 21:00 WIB** setelah DB terpasang dan terbaca ulang (bukan di tengah jam kerja kasir).
+4. Uji asap pasca-rilis (butuh berkas Income Shopee NYATA dari finance): buka Penjualan Online → Impor Pencairan Shopee → unggah → pastikan pratinjau; bila muncul "Kolom tidak dikenali" kirim daftar header yang tampil ke tim (tambah satu baris alias di `src/lib/shopee-pencairan-kolom.ts`, tanpa mengubah kode lain). Catat satu kelompok kecil, cocokkan jurnal `CAIR-…` dengan mutasi bank, lalu uji batalkan satu order.
+
+### Belum terverifikasi (jujur)
+- **Nama kolom berkas Income Shopee** belum diverifikasi: belum ada berkas nyata. Semua tes memakai berkas SINTETIS; alias kolom Indonesia + Inggris dibuat dari perkiraan.
+- Belum ada uji dengan login nyata / hosted; migrasi belum diterapkan di hosted.
+- Alur layar diuji dengan tes komponen (jsdom) dan klien database palsu, bukan peramban sungguhan.
+
