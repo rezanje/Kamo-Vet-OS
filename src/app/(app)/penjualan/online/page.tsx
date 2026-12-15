@@ -11,6 +11,8 @@ import { SARINGAN_KOSONG, bacaSaringanOnline, type RingkasanJual } from "@/lib/o
 import { muatRingkasanOnline, terapkanSaringanOnline } from "@/lib/online-ringkasan-server";
 import { RingkasanOnline } from "./RingkasanOnline";
 import { SaringanOnlineForm } from "./SaringanOnlineForm";
+import { PencairanShopeeImpor } from "./PencairanShopeeImpor";
+import { BATAS_HARI_BELUM_CAIR, belumCairTerlalu } from "@/lib/online-cair-umur";
 
 type Row = {
   id: string;
@@ -22,6 +24,7 @@ type Row = {
   total: number;
   komisi: number;
   marketplace_status: string | null;
+  disbursed_at: string | null;
   customers: { name: string } | { name: string }[] | null;
 };
 
@@ -49,7 +52,7 @@ export default async function PenjualanOnlinePage({
 
   // Tabel = 200 order terbaru sesuai saringan; angka ringkasan di atasnya dihitung dari SELURUH hasil saringan (satu jalur baca terverifikasi).
   const dataTabel = terapkanSaringanOnline(
-    supabase.from("sales").select("id, no_struk, created_at, channel, buyer_name, external_ref, total, komisi, marketplace_status, customers(name)"),
+    supabase.from("sales").select("id, no_struk, created_at, channel, buyer_name, external_ref, total, komisi, marketplace_status, disbursed_at, customers(name)"),
     saringan, false,
   ).order("created_at", { ascending: false }).limit(200);
   const ringkasanMuat: Promise<{ ringkasan: RingkasanJual | null; dibatalkan: number; galat: string | null }> = muatRingkasanOnline(supabase, saringan)
@@ -97,6 +100,10 @@ export default async function PenjualanOnlinePage({
     grupMap.set(key, g);
   }
   const groups = [...grupMap.values()];
+  const hariIni = hariIniWIB();
+  // Order marketplace yang belum cair lebih dari 14 hari (dari seluruh piutang, bukan hanya 200 baris tabel).
+  const belumCairLama = piutangList.filter((r) => belumCairTerlalu({ created_at: r.created_at, marketplace_status: "piutang" }, hariIni)).length;
+  const rekeningBank = (bankRows ?? []) as { id: string; nama: string }[];
 
   return (
     <>
@@ -126,13 +133,22 @@ export default async function PenjualanOnlinePage({
             title="PENCAIRAN SEKALIGUS"
             desc="Dana marketplace sudah masuk rekening? Pilih tokonya, centang order yang ikut cair, isi dana yang masuk — selisihnya tercatat sebagai potongan platform."
           />
-          <CairSekaligusForm key={success ?? "cair"} groups={groups} rekening={(bankRows ?? []) as { id: string; nama: string }[]} today={hariIniWIB()} requestKey={randomUUID()} />
+          <CairSekaligusForm key={success ?? "cair"} groups={groups} rekening={rekeningBank} today={hariIniWIB()} requestKey={randomUUID()} />
         </div>
       )}
 
       <div className="crm-sec">
         <SecHeader
           num={groups.length > 0 ? "02" : "01"}
+          title="IMPOR PENCAIRAN SHOPEE"
+          desc="Unggah laporan pencairan (Income) Shopee: dicocokkan ke order, dilihat dulu, dibukukan per toko dan tanggal dana dilepas."
+        />
+        <PencairanShopeeImpor rekening={rekeningBank} />
+      </div>
+
+      <div className="crm-sec">
+        <SecHeader
+          num={groups.length > 0 ? "03" : "02"}
           title="ORDER ONLINE"
           desc={`Marketplace & WA. Dana marketplace belum cair: ${rp(piutang)}.`}
           action={
@@ -146,6 +162,11 @@ export default async function PenjualanOnlinePage({
             </div>
           }
         />
+        {belumCairLama > 0 && (
+          <div data-belum-cair-lama className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#b45309", marginBottom: 8 }}>
+            <i className="ti ti-alert-triangle" /> {belumCairLama} order marketplace belum cair lebih dari {BATAS_HARI_BELUM_CAIR} hari. Cek di Seller Centre — mungkin ada masalah pencairan.
+          </div>
+        )}
         <SaringanOnlineForm saringan={saringan} aktif={saringanAktif} />
         <RingkasanOnline hasil={ringkasan.ringkasan} dibatalkan={ringkasan.dibatalkan} saringan={saringan} tampil={rows.length} galat={ringkasan.galat} />
         <div style={{ overflowX: "auto" }}>
@@ -159,6 +180,7 @@ export default async function PenjualanOnlinePage({
                 <th>Ref. order</th>
                 <th style={{ textAlign: "right" }}>Total</th>
                 <th style={{ textAlign: "right" }}>Komisi</th>
+                <th>Dilepas</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -184,7 +206,13 @@ export default async function PenjualanOnlinePage({
                     <td style={{ textAlign: "right", fontSize: 11, color: "var(--tm)" }}>
                       {Number(r.komisi) > 0 ? rp(Number(r.komisi)) : "—"}
                     </td>
+                    <td data-dilepas style={{ fontSize: 11, color: "var(--tm)" }}>{r.disbursed_at ? fmtD(r.disbursed_at) : "—"}</td>
                     <td>
+                      {r.marketplace_status === "piutang" && belumCairTerlalu(r, hariIni) && (
+                        <div data-lama style={{ color: "#b45309", fontSize: 10, marginBottom: 2 }}>
+                          <i className="ti ti-alert-triangle" /> belum cair &gt; {BATAS_HARI_BELUM_CAIR} hari
+                        </div>
+                      )}
                       {r.marketplace_status === "piutang" ? (
                         <form action={tandaiCair} style={{ display: "flex", gap: 5, alignItems: "center" }}>
                           <input type="hidden" name="sale_id" value={r.id} />
@@ -207,7 +235,7 @@ export default async function PenjualanOnlinePage({
               })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
+                  <td colSpan={9} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
                     {saringanAktif ? "Tidak ada order online sesuai saringan." : "Belum ada order online."}
                   </td>
                 </tr>

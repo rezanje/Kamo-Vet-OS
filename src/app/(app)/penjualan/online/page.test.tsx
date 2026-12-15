@@ -1,6 +1,6 @@
 // Daftar Penjualan Online: ringkasan (order, produk, qty, total harga) untuk SELURUH hasil saringan, saringan aktif tampil,
 // order batal dipisah, rincian per produk + unduhan, tabel tetap 200 terbaru, galat ringkasan tidak mematikan daftar.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { klienPenjualanOnline, orderTiruan, type CatatanKlien, type OrderTiruan } from "@/test-support/klien-penjualan-online";
 
@@ -9,6 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.klien 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, back() {}, refresh() {} }), usePathname: () => "/penjualan/online", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ children, href, ...rest }: { children: React.ReactNode; href: string } & Record<string, unknown>) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("./actions", () => ({ tandaiCair: vi.fn(), cairkanSekaligus: vi.fn() }));
+vi.mock("./pencairan-shopee-actions", () => ({ previewPencairanShopee: vi.fn(), konfirmasiPencairanShopee: vi.fn() }));
 
 import Page from "./page";
 
@@ -116,5 +117,38 @@ describe("Penjualan Online: formulir saringan tidak boleh terkirim lewat Enter",
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("./SaringanOnlineForm.tsx", import.meta.url), "utf8");
     expect(src).toContain("onKeyDownCapture={jagaEnterForm}");
+  });
+});
+
+describe("Penjualan Online: impor pencairan, kolom Dilepas, order lama belum cair", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-15T05:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+  it("tombol 'Impor Pencairan Shopee' ada; tabel punya kolom Dilepas (tanggal dana dilepas, atau strip)", async () => {
+    catatan = pasang([orderTiruan(1, { marketplace_status: "cair", disbursed_at: "2026-12-10T03:00:00Z" } as never), orderTiruan(2, { created_at: "2026-12-12T03:00:00Z" })]);
+    const h = await buka();
+    expect(h).toContain("Impor Pencairan Shopee");
+    expect(h).toContain("<th>Dilepas</th>");
+    expect(h).toMatch(/data-dilepas[^>]*>10 Des 2026</);
+    expect(h).toMatch(/data-dilepas[^>]*>—</);
+    expect(catatan.filter((c) => c.tabel === "sales").some((c) => c.select.includes("disbursed_at"))).toBe(true);
+  });
+  it("order belum cair > 14 hari: petunjuk amber di baris + jumlah di atas daftar; yang baru atau sudah cair tidak ditandai", async () => {
+    catatan = pasang([
+      orderTiruan(1, { created_at: "2026-11-20T03:00:00Z" }), orderTiruan(2, { created_at: "2026-11-01T03:00:00Z" }),
+      orderTiruan(3, { created_at: "2026-12-10T03:00:00Z" }), orderTiruan(4, { created_at: "2026-10-01T03:00:00Z", marketplace_status: "cair" }),
+    ]);
+    const h = await buka();
+    expect((h.match(/data-lama/g) ?? []).length).toBe(2);
+    expect(teks(h)).toContain("2 order marketplace belum cair lebih dari 14 hari");
+  });
+  it("tanpa order lama: tidak ada banner", async () => {
+    catatan = pasang([orderTiruan(1, { created_at: "2026-12-12T03:00:00Z" })]);
+    const h = await buka();
+    expect(h).not.toContain("data-belum-cair-lama"); expect(h).not.toContain("data-lama");
+  });
+  it("filter Belum cair / Cair tersedia di saringan status", async () => {
+    catatan = pasang([orderTiruan(1)]);
+    const h = await buka();
+    expect(h).toContain(">Belum cair<"); expect(h).toContain(">Cair<");
   });
 });
