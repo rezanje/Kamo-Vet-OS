@@ -9,6 +9,7 @@ import { CairSekaligusForm, type GrupPiutang } from "./CairSekaligusForm";
 import { hariIniWIB } from "@/lib/tanggal";
 import { SARINGAN_KOSONG, bacaSaringanOnline, type RingkasanJual } from "@/lib/online-ringkasan";
 import { muatRingkasanOnline, terapkanSaringanOnline } from "@/lib/online-ringkasan-server";
+import { muatPiutangOnline, jumlahPiutang, type BarisPiutang } from "@/lib/online-piutang-server";
 import { RingkasanOnline } from "./RingkasanOnline";
 import { SaringanOnlineForm } from "./SaringanOnlineForm";
 
@@ -61,27 +62,20 @@ export default async function PenjualanOnlinePage({
   const [{ data }, ringkasan] = await Promise.all([dataTabel, ringkasanMuat]);
   const rows = (data ?? []) as unknown as Row[];
 
-  // Dihitung dari query terpisah (bukan dari `rows` yang dipaging 200) supaya order piutang
-  // di luar 200 terbaru tetap ikut ke total (I4).
-  // ponytail: sum dilakukan di JS, bukan lewat agregat PostgREST (`total.sum()`) — dicek
-  // langsung ke database, `pgrst.db_aggregates_enabled` belum di-set di role manapun (default
-  // off di Supabase). Query ini masih kena ceiling `max_rows` PostgREST (supabase/config.toml,
-  // saat ini 1000) — di atas 1000 baris piutang, total ini diam-diam kurang. Upgrade path:
-  // aktifkan db-aggregates-enabled di API settings project lalu pakai `.select("total.sum()")`,
-  // atau pindahkan sum ke RPC/view di Postgres.
-  const [{ data: piutangRows }, { data: bankRows }] = await Promise.all([
-    supabase
-      .from("sales")
-      .select("id, no_struk, created_at, channel, buyer_name, external_ref, total, branch_id, branches(name), customers(name)")
-      .eq("marketplace_status", "piutang").is("voided_at", null)
-      .order("created_at", { ascending: true }),
+  // Piutang = SEMUA order belum cair (bukan 200 baris tabel, bukan 1.000 baris pertama PostgREST): dibaca per halaman 500 dan diverifikasi
+  // (muatPiutangOnline). Gagal baca = tidak ada angka sebagian, halaman memberi peringatan (bukan Rp yang lebih kecil dari sebenarnya).
+  const piutangMuat = muatPiutangOnline(supabase).then((r) => ({ rows: r, galat: null as string | null }))
+    .catch((e: unknown) => {
+      console.error("[PenjualanOnlinePage] piutang gagal dimuat:", e);
+      return { rows: [] as BarisPiutang[], galat: "Dana belum cair belum dapat dimuat lengkap. Muat ulang halaman; jangan mencairkan sebelum angkanya tampil." };
+    });
+  const [piutangHasil, { data: bankRows }] = await Promise.all([
+    piutangMuat,
     supabase.from("cash_accounts").select("id, nama").eq("is_active", true).eq("jenis", "Bank").order("nama"),
   ]);
-  type PiutangRow = Omit<Row, "created_at" | "komisi" | "marketplace_status"> & {
-    created_at: string; branch_id: string | null; branches: { name: string } | { name: string }[] | null;
-  };
-  const piutangList = (piutangRows ?? []) as unknown as PiutangRow[];
-  const piutang = piutangList.reduce((a, r) => a + Number(r.total), 0);
+  const piutangList = piutangHasil.rows;
+  const piutangGalat = piutangHasil.galat;
+  const piutang = jumlahPiutang(piutangList);
 
   // Kelompok pencairan = marketplace + cabang (satu transfer platform = satu toko online).
   const grupMap = new Map<string, GrupPiutang>();
@@ -134,7 +128,7 @@ export default async function PenjualanOnlinePage({
         <SecHeader
           num={groups.length > 0 ? "02" : "01"}
           title="ORDER ONLINE"
-          desc={`Marketplace & WA. Dana marketplace belum cair: ${rp(piutang)}.`}
+          desc={piutangGalat ?? `Marketplace & WA. Dana marketplace belum cair: ${rp(piutang)}.`}
           action={
             <div style={{ display: "flex", gap: 6 }}>
               <Link href="/penjualan/online/impor" className="btn-def" style={{ textDecoration: "none" }}>

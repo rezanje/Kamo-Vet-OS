@@ -2,7 +2,7 @@
 // eq/is/not/gte/lt, order, limit, range, count exact (+head), profiles.maybeSingle dan cash_accounts; mencatat tiap permintaan.
 export type OrderTiruan = {
   id: string; no_struk?: string | null; total: number; komisi?: number; channel: string | null; voided_at: string | null; created_at: string;
-  marketplace_status: string | null; buyer_name?: string | null; external_ref?: string | null; branch_id?: string | null;
+  marketplace_status: string | null; buyer_name?: string | null; external_ref?: string | null; branch_id?: string | null; branches?: { name: string } | null;
   sale_items: Record<string, unknown>[];
 };
 export type CatatanKlien = { tabel: string; select: string; filters: string[]; range: [number, number] | null; limit: number | null; head: boolean };
@@ -13,7 +13,9 @@ export const orderTiruan = (n: number, o: Partial<OrderTiruan> = {}): OrderTirua
   sale_items: [{ item_id: n % 2 ? "i1" : "i2", nama: n % 2 ? "Bolt" : "Jio", satuan: "pcs", qty: 2, harga: 10000, items: { code: n % 2 ? "BOLT" : "JIO" } }], ...o,
 });
 
-export function klienPenjualanOnline(tabel: OrderTiruan[], opsi: { galatRingkasan?: boolean; ubahSetelahHalamanPertama?: boolean; profil?: { role: string; is_active: boolean } | null; user?: boolean } = {}) {
+// maxRows meniru batas PostgREST `max_rows` (supabase/config.toml = 1000): hasil dipotong diam-diam, count tetap jumlah sebenarnya.
+// Bawaan 1000 = perilaku Production; `null` = tanpa batas.
+export function klienPenjualanOnline(tabel: OrderTiruan[], opsi: { galatRingkasan?: boolean; ubahSetelahHalamanPertama?: boolean; maxRows?: number | null; galatPiutang?: boolean; profil?: { role: string; is_active: boolean } | null; user?: boolean } = {}) {
   const catatan: CatatanKlien[] = [];
   let panggilanOrder = 0;
   const db = {
@@ -40,11 +42,14 @@ export function klienPenjualanOnline(tabel: OrderTiruan[], opsi: { galatRingkasa
         if (nama !== "sales") return { data: [], count: 0, error: null };
         const ringkasan = select.includes("sale_items(");
         if (opsi.galatRingkasan && ringkasan) return { data: null, count: null, error: { message: "boom" } };
+        if (opsi.galatPiutang && !ringkasan && !head && range && teks.includes("marketplace_status=piutang")) return { data: null, count: null, error: { message: "boom" } };
         if (ringkasan || head) panggilanOrder++;
         let cocok = tabel.filter((o) => f.every((fn) => fn(o)))
           .sort((a, b) => { const x = String(v(a, urut.k)), y = String(v(b, urut.k)); return (x < y ? -1 : x > y ? 1 : 0) * (urut.naik ? 1 : -1); });
         if (opsi.ubahSetelahHalamanPertama && panggilanOrder > 2) cocok = cocok.slice(1);
-        const potong = range ? cocok.slice(range[0], range[1] + 1) : limit !== null ? cocok.slice(0, limit) : cocok;
+        let potong = range ? cocok.slice(range[0], range[1] + 1) : limit !== null ? cocok.slice(0, limit) : cocok;
+        const batas = opsi.maxRows === undefined ? 1000 : opsi.maxRows;
+        if (batas !== null) potong = potong.slice(0, batas);
         return { data: head ? null : potong.map((o) => (select.includes("sale_items(") ? o : { ...o, sale_items: undefined })), count: cocok.length, error: null };
       };
       (q as { then: unknown }).then = (res: (x: unknown) => unknown, rej?: (x: unknown) => unknown) => run().then(res, rej);
