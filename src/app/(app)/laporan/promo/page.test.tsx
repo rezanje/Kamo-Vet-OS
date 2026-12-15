@@ -77,7 +77,7 @@ it("reopens a monthly named-promo view without changing overall transaction tota
   const page = await Page({ searchParams: sp({ promo_id: alpha }) });
   const html = renderToStaticMarkup(page);
   expect(html).toContain(`name="promo_id"`);
-  expect(html).toContain(`value="${alpha}" selected=""`);
+  expect(html).toContain(`name="promo_id" value="${alpha}"`); // kotak ketik: nilai terkirim tetap id promo (input tersembunyi)
   const promoTable = html.split("02 · PROMO OTOMATIS")[1].split("03 · DISKON PER CABANG")[0];
   expect(promoTable).toContain("Vaksin A");
   expect(promoTable).not.toContain("Makanan B");
@@ -157,9 +157,11 @@ it("data kampanye belum tersedia di database: sisanya tetap tampil dan bagian ka
 
 it("A1: tanpa tampil=1 hanya daftar promo (isian filter) yang dibaca, laporan berat tidak ditarik", async () => {
   fixture.tables = { promos: [{ id: "p1", name: "Vaksin Kitten", promo_type: "barang", valid_until: null }] };
-  const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ dari: "2026-10-01", sampai: "2026-10-31" }) }));
+  // Daftar promo kini ada di kotak ketik (opsi baru tampil saat dibuka), jadi namanya terlihat lewat promo_id terpilih.
+  const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ dari: "2026-10-01", sampai: "2026-10-31", promo_id: "p1" }) }));
   expect(fixture.dibaca).toEqual(["promos"]);
   expect(fixture.rpcPanggilan).toEqual([]);
+  expect(html).toContain('role="combobox"');
   expect(html).toContain("Vaksin Kitten");
 });
 
