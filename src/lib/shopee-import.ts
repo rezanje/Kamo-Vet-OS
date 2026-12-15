@@ -173,7 +173,7 @@ const NAMA_WAJIB: Record<string, string> = {
   orderNo: "No. Pesanan", status: "Status Pesanan", dibuat: "Waktu Pesanan Dibuat", nama: "Nama Produk", harga: "Harga Setelah Diskon", jumlah: "Jumlah",
 };
 
-function nilaiSel(cell: ExcelJS.Cell): string | number {
+export function nilaiSel(cell: ExcelJS.Cell): string | number {
   const v = cell.value as unknown;
   if (v == null) return "";
   if (typeof v === "number") return v;
@@ -189,7 +189,7 @@ function nilaiSel(cell: ExcelJS.Cell): string | number {
   return String(cell.text ?? "").trim();
 }
 
-function tanggalIso(raw: string): string | null {
+export function tanggalIso(raw: string): string | null {
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(raw);
   const indo = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)/.exec(raw);
   const y = Number(iso?.[1] ?? indo?.[3]), m = Number(iso?.[2] ?? indo?.[2]), d = Number(iso?.[3] ?? indo?.[1]);
