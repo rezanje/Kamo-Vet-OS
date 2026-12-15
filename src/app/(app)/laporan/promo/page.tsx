@@ -1,4 +1,5 @@
 import { completeReportQuery } from "@/lib/report-query";
+import { SearchableSelectField } from "@/components/SearchableSelectField";
 import { createClient } from "@/lib/supabase/server";
 import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { voucherStatus, type VoucherRow } from "@/lib/voucher";
@@ -148,11 +149,11 @@ export default async function PromoPage({
           </div>
           <div>
             <label className="flab">Promo otomatis (tabel 02)</label>
-            <select className="fi" name="promo_id" defaultValue={promoId}>
-              <option value="">Semua promo</option>
-              {promoId && !promoOptions.some(promo => promo.id === promoId) && <option value={promoId}>Promo tidak ada · {promoId.slice(0, 8)}</option>}
-              {promoOptions.map(promo => <option key={promo.id} value={promo.id}>{promo.nama} · {promo.id.slice(-8)}</option>)}
-            </select>
+            <SearchableSelectField name="promo_id" ariaLabel="Promo otomatis" placeholder="Semua promo — ketik untuk mencari" defaultValue={promoId}
+              options={[
+                ...(promoId && !promoOptions.some(promo => promo.id === promoId) ? [{ value: promoId, label: `Promo tidak ada · ${promoId.slice(0, 8)}` }] : []),
+                ...promoOptions.map(promo => ({ value: promo.id, label: `${promo.nama} · ${promo.id.slice(-8)}` })),
+              ]} />
           </div>
           <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
         </>

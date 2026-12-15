@@ -4,6 +4,7 @@ import { BackLink } from "@/components/BackLink";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SearchableSelectField } from "@/components/SearchableSelectField";
 import { bolehKelolaMaster } from "@/lib/master-guard";
 import { simpanKodeKampanye, aturStatusKodeKampanye } from "./actions";
 import { nonaktifkanPromoKadaluarsa } from "@/lib/promo-kadaluarsa";
@@ -98,16 +99,14 @@ export default async function KodeKampanyePage({
             </div>
             <div>
               <label className="flab">Ditautkan ke *</label>
-              <select className="fi" name="target" required
-                defaultValue={editing ? (editing.voucher_id ? `voucher:${editing.voucher_id}` : `promo:${editing.promo_id}`) : ""}>
-                <option value="">Pilih voucher atau promo</option>
-                <optgroup label="Voucher (potongan total transaksi)">
-                  {vouchers.map((v) => <option key={v.id} value={`voucher:${v.id}`}>{v.code}{v.is_active ? "" : " (nonaktif)"}</option>)}
-                </optgroup>
-                <optgroup label="Promo barang">
-                  {promos.map((p) => <option key={p.id} value={`promo:${p.id}`}>{p.name}{p.is_active ? "" : " (nonaktif)"}{p.auto_apply ? " · otomatis" : ""}</option>)}
-                </optgroup>
-              </select>
+              {/* Bisa dicari dengan mengetik; nilai terkirim tetap `target` = "voucher:<uuid>" / "promo:<uuid>". */}
+              <SearchableSelectField name="target" required ariaLabel="Ditautkan ke" placeholder="Pilih voucher atau promo — ketik untuk mencari"
+                requiredMessage="Pilih voucher atau promo tujuan."
+                defaultValue={editing ? (editing.voucher_id ? `voucher:${editing.voucher_id}` : `promo:${editing.promo_id}`) : ""}
+                options={[
+                  ...vouchers.map((v) => ({ value: `voucher:${v.id}`, label: `${v.code}${v.is_active ? "" : " (nonaktif)"}`, group: "Voucher (potongan total transaksi)" })),
+                  ...promos.map((p) => ({ value: `promo:${p.id}`, label: `${p.name}${p.is_active ? "" : " (nonaktif)"}${p.auto_apply ? " · otomatis" : ""}`, group: "Promo barang" })),
+                ]} />
             </div>
             <div>
               <label className="flab">Batas pemakaian</label>
