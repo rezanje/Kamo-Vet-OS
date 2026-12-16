@@ -119,7 +119,7 @@ export function statusImpor(status: string, statusPembatalan: string): { importa
  * (file yang bukan zip dibiarkan ke pembaca xlsx yang memberi pesan "tidak bisa dibaca"). Penanda zip64 (0xFFFF/0xFFFFFFFF) sengaja
  * dihitung sebagai nilai raksasa: ekspor Shopee tidak pernah memakainya.
  */
-export function periksaIsiZip(file: Uint8Array): string | null {
+export function periksaIsiZip(file: Uint8Array, batas: { entri: number; total: number } = { entri: BATAS_ISI_ENTRI, total: BATAS_ISI_TOTAL }): string | null {
   const buf = Buffer.from(file.buffer, file.byteOffset, file.byteLength);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
@@ -133,9 +133,9 @@ export function periksaIsiZip(file: Uint8Array): string | null {
   for (let n = 0; n < jumlah; n++) {
     if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) return null;
     const ukuran = buf.readUInt32LE(pos + 24);
-    if (ukuran > BATAS_ISI_ENTRI) return "File terlalu besar setelah dibuka (satu bagian lebih dari 15 MB). Gunakan file .xlsx asli hasil ekspor Shopee.";
+    if (ukuran > batas.entri) return `File terlalu besar setelah dibuka (satu bagian lebih dari ${Math.round(batas.entri / 1048576)} MB). Gunakan file .xlsx asli hasil ekspor Shopee.`;
     total += ukuran;
-    if (total > BATAS_ISI_TOTAL) return "File terlalu besar setelah dibuka (lebih dari 25 MB). Gunakan file .xlsx asli hasil ekspor Shopee.";
+    if (total > batas.total) return `File terlalu besar setelah dibuka (lebih dari ${Math.round(batas.total / 1048576)} MB). Gunakan file .xlsx asli hasil ekspor Shopee.`;
     pos += 46 + buf.readUInt16LE(pos + 28) + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
   }
   return null;

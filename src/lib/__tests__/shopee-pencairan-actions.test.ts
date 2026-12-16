@@ -153,4 +153,59 @@ describe("konfirmasiPencairanShopee", () => {
     expect((await konfirmasiPencairanShopee(form(f, args({ branch_id: "x" })))).error).toMatch(/Toko/);
     expect(db.rpc).toEqual([]);
   });
+
+  describe("kelompok > 1000 baris (batas RPC)", () => {
+    const N = 2300;
+    const ref = (i: number) => `BIG${String(i).padStart(5, "0")}`;
+    const siapkan = async () => {
+      db.sales = Array.from({ length: N }, (_, i) => sale(ref(i)));
+      return berkas(Array.from({ length: N }, (_, i) => [ref(i), "2026-12-10", 1000, 9000]), "Besar.xlsx");
+    };
+    const lulus = () => { db.rpcOut = { data: { ...OK, orders: 1, nominal: 1, komisi: 0 }, error: null }; };
+    it("dipecah <= 1000 baris per panggilan, kunci idempotensi berbeda per bagian, dana masuk = jumlah bagian, dan deterministik", async () => {
+      const f = await siapkan(); lulus();
+      const hash = createHash("sha256").update(new Uint8Array(await f.arrayBuffer())).digest("hex");
+      const r = await konfirmasiPencairanShopee(form(f, args({ dana_masuk: String(N * 9000) })));
+      expect(r.ok).toBe(true);
+      expect(db.rpc.map(c => (c.args.p_lines as unknown[]).length)).toEqual([1000, 1000, 300]);
+      expect(db.rpc.map(c => c.args.p_dana_masuk)).toEqual([9000000, 9000000, 2700000]);
+      const hashes = db.rpc.map(c => c.args.p_file_hash as string);
+      expect(new Set(hashes).size).toBe(3);
+      expect(hashes).toEqual([1, 2, 3].map(i => createHash("sha256").update(`${hash}:${i}/3`).digest("hex")));
+      expect(hashes.every(h => h.length === 64)).toBe(true);
+      const refs = db.rpc.flatMap(c => (c.args.p_lines as { order_ref: string }[]).map(l => l.order_ref));
+      expect(refs).toEqual([...refs].sort()); expect(new Set(refs).size).toBe(N);
+      expect(r.orders).toBe(3);
+      expect(r.message).toMatch(/3 bagian/);
+      // Ulang dengan berkas sama -> argumen RPC identik (idempotensi di database bekerja per kunci).
+      const pertama = JSON.stringify(db.rpc.map(c => c.args)); db.rpc = [];
+      await konfirmasiPencairanShopee(form(f, args({ dana_masuk: String(N * 9000) })));
+      expect(JSON.stringify(db.rpc.map(c => c.args))).toBe(pertama);
+    });
+    it("mutasi bank tidak sama dengan jumlah berkas ditolak SEBELUM panggilan pertama (hindari pembukuan sebagian)", async () => {
+      const f = await siapkan(); lulus();
+      const r = await konfirmasiPencairanShopee(form(f, args({ dana_masuk: "123" })));
+      expect(r.ok).toBe(false); expect(r.error).toMatch(/tidak sama dengan jumlah dana/);
+      expect(db.rpc).toEqual([]);
+    });
+    it("gagal di bagian ke-2: pesan menyebut bagian sebelumnya sudah tercatat dan aman diulang", async () => {
+      const f = await siapkan();
+      let n = 0;
+      const rpcAsli = db.rpcOut;
+      Object.defineProperty(db, "rpcOut", { configurable: true, get: () => (++n === 2 ? { data: null, error: { message: "koneksi putus" } } : { data: { ...OK, reference: `CAIR-${n}` }, error: null }), set: v => { Object.defineProperty(db, "rpcOut", { value: v, writable: true, configurable: true }); } });
+      const r = await konfirmasiPencairanShopee(form(f, args({ dana_masuk: String(N * 9000) })));
+      Object.defineProperty(db, "rpcOut", { value: rpcAsli, writable: true, configurable: true });
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/Bagian 2\/3 gagal; 1 bagian sebelumnya SUDAH tercatat \(CAIR-1\)/);
+      expect(db.rpc).toHaveLength(2);
+    });
+    it("kelompok persis 1000 baris tetap satu panggilan dengan hash berkas apa adanya", async () => {
+      db.sales = Array.from({ length: 1000 }, (_, i) => sale(ref(i)));
+      const f = await berkas(Array.from({ length: 1000 }, (_, i) => [ref(i), "2026-12-10", 1000, 9000]));
+      const hash = createHash("sha256").update(new Uint8Array(await f.arrayBuffer())).digest("hex");
+      lulus();
+      expect((await konfirmasiPencairanShopee(form(f, args({ dana_masuk: "9000000" })))).ok).toBe(true);
+      expect(db.rpc).toHaveLength(1); expect(db.rpc[0].args.p_file_hash).toBe(hash);
+    });
+  });
 });

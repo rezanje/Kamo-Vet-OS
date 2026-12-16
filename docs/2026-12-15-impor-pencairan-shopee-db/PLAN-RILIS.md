@@ -25,7 +25,11 @@ Satu PR (#698) memuat DB + aplikasi, tetapi RILISNYA berurutan:
 4. Uji asap pasca-rilis (butuh berkas Income Shopee NYATA dari finance): buka Penjualan Online → Impor Pencairan Shopee → unggah → pastikan pratinjau; bila muncul "Kolom tidak dikenali" kirim daftar header yang tampil ke tim (tambah satu baris alias di `src/lib/shopee-pencairan-kolom.ts`, tanpa mengubah kode lain). Catat satu kelompok kecil, cocokkan jurnal `CAIR-…` dengan mutasi bank, lalu uji batalkan satu order.
 
 ### Belum terverifikasi (jujur)
-- **Nama kolom berkas Income Shopee** belum diverifikasi: belum ada berkas nyata. Semua tes memakai berkas SINTETIS; alias kolom Indonesia + Inggris dibuat dari perkiraan.
+- **Parser diverifikasi terhadap tata letak berkas Shopee NYATA (akun bogorpetonline, 1 Nov–14 Des 2026) pada 15 Des**: sheet `Penghasilan`, 3 baris header (2 judul kelompok + nama kolom), tiap order = 1 baris `Order` + baris `Sku` (hanya `Order` dipakai; kalau tidak, order terhitung dua kali), `Total Penghasilan` = dana, `Harga Produk` = total order. Hasil baca lokal: 2882 order, jumlah dana Rp 79.550.603, jumlah Harga Produk Rp 108.985.915 (cocok dengan hitungan terpisah). Berkas nyata TIDAK di-commit (memuat username pembeli); tes memakai berkas SINTETIS bertata letak sama.
+- **Masih belum terverifikasi**: akun toko lain, berkas berbahasa Inggris (alias "View by"/"Order" hanya dari perkiraan), dan jalan penuh dengan login/hosted. Satu berkas = satu akun toko: order toko lain tampil "tidak ada di sistem", order sistem toko lain "belum muncul di berkas".
+- Batas teknis disesuaikan dengan berkas nyata: sheet 15,8 MB setelah dibuka (batas impor pesanan 15 MB tidak cukup → batas pencairan 64 MB per bagian / 100 MB total, tetap di bawah batas upload 5 MB), batas 20.000 baris. Kelompok toko+tanggal > 1000 baris dipecah ≤1000 per panggilan RPC dengan kunci idempoten `sha256(hash:i/n)`; mutasi bank harus sama dengan jumlah seluruh kelompok (dicek sebelum panggilan pertama).
+- Baris dengan Harga Produk berkas ≠ total order sistem ditandai anomali "nilai beda" dan dikirim dengan potongan dari berkas sehingga database menolaknya (`total_tidak_cocok`).
+- Temuan cek silang dengan sistem (berkas nyata): 1456 cocok dana>0, 3 cocok dana=0 (retur → anomali), 1423 di berkas tidak ada di sistem, 888 di sistem belum muncul di berkas.
 - Belum ada uji dengan login nyata / hosted; migrasi belum diterapkan di hosted.
 - Alur layar diuji dengan tes komponen (jsdom) dan klien database palsu, bukan peramban sungguhan.
 

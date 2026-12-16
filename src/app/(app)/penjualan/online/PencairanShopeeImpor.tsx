@@ -193,8 +193,11 @@ export function PencairanShopeeImpor({ rekening }: { rekening: RekeningBank[] })
           {pr && p && file && (
             <div key={versi} data-pratinjau>
               <div style={{ marginTop: 10, fontSize: 11.5 }}>
-                Berkas <b>{pr.namaFile}</b> (sheet {pr.sheet}): {pr.jumlahBaris} baris dibaca{pr.dilewati ? `, ${pr.dilewati} baris ringkasan dilewati` : ""}.
-                {" "}Order Shopee di sistem yang belum cair tapi TIDAK ada di berkas: <b data-tidak-di-berkas>{p.orderSistemTidakDiBerkas}</b>.
+                Berkas <b>{pr.namaFile}</b> (sheet {pr.sheet}): {pr.jumlahBaris} baris dibaca{pr.dilewati ? `, ${pr.dilewati} baris ringkasan dilewati` : ""}{pr.barisSkuDiabaikan ? `, ${pr.barisSkuDiabaikan} baris per-SKU diabaikan (dihitung sekali per order)` : ""}.
+                {" "}Order Shopee di sistem yang belum cair tapi belum muncul di berkas: <b data-tidak-di-berkas>{p.orderSistemTidakDiBerkas}</b>.
+              </div>
+              <div data-catatan-akun style={{ marginTop: 4, fontSize: 10.5, color: "#6b7280" }}>
+                Berkas Shopee ini hanya memuat <b>satu akun toko</b>. Order toko lain akan tampil sebagai &quot;tidak ada di sistem&quot;, dan order sistem toko lain sebagai &quot;belum muncul di berkas&quot; — itu wajar; impor berkas tiap akun sendiri-sendiri.
               </div>
               {p.gandaDiBerkas.length > 0 && (
                 <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", marginTop: 6 }}>

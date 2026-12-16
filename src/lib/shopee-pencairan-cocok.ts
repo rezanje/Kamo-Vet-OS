@@ -32,6 +32,9 @@ export type PratinjauPencairan = {
 };
 
 const bulat = (n: number) => Math.round(n * 100) / 100;
+const rp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+/** Batas baris per panggilan RPC online_disburse_import (database menolak > 1000). */
+export const MAKS_BARIS_RPC = 1000;
 
 export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris: BarisPencairan[]; sales: SaleRef[]; belumCair: SaleRef[]; hariIni: string }): PratinjauPencairan {
   const peta = new Map<string, SaleRef[]>();
@@ -43,6 +46,7 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
   type Kategori = keyof PratinjauPencairan["kelompok"];
   const kelompok: PratinjauPencairan["kelompok"] = { cocok: [], sudahCair: [], tidakAda: [], anomali: [] };
   const sale = new Map<ItemPratinjau, SaleRef | null>();
+  const nilaiBeda = new Set<string>();
   const tambah = (k: Kategori, r: BarisPencairan, s: SaleRef | null, alasan: string | null) => {
     const item: ItemPratinjau = {
       baris: r.baris, orderNo: r.orderNo, tanggalDana: r.tanggalDana, dana: r.dana, totalOrder: s ? Number(s.total) : r.totalOrderFile,
@@ -63,6 +67,9 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
     if (aktif.length === 0) { tambah("anomali", r, cocokSales[0], "Order sudah dibatalkan di sistem."); continue; }
     const a = aktif[0];
     if (a.marketplace_status !== "piutang") { tambah("sudahCair", r, a, "Sudah cair / sudah lunas di sistem — tidak dibukukan lagi."); continue; }
+    if (r.totalOrderFile !== null && Math.abs(r.totalOrderFile - Number(a.total)) > 1) {
+      tambah("anomali", r, a, `Nilai beda: Harga Produk di berkas ${rp(r.totalOrderFile)} ≠ total order di sistem ${rp(Number(a.total))}.`); nilaiBeda.add(r.orderNo); continue;
+    }
     if (r.dana <= 0) { tambah("anomali", r, a, r.dana === 0 ? "Dana nol." : "Dana negatif."); continue; }
     if (r.dana > Number(a.total)) { tambah("anomali", r, a, "Dana melebihi total order."); continue; }
     tambah("cocok", r, a, null);
@@ -73,6 +80,8 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
   for (const [, s] of sale) if (s?.branch_id) tokoSet.set(s.branch_id, s.branch_name);
   const tokoTunggal = tokoSet.size === 1 ? [...tokoSet][0] : null;
 
+  const totalFile = new Map(baris.map(r => [r.orderNo, r.totalOrderFile] as const));
+  const fileTotal = (o: string) => totalFile.get(o) ?? 0;
   const batchMap = new Map<string, BatchPencairan>();
   const semuaItem: { item: ItemPratinjau; kat: Kategori }[] = (Object.keys(kelompok) as Kategori[]).flatMap(kat => kelompok[kat].map(item => ({ item, kat })));
   semuaItem.sort((x, y) => x.item.baris - y.item.baris);
@@ -87,7 +96,9 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
     const key = `${branchId}|${item.tanggalDana}`;
     let bt = batchMap.get(key);
     if (!bt) { bt = { key, branchId, branchName, tanggal: item.tanggalDana, lines: [], danaBank: 0, jumlahCocok: 0, danaCocok: 0, potonganCocok: 0, danaDikecualikan: 0, bolehKonfirmasi: false, alasanBlok: null }; batchMap.set(key, bt); }
-    const potongan = s ? bulat(Number(s.total) - item.dana) : (item.potonganFile ?? 0);
+    // "Nilai beda": potongan dihitung dari Harga Produk berkas, sehingga database menolak baris ini (total_tidak_cocok) dan tidak membukukannya.
+    const potongan = nilaiBeda.has(item.orderNo) && item.totalOrder !== null && s ? bulat(fileTotal(item.orderNo) - item.dana)
+      : s ? bulat(Number(s.total) - item.dana) : (item.potonganFile ?? 0);
     bt.lines.push({ order_ref: item.orderNo, dana: item.dana, potongan });
     bt.danaBank = bulat(bt.danaBank + item.dana);
     if (kat === "cocok") { bt.jumlahCocok++; bt.danaCocok = bulat(bt.danaCocok + item.dana); bt.potonganCocok = bulat(bt.potonganCocok + potongan); }
@@ -98,7 +109,7 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
     bt.alasanBlok = gandaDiBerkas.length ? "Berkas memuat nomor pesanan ganda — perbaiki berkasnya dulu."
       : bt.tanggal > hariIni ? "Tanggal dana di masa depan — tidak bisa dibukukan."
       : bt.jumlahCocok === 0 ? "Tidak ada order yang bisa dibukukan di kelompok ini."
-      : bt.lines.length > 1000 ? "Lebih dari 1000 baris dalam satu kelompok." : null;
+      : null; // > 1000 baris: dipecah deterministik saat konfirmasi (bagiBatchRpc)
     bt.bolehKonfirmasi = bt.alasanBlok === null;
   }
 
@@ -118,4 +129,19 @@ export function cocokkanPencairan({ baris, sales, belumCair, hariIni }: { baris:
     gandaDiBerkas, orderSistemTidakDiBerkas: belumDiBerkas.size,
     bolehKonfirmasi: batch.some(x => x.bolehKonfirmasi),
   };
+}
+
+/**
+ * Pecah baris satu kelompok (toko + tanggal) menjadi potongan <= 1000 baris untuk RPC. Urutan deterministik (nomor pesanan),
+ * kunci idempotensi per potongan = sha256(hashBerkas:i/n) lewat `kunci`; satu potongan => hash berkas apa adanya (perilaku lama).
+ * Dana masuk tiap potongan = jumlah dana barisnya (database mewajibkan sama); total semua potongan harus = mutasi bank (diperiksa pemanggil).
+ */
+export function bagiBatchRpc(lines: BarisKirim[], hashBerkas: string, kunci: (s: string) => string, maks = MAKS_BARIS_RPC): { lines: BarisKirim[]; hash: string; danaMasuk: number; ke: number; dari: number }[] {
+  const urut = [...lines].sort((a, b) => (a.order_ref < b.order_ref ? -1 : a.order_ref > b.order_ref ? 1 : 0));
+  const n = Math.max(1, Math.ceil(urut.length / maks));
+  if (n === 1) return [{ lines: urut, hash: hashBerkas, danaMasuk: urut.reduce((a, l) => bulat(a + l.dana), 0), ke: 1, dari: 1 }];
+  return Array.from({ length: n }, (_, i) => {
+    const bagian = urut.slice(i * maks, (i + 1) * maks);
+    return { lines: bagian, hash: kunci(`${hashBerkas}:${i + 1}/${n}`), danaMasuk: bagian.reduce((a, l) => bulat(a + l.dana), 0), ke: i + 1, dari: n };
+  });
 }

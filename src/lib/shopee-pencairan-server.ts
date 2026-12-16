@@ -30,6 +30,8 @@ export async function bukaSesiPencairan(db: Db): Promise<{ ok: true; role: strin
   return { ok: true, role };
 }
 
+/** sha256 hex dari teks (kunci idempotensi potongan > 1000 baris). */
+export const hashBerkasTeks = (t: string): string => createHash("sha256").update(t).digest("hex");
 export const hashBerkas = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 export type PratinjauServer = { error: string | null; baca: HasilBacaPencairan | null; pratinjau: PratinjauPencairan | null; hash: string; namaFile: string };
