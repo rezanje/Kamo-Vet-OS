@@ -8,6 +8,8 @@ export type Mutasi = {
   source: string;
   source_ref: string | null;
   gudang: string;
+  /** Waktu catat mutasi (urutan tampil); dibaca halaman, tidak dipakai menghitung saldo. */
+  created_at?: string | null;
 };
 
 export type BarisKartu = Mutasi & { masuk: number; keluar: number; saldo: number };
