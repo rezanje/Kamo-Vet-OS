@@ -104,7 +104,7 @@ def snap(db):
  'stok',(select coalesce(sum(qty),0) from public.stock),'val',(select coalesce(sum(qty_left*unit_cost),0) from public.stock_layers))""")
 
 
-DIGEST = """select md5(string_agg(x,'|' order by x)) from (
+DIGEST = """select string_agg(x,E'\\n' order by x) from (
  select 'f:'||p.oid::regprocedure::text||':'||md5(pg_get_functiondef(p.oid))||':'||coalesce(p.proacl::text,'') x from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname in ('public','clinic_private','admin_online_private') and p.proname not like 'bahan\\_ops\\_medis\\_%'
  union all select 't:'||c.relname||':'||g.tgname||':'||md5(pg_get_triggerdef(g.oid)) from pg_trigger g join pg_class c on c.oid=g.tgrelid join pg_namespace n on n.oid=c.relnamespace
@@ -146,8 +146,8 @@ def run_cases(db):
     check('stok gudang klinik turun tepat', stok(db, WH_A, I_GLOVE) == 8 and stok(db, WH_A, I_SPUIT) == 50, (stok(db, WH_A, I_GLOVE), stok(db, WH_A, I_SPUIT)))
     check('stok gudang lain tidak berubah', stok(db, WH_B, I_SPUIT) == 50 and stok(db, WH_RETAIL_A, I_SPUIT) == 10)
     check('saldo stok = jumlah lapisan', lapisan_ok(db))
-    jr = db.sql(f"select string_agg(a.code||':'||l.debit||':'||l.credit,',' order by a.code) from public.journal_lines l join public.coa_accounts a on a.id=l.account_id join public.journal_entries e on e.id=l.entry_id where e.source='bahan-ops-medis' and e.source_ref={q(rc['no_dok'])}")
-    check('jurnal: Dr akun beban 730000 / Cr 170001 730000', jr == f'170001:0.00:730000.00,{ACC_OK}:730000.00:0.00', jr)
+    jr = db.sql(f"select string_agg(a.code||':'||l.debit::float8::text||':'||l.credit::float8::text,',' order by a.code) from public.journal_lines l join public.coa_accounts a on a.id=l.account_id join public.journal_entries e on e.id=l.entry_id where e.source='bahan-ops-medis' and e.source_ref={q(rc['no_dok'])}")
+    check('jurnal: Dr akun beban 730000 / Cr 170001 730000', jr == f'170001:0:730000,{ACC_OK}:730000:0', jr)
     check('jurnal bercabang = cabang gudang', db.sql(f"select branch_id::text from public.journal_entries where source='bahan-ops-medis' and source_ref={q(rc['no_dok'])}") == BR_A)
     check('nilai persediaan turun = beban naik (730000)', abs((s0['val'] - snap(db)['val']) - 730000) < 0.01, snap(db)['val'])
     check('baris menyimpan bukti FIFO (takes) 2 lapisan untuk glove', n(db, f"select jsonb_array_length(takes) from public.bahan_ops_medis_line where doc_id={q(rc['doc_id'])} and item_id={q(I_GLOVE)}") == 2)
@@ -200,9 +200,9 @@ def run_cases(db):
     e = err(db, as_user(None if False else '00000000-0000-4000-8000-000000000000') + f"select public.bahan_ops_medis_catat('req-tanpa-sesi',{q(WH_A)},{q(D())}::date,null,'[{{\"item_id\":\"{I_SPUIT}\",\"qty\":1}}]'::jsonb);")
     check('uid tak dikenal ditolak', bool(e) and snap(db) == s2)
     # STAFF dengan daftar modul tanpa klinik ditolak; peran tanpa daftar modul bawaan lolos
-    db.sql("delete from public.role_modules where role='STAFF' and module_id='klinik'")
+    db.sql("insert into public.role_modules(role,module_id) values ('STAFF','pos') on conflict do nothing; delete from public.role_modules where role='STAFF' and module_id='klinik'")
     e = err(db, catat(STAFF_A, 'req-nokl-0001', WH_A, D(), [dict(item_id=I_SPUIT, qty=1)])); check('peran punya daftar modul tanpa Klinik ditolak', bool(e) and 'BOM_AKSES' in e)
-    db.sql("insert into public.role_modules(role,module_id) values ('STAFF','klinik')")
+    db.sql("insert into public.role_modules(role,module_id) values ('STAFF','klinik'); delete from public.role_modules where role='STAFF' and module_id='pos'")
     r3 = json.loads(db.sql(catat(ADM_UM, 'req-admum-0001', WH_A, D(), [dict(item_id=I_SPUIT, qty=1)])).splitlines()[-1])
     check('Admin Umum (peran di daftar, tanpa daftar modul) boleh', float(r3['total_nilai']) == 800 or float(r3['total_nilai']) == 700, r3['total_nilai'])
     db.sql(setel(OWNER, True, ACC_OK, ['ADMIN', 'ADMIN_UMUM', 'STAFF', 'DOCTOR'], 1))
@@ -268,8 +268,8 @@ def run_cases(db):
     check('batal: stok kembali penuh (glove +12 box, spuit +150)', abs(stok(db, WH_A, I_GLOVE) - (g0 + 12)) < 1e-9 and abs(stok(db, WH_A, I_SPUIT) - (sp0 + 150)) < 1e-9, (g0, sp0, stok(db, WH_A, I_GLOVE), stok(db, WH_A, I_SPUIT)))
     check('batal: nilai persediaan kembali tepat Rp730.000', abs((nilai_stok(db) - v_before) - 730000) < 0.01, nilai_stok(db) - v_before)
     check('batal: saldo = jumlah lapisan', lapisan_ok(db))
-    jr2 = db.sql(f"select string_agg(a.code||':'||l.debit||':'||l.credit,',' order by a.code) from public.journal_lines l join public.coa_accounts a on a.id=l.account_id join public.journal_entries e on e.id=l.entry_id where e.source='bahan-ops-medis-batal' and e.source_ref={q(rc['no_dok'])}")
-    check('jurnal pembalik: Dr 170001 / Cr akun beban asli', jr2 == f'170001:730000.00:0.00,{ACC_OK}:0.00:730000.00', jr2)
+    jr2 = db.sql(f"select string_agg(a.code||':'||l.debit::float8::text||':'||l.credit::float8::text,',' order by a.code) from public.journal_lines l join public.coa_accounts a on a.id=l.account_id join public.journal_entries e on e.id=l.entry_id where e.source='bahan-ops-medis-batal' and e.source_ref={q(rc['no_dok'])}")
+    check('jurnal pembalik: Dr 170001 / Cr akun beban asli', jr2 == f'170001:730000:0,{ACC_OK}:0:730000', jr2)
     check('dokumen batal: status, pembatal, alasan, jurnal', db.sql(f"select status||':'||batal_nama||':'||batal_alasan||':'||(batal_journal_id is not null)::text from public.bahan_ops_medis_doc where id={q(rc['doc_id'])}") == 'batal:Owner Fiktif:salah input fiktif:true')
     check('baris dokumen batal tetap ada (riwayat)', n(db, f"select count(*) from public.bahan_ops_medis_line where doc_id={q(rc['doc_id'])}") == 2)
     check('jurnal asli tetap ada (tidak dihapus)', n(db, f"select count(*) from public.journal_entries where source='bahan-ops-medis' and source_ref={q(rc['no_dok'])} and voided_at is null") == 1)
@@ -284,11 +284,14 @@ def run_cases(db):
     e = err(db, batal(OWNER, r2['doc_id'], 'periode terkunci fiktif', 'req-batal-0007')); check('batal saat periode hari ini terkunci ditolak, tanpa efek', bool(e) and snap(db) == s6, (e or 'TIDAK DITOLAK')[-120:])
     db.sql("update public.accounting_locks set closed_until=null where id")
     # batal setelah stok lapisan dipakai pihak lain: stok kembali sebagai lapisan baru dengan biaya asli, tidak minus
-    rx = json.loads(db.sql(catat(STAFF_A, 'req-batal-lalu1', WH_A, D(), [dict(item_id=I_ALK, qty=3)])).splitlines()[-1])
+    k_alk = stok(db, WH_A, I_ALK)
+    rx = json.loads(db.sql(catat(STAFF_A, 'req-batal-lalu1', WH_A, D(), [dict(item_id=I_ALK, qty=k_alk)])).splitlines()[-1])
+    check('prasyarat: dokumen menghabiskan semua lapisan lama alkohol', stok(db, WH_A, I_ALK) == 0 and k_alk >= 1, k_alk)
+    db.sql(f"select public.stock_in_fifo({q(WH_A)},{q(I_ALK)},2,120000,'test-masuk','X0',current_date,null)")
     db.sql(f"select * from public.stock_out_fifo({q(WH_A)},{q(I_ALK)},2,'test-pakai','X1',current_date)")
     vb = nilai_stok(db)
     db.sql(batal(OWNER, rx['doc_id'], 'batal setelah dipakai pihak lain', 'req-batal-0008'))
-    check('batal setelah lapisan dipakai pihak lain tetap memulihkan stok pada biaya asli', abs((nilai_stok(db) - vb) - float(rx['total_nilai'])) < 0.01 and lapisan_ok(db))
+    check('batal setelah lapisan dipakai pihak lain tetap memulihkan stok pada biaya asli', abs((nilai_stok(db) - vb) - float(rx['total_nilai'])) < 0.01 and abs(stok(db, WH_A, I_ALK) - k_alk) < 1e-9 and lapisan_ok(db), (vb, nilai_stok(db), rx['total_nilai'], stok(db, WH_A, I_ALK), k_alk))
 
     # ---------- balapan
     def runner(user, key, qty):
@@ -373,7 +376,7 @@ def main():
             if not a.baseline:
                 db.sql('begin;\n' + CANDIDATE.read_text() + '\ncommit;'); print('Applied candidate ' + CANDIDATE.name, flush=True)
                 digest_after = db.sql(DIGEST)
-                check('tidak ada objek lama yang berubah (digest fungsi+ACL/trigger/kolom/constraint sebelum = sesudah, di luar objek baru)', digest_before == digest_after, (digest_before, digest_after), kind='static')
+                check('tidak ada objek lama yang berubah (digest fungsi+ACL/trigger/kolom/constraint sebelum = sesudah, di luar objek baru)', digest_before == digest_after, sorted(set((digest_before or '').split('\n')) ^ set((digest_after or '').split('\n')))[:6], kind='static')
             try: run_cases(db)
             except Exception as e: check('SECTION cases aborted', False, str(e)[:700], 'feature' if a.baseline else 'harness')
             if not a.baseline: static_checks(db)

@@ -467,5 +467,17 @@ begin
   raise exception 'BOM_CHECK: fitur harus MATI dan tanpa akun saat dipasang'; end if;
 end $check$;
 
-select admin_online_private.guard_all();
-select admin_online_private.fence_all();
+-- Pagar Admin Online HANYA untuk 6 tabel baru (sama persis dengan fence_all). Sengaja TIDAK memanggil guard_all()/fence_all():
+-- keduanya menyisir seluruh skema dan menulis ulang fungsi/tabel lama milik fitur lain. Fungsi RPC baru sudah memuat deny_admin_online() sendiri (dicek di atas).
+do $fence$
+declare t text;
+begin
+ foreach t in array array['bahan_ops_medis_setelan','bahan_ops_medis_kategori','bahan_ops_medis_doc','bahan_ops_medis_line','bahan_ops_medis_request','bahan_ops_medis_log'] loop
+  if not exists (select 1 from pg_trigger g where g.tgrelid = ('public.'||t)::regclass and g.tgname = 'zz_admin_online_write_fence') then
+   execute format('create trigger zz_admin_online_write_fence before insert or update or delete or truncate on public.%I for each statement execute function admin_online_private.write_fence()', t);
+  end if;
+  if not exists (select 1 from pg_policy pol where pol.polrelid = ('public.'||t)::regclass and pol.polname = 'admin_online_fence_r') then
+   execute format('create policy admin_online_fence_r on public.%I as restrictive for select to authenticated using (not (select admin_online_private.is_admin_online()))', t);
+  end if;
+ end loop;
+end $fence$;
