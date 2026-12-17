@@ -212,7 +212,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(7340211::bigint);
   perform set_config('kamo.snapshot_stok_izin', '1', true);
-  for d in select generate_series(p_dari, p_sampai)::date loop
+  for d in select generate_series(p_dari::timestamp, p_sampai::timestamp, interval '1 day')::date loop
     if exists (select 1 from public.stock_value_snapshot_runs r where r.snapshot_date = d) then
       v_lewat := v_lewat + 1;   -- snapshot asli/taksiran yang sudah ada tidak pernah ditimpa
       continue;

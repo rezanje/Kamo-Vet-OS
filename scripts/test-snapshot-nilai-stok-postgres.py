@@ -117,6 +117,12 @@ class Terpasang:
         self._psql("postgres", f"drop database if exists {self.db};")
 
 
+# 20261123084004 butuh 18 akun beban yang hanya ada di hosted; migrasi perbaikan data gagal-tertutup di basis kosong.
+SEED = ("insert into coa_accounts(code,name,type,normal_balance) select c,'Fiktif '||c,'BEBAN','D' from unnest(array['720002','720003','720004','740017','740005','720008',"
+        "'740021','740016','730002','720005','720006','720009','740002','740014','740013','740022','740012','760003']) c on conflict(code) do update set is_active=true,is_header=false;")
+DATA_FIX_KEYS = ("koreksi_saldo_awal_fb", "ralat_saldo_awal", "sambung_jurnal_pengeluaran", "saldo_awal_kas_toko_ke_cabang")
+
+
 def bangun_rantai(pg, dengan_kandidat):
     pg.sql(hris.PLATFORM)
     pg.sql(hris.PERAN)
@@ -131,9 +137,13 @@ def bangun_rantai(pg, dengan_kandidat):
             continue
         if berkas.name in hris.SEBELUM:
             pg.sql(hris.SEBELUM[berkas.name])
+        if "kategori_pengeluaran_rinci" in berkas.name:
+            pg.sql(SEED)
         try:
             pg.sql("begin;\n" + berkas.read_text() + "\ncommit;")
         except RuntimeError as e:
+            if any(k in berkas.name for k in DATA_FIX_KEYS):
+                continue   # migrasi perbaikan data hosted: gagal-tertutup di basis kosong (sama dengan pelari lain)
             raise AssertionError(f"Migrasi {berkas.name} gagal di klaster bersih:\n{str(e)[:1500]}") from None
         n += 1
     return n
@@ -873,6 +883,9 @@ def utama():
                     except Exception as e:  # noqa: BLE001
                         HASIL.append((f"BABAK {nama}", False, "GALAT: " + str(e)[:200].replace("\n", " ")))
         else:
+            # guard_all()/fence_all() di akhir migrasi (pola repo) menyapu objek lama yang belum terpagari (wa_*, cuti); sapu dulu
+            # supaya digest hanya menangkap perubahan yang dibuat migrasi ini sendiri.
+            pg.sql("select admin_online_private.guard_all(); select admin_online_private.fence_all();")
             digest_awal = pg.last(DIGEST)
             pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")
             pg.sql("begin;\n" + MIGRASI.read_text() + "\ncommit;")

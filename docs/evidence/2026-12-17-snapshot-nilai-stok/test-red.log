@@ -1,0 +1,26 @@
+rantai: 520 migrasi (tanpa kandidat)
+FAIL PRA fungsi ada: public.snapshot_nilai_stok(date,text)  -> public.snapshot_nilai_stok(date,text) belum ada
+FAIL PRA fungsi ada: public.snapshot_nilai_stok_inti(date,text,timestamptz)  -> public.snapshot_nilai_stok_inti(date,text,timestamptz) belum ada
+FAIL PRA fungsi ada: public.snapshot_nilai_stok_manual()  -> public.snapshot_nilai_stok_manual() belum ada
+FAIL PRA fungsi ada: public.snapshot_nilai_stok_taksir(date,date)  -> public.snapshot_nilai_stok_taksir(date,date) belum ada
+FAIL PRA fungsi ada: public.laporan_nilai_persediaan(date,uuid)  -> public.laporan_nilai_persediaan(date,uuid) belum ada
+FAIL PRA fungsi ada: public.laporan_nilai_persediaan_rinci(date,uuid)  -> public.laporan_nilai_persediaan_rinci(date,uuid) belum ada
+FAIL PRA tabel ada: stock_value_snapshots  -> stock_value_snapshots belum ada
+FAIL PRA tabel ada: stock_value_snapshot_runs  -> stock_value_snapshot_runs belum ada
+FAIL PAGAR tabel: tanpa hak bagi klien, RLS menyala  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist 
+FAIL PAGAR ACL fungsi: cron=service_role, layar=authenticated, inti=tertutup  -> GALAT: ERROR:  function "public.snapshot_nilai_stok(date,text)" does not exist 
+FAIL PAGAR authenticated tidak bisa memanggil snapshot_nilai_stok  -> GALAT: diharapkan 'permission denied', dapat 'ERROR:  function public.snapshot_nilai_stok() does not exist\nLINE 1: select public.snapshot_nilai_stok();\n               ^\nHINT:  No function matches the given name and argument types. You might need to add explicit type casts.\n10000000-0000-4000-800'
+FAIL PAGAR anon tidak bisa memanggil laporan  -> GALAT: diharapkan 'permission denied', dapat 'ERROR:  function public.laporan_nilai_persediaan() does not exist\nLINE 1: select public.laporan_nilai_persediaan();\n               ^\nHINT:  No function matches the given name and argument types. You might need to add explicit type casts.\n'
+FAIL PAGAR authenticated tidak bisa membaca tabel snapshot  -> GALAT: diharapkan 'permission denied', dapat 'ERROR:  relation "public.stock_value_snapshots" does not exist\nLINE 1: select * from public.stock_value_snapshots;\n                      ^\n10000000-0000-4000-8000-000000000001\n'
+FAIL PAGAR service_role tidak bisa menulis tabel langsung  -> GALAT: diharapkan 'permission denied', dapat 'ERROR:  relation "public.stock_value_snapshots" does not exist\nLINE 1: delete from public.stock_value_snapshots;\n                    ^\n'
+FAIL PAGAR atribut laporan: SECURITY DEFINER, STABLE, search_path kosong  -> GALAT: ERROR:  function "public.laporan_nilai_persediaan(date,uuid)" does not exist LINE 1: ...ke '%search_path=""%') from pg_proc where oid in ('public.la...                                                              ^ 
+FAIL PAGAR laporan jalan di transaksi read-only  -> GALAT: ERROR:  function public.laporan_nilai_persediaan() does not exist LINE 1: select public.laporan_nilai_persediaan();                ^ HINT:  No function matches the given name and argument types. You might need to add explicit type casts. 10000000-0000-4000-8000-000000000001 
+FAIL BABAK guard  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist LINE 1: delete from public.stock_value_snapshots;                     ^ 1 
+FAIL BABAK snap  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist LINE 1: delete from public.stock_value_snapshots;                     ^ 1 
+FAIL BABAK retensi  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist LINE 1: delete from public.stock_value_snapshots;                     ^ 1 
+FAIL BABAK taksir  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist LINE 1: delete from public.stock_value_snapshots;                     ^ 1 
+FAIL BABAK lapor  -> GALAT: ERROR:  relation "public.stock_value_snapshots" does not exist LINE 1: delete from public.stock_value_snapshots;                     ^ 1 
+
+RINGKAS: 0 PASS, 21 FAIL dari 21 kasus (BASELINE)
+Stopped and removed the throwaway PostgreSQL cluster.
+exit=0
