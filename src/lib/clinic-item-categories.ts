@@ -4,18 +4,19 @@ export type ClinicItemCategory = { id: string; name: string; parent_id?: string 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadClinicItemCategories(client: any): Promise<ClinicItemCategory[]> {
-  const categories = await readCompleteList<ClinicItemCategory>((from, to) => client.from("item_categories")
-    .select("id,name,parent_id", { count: "exact" }).order("id").range(from, to), "Kategori barang klinik");
-  // Kategori khusus Bahan Operasional Medis (migrasi 20261226200000): barangnya dicatat lewat layar pemakaian, bukan BMHP
-  // dan bukan barang jual klinik. Gagal baca = daftar lama tanpa penyaringan (database tetap menolak BMHP barunya).
-  try {
-    const { data, error } = await client.from("bahan_ops_medis_kategori").select("category_id");
-    if (error || !Array.isArray(data)) return categories;
-    const khusus = new Set(data.map((row: { category_id?: string }) => row.category_id));
-    return categories.map(category => khusus.has(category.id) ? { ...category, bahan_operasional_medis: true } : category);
-  } catch {
-    return categories;
-  }
+  // Dua bacaan berjalan bersamaan (bukan berurutan) agar tidak menambah putaran ke database di halaman rekam medis.
+  const [categories, khususRows] = await Promise.all([
+    readCompleteList<ClinicItemCategory>((from, to) => client.from("item_categories")
+      .select("id,name,parent_id", { count: "exact" }).order("id").range(from, to), "Kategori barang klinik"),
+    // Kategori khusus Bahan Operasional Medis (migrasi 20261226200000): barangnya dicatat lewat layar pemakaian, bukan BMHP
+    // dan bukan barang jual klinik. Gagal baca = daftar lama tanpa penyaringan (database tetap menolak BMHP barunya).
+    Promise.resolve(client.from("bahan_ops_medis_kategori").select("category_id")).then(
+      (res: { data?: unknown; error?: unknown }) => (!res || res.error || !Array.isArray(res.data) ? null : res.data as { category_id?: string }[]),
+      () => null),
+  ]);
+  if (!khususRows) return categories;
+  const khusus = new Set(khususRows.map(row => row.category_id));
+  return categories.map(category => khusus.has(category.id) ? { ...category, bahan_operasional_medis: true } : category);
 }
 
 /** Dedicated service/action categories keep their tabs. Obat requires inventory;

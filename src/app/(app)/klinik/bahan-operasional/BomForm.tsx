@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { NumberInput } from "@/components/NumberInput";
 import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
 import { fmtJumlah, type BomBarang, type BomGudang } from "@/lib/bahan-operasional-medis";
 import { catatBom } from "./actions";
@@ -68,7 +69,7 @@ export function BomForm({ gudang, barang, stok, hariIni, mundurHari, owner }: {
                     {barang.map(x => <option key={x.id} value={x.id}>{x.nama}</option>)}
                   </select>
                 </td>
-                <td><input className="fi" aria-label="Jumlah" inputMode="decimal" value={r.qty} placeholder="0" onChange={e => set(r.id, { qty: e.target.value })} style={{ width: "100%" }} /></td>
+                <td><NumberInput className="fi" aria-label="Jumlah" type="number" inputMode="decimal" min="0" step="0.0001" value={r.qty} placeholder="0" onChange={e => set(r.id, { qty: e.target.value })} style={{ width: "100%" }} /></td>
                 <td>
                   <select className="fi" aria-label="Satuan" value={r.unit} disabled={!b} onChange={e => set(r.id, { unit: e.target.value })} style={{ width: "100%" }}>
                     <option value="">{b ? b.satuan : "—"}</option>
