@@ -8,6 +8,7 @@ import { readCompleteList } from "@/lib/checked-list";
 import { KartuStokItemFilter } from "./KartuStokItemFilter";
 import { muatTautanKartuStok, hrefSumber } from "@/lib/kartu-stok-tautan";
 import { muatBatalNota, petunjukBatal, urutkanMutasi, SUMBER_BATAL_NOTA, type NotaBatal } from "@/lib/kartu-stok-batal";
+import { alamatAsal, denganAsal } from "@/lib/asal-halaman";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -229,7 +230,9 @@ export default async function KartuStokPage({
                               ? <Link href={batal.href} style={{ color: "#2563eb" }} title="Buka nota yang dibatalkan">{batal.noNota}</Link>
                               : batal.noNota;
                           }
-                          const href = hrefSumber(tautan, r.source, r.source_ref);
+                          const sumber = hrefSumber(tautan, r.source, r.source_ref);
+                          // Kembali dari struk ikut kembali ke kartu stok ini (beserta barang/tanggal yang dibuka).
+                          const href = sumber ? denganAsal(sumber, alamatAsal("/pos/kartu-stok", sp)) : null;
                           return href
                             ? <Link href={href} style={{ color: "#2563eb" }} title={`Buka ${labelSource(r.source)}`}>{r.source_ref}</Link>
                             : r.source_ref ?? "—";
