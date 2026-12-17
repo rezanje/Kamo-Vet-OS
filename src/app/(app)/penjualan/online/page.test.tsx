@@ -118,3 +118,53 @@ describe("Penjualan Online: formulir saringan tidak boleh terkirim lewat Enter",
     expect(src).toContain("onKeyDownCapture={jagaEnterForm}");
   });
 });
+
+describe("Penjualan Online: piutang marketplace tidak boleh terpotong batas baris PostgREST (1.000)", () => {
+  // Production: 2.251 order Shopee belum cair, Rp 93.265.803, tetapi kartu menampilkan Rp 40.714.619 (hanya 1.000 baris terbaca).
+  const piutang = (jumlah: number, mulai = 0) => Array.from({ length: jumlah }, (_, i) => orderTiruan(mulai + i, {
+    total: 10_000 + ((mulai + i) % 7) * 1_000, branch_id: (mulai + i) % 3 === 0 ? "b2" : "b1", branches: { name: (mulai + i) % 3 === 0 ? "Toko B" : "Toko A" },
+  }));
+  const jumlahTotal = (rows: OrderTiruan[]) => rows.reduce((a, o) => a + o.total, 0);
+  const rpId = (n: number) => `Rp ${n.toLocaleString("id-ID")}`;
+
+  it("2.251 order belum cair (> 1.000): 'Dana marketplace belum cair' = jumlah SEMUA order, bukan 1.000 pertama", async () => {
+    const tabel = piutang(2251);
+    catatan = pasang(tabel);
+    const h = await buka();
+    expect(jumlahTotal(tabel)).not.toBe(jumlahTotal(tabel.slice(0, 1000)));
+    expect(teks(h)).toContain(`Dana marketplace belum cair: ${rpId(jumlahTotal(tabel))}.`);
+  });
+  it("daftar Pencairan Sekaligus: tiap toko memuat SEMUA ordernya (hitungan dan jumlah per toko)", async () => {
+    const tabel = piutang(2251);
+    catatan = pasang(tabel);
+    const h = teks(await buka());
+    const toko = (id: string) => tabel.filter((o) => o.branch_id === id);
+    expect(h).toContain(`Shopee · Toko A — ${toko("b1").length} order · ${rpId(jumlahTotal(toko("b1")))}`);
+    expect(h).toContain(`Shopee · Toko B — ${toko("b2").length} order · ${rpId(jumlahTotal(toko("b2")))}`);
+  });
+  it("jumlah kotak centang di form = jumlah order toko pertama (tidak terpotong)", async () => {
+    const tabel = piutang(2251);
+    catatan = pasang(tabel);
+    const html = await buka();
+    const toko = tabel.filter((o) => o.branch_id === tabel[0].branch_id).length; // toko pertama = toko order terlama
+    expect((html.match(/<input[^>]*type="checkbox"[^>]*name="sale_id"/g) ?? []).length).toBe(toko);
+  });
+  it("tepat di batas: 1.000 dan 1.001 order sama-sama dihitung penuh", async () => {
+    for (const n of [1000, 1001]) {
+      const tabel = piutang(n);
+      catatan = pasang(tabel);
+      expect(teks(await buka())).toContain(`Dana marketplace belum cair: ${rpId(jumlahTotal(tabel))}.`);
+    }
+  });
+  it("order sudah cair / batal tidak ikut piutang, walau banyak", async () => {
+    const tabel = [...piutang(1200), ...Array.from({ length: 1300 }, (_, i) => orderTiruan(5000 + i, { marketplace_status: "cair", total: 99_999 })), orderTiruan(9000, { voided_at: "2026-12-06T00:00:00Z", total: 77_777 })];
+    catatan = pasang(tabel);
+    expect(teks(await buka())).toContain(`Dana marketplace belum cair: ${rpId(jumlahTotal(piutang(1200)))}.`);
+  });
+  it("galat baca piutang: tidak ada angka sebagian; halaman memberi peringatan, bukan Rp rendah", async () => {
+    catatan = pasang(piutang(1500), { galatPiutang: true });
+    const h = teks(await buka());
+    expect(h).not.toMatch(/Dana marketplace belum cair: Rp/);
+    expect(h).toContain("Dana belum cair belum dapat dimuat lengkap");
+  });
+});
