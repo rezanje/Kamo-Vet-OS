@@ -59,7 +59,7 @@ Sekarang barang-barang itu hanya ada sebagai stok biasa di kategori *ALKES* / *P
 - **Pengecualian BMHP (DB):** trigger BEFORE INSERT/UPDATE baru `a05_bahan_ops_medis_bukan_bmhp` pada `prescription_items`: bila `bmhp_components` diubah/diisi dan memuat `item_id` yang kategorinya ada di `bahan_ops_medis_kategori` -> `BMHP_INVALID: barang operasional medis bukan BMHP`. Daftar yang tidak berubah (riwayat lama) tetap lolos. Fungsi BMHP live **tidak diubah**.
 - **Pengecualian jual:** slice 1 hanya di aplikasi (`splitClinicItems` menyaring kategori operasional dari `obat`/`bahan`); pagar DB untuk baris obat/POS = slice berikut (tercatat, bukan di PR ini).
 - Barang di luar kategori khusus tidak bisa dicatat di sini (mencegah dipakai membuang stok jual ke beban).
-- Admin Online ditolak; `guard_all`/`fence_all` hanya pada tabel baru (2 pernyataan, bukan panggilan global).
+- Admin Online ditolak; pagar Admin Online (trigger tulis + kebijakan baca) dipasang hanya pada 6 tabel baru; sengaja TIDAK memanggil `guard_all()`/`fence_all()` global karena keduanya menulis ulang fungsi/tabel lama (diuji: digest objek lama sebelum = sesudah).
 - Immutability: dokumen/baris tidak bisa UPDATE/DELETE langsung (kecuali kolom batal lewat izin transaksi RPC); log append-only.
 - Periode: `inventory_assert_open_date` + trigger `check_period_lock` jurnal; mundur > `mundur_hari` hanya Owner.
 - Idempotensi & race: dua sesi klik ganda = satu dokumen; dua dokumen berebut stok terakhir = satu menang, satu STOK_KURANG.
