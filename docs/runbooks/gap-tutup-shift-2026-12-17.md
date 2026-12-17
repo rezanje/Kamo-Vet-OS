@@ -1,0 +1,18 @@
+# Tabel celah: shift tidak bisa ditutup / nota setengah jadi (data produksi 17 Des 2026, baca saja)
+
+Dasar angka: 60 hari terakhir; 22.156 nota, 1.393 shift tertutup, 33 shift terbuka. Nota menggantung >1 jam saat ini: 0 (RDGF sudah dihapus Andri).
+
+| # | Celah | Seberapa sering (data prod) | Perlindungan sekarang | Saran perbaikan |
+|---|---|---|---|---|
+| 1 | Nota setengah jadi (kepala struk tersimpan, finalisasi tidak jalan) memblokir tutup shift ("Pembayaran masih diproses") | 1 kejadian nyata sejak 1 Des (RDGF, Cimanggu, 16 Des). Sejak 1 Nov ~48 nota dibersihkan manual, mayoritas 25-30 Nov | Pembersihan otomatis di checkout (jalan, terbukti 25 Nov & 4 Des); sebelum PR ini kasir buntu dan harus minta orang lain menghapus | **PR ini**: daftar + tombol Batalkan di /kasir/tutup (hanya pemilik nota, belum final, > 2 menit). Plus baris "Nota menggantung >1 jam" di laporan harian (usulan di docs/) |
+| 2 | Finalisasi lintas tengah malam ditolak ("Tanggal pengeluaran stok penjualan tidak sesuai") | 5 nota (semua dibuat 16:59Z = 23:59 WIB, difinalkan 1-8 hari kemudian, tersebar sejak 14 Nov; terakhir 10 Des) | DB menolak lintas hari; nota menggantung dari kemarin tidak bisa diselesaikan, hanya dibatalkan | Tombol Batalkan (PR ini) menutup jalan keluarnya. Jangan longgarkan guard tanggal stok |
+| 3 | Kirim ganda (klik dua kali / koneksi lambat) | 0 checkout_key ganda di seluruh tabel | `checkout_key` unik + SubmitButton pending | Tidak perlu tindakan |
+| 4 | Draf transaksi (sale_drafts) tertinggal | 0 baris | Tabel draf ada dan kosong | Tidak perlu tindakan |
+| 5 | Edit nota (alur -U1/-U###) membuat nota baru | 8 nota (60 hari), semua final, tidak ada yang dibatalkan/menggantung | Final lewat jalur biasa | Pantau lewat laporan harian; tidak perlu kode baru |
+| 6 | SO (opname) terbuka | 16 SO "Terbuka" sejak 7 Des | Ringkasan SO parsial di layar tutup shift hanya informasi; tidak memblokir tutup shift | Review operasional: SO lama ditutup/dibatalkan oleh pemilik gudang (bukan perubahan kode) |
+| 7 | Pemindahan stok (transit) belum selesai | 1 "Diterima Sebagian" sejak 1 Nov; permintaan dikirim: 0 >1 hari | Sudah ada baris "STOK TRANSIT >1 hari" di laporan harian | Tidak ada tambahan; selesaikan satu transfer tua itu |
+| 8 | Shift kosong tua yang tidak pernah ditutup | 14 shift terbuka >24 jam, 13 dengan 0 nota: klinik Ciawi (1 Nov), klinik Granada (8 Nov), **petshop Cimanggu 28 Nov (ANISA)** dan **petshop Cimanggu 11 Des (Darul Firdaus)**, Garuda (4 Des), TKI/Kopo (9 Des), Bantarkemang (10 Des), Ciomas x2 (13 Des), Cimanggu klinik x3, **Ciawi petshop 7 Des atas nama Owner (kosong)** | Tidak ada batas umur shift; kasir bisa membuka shift baru tanpa menutup yang lama | Baris "Shift terbuka >24 jam" di laporan harian (usulan di docs/); Owner/Finance menutup shift kosong lewat jalur penutupan supervisor yang sudah ada (keputusan Andri). Tidak perlu migrasi |
+| 9 | Dua shift terbuka sekaligus untuk satu cabang | Granada petshop: shift 16 Des (61 nota, Fadillah) masih terbuka DAN shift 17 Des 00:14Z (16 nota) terbuka | Tidak ada penjaga | Bukan penyebab nota macet, tetapi kas 16 Des Granada belum terkunci: **tindak segera** (minta Granada menutup shift 16 Des). Usulan: peringatan saat membuka shift bila masih ada shift lama |
+| 10 | Nota menggantung milik kasir lain | Belum ada kejadian | Trigger DB hanya mengizinkan pemilik membatalkan | PR ini: tampil read-only dengan "Minta pemilik nota atau Owner"; jalur Owner di luar PR ini (butuh keputusan, mungkin RPC/migrasi) |
+
+Hal lain yang diperiksa: suffix nomor struk acak (-RDGF) itu normal; terjadi karena nomor urut dihitung per cabang sedangkan no_struk unik global, jadi ada percobaan ulang dengan akhiran acak (bukan tanda bug).

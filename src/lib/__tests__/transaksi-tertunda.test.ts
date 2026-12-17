@@ -31,7 +31,7 @@ function fakeClient(opts: { select?: unknown[]; deleted?: unknown[]; selectError
 }
 
 const rowTertunda = {
-  id: "sale-1", no_struk: "POS-20261216-0073-RDGF", total: "22000", metode_bayar: "Tunai", created_at: "2026-12-16T12:40:39.267711+00:00",
+  id: "sale-1", cashier_id: "kasir-a", no_struk: "POS-20261216-0073-RDGF", total: "22000", metode_bayar: "Tunai", created_at: "2026-12-16T12:40:39.267711+00:00",
   sale_items: [{ nama: "ANC Can Kitten 400g", qty: 1 }, { nama: "Whiskas Pouch Junior", qty: 1 }],
 };
 
@@ -41,14 +41,22 @@ describe("muatTransaksiTertunda", () => {
     const hasil = await muatTransaksiTertunda(client, { shiftId: "shift-1", cashierId: "kasir-a", sekarang: new Date("2026-12-17T02:00:00Z") });
     expect(calls).toContainEqual(["from", "sales"]);
     expect(calls).toContainEqual(["select.eq", "shift_id", "shift-1"]);
-    expect(calls).toContainEqual(["select.eq", "cashier_id", "kasir-a"]);
+    // semua struk menggantung di shift terlihat (nota kasir lain read-only); pemilik dibedakan lewat milikSendiri
+    expect(calls).not.toContainEqual(["select.eq", "cashier_id", "kasir-a"]);
     expect(calls).toContainEqual(["select.not", "payment_plan", "is", null]);
     expect(calls).toContainEqual(["select.is", "payments_finalized_at", null]);
     expect(calls).toContainEqual(["select.is", "voided_at", null]);
     expect(hasil).toEqual([{
       id: "sale-1", noStruk: "POS-20261216-0073-RDGF", total: 22000, metode: "Tunai", dibuat: "2026-12-16T12:40:39.267711+00:00",
-      barang: ["ANC Can Kitten 400g ×1", "Whiskas Pouch Junior ×1"], bolehDibatalkan: true,
+      barang: ["ANC Can Kitten 400g ×1", "Whiskas Pouch Junior ×1"], milikSendiri: true, bolehDibatalkan: true,
     }]);
+  });
+
+  it("struk menggantung milik kasir lain tampil tapi tidak boleh dibatalkan dari sini", async () => {
+    const { client } = fakeClient({ select: [{ ...rowTertunda, cashier_id: "kasir-b" }] });
+    const [t] = await muatTransaksiTertunda(client, { shiftId: "shift-1", cashierId: "kasir-a", sekarang: new Date("2026-12-17T02:00:00Z") });
+    expect(t.milikSendiri).toBe(false);
+    expect(t.bolehDibatalkan).toBe(false);
   });
 
   it("struk yang baru dibuat (< batas) ditandai belum boleh dibatalkan: mungkin checkout lain masih berjalan", async () => {

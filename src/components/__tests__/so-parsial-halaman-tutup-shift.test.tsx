@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   from(table: string) {
     fx.tables.push(table);
     const q: Record<string, unknown> = {
-      select: () => q, eq: () => q, in: () => q, gte: () => q, lte: () => q, lt: () => q, is: () => q, order: () => q,
+      select: () => q, eq: () => q, in: () => q, gte: () => q, lte: () => q, lt: () => q, is: () => q, not: () => q, order: () => q,
       range: async () => ({ data: [], error: null, count: 0 }),
       maybeSingle: async () => ({ data: table === "cashier_shifts" ? fx.shift : table === "profiles" ? { role: fx.role } : null, error: null }),
       then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),

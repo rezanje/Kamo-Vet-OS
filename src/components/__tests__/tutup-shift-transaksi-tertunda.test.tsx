@@ -13,10 +13,14 @@ vi.mock("@/lib/so-parsial-closing", () => ({ muatRingkasanSoParsial: async () =>
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "kasir-a" } } }) },
   from(table: string) {
+    // Filter kolom null/tidak-null ditiru supaya daftar tertunda benar-benar hasil query, bukan seluruh isi tabel.
+    const filter: ((r: Row) => boolean)[] = [];
     const q: Record<string, unknown> = {
-      select: () => q, eq: () => q, is: () => q, not: () => q, lte: () => q, order: () => q,
+      select: () => q, eq: () => q, lte: () => q, order: () => q,
+      is: (col: string, v: null) => { if (v === null) filter.push((r) => r[col] == null); return q; },
+      not: (col: string, op: string, v: null) => { if (op === "is" && v === null) filter.push((r) => r[col] != null); return q; },
       maybeSingle: async () => ({ data: table === "cashier_shifts" ? fx.shift : null, error: null }),
-      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: table === "sales" ? fx.sales : [], error: null }).then(resolve),
+      then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: table === "sales" ? fx.sales.filter((r) => filter.every((f) => f(r))) : [], error: null }).then(resolve),
     };
     return q;
   },
@@ -26,7 +30,7 @@ import TutupShiftPage from "@/app/kasir/tutup/page";
 
 const teks = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent!.replace(/\s+/g, " ");
 const selesai: Row = { id: "s-ok", payment_plan: [{ amount: 1000, method: "Tunai" }], payments_finalized_at: "2026-12-16T12:00:00Z", voided_at: null, no_struk: "POS-20261216-0001", total: "1000", metode_bayar: "Tunai", created_at: "2026-12-16T12:00:00Z", sale_items: [] };
-const tertunda: Row = { id: "s-rdgf", payment_plan: [{ amount: 22000, method: "Tunai" }], payments_finalized_at: null, voided_at: null, no_struk: "POS-20261216-0073-RDGF", total: "22000", metode_bayar: "Tunai", created_at: "2026-12-16T12:40:39Z",
+const tertunda: Row = { id: "s-rdgf", cashier_id: "kasir-a", payment_plan: [{ amount: 22000, method: "Tunai" }], payments_finalized_at: null, voided_at: null, no_struk: "POS-20261216-0073-RDGF", total: "22000", metode_bayar: "Tunai", created_at: "2026-12-16T12:40:39Z",
   sale_items: [{ nama: "ANC Can Kitten 400g", qty: 1 }, { nama: "Whiskas Pouch Junior", qty: 1 }] };
 
 beforeEach(() => {
@@ -61,4 +65,12 @@ it("pesan sukses sesudah pembatalan terlihat", async () => {
   fx.sales = [selesai];
   const h = renderToStaticMarkup(await TutupShiftPage({ searchParams: Promise.resolve({ ok: "Transaksi tertunda POS-20261216-0073-RDGF dibatalkan." }) }));
   expect(teks(h)).toContain("Transaksi tertunda POS-20261216-0073-RDGF dibatalkan.");
+});
+
+it("struk menggantung milik kasir lain: tampil read-only dengan arahan minta pemilik nota atau Owner, tanpa tombol batalkan", async () => {
+  fx.sales = [{ ...tertunda, cashier_id: "kasir-b" }];
+  const h = renderToStaticMarkup(await TutupShiftPage({ searchParams: Promise.resolve({}) }));
+  expect(teks(h)).toContain("POS-20261216-0073-RDGF");
+  expect(teks(h)).toContain("minta pemilik nota atau Owner".replace("minta", "Minta"));
+  expect(new DOMParser().parseFromString(h, "text/html").querySelector('input[name="saleId"]')).toBeNull();
 });

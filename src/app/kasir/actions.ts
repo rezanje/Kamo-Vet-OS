@@ -2,9 +2,11 @@
 import { transactionDraftAck } from "@/lib/transaction-draft-ack";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireOperationalBranch } from "@/lib/operational-branch-server";
 import { bacaShift, tutupShift } from "@/lib/tutup-shift";
+import { batalkanTransaksiTertunda } from "@/lib/transaksi-tertunda";
 import { nomorHpValid, PESAN_HP_TIDAK_VALID } from "@/lib/kontak";
 import { hariIniWIB } from "@/lib/tanggal";
 import { cekPeriode } from "@/lib/jurnal-guard";
@@ -105,4 +107,24 @@ export async function tutupShiftKasir(formData: FormData) {
   // Kasir buta cuma berlaku SEBELUM submit (biar kas fisik dihitung independen).
   // Setelah kas fisik terkunci, kasir boleh lihat breakdown-nya sendiri.
   redirect(`/kasir/tutup/${shiftId}?success=closed${transactionDraftAck(formData)}`);
+}
+
+// Escape hatch layar Tutup Shift: batalkan struk setengah jadi (belum final) milik shift kasir ini sendiri.
+// Pembersihannya DELETE kepala struk lewat jalur resmi (trigger pos_sale_cancel_pending); lihat lib/transaksi-tertunda.
+export async function batalkanTransaksiTertundaKasir(formData: FormData) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const saleId = String(formData.get("saleId") ?? "");
+  const shiftId = String(formData.get("shiftId") ?? "");
+  const galat: (pesan: string) => never = (pesan) => redirect(`/kasir/tutup?error=${encodeURIComponent(pesan)}`);
+  if (!saleId || !shiftId) galat("Transaksi tertunda tidak valid. Muat ulang halaman ini.");
+
+  const shift = await bacaShift(supabase, shiftId, "petshop");
+  if (!shift || shift.status !== "open" || shift.opened_by !== user.id) galat("Shift tidak ditemukan atau bukan milik Anda.");
+
+  const hasil = await batalkanTransaksiTertunda(supabase, { saleId, shiftId, cashierId: user.id });
+  if (!hasil.ok) galat(hasil.error);
+  revalidatePath("/kasir/tutup");
+  redirect(`/kasir/tutup?ok=${encodeURIComponent("Transaksi tertunda dibatalkan. Jika pembeli sudah membayar, input ulang transaksinya di kasir.")}`);
 }
