@@ -78,6 +78,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Aturan Klinik DEMO", icon: "ti-adjustments", ...G, href: "/klinik/aturan-demo" },
     { label: "Form Persetujuan Rawat Inap", icon: "ti-file-check", ...G, href: "/klinik/persetujuan" },
     { label: "Follow up", icon: "ti-calendar-event", ...A, href: "/klinik/follow-up" },
+    { label: "Bahan operasional medis", icon: "ti-first-aid-kit", ...G, nw: true, href: "/klinik/bahan-operasional" },
     { label: "Bahan baku klinik", icon: "ti-flask-2", ...B, href: "/klinik/bahan-baku" },
     { label: "Katalog racikan resmi", icon: "ti-book", ...B, href: "/klinik/katalog-racikan" },
     { label: "Jadwal dokter", icon: "ti-calendar-event", ...B, nw: true, href: "/klinik/jadwal-dokter" },

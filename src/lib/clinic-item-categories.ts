@@ -1,11 +1,21 @@
 import { readCompleteList } from "./checked-list";
 
-export type ClinicItemCategory = { id: string; name: string; parent_id?: string | null };
+export type ClinicItemCategory = { id: string; name: string; parent_id?: string | null; bahan_operasional_medis?: boolean };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadClinicItemCategories(client: any): Promise<ClinicItemCategory[]> {
-  return readCompleteList<ClinicItemCategory>((from, to) => client.from("item_categories")
+  const categories = await readCompleteList<ClinicItemCategory>((from, to) => client.from("item_categories")
     .select("id,name,parent_id", { count: "exact" }).order("id").range(from, to), "Kategori barang klinik");
+  // Kategori khusus Bahan Operasional Medis (migrasi 20261226200000): barangnya dicatat lewat layar pemakaian, bukan BMHP
+  // dan bukan barang jual klinik. Gagal baca = daftar lama tanpa penyaringan (database tetap menolak BMHP barunya).
+  try {
+    const { data, error } = await client.from("bahan_ops_medis_kategori").select("category_id");
+    if (error || !Array.isArray(data)) return categories;
+    const khusus = new Set(data.map((row: { category_id?: string }) => row.category_id));
+    return categories.map(category => khusus.has(category.id) ? { ...category, bahan_operasional_medis: true } : category);
+  } catch {
+    return categories;
+  }
 }
 
 /** Dedicated service/action categories keep their tabs. Obat requires inventory;
@@ -14,6 +24,8 @@ export function splitClinicItems<T extends { id: string; category_id?: string | 
   items: T[], categories: ClinicItemCategory[], compoundIds: Set<string>,
 ) {
   const byId = new Map(categories.map(category => [category.id, category]));
+  const khusus = new Set(categories.filter(category => category.bahan_operasional_medis).map(category => category.id));
+  const bukanOperasional = (item: T) => !(item.category_id && khusus.has(item.category_id));
   const categoryOf = (item: T): "Jasa" | "Tindakan" | "Obat" => {
     let id = item.category_id;
     const visited = new Set<string>();
@@ -33,8 +45,8 @@ export function splitClinicItems<T extends { id: string; category_id?: string | 
     paket: items.filter(item => !compoundIds.has(item.id) && item.item_type === "Grup"),
     jasa: classified.filter(row => row.category === "Jasa").map(row => row.item),
     tindakan: classified.filter(row => row.category === "Tindakan").map(row => row.item),
-    obat: classified.filter(row => row.category === "Obat" && row.item.item_type === "Persediaan").map(row => row.item),
+    obat: classified.filter(row => row.category === "Obat" && row.item.item_type === "Persediaan" && bukanOperasional(row.item)).map(row => row.item),
     racikan: items.filter(item => compoundIds.has(item.id)),
-    bahan: items.filter(item => item.is_compound_material),
+    bahan: items.filter(item => item.is_compound_material && bukanOperasional(item)),
   };
 }
