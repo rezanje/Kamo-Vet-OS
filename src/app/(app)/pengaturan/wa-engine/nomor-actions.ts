@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { assertRole } from "@/lib/master-guard";
 import { namaSesiBaru, openWa, type SesiOpenWa } from "@/lib/openwa";
+import { kirimTesDariSesi, nomorWa } from "@/lib/wa-provider";
 
 const BACK = "/pengaturan/wa-engine?tab=nomor";
 const PERAN = ["OWNER", "ADMIN", "ADMIN_UMUM"];
@@ -123,4 +124,23 @@ export async function aturAktifNomor(formData: FormData) {
   if (!baris) balik({ error: "Nomor ini belum pernah disambungkan." });
   await simpanBaris(supabase, await userId(supabase), branchId, baris, { is_active: formData.get("aktif") === "1" });
   balik({ success: "disimpan" });
+}
+
+/** Kirim satu pesan tes dari nomor ini ke nomor yang diketik (mis. nomor sendiri) untuk membuktikan nomor bisa mengirim. */
+export async function kirimTesNomor(formData: FormData) {
+  const supabase = await assertRole(BACK, "nomor WA", PERAN);
+  const { branchId } = await bacaLingkup(supabase, formData);
+  const baris = await bacaBaris(supabase, branchId);
+  if (!baris?.session_id) balik({ error: "Nomor ini belum pernah disambungkan." });
+  const tujuan = nomorWa(String(formData.get("tujuan") ?? ""));
+  if (!tujuan) balik({ error: "Nomor tujuan tes tidak valid. Tulis nomor HP Indonesia, mis. 0812xxxx." });
+  const sesi = await openWa.bacaSesi(baris.session_id);
+  if (!sesi.ok) balik({ error: sesi.reason });
+  if (sesi.data.status !== "ready") balik({ error: "Nomor ini sedang tidak tersambung. Sambungkan ulang dulu, lalu kirim tes." });
+  const nama = branchId ? "cabang" : "Pusat";
+  const menit = new Date().toISOString().slice(0, 16);
+  const hasil = await kirimTesDariSesi(tujuan, `Tes WA dari KAMO (nomor ${nama}). Kalau pesan ini masuk, berarti nomor ini sudah bisa mengirim. Abaikan saja ya.`,
+    baris.session_id, { idempotencyKey: `tes-${baris.session_id}-${tujuan}-${menit}` });
+  if (!hasil.ok) balik({ error: `Pesan tes gagal: ${hasil.reason ?? "tanpa keterangan"}` });
+  balik({ success: "tes" });
 }

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/SubmitButton";
 import { bolehKelolaMaster } from "@/lib/master-guard";
 import { konfigurasiOpenWaApi, labelStatusSesi, openWa, type SesiOpenWa } from "@/lib/openwa";
-import { aturAktifNomor, cekNomor, putuskanNomor, sambungkanNomor } from "./nomor-actions";
+import { aturAktifNomor, cekNomor, kirimTesNomor, putuskanNomor, sambungkanNomor } from "./nomor-actions";
 
 type Baris = { id: string; branch_id: string | null; session_id: string | null; phone: string | null; status: string; is_active: boolean; checked_at: string | null; last_error: string | null };
 type Cabang = { id: string; name: string; code: string | null };
@@ -15,6 +15,7 @@ const PESAN: Record<string, string> = {
   dicek: "Status nomor diperbarui.",
   diputus: "Nomor WA diputus. Cabang ini memakai nomor Pusat sampai disambungkan lagi.",
   disimpan: "Pengaturan nomor tersimpan.",
+  tes: "Pesan tes terkirim. Cek WhatsApp di nomor tujuan.",
 };
 
 const tampilNomor = (p: string | null) => (p ? `+${p.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, "$1 $2-$3-$4")}` : "—");
@@ -90,6 +91,7 @@ export async function WaNomorPanel({ sp }: { sp: Record<string, string | undefin
   ];
   const scan = sp.scan ? daftar.find((d) => d.scope === sp.scan) : undefined;
   const dataScan = scan && bolehKelola && server.siap ? await bacaScan(baris.get(scan.scope), sesiLive.get(baris.get(scan.scope)?.session_id ?? "")) : null;
+  const siapTes = daftar.filter((d) => { const r = baris.get(d.scope); return !!r?.session_id && (sesiLive.get(r.session_id)?.status ?? r.status) === "ready"; });
   const tersambung = daftar.filter((d) => { const r = baris.get(d.scope); return r?.is_active && (sesiLive.get(r.session_id ?? "")?.status ?? r.status) === "ready"; }).length;
 
   return (
@@ -131,6 +133,18 @@ export async function WaNomorPanel({ sp }: { sp: Record<string, string | undefin
             );
           })}
         </tbody></table></div>
+        {bolehKelola && server.siap && siapTes.length > 0 && (
+          <form action={kirimTesNomor} data-kirim-tes style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontSize: 11.5 }}>
+            <b>Kirim pesan tes</b> dari
+            <select name="scope" className="fi" defaultValue={siapTes[0].scope} style={{ width: "auto" }}>
+              {siapTes.map((d) => <option key={d.scope} value={d.scope}>{d.nama}</option>)}
+            </select>
+            ke nomor
+            <input name="tujuan" className="fi" inputMode="tel" placeholder="0812xxxx (nomor sendiri)" required style={{ width: 190 }} />
+            <SubmitButton className="btn-def" icon="ti-send" pendingText="Mengirim…">Kirim tes</SubmitButton>
+            <span style={{ fontSize: 10.5, color: "var(--tm)" }}>Satu pesan singkat, hanya untuk mengecek nomor bisa mengirim.</span>
+          </form>
+        )}
       </div>
     </>
   );
