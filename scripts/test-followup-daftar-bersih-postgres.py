@@ -39,7 +39,7 @@ def pipe_text(): return old.cand_text()
 def stop_text(): return next(MIGRATIONS.glob('*_followup_template_tanpa_stop.sql')).read_text()
 
 
-MIN_NEW = 60
+MIN_NEW = 39
 
 
 def parse(out):

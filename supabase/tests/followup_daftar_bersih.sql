@@ -88,7 +88,8 @@ begin
   perform set_config('session_replication_role', 'origin', true);
   perform pg_temp.f('owner', 'followup_atur', 'true');
   perform pg_temp.ok('S00 prasyarat uji: flag aktif, K1 cabang pilot, jeda 7 hari, tunda bawaan 14/90/30', (select aktif and jeda_hari = 7 and tunda_datang_hari = 14 and tunda_tolak_hari = 90 and tunda_tutup_hari = 30 from public.followup_setting where id = 1)
-    and exists (select 1 from public.followup_cabang where cabang_id = 'b0000000-0000-0000-0000-000000000004' and aktif));
+    and exists (select 1 from public.followup_cabang where cabang_id = 'b0000000-0000-0000-0000-000000000004' and aktif),
+    (select row_to_json(x)::text from public.followup_setting x where id = 1) || ' / ' || coalesce((select string_agg(cabang_id || ':' || aktif, ',') from public.followup_cabang), 'tanpa cabang'));
   perform pg_temp.pk(1, 'Terdeteksi'); perform pg_temp.pk(2, 'Ditugaskan', 'staff1');
   perform pg_temp.pk(3, 'Dihubungi', null, false, 2); perform pg_temp.pk(4, 'Dihubungi', null, false, 8); perform pg_temp.pk(5, 'Dihubungi', null, false, 7); perform pg_temp.pk(6, 'Dihubungi', null, false, 6);
   perform pg_temp.pk(7, 'Tertarik/Janji', null, false, 1, current_date + 1); perform pg_temp.pk(8, 'Tertarik/Janji', null, false, 1, current_date); perform pg_temp.pk(9, 'Tertarik/Janji', null, false, 3, current_date - 1);
@@ -225,7 +226,8 @@ do $x$
 begin
   perform pg_temp.ok('X01 tidak ada tabel/kolom/status baru: followup_kasus tetap 28 kolom dan 8 status',
     (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'followup_kasus') = 28
-    and coalesce((select pg_get_constraintdef(c.oid) like '%Terdeteksi%Ditugaskan%Dihubungi%Tertarik/Janji%Datang%Ulang%Ditolak%Ditutup%' from pg_constraint c where c.conrelid = 'public.followup_kasus'::regclass and c.contype = 'c' and pg_get_constraintdef(c.oid) like '%Ulang%' limit 1), false));
+    and coalesce((select bool_or(pg_get_constraintdef(c.oid) like '%Terdeteksi%Ditugaskan%Dihubungi%Tertarik/Janji%Datang%Ulang%Ditolak%Ditutup%') from pg_constraint c where c.conrelid = 'public.followup_kasus'::regclass and c.contype = 'c' and pg_get_constraintdef(c.oid) like '%Terdeteksi%'), false),
+    (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'followup_kasus')::text || ' kolom');
   perform pg_temp.ok('X02 fungsi publik followup_*: hak tetap authenticated saja; fungsi internal fu_*: tidak dapat dipanggil klien (termasuk yang baru)', not exists (select 1 from pg_proc p where p.pronamespace = 'clinic_private'::regnamespace and p.proname like 'fu\_%' and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute')))
     and not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'followup\_%' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'))));
 end $x$;
