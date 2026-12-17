@@ -7,6 +7,7 @@ import { loadKatalogPermintaan } from "@/lib/permintaan";
 import { readCompleteList } from "@/lib/checked-list";
 import { KartuStokItemFilter } from "./KartuStokItemFilter";
 import { muatTautanKartuStok, hrefSumber } from "@/lib/kartu-stok-tautan";
+import { alamatAsal, denganAsal } from "@/lib/asal-halaman";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -215,7 +216,9 @@ export default async function KartuStokPage({
                       <td style={{ fontSize: 10.5 }}>{r.tanggal}</td>
                       <td style={{ fontSize: 10.5, fontFamily: "var(--mono, monospace)", color: "var(--tm)" }}>
                         {(() => {
-                          const href = hrefSumber(tautan, r.source, r.source_ref);
+                          const sumber = hrefSumber(tautan, r.source, r.source_ref);
+                          // Kembali dari struk ikut kembali ke kartu stok ini (beserta barang/tanggal yang dibuka).
+                          const href = sumber ? denganAsal(sumber, alamatAsal("/pos/kartu-stok", sp)) : null;
                           return href
                             ? <Link href={href} style={{ color: "#2563eb" }} title={`Buka ${labelSource(r.source)}`}>{r.source_ref}</Link>
                             : r.source_ref ?? "—";
