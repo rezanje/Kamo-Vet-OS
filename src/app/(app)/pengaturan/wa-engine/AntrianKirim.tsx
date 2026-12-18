@@ -6,6 +6,7 @@
 //  - Menekan hanya memasukkan ke jadwal; jeda, kuota, jam kirim, STOP dijaga database dan pengirim di server.
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { NumberInput } from "@/components/NumberInput";
 import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
 import { kalimatKonfirmasi, kalimatKuota, labelJadwal, type Pratinjau, type RingkasPengirim } from "@/lib/wa-antrian";
 import { aturAksi, aturKuotaNomorAksi, batalAksi, hentikanAksi, lanjutkanAksi, pratinjauAksi, tekanBanyakAksi, tekanSatuAksi } from "./antrian-actions";
@@ -141,7 +142,7 @@ export function AntrianKirim(props: PropsAntrian) {
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#2563eb", marginBottom: 8 }}>BATAS KIRIM {bolehAtur ? "" : "(hanya Owner/Admin yang mengubah)"}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
           {([["kuota", "Kuota harian bawaan per nomor (1-100)"], ["min", "Jeda minimal (menit, min 4)"], ["maks", "Jeda maksimal (menit)"], ["mulai", "Jam mulai (WIB)"], ["selesai", "Jam selesai (WIB)"]] as const).map(([k, label]) =>
-            <label key={k} style={{ fontSize: 11 }}>{label}<input type="number" inputMode="numeric" value={nilai[k]} disabled={!bolehAtur} onChange={(e) => setNilai((n) => ({ ...n, [k]: e.target.value }))} style={{ width: "100%" }} /></label>)}
+            <label key={k} style={{ fontSize: 11 }}>{label}<NumberInput type="number" inputMode="numeric" value={nilai[k]} disabled={!bolehAtur} onChange={(e) => setNilai((n) => ({ ...n, [k]: e.target.value }))} style={{ width: "100%" }} /></label>)}
         </div>
         <p style={{ fontSize: 10.5, color: "var(--tm)" }}>Aturan keras: kuota 1-100 per nomor, jeda tidak pernah di bawah 4 menit dan rata-rata minimal 5 menit. Perubahan tercatat (siapa, kapan, nilai lama dan baru).</p>
         {bolehAtur && <button type="button" className="btn-acc" disabled={sibuk} onClick={() => mulaiTransisi(async () => selesai(await aturAksi({
@@ -150,7 +151,7 @@ export function AntrianKirim(props: PropsAntrian) {
           <div style={{ fontSize: 11, fontWeight: 700 }}>Kuota per nomor (kosong = ikut bawaan)</div>
           {pengirim.map((p) => <div key={p.id} style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4, fontSize: 11.5 }}>
             <span style={{ minWidth: 220 }}>{p.nama ?? p.nomor ?? p.id}</span>
-            <input type="number" inputMode="numeric" min={1} max={100} placeholder={String(setting.kuota_harian_bawaan)} value={kuotaNomor[p.id] ?? ""} onChange={(e) => setKuotaNomor((k) => ({ ...k, [p.id]: e.target.value }))} style={{ width: 90 }} />
+            <NumberInput type="number" inputMode="numeric" min={1} max={100} placeholder={String(setting.kuota_harian_bawaan)} value={kuotaNomor[p.id] ?? ""} onChange={(e) => setKuotaNomor((k) => ({ ...k, [p.id]: e.target.value }))} style={{ width: 90 }} />
             <button type="button" className="btn-def" disabled={sibuk} onClick={() => mulaiTransisi(async () => { const t = (kuotaNomor[p.id] ?? "").trim(); selesai(await aturKuotaNomorAksi(p.id, t === "" ? null : Number(t))); })}>Simpan</button>
           </div>)}
         </div>}
