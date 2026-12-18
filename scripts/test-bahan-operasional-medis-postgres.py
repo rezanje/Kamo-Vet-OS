@@ -279,7 +279,7 @@ def run_cases(db):
     rn = json.loads(db.sql(catat(STAFF_A, 'req-akun-0001', WH_A, D(), [dict(item_id=I_ALK, qty=1)])).splitlines()[-1])
     check('akun beban baru dipakai untuk dokumen baru', rn['beban_code'] == '749902')
     db.sql("update public.coa_accounts set is_active=false where code='749902'")
-    e = err(db, catat(STAFF_A, 'req-akun-0002', WH_A, D(), [dict(item_id=I_ALK, qty=1)])); check('akun beban nonaktif = pencatatan ditolak (BOM_AKUN)', bool(e) and 'BOM_AKUN' in e)
+    e = err(db, catat(STAFF_A, 'req-akun-0002', WH_A, D(), [dict(item_id=I_ALK, qty=1)])); check('akun beban nonaktif = pencatatan ditolak (BOM_AKUN) dengan kode akun di pesan', bool(e) and 'BOM_AKUN' in e and 'akun beban 749902 tidak ditemukan atau tidak aktif' in e, (e or 'TIDAK DITOLAK')[-160:])
     db.sql("update public.coa_accounts set is_active=true where code='749902'")
     db.sql(setel(OWNER, True, ACC_OK, ['ADMIN', 'ADMIN_UMUM', 'STAFF'], 1))
 

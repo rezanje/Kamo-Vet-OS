@@ -317,8 +317,10 @@ begin
 
  select * into v_s from public.bahan_ops_medis_setelan where id for share;
  if not v_s.aktif then raise exception 'BOM_NONAKTIF: fitur Bahan Operasional Medis belum diaktifkan' using errcode='55000'; end if;
- if v_s.beban_code is null or not public.bahan_ops_medis_akun_ok(v_s.beban_code) then
-  raise exception 'BOM_AKUN: akun beban belum diatur atau tidak aktif. Hubungi Owner' using errcode='55000'; end if;
+ -- Akun beban diputuskan 18 Des: 740024 "Beban Operasional Medis" (sudah ada di COA; migrasi ini TIDAK membuat akun). Dipilih Owner di Pengaturan.
+ if v_s.beban_code is null then raise exception 'BOM_AKUN: akun beban belum diatur. Hubungi Owner' using errcode='55000'; end if;
+ if not public.bahan_ops_medis_akun_ok(v_s.beban_code) then
+  raise exception 'BOM_AKUN: akun beban % tidak ditemukan atau tidak aktif di COA. Hubungi Owner',v_s.beban_code using errcode='55000'; end if;
  select * into wh from public.warehouses where id=p_warehouse_id and is_active for share;
  if not found or wh.type<>'VET' then raise exception 'BOM_GUDANG: pilih gudang klinik yang aktif' using errcode='22023'; end if;
  v_p:=public.bahan_ops_medis_pelaku(wh.branch_id,false);

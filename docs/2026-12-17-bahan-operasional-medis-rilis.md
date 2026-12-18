@@ -7,8 +7,8 @@ Fitur baru + jurnal baru (Dr akun beban / Cr 170001) + objek DB baru + 1 trigger
 Aturan repo (AGENTS.md): satu merge per slot rilis 13.00 / 21.00 WIB. Tidak ada merge/pasang tanpa izin Reza.
 
 ## Urutan (setelah izin)
-1. **Keputusan akun beban** (Reza/akuntan): buat akun baru (usul 740024 Beban Bahan Operasional Medis) lewat layar COA, atau pilih akun yang ada. Migrasi TIDAK membuat akun.
-2. **PR-A (DB, draft)** — terapkan migrasi `20261226200000_bahan_operasional_medis.sql` oleh Owner Supabase (aditif; fitur MATI: `aktif=false`, `beban_code=null`). Cek ulang nomor migrasi > hosted max dan PR lain yang membuka migrasi baru tepat sebelum pasang.
+1. **Akun beban: SUDAH DIPUTUSKAN (18 Des, Andri): 740024 "Beban Operasional Medis"** dan akun itu SUDAH ADA di COA hosted (dicek hanya-baca). Tidak ada langkah/migrasi pembuat akun. Di Pengaturan, akun 740024 terpilih sebagai default bila ada & aktif (Owner tetap bisa memilih akun lain dan harus menekan Simpan). Bila akun itu nonaktif/hilang: Pengaturan menampilkan peringatan dan pencatatan ditolak dengan pesan `BOM_AKUN: akun beban 740024 tidak ditemukan atau tidak aktif di COA`.
+2. **PR-A (DB, draft)** — terapkan migrasi `20261226200000_bahan_operasional_medis.sql` oleh Owner Supabase (aditif; fitur MATI: `aktif=false`, `beban_code=null`; akun 740024 baru terpilih Owner di Pengaturan). Cek ulang nomor migrasi > hosted max dan PR lain yang membuka migrasi baru tepat sebelum pasang.
    Baca-balik setelah pasang: 6 tabel ada, RLS aktif, setelan `aktif=false`, md5 fungsi lama tidak berubah (digest).
 3. **PR-B (aplikasi, ditumpuk)** — merge di slot 13.00 atau 21.00 WIB, SHA-pinned, CI "Technical checks" hijau pada head persis; verifikasi Production versi = SHA merge.
 4. **Aktivasi (Owner, tanpa deploy):** Pengaturan Bahan Operasional Medis -> pilih akun beban, atur daftar barang, peran yang boleh, lalu centang Aktif (inilah saat aturan BMHP baru berlaku).
