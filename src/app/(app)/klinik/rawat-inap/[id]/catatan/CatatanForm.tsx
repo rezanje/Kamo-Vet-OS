@@ -33,7 +33,7 @@ import { pecahPaket, type ResepPaket } from "@/lib/paket-klinik";
 
 /** U07: satuan yang dikirim ke browser — tanpa harga beli (tidak dipakai form klinik). */
 export type UnitLite = Omit<ItemUnit, "buy_price">;
-export type ItemLite = { id: string; code?: string | null; upc?: string | null; name: string; unit: string; sell_price: number; stok: number | null; item_type?: string; tindakan_kategori?: string | null; units?: UnitLite[] };
+export type ItemLite = { id: string; code?: string | null; upc?: string | null; name: string; unit: string; sell_price: number; stok: number | null; item_type?: string; tindakan_kategori?: string | null; bmhp_diblokir?: boolean; units?: UnitLite[] };
 type CartRow = {
   key: string; item_id: string | null; nama_obat: string; qty: number; satuan: string; harga: number;
   faktor: number;

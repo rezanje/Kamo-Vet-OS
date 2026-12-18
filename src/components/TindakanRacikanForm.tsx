@@ -1,5 +1,6 @@
 "use client";
 
+import { tanpaBmhpTerblokir } from "@/lib/bahan-operasional-medis-bmhp";
 import { useState } from "react";
 import { NumberInput } from "@/components/NumberInput";
 import { SearchableItemPicker } from "@/components/SearchableItemPicker";
@@ -16,6 +17,8 @@ import { faktorSatuanKlinik, keadaanStok, labelStok, teksStok } from "@/lib/stok
  * dikirim ke server tetap draf tindakan (`bmhp`) dan `CompoundDraft` seperti sebelumnya. */
 type UnitLite = Omit<ItemUnit, "buy_price">;
 export type FormItem = {
+  /** Hanya saat fitur Bahan Operasional Medis aktif: barang ini dicatat lewat layar itu, bukan BMHP baru. */
+  bmhp_diblokir?: boolean;
   id: string; code?: string | null; name: string; unit: string; sell_price: number;
   /** Stok satuan dasar gudang klinik transaksi; null = belum terbaca. */
   stok: number | null;
@@ -28,7 +31,7 @@ const BENTUK = ["sirup", "nebul", "salep", "puyer", "kapsul", "lainnya"];
 const PER_HALAMAN = 40;
 
 export function TindakanRacikanForm<T extends FormItem>({
-  tindakanItems = [], racikanItems, bmhpItems = [], bahanItems, katalogRacikan, bolehManual,
+  tindakanItems = [], racikanItems, bmhpItems: bmhpSemua = [], bahanItems, katalogRacikan, bolehManual,
   tindakan = null, racikan, editing, harga, labelSimpan,
   onPilihTindakan, onPilihRacikan, onUbahBmhp, onUbahRacikan, onSimpan, onBatal,
 }: {
@@ -43,6 +46,8 @@ export function TindakanRacikanForm<T extends FormItem>({
   /** Tanpa onSimpan tombolnya menyimpan form induk (submit), bukan memanggil keranjang. */
   onSimpan?: () => void; onBatal: () => void;
 }) {
+  // Barang "hanya Bahan Operasional" tidak ditawarkan sebagai BMHP baru (hanya saat fitur aktif; lihat bahan-operasional-medis-bmhp.ts).
+  const bmhpItems = tanpaBmhpTerblokir(bmhpSemua);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 

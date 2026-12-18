@@ -26,7 +26,7 @@ import { tambahItemRekamMedis } from "../actions";
 type UnitLite = Omit<ItemUnit, "buy_price">;
 export type ItemLite = {
   id: string; code?: string | null; upc?: string | null; name: string; unit: string; sell_price: number; stok: number;
-  item_type?: string; tindakan_kategori?: string | null; units?: UnitLite[];
+  item_type?: string; tindakan_kategori?: string | null; bmhp_diblokir?: boolean; units?: UnitLite[];
 };
 type CartRow = {
   key: string; item_id: string | null; nama_obat: string; qty: number; satuan: string; harga: number;

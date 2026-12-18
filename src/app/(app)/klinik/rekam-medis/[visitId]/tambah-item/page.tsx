@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { loadBranchGroomingPolicy, loadServiceStaff } from "@/lib/service-performers-server";
+import { loadBmhpDiblokir } from "@/lib/bahan-operasional-medis-bmhp";
 import { loadClinicItemCategories, splitClinicItems } from "@/lib/clinic-item-categories";
 import { loadClinicCompoundSkus, loadClinicSkuDetails, type CompoundSkuRow } from "@/lib/clinic-compound-skus";
 import { bolehRacikKhusus, loadKatalogRacikan } from "@/lib/katalog-racikan-server";
@@ -27,13 +28,14 @@ type MasterRow = {
 /** U07: hanya kolom yang dibaca form yang dikirim ke browser. */
 function itemUntukKlien(item: {
   id: string; code: string | null; upc: string | null; name: string; unit: string; sell_price: number; stok: number;
-  item_type: string; tindakan_kategori: string | null; units: ItemUnit[];
+  item_type: string; bmhp_diblokir?: boolean; tindakan_kategori: string | null; units: ItemUnit[];
 }): ItemLite {
   return {
     id: item.id, name: item.name, unit: item.unit, sell_price: item.sell_price, stok: item.stok, item_type: item.item_type,
     ...(item.code != null ? { code: item.code } : {}),
     ...(item.upc != null ? { upc: item.upc } : {}),
     ...(item.tindakan_kategori != null ? { tindakan_kategori: item.tindakan_kategori } : {}),
+    ...(item.bmhp_diblokir ? { bmhp_diblokir: true } : {}),
     units: item.units.map((unit) => ({ unit: unit.unit, factor: unit.factor, sell_price: unit.sell_price })),
   };
 }
@@ -64,6 +66,8 @@ export default async function TambahItemPage({
     .from("items").select("id, code, upc, name, unit, sell_price, is_compound_material, item_type, category_id, tindakan_kategori", { count: "exact" })
     .eq("is_active", true).order("name").order("id").range(from, to), "Barang klinik"));
   const categoriesP = mulai(loadClinicItemCategories(supabase));
+  // Seksi terpisah (izin Reza): barang yang tidak boleh jadi BMHP baru; kosong selama fitur Bahan Operasional Medis mati.
+  const diblokirP = mulai(loadBmhpDiblokir(supabase));
   const compoundP = mulai(categoriesP.then((categories) => loadClinicCompoundSkus(supabase, categories)));
   const katalogP = mulai(loadKatalogRacikan());
   const bolehP = mulai(bolehRacikKhusus());
@@ -92,6 +96,7 @@ export default async function TambahItemPage({
     bolehP,
     branchId ? loadBranchGroomingPolicy(supabase, branchId) : Promise.resolve(null),
   ]);
+  const diblokir = new Set(await diblokirP);
   const { stock: stok, units: unitMap, prices: hargaMap } = sku;
   const items = itemRows.map((i) => ({
     id: i.id as string,
@@ -104,6 +109,7 @@ export default async function TambahItemPage({
     is_compound_material: !!i.is_compound_material,
     item_type: i.item_type,
     category_id: i.category_id,
+    ...(diblokir.has(i.id as string) ? { bmhp_diblokir: true as const } : {}),
     tindakan_kategori: i.tindakan_kategori,
     units: applyHargaCabang(
       unitOptions({ unit: (i.unit as string) ?? "pcs", sell_price: Number(i.sell_price) }, unitMap.get(i.id as string) ?? []),

@@ -41,7 +41,7 @@ export type ItemLite = {
   id: string; code?: string | null; upc?: string | null; name: string; unit: string; sell_price: number;
   /** Stok satuan dasar gudang klinik transaksi; null = belum terbaca. */
   stok: number | null;
-  tindakan_kategori?: string | null; item_type?: string;
+  tindakan_kategori?: string | null; item_type?: string; bmhp_diblokir?: boolean;
   units?: ItemUnit[];   // satuan berjenjang (pcs/box, ml/btl) — kosong = hanya satuan dasar
 };
 type CartRow = {
