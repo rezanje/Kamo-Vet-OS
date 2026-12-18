@@ -39,7 +39,7 @@ export function BomForm({ gudang, barang, stok, hariIni, mundurHari, owner }: {
   });
 
   if (gudang.length === 0) return <p style={{ fontSize: 12, color: "var(--td)" }}>Cabang ini tidak punya gudang klinik aktif.</p>;
-  if (barang.length === 0) return <p style={{ fontSize: 12, color: "var(--td)" }}>Belum ada barang di kategori Bahan Operasional Medis. Owner menandai kategori dan memindahkan barangnya lewat Pengaturan.</p>;
+  if (barang.length === 0) return <p style={{ fontSize: 12, color: "var(--td)" }}>Daftar Bahan Operasional Medis masih kosong. Owner mengisi daftar barang lewat Pengaturan.</p>;
   return (
     <div onKeyDownCapture={jagaEnterForm} style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>

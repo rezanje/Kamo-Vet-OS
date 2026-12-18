@@ -2,7 +2,7 @@ import { allowedBranchIds, canUseBranch } from "@/lib/branch-access";
 import { readCompleteList } from "@/lib/checked-list";
 import { createClient, createClientLintasCabang } from "@/lib/supabase/server";
 import {
-  pilihCabang, type BomBarang, type BomBranch, type BomDokumen, type BomGudang, type BomSetelan,
+  pilihCabang, statusDariBaris, type BomBarang, type BomBranch, type BomDokumen, type BomGudang, type BomItemDaftar, type BomSetelan, type BomStatus,
 } from "@/lib/bahan-operasional-medis";
 
 // Tampilan saja: akses, stok, FIFO, jurnal, dan batal ditegakkan database (RLS + fungsi bahan_ops_medis_*).
@@ -28,24 +28,30 @@ export async function loadBomSetelan(supabase: Client): Promise<BomSetelan | nul
   return data ? { aktif: !!data.aktif, beban_code: data.beban_code ?? null, peran: data.peran ?? [], mundur_hari: Number(data.mundur_hari) } : null;
 }
 
-export async function loadBomKategoriIds(supabase: Client): Promise<string[]> {
-  const { data, error } = await supabase.from("bahan_ops_medis_kategori").select("category_id").limit(500);
-  if (error) throw new Error("Kategori Bahan Operasional Medis gagal dimuat");
-  return ((data ?? []) as { category_id: string }[]).map(r => r.category_id);
+/** Daftar putih lengkap (Pengaturan Owner dan pemilih layar). RLS: hanya pencatat/Owner/Finance yang membaca. */
+export async function loadBomDaftar(supabase: Client): Promise<BomItemDaftar[]> {
+  const { data, error } = await supabase.from("bahan_ops_medis_item").select("item_id,dual_bmhp,items!inner(code,name,unit,is_active,item_type)").limit(1001);
+  if (error) throw new Error("Daftar Bahan Operasional Medis gagal dimuat");
+  type Row = { item_id: string; dual_bmhp: boolean; items: { code: string | null; name: string; unit: string; is_active: boolean; item_type: string } | { code: string | null; name: string; unit: string; is_active: boolean; item_type: string }[] };
+  const rows = (data ?? []) as Row[];
+  if (rows.length > 1000) throw new Error("Daftar Bahan Operasional Medis melebihi 1000 barang; hubungi admin");
+  return rows.map(r => ({ r, it: Array.isArray(r.items) ? r.items[0] : r.items })).filter(x => x.it)
+    .map(({ r, it }): BomItemDaftar => ({ item_id: r.item_id, code: it.code, name: it.name, unit: it.unit, status: statusDariBaris(r), nonaktif: !(it.is_active && it.item_type === "Persediaan") }))
+    .sort((x, y) => x.name.localeCompare(y.name, "id") || x.item_id.localeCompare(y.item_id));
 }
 
-/** Gudang klinik (tipe VET) cabang, barang kategori khusus, satuan, dan stok per gudang. */
+/** Gudang klinik (tipe VET) cabang, barang di daftar putih (aktif, Persediaan), satuan, dan stok per gudang. */
 export async function loadBomBarang(supabase: Client, branchId: string) {
   const { data: gd, error: ge } = await supabase.from("warehouses").select("id,name,branch_id").eq("branch_id", branchId).eq("type", "VET").eq("is_active", true).order("name");
   if (ge) throw new Error("Gudang klinik gagal dimuat");
   const gudang = (gd ?? []) as BomGudang[];
-  const kategori = await loadBomKategoriIds(supabase);
-  if (kategori.length === 0 || gudang.length === 0) return { gudang, barang: [] as BomBarang[], stok: {} as Record<string, Record<string, number>>, kategori };
-  const { data: it, error: ie } = await supabase.from("items").select("id,code,name,unit,category_id")
-    .in("category_id", kategori).eq("is_active", true).eq("item_type", "Persediaan").order("name").order("id").limit(1001);
-  if (ie) throw new Error("Barang Bahan Operasional Medis gagal dimuat");
-  const items = (it ?? []) as { id: string; code: string | null; name: string; unit: string }[];
-  if (items.length > 1000) throw new Error("Barang kategori khusus melebihi 1000; hubungi admin");
+  const { data: dr, error: de } = await supabase.from("bahan_ops_medis_item").select("item_id,items!inner(id,code,name,unit,is_active,item_type)").limit(1001);
+  if (de) throw new Error("Daftar Bahan Operasional Medis gagal dimuat");
+  type It = { id: string; code: string | null; name: string; unit: string; is_active: boolean; item_type: string };
+  const items = ((dr ?? []) as { items: It | It[] }[]).map(r => Array.isArray(r.items) ? r.items[0] : r.items)
+    .filter((i): i is It => !!i && i.is_active && i.item_type === "Persediaan").sort((x, y) => x.name.localeCompare(y.name, "id") || x.id.localeCompare(y.id));
+  if (items.length > 1000) throw new Error("Daftar Bahan Operasional Medis melebihi 1000 barang; hubungi admin");
+  if (items.length === 0 || gudang.length === 0) return { gudang, barang: [] as BomBarang[], stok: {} as Record<string, Record<string, number>> };
   const ids = items.map(i => i.id);
   const unitMap = new Map<string, { unit: string; factor: number }[]>();
   for (let i = 0; i < ids.length; i += 100) {
@@ -62,7 +68,28 @@ export async function loadBomBarang(supabase: Client, branchId: string) {
     stok[g.id] = Object.fromEntries(rows.map(r => [r.item_id, Number(r.qty)]));
   }
   const barang: BomBarang[] = items.map(i => ({ id: i.id, code: i.code, nama: i.name, satuan: i.unit, stok: 0, units: unitMap.get(i.id) ?? [] }));
-  return { gudang, barang, stok, kategori };
+  return { gudang, barang, stok };
+}
+
+/** Status satu barang (layar edit barang, hanya Owner): tidak ada baris = "tidak". */
+export async function loadBomStatusBarang(supabase: Client, itemId: string): Promise<BomStatus> {
+  const { data, error } = await supabase.from("bahan_ops_medis_item").select("dual_bmhp").eq("item_id", itemId).maybeSingle();
+  if (error) throw new Error("Status Bahan Operasional Medis gagal dimuat");
+  return statusDariBaris(data as { dual_bmhp?: boolean } | null);
+}
+
+/** Cari barang Persediaan aktif untuk ditambahkan ke daftar (Owner): maksimal 20 hasil + statusnya saat ini. */
+export async function cariBarangDaftar(supabase: Client, kata: string): Promise<BomItemDaftar[]> {
+  const q = kata.trim().replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").slice(0, 60);
+  if (q.length < 2) return [];
+  const { data, error } = await supabase.from("items").select("id,code,name,unit").eq("is_active", true).eq("item_type", "Persediaan")
+    .or(`name.ilike.%${q}%,code.ilike.%${q}%`).order("name").order("id").limit(20);
+  if (error) throw new Error("Pencarian barang gagal");
+  const found = (data ?? []) as { id: string; code: string | null; name: string; unit: string }[];
+  if (found.length === 0) return [];
+  const { data: st } = await supabase.from("bahan_ops_medis_item").select("item_id,dual_bmhp").in("item_id", found.map(f => f.id));
+  const map = new Map(((st ?? []) as { item_id: string; dual_bmhp: boolean }[]).map(r => [r.item_id, statusDariBaris(r)]));
+  return found.map(f => ({ item_id: f.id, code: f.code, name: f.name, unit: f.unit, status: map.get(f.id) ?? "tidak" }));
 }
 
 export async function loadBomRiwayat(supabase: Client, branchId: string, sejakTanggal: string): Promise<BomDokumen[]> {
@@ -84,9 +111,4 @@ export async function loadAkunBeban(supabase: Client): Promise<{ code: string; n
     .neq("code", "600001").order("code").limit(500);
   if (error) throw new Error("Daftar akun beban gagal dimuat");
   return (data ?? []) as { code: string; name: string }[];
-}
-
-export async function loadSemuaKategori(supabase: Client): Promise<{ id: string; name: string }[]> {
-  return readCompleteList<{ id: string; name: string }>((from, to) => supabase.from("item_categories")
-    .select("id,name", { count: "exact" }).eq("is_active", true).order("name").order("id").range(from, to), "Kategori barang");
 }

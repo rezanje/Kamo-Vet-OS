@@ -1,6 +1,7 @@
 import { loadBranchGroomingPolicy, loadServiceStaff } from "@/lib/service-performers-server";
 import { bacaBolehUbahDokterPJ, rakitPanelUbahDokter } from "@/lib/ubah-dokter-pj";
 import { UbahDokterPJ } from "@/components/UbahDokterPJ";
+import { loadBmhpDiblokir } from "@/lib/bahan-operasional-medis-bmhp";
 import { loadClinicItemCategories, splitClinicItems } from "@/lib/clinic-item-categories";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -35,13 +36,14 @@ type MasterRow = {
  * form klinik, jadi tidak ada di tipe satuan untuk browser (`UnitLite`). */
 function itemUntukKlien(item: {
   id: string; code: string | null; upc: string | null; name: string; unit: string; sell_price: number; stok: number | null;
-  item_type: string; tindakan_kategori: string | null; units: ItemUnit[];
+  item_type: string; bmhp_diblokir?: boolean; tindakan_kategori: string | null; units: ItemUnit[];
 }): ItemLite {
   return {
     id: item.id, name: item.name, unit: item.unit, sell_price: item.sell_price, stok: item.stok, item_type: item.item_type,
     ...(item.code != null ? { code: item.code } : {}),
     ...(item.upc != null ? { upc: item.upc } : {}),
     ...(item.tindakan_kategori != null ? { tindakan_kategori: item.tindakan_kategori } : {}),
+    ...(item.bmhp_diblokir ? { bmhp_diblokir: true } : {}),
     units: item.units.map((unit) => ({ unit: unit.unit, factor: unit.factor, sell_price: unit.sell_price })),
   };
 }
@@ -69,6 +71,8 @@ export async function InpatientEntryPage({ params, searchParams, mode, koreksi =
     .from("items").select("id, code, upc, name, unit, sell_price, is_compound_material, item_type, category_id, tindakan_kategori", { count: "exact" })
     .eq("is_active", true).order("name").order("id").range(from, to), "Barang klinik"));
   const categoriesP = mulai(loadClinicItemCategories(supabase));
+  // Seksi terpisah (izin Reza): barang yang tidak boleh jadi BMHP baru; kosong selama fitur Bahan Operasional Medis mati.
+  const diblokirP = mulai(loadBmhpDiblokir(supabase));
   const compoundP = mulai(categoriesP.then((categories) => loadClinicCompoundSkus(supabase, categories)));
   const katalogP = mulai(loadKatalogRacikan());
   const bolehP = mulai(bolehRacikKhusus());
@@ -102,6 +106,7 @@ export async function InpatientEntryPage({ params, searchParams, mode, koreksi =
     // Tombol "Ubah dokter": izin dibaca bersamaan dengan bacaan lain (tanpa putaran tambahan); gagal baca = tersembunyi.
     bacaBolehUbahDokterPJ(supabase),
   ]);
+  const diblokir = new Set(await diblokirP);
   const panelUbahDokter = rakitPanelUbahDokter(ubahDokterDibaca, serviceStaff, visit?.doctor_id ?? null);
   waktu.tandai("katalog");
   const petHotel = stay.types.get(id) === "pet_hotel";
@@ -113,6 +118,7 @@ export async function InpatientEntryPage({ params, searchParams, mode, koreksi =
     is_compound_material: !!i.is_compound_material,
     item_type: i.item_type,
     category_id: i.category_id,
+    ...(diblokir.has(i.id as string) ? { bmhp_diblokir: true as const } : {}),
     tindakan_kategori: i.tindakan_kategori,
     units: applyHargaCabang(
       unitOptions(

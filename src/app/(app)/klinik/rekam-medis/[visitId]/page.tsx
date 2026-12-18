@@ -1,6 +1,7 @@
 import type { ClinicalCorrection } from "@/lib/clinical-correction";
 import { servicePerformerNames } from "@/lib/service-performers";
 import { loadBranchGroomingPolicy, loadServiceStaff } from "@/lib/service-performers-server";
+import { loadBmhpDiblokir } from "@/lib/bahan-operasional-medis-bmhp";
 import { loadClinicItemCategories, splitClinicItems } from "@/lib/clinic-item-categories";
 import { loadClinicPackages } from "@/lib/clinic-payment";
 import { stokPaket, type ResepPaket } from "@/lib/paket-klinik";
@@ -240,6 +241,8 @@ export default async function RekamMedisPage({
   // tidak menunggu seluruh katalog barang selesai dulu.
   const categoriesP = examForm ? mulai(loadClinicItemCategories(supabase)) : null;
   const compoundP = categoriesP ? mulai(categoriesP.then((categories) => loadClinicCompoundSkus(supabase, categories))) : null;
+  // Seksi terpisah (izin Reza): daftar barang yang tidak boleh jadi BMHP baru; kosong selama fitur Bahan Operasional Medis mati.
+  const diblokirP = examForm ? mulai(loadBmhpDiblokir(supabase)) : null;
   // Klinik-A: adendum, cek invoice aktif, dan kunjungan lanjutan hanya butuh id yang
   // sudah ada sesudah tahap 1, jadi ikut tahap 2 (dulu tiga putaran tersendiri).
   const [recordedData, examData, addenda, activeInvoiceCheck, continuation] = await Promise.all([
@@ -358,7 +361,7 @@ export default async function RekamMedisPage({
   // + jasa. Jasa wajib dari master SKU — dokter tidak boleh mengetik jasa bebas.
   type ItemLiteFull = {
     id: string; code?: string | null; upc?: string | null; name: string; unit: string; sell_price: number; stok: number | null;
-    is_compound_material: boolean; item_type?: string; tindakan_kategori?: string | null;
+    is_compound_material: boolean; item_type?: string; tindakan_kategori?: string | null; bmhp_diblokir?: boolean;
     units?: ItemUnit[];
   };
   let obatItems: ItemLiteFull[] = [];
@@ -372,6 +375,7 @@ export default async function RekamMedisPage({
     const [, , , masterRows, categories, , compoundRows, packageRows] = examData;
     const compoundIds = new Set(compoundRows.map(item => item.id));
     const itemRows = [...new Map([...masterRows, ...compoundRows].map(item => [item.id, item])).values()];
+    const diblokir = new Set(diblokirP ? await diblokirP : []);
     const ids = (itemRows ?? []).map((i) => i.id);
 
     const skuDetails = await loadClinicSkuDetails(supabase, ids, visit.branch_id);
@@ -391,6 +395,7 @@ export default async function RekamMedisPage({
       is_compound_material: Boolean(i.is_compound_material),
       item_type: (i.item_type as string) ?? "Persediaan",
       category_id: i.category_id,
+      ...(diblokir.has(i.id as string) ? { bmhp_diblokir: true } : {}),
       tindakan_kategori: (i.tindakan_kategori as string | null) ?? null,
     }));
     const groups = splitClinicItems(all, categories, compoundIds);

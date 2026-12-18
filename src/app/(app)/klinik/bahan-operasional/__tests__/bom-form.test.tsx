@@ -96,11 +96,11 @@ describe("BomForm", () => {
     await act(async () => root.render(form(true)));
     expect(host.querySelector<HTMLInputElement>('input[type="date"]')!.min).toBe("");
   });
-  it("tanpa gudang atau tanpa barang kategori khusus: pesan, bukan formulir", async () => {
+  it("tanpa gudang atau daftar barang kosong: pesan, bukan formulir", async () => {
     await render(<BomForm gudang={[]} barang={BARANG} stok={{}} hariIni="2026-12-17" mundurHari={1} owner={false} />);
     expect(host.textContent).toContain("tidak punya gudang klinik");
     await act(async () => root.render(<BomForm gudang={[{ id: G1, name: "W", branch_id: "b" }]} barang={[]} stok={{}} hariIni="2026-12-17" mundurHari={1} owner={false} />));
-    expect(host.textContent).toContain("Belum ada barang");
+    expect(host.textContent).toContain("Daftar Bahan Operasional Medis masih kosong");
   });
 });
 
@@ -138,9 +138,9 @@ describe("pagar statis folder bahan-operasional", () => {
   it("tidak ada <form> penulis di komponen/halaman", () => {
     for (const f of berkas(dir).filter(x => /\.tsx$/.test(x))) expect(tanpaKomentar(readFileSync(f, "utf8")), f).not.toMatch(/<form[\s>]/);
   });
-  it("aksi server hanya memanggil empat RPC bahan_ops_medis_* dan tidak menulis tabel langsung", () => {
+  it("aksi server hanya memanggil RPC bahan_ops_medis_* (batal, catat, item_set, setel) dan tidak menulis tabel langsung", () => {
     const t = tanpaKomentar(readFileSync(join(dir, "actions.ts"), "utf8"));
-    expect([...t.matchAll(/\.rpc\("([a-z_]+)"/g)].map(m => m[1]).sort()).toEqual(["bahan_ops_medis_batal", "bahan_ops_medis_catat", "bahan_ops_medis_kategori_set", "bahan_ops_medis_setel"]);
+    expect([...t.matchAll(/\.rpc\("([a-z_]+)"/g)].map(m => m[1]).sort()).toEqual(["bahan_ops_medis_batal", "bahan_ops_medis_catat", "bahan_ops_medis_item_set", "bahan_ops_medis_setel"]);
     expect(t).not.toMatch(/\.(insert|update|delete|upsert)\(/);
   });
 });

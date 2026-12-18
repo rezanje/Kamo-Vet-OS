@@ -16,7 +16,25 @@ export type BomDokumen = {
   created_at: string; status: "aktif" | "batal"; batal_nama: string | null; batal_alasan: string | null;
   lines: { item_id: string; nama: string; satuan: string; qty: number; nilai: number }[];
 };
+/** Status barang di daftar Bahan Operasional Medis: tidak ada di daftar / hanya Bahan Operasional / juga boleh di BMHP. */
+export type BomStatus = "tidak" | "bo" | "dual";
+export const BOM_STATUS: readonly BomStatus[] = ["tidak", "bo", "dual"];
+export const BOM_STATUS_LABEL: Record<BomStatus, string> = { tidak: "Tidak", bo: "Ya (hanya Bahan Operasional)", dual: "Ya (juga boleh di BMHP)" };
+export const BOM_STATUS_CATATAN: Record<BomStatus, string> = {
+  tidak: "Bukan bahan operasional: tidak bisa dicatat di layar Bahan Operasional Medis; BMHP seperti biasa.",
+  bo: "Dicatat lewat Bahan Operasional Medis. Setelah fitur aktif, barang ini tidak bisa lagi dipilih sebagai BMHP baru (riwayat BMHP lama tidak berubah).",
+  dual: "Dicatat lewat Bahan Operasional Medis dan tetap boleh dipilih sebagai BMHP (tiap pemakaian dokumen sendiri, tidak dihitung dobel).",
+};
+export const bacaStatus = (v: unknown): BomStatus | null => (BOM_STATUS as readonly unknown[]).includes(v) ? v as BomStatus : null;
+/** Status -> argumen RPC bahan_ops_medis_item_set. */
+export const statusKeRpc = (s: BomStatus) => ({ p_aktif: s !== "tidak", p_dual_bmhp: s === "dual" });
+export const statusDariBaris = (row: { dual_bmhp?: boolean | null } | null | undefined): BomStatus => !row ? "tidak" : row.dual_bmhp ? "dual" : "bo";
+export type BomItemDaftar = { item_id: string; code: string | null; name: string; unit: string; status: BomStatus; nonaktif?: boolean };
 export type BomSetelan = { aktif: boolean; beban_code: string | null; peran: string[]; mundur_hari: number };
+/** Akun beban yang diputuskan Andri/Reza 18 Des: 740024 "Beban Operasional Medis" (sudah ada di COA; migrasi tidak membuat akun). Hanya DEFAULT pilihan di Pengaturan; Owner tetap bisa memilih akun lain. */
+export const BOM_AKUN_DEFAULT = "740024";
+/** Akun yang tampil terpilih di Pengaturan: yang tersimpan; bila belum diatur, 740024 kalau ada & aktif di daftar akun beban. */
+export const akunAwal = (tersimpan: string | null, akun: { code: string }[]): string => tersimpan ?? (akun.some(a => a.code === BOM_AKUN_DEFAULT) ? BOM_AKUN_DEFAULT : "");
 export const BOM_PERAN = ["ADMIN", "ADMIN_UMUM", "STAFF", "DOCTOR", "FINANCE"] as const;
 export const BOM_PERAN_LABEL: Record<string, string> = { ADMIN: "Admin", ADMIN_UMUM: "Admin Umum", STAFF: "Staf klinik / perawat", DOCTOR: "Dokter", FINANCE: "Finance" };
 
@@ -71,7 +89,7 @@ export const KALIMAT_GALAT: Record<string, string> = {
   BOM_TANGGAL: "Tanggal harus hari ini atau mundur sesuai batas yang diizinkan Owner.",
   BOM_PERIODE: "Periode pembukuan untuk tanggal ini sudah ditutup. Hubungi Owner.",
   BOM_BARANG: "Salah satu barang tidak aktif atau bukan barang persediaan.",
-  BOM_KATEGORI: "Barang ini bukan kategori Bahan Operasional Medis.",
+  BOM_DAFTAR: "Barang ini tidak ada di daftar Bahan Operasional Medis, jadi tidak bisa diinput di sini. Hanya barang yang didaftarkan Owner yang boleh.",
   BOM_SATUAN: "Satuan yang dipilih tidak dikenal untuk barang ini.",
   BOM_STOK: "Stok tidak cukup. Catat pembelian atau pemindahan stok dulu, lalu coba lagi.",
   BOM_STOK_TAKSELARAS: "Saldo dan lapisan stok barang ini tidak sama. Hubungi Finance/Owner untuk rekonsiliasi.",
@@ -98,7 +116,7 @@ export function pesanGalat(message: unknown): string {
   }
   const dasar = KALIMAT_GALAT[kode] ?? "Tidak tersimpan. Muat ulang halaman lalu coba lagi.";
   const nama = /"([^"]{1,160})"/.exec(text)?.[1];
-  if (nama && ["BOM_STOK", "BOM_KATEGORI", "BOM_BARANG", "BOM_SATUAN", "BOM_BIAYA", "BOM_STOK_TAKSELARAS"].includes(kode)) {
+  if (nama && ["BOM_STOK", "BOM_DAFTAR", "BOM_BARANG", "BOM_SATUAN", "BOM_BIAYA", "BOM_STOK_TAKSELARAS"].includes(kode)) {
     const sisa = kode === "BOM_STOK" ? /tersedia ([0-9.,]+)/.exec(text)?.[1] : undefined;
     return `${nama}: ${dasar}${sisa ? ` (stok tersedia ${sisa})` : ""}`;
   }

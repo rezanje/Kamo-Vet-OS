@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { BarangForm } from "../BarangForm";
 import { siapkanFormBarang, loadBarang } from "../data";
 import { adalahIndukRacikan, hrefRiwayatIndukRacikan } from "@/lib/riwayat-induk-racikan";
+import { BomStatusControl } from "@/app/(app)/klinik/bahan-operasional/BomStatusControl";
+import { loadBomStatusBarang } from "@/lib/bahan-operasional-medis-server";
 
 export default async function BarangDetailPage({
   params,
@@ -18,6 +20,16 @@ export default async function BarangDetailPage({
 
   const barang = await loadBarang(supabase, id);
   if (!barang) notFound();
+
+  // Kontrol "Bahan Operasional Medis" (Owner, barang Persediaan). Gagal baca (migrasi belum terpasang) = bagian disembunyikan.
+  let bomStatus: Awaited<ReturnType<typeof loadBomStatusBarang>> | null = null;
+  if (barang.item_type === "Persediaan") {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: profil } = user ? await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : { data: null };
+      if ((profil as { role?: string } | null)?.role === "OWNER") bomStatus = await loadBomStatusBarang(supabase, id);
+    } catch { bomStatus = null; }
+  }
 
   return (
     <>
@@ -46,6 +58,14 @@ export default async function BarangDetailPage({
 
       <BarangForm categories={categories} brands={brands} satuanMaster={units}
         suppliers={suppliers} barangLain={barangLain} kandidatGrup={kandidatGrup} editing={barang} />
+
+      {bomStatus && (
+        <div className="crm-sec" style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 6 }}>Bahan Operasional Medis</div>
+          <div style={{ fontSize: 11, color: "var(--tm)", marginBottom: 8 }}>Barang yang dipakai untuk banyak pasien (sarung tangan, kasa, alkohol, dst.) dicatat lewat menu Klinik &gt; Bahan Operasional Medis, bukan per tindakan. Barang susulan cukup diatur di sini; tanpa kode baru.</div>
+          <BomStatusControl itemId={id} status={bomStatus} />
+        </div>
+      )}
     </>
   );
 }

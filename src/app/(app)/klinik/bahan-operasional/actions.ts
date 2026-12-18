@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import {
-  BOM_PATH, BOM_PERAN, KUNCI, TANGGAL, bacaBaris, isUuid, kodeGalat, pesanGalat,
+  BOM_PATH, BOM_PENGATURAN_PATH, BOM_PERAN, BOM_STATUS_LABEL, KUNCI, TANGGAL, bacaBaris, bacaStatus, isUuid, kodeGalat, pesanGalat, statusKeRpc,
+  type BomItemDaftar,
 } from "@/lib/bahan-operasional-medis";
+import { cariBarangDaftar } from "@/lib/bahan-operasional-medis-server";
 
 export type HasilBom = { ok: true; pesan: string } | { ok: false; error: string; kode: string | null };
 const gagal = (error: unknown): HasilBom => {
@@ -59,12 +61,20 @@ export async function setelBom(input: { aktif: boolean; beban_code: string; pera
   return { ok: true, pesan: "Setelan tersimpan." };
 }
 
-/** Tandai / lepas kategori khusus (Owner). */
-export async function kategoriBom(input: { category_id: string; aktif: boolean }): Promise<HasilBom> {
-  if (!isUuid(input?.category_id)) return tolak("Pilih kategori.");
+/** Atur status satu barang (Owner): Tidak / Ya (hanya Bahan Operasional) / Ya (juga boleh di BMHP). Satu RPC; jejak ada di log. */
+export async function aturStatusBom(input: { item_id: string; status: string }): Promise<HasilBom> {
+  const status = bacaStatus(input?.status);
+  if (!isUuid(input?.item_id) || !status) return tolak("Pilih barang dan status.");
   const supabase = await createClient();
-  const { error } = await supabase.rpc("bahan_ops_medis_kategori_set", { p_category_id: input.category_id, p_aktif: !!input.aktif });
+  const { data, error } = await supabase.rpc("bahan_ops_medis_item_set", { p_item_id: input.item_id, ...statusKeRpc(status) });
   if (error) return gagal(error);
-  revalidatePath(BOM_PATH);
-  return { ok: true, pesan: input.aktif ? "Kategori ditandai Bahan Operasional Medis." : "Kategori dilepas." };
+  revalidatePath(BOM_PATH); revalidatePath(BOM_PENGATURAN_PATH); revalidatePath(`/pos/sku/${input.item_id}`);
+  const berubah = (data as { berubah?: boolean } | null)?.berubah;
+  return { ok: true, pesan: berubah === false ? `Tidak ada perubahan (sudah "${BOM_STATUS_LABEL[status]}").` : `Tersimpan: "${BOM_STATUS_LABEL[status]}".` };
+}
+
+/** Cari barang untuk ditambahkan ke daftar (Owner). Hanya baca; database tetap memeriksa Owner saat menyimpan. */
+export async function cariBarangBom(kata: string): Promise<{ ok: true; hasil: BomItemDaftar[] } | { ok: false; error: string }> {
+  try { return { ok: true, hasil: await cariBarangDaftar(await createClient(), String(kata ?? "")) }; }
+  catch (error) { console.error("cariBarangBom gagal:", error instanceof Error ? error.message : error); return { ok: false, error: "Pencarian gagal. Coba lagi." }; }
 }
