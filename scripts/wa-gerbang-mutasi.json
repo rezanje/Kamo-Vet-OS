@@ -1,13 +1,13 @@
 [
  {
   "id": "policy-tanpa-cabang-sendiri",
-  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)",
-  "new": "and branch_id is not null"
+  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)\n    and dibuat_oleh = auth.uid() and sent_at",
+  "new": "and branch_id is not null\n    and dibuat_oleh = auth.uid() and sent_at"
  },
  {
   "id": "policy-boleh-tanpa-cabang",
-  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)",
-  "new": "and (branch_id is null or public.user_can_access_branch(branch_id))"
+  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)\n    and dibuat_oleh = auth.uid() and sent_at",
+  "new": "and (branch_id is null or public.user_can_access_branch(branch_id))\n    and dibuat_oleh = auth.uid() and sent_at"
  },
  {
   "id": "policy-semua-jenis",
@@ -31,8 +31,8 @@
  },
  {
   "id": "policy-peran-melebar",
-  "old": "p.is_active and p.role in ('STAFF', 'DOCTOR'))\n    and trigger_key",
-  "new": "p.is_active and p.role in ('STAFF', 'DOCTOR', 'ADMIN_ONLINE'))\n    and trigger_key"
+  "old": "p.role in ('STAFF', 'DOCTOR'))\n    and trigger_key in ('receipt', 'rip_condolence') and status = 'queued'",
+  "new": "p.role in ('STAFF', 'DOCTOR', 'ADMIN_ONLINE'))\n    and trigger_key in ('receipt', 'rip_condolence') and status = 'queued'"
  },
  {
   "id": "tandai-bukan-pemilik",
