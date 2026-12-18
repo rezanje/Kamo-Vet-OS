@@ -119,6 +119,19 @@ async function kirimOpenWa(target: string, message: string, cfg: ReturnType<type
 }
 
 /**
+ * Kirim tes dari SATU nomor tertentu (tombol "Kirim tes" di Pengaturan → WA Engine → Nomor WA). Tidak pindah ke nomor lain dan
+ * tidak memakai cadangan Fonnte: tujuannya membuktikan nomor itu sendiri bisa mengirim, tidak peduli "Dipakai kirim" aktif/tidak.
+ */
+export async function kirimTesDariSesi(phone: string, message: string, sessionId: string, opts: { idempotencyKey?: string; env?: NodeJS.ProcessEnv } = {}): Promise<WaKirim> {
+  const target = nomorWa(phone);
+  if (!target) return { ok: false, reason: "Nomor tujuan tidak valid. Tulis nomor HP Indonesia, mis. 0812xxxx." };
+  const cfg = konfigurasiOpenWa(opts.env ?? process.env);
+  if (cfg.kurang.length) return { ok: false, reason: `Server WA belum dikonfigurasi (${cfg.kurang.join(", ")}).`, provider: "openwa" };
+  const h = await kirimOpenWa(target, message, cfg, sessionId, opts.idempotencyKey);
+  return { ok: h.ok, reason: h.reason, provider: "openwa", messageId: h.messageId ?? null, sessionId };
+}
+
+/**
  * Kirim satu pesan WA. Dengan OpenWA, pengirimnya nomor WA cabang `branchId` (bila tersambung & aktif), lalu nomor pusat, lalu
  * OPENWA_SESSION_ID. Pindah ke nomor berikutnya HANYA bila nomor sebelumnya pasti menolak (mis. belum tersambung); hasil tidak pasti
  * tidak pernah dicoba ulang lewat nomor lain supaya pelanggan tidak menerima pesan dobel. `idempotencyKey` diteruskan ke OpenWA.

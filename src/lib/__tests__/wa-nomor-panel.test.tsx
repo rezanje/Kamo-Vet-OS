@@ -9,7 +9,7 @@ const st = vi.hoisted(() => ({ boleh: true }));
 vi.mock("next/link", () => ({ default: ({ children, ...p }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => React.createElement("a", p, children) }));
 vi.mock("@/components/SubmitButton", () => ({ SubmitButton: ({ children }: { children: React.ReactNode }) => React.createElement("button", null, children) }));
 vi.mock("@/lib/master-guard", () => ({ bolehKelolaMaster: async () => st.boleh }));
-vi.mock("../../app/(app)/pengaturan/wa-engine/nomor-actions", () => ({ sambungkanNomor: vi.fn(), cekNomor: vi.fn(), putuskanNomor: vi.fn(), aturAktifNomor: vi.fn() }));
+vi.mock("../../app/(app)/pengaturan/wa-engine/nomor-actions", () => ({ sambungkanNomor: vi.fn(), cekNomor: vi.fn(), putuskanNomor: vi.fn(), aturAktifNomor: vi.fn(), kirimTesNomor: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
@@ -47,6 +47,7 @@ it("menampilkan Pusat + semua cabang aktif, status & nomor langsung dari server 
   expect(html).toContain("+62 813-1111-2222");
   expect(html).toContain("1 dari 3 tersambung");
   expect(html).not.toContain("owa_k1_rahasia");
+  expect(html).toContain("Kirim tes"); // hanya nomor yang tersambung yang bisa dipilih untuk tes
 });
 
 it("mode scan menampilkan barcode cabang yang dipilih dan langkah di HP", async () => {
