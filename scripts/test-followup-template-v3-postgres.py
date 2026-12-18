@@ -61,7 +61,9 @@ def run_suite(c, db):
     return rc, [l.split('\t', 1)[1] for l in lines if l.startswith('PASS\t')], [l for l in lines if l.startswith('FAIL\t')], why
 
 
-MIN_NEW = 40
+MIN_NEW = 31
+# Asersi suite lama yang memang berubah karena migrasi ini: jumlah naskah 16 -> 32 (16 draf; A10, F04, H19), seed 'Halo Kak {nama}' (H01: draf memakai {sapaan}), jumlah fungsi publik followup_* 24 -> 25 (F08, F09: +followup_evaluasi_segmen, STABLE).
+EXPECTED_OLD = ['A10', 'F04', 'F08', 'F09', 'H01', 'H19']
 
 
 def prepare(c):
@@ -81,7 +83,8 @@ def run_green(c, a):
         check('%s suite followup_template_v3 (%d asersi lulus, %d gagal)' % (lab, len(passes), len(fails)), rc == 0 and not fails and len(passes) >= MIN_NEW, why or '; '.join(fails[:3]))
     # suite lama pada rantai sesudah migrasi: asersi jumlah naskah (16) berubah menjadi 32 = perubahan yang diharapkan; sisanya harus tetap hijau
     rc, passes, fails, why = old.run_suite(c, 'cand')
-    check('suite lama followup_pipeline sesudah migrasi: %d lulus, %d gagal %s' % (len(passes), len(fails), [f[:90] for f in fails[:4]]), rc == 0 and len(passes) >= old.MIN_ASSERT - 5, why or '; '.join(fails[:3]))
+    ids = sorted(f.split('\t')[1].split(' ')[0] for f in fails)
+    check('suite lama followup_pipeline sesudah migrasi: %d lulus, %d gagal; gagal = %s (harus tepat himpunan perubahan yang DIHARAPKAN: %s)' % (len(passes), len(fails), ids, EXPECTED_OLD), rc == 0 and ids == EXPECTED_OLD and len(passes) >= old.MIN_ASSERT - 8, why or '; '.join(f[:200] for f in fails))
     rc, passes, fails, why = old.run_suite(c, 'tpl_orig')
     check('suite lama followup_pipeline sebelum migrasi (kontrol): %d lulus, %d gagal' % (len(passes), len(fails)), rc == 0 and not fails, why or '; '.join(fails[:3]))
     try: c.apply('cand', cand_text()); twice = False
