@@ -28,7 +28,7 @@ ts = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(ts)
 old = ts.old
 DEFPRIV = old.DEFPRIV
 TANPA_STOP = (MIGRATIONS / ts.CAND).read_text()
-NEW_FN = ['Fpublic.followup_evaluasi_segmen(uuid)', 'Fclinic_private.fu_bersih(text)', 'Fclinic_private.fu_sapaan(text)', 'Fclinic_private.fu_unit(text,text)', 'Fclinic_private.fu_render_v3(text,jsonb)']
+NEW_FN = ['Ffollowup_evaluasi_segmen(uuid)', 'Fclinic_private.fu_bersih(text)', 'Fclinic_private.fu_sapaan(text)', 'Fclinic_private.fu_unit(text,text)', 'Fclinic_private.fu_render_v3(text,jsonb)']
 
 
 def check(name, ok, detail=''):
@@ -62,6 +62,11 @@ def run_suite(c, db):
 
 
 MIN_NEW = 31
+# Mutan yang terbukti ekuivalen (bukan celah tes).
+EKUIVALEN = {
+    'M17': "status Datang/Ulang dijaga CHECK tabel (status Datang butuh jumlah_kontak > 0): 'k.jumlah_kontak > 0' tidak dapat dibedakan dari luar",
+    'M18': "fu_gerbang() sudah memanggil deny_admin_online() di dalamnya (kunci ADMIN_ONLINE_FUNCTION_DENIED muncul dari gerbang); panggilan langsung di fungsi ini berlapis ganda",
+}
 # Asersi suite lama yang memang berubah karena migrasi ini: jumlah naskah 16 -> 32 (16 draf; A10, F04, H19), seed 'Halo Kak {nama}' (H01: draf memakai {sapaan}), jumlah fungsi publik followup_* 24 -> 25 (F08, F09: +followup_evaluasi_segmen, STABLE).
 EXPECTED_OLD = ['A10', 'F04', 'F08', 'F09', 'H01', 'H19']
 
@@ -179,7 +184,7 @@ def run_rollback(c, a):
 def mutants(t):
     def m(name, old_, new, cnt=1, first=False): return (name, old_, new, cnt, first)
     return [
-        m('M01 fu_sapaan: aksen tidak dibuang', "v_s := translate(coalesce(p_nama, ''), ", "v_s := translate(coalesce(p_nama, '') || '', ''||"),
+        m('M01 fu_sapaan: tabel aksen bergeser', "v_s := translate(coalesce(p_nama, ''), 'ÁÀ", "v_s := translate(coalesce(p_nama, ''), 'ZZÁÀ"),
         m('M02 fu_sapaan: putaran maksimal 2', 'exit when v_n > 12 or v_s', 'exit when v_n > 2 or v_s'),
         m('M03 fu_sapaan: gelar tidak dibuang', "if v_tok = any (v_gelar) then v_s := substr(v_s, length(v_tok) + 2); continue; end if;", ""),
         m('M04 fu_sapaan: cabang di depan tidak dibuang', "elsif left(v_s, length(f) + 1) = f || ' ' then", "elsif false then"),
@@ -228,6 +233,11 @@ def run_mutations(c, a):
             continue
         rc, passes, fails, why = run_suite(c, db)
         killed = bool(fails) or rc != 0
+        eq = EKUIVALEN.get(name.split()[0])
+        if not killed and eq:
+            det[name] = 'EKUIVALEN: ' + eq
+            check(name + ': ' + det[name], True)
+            continue
         det[name] = 'KILLED %s' % ('; '.join(f.split('\t')[0][:40] for f in fails[:2]) or why[:80]) if killed else 'SURVIVED'
         check(name + ': ' + det[name], killed, why or '; '.join(fails[:2]))
     return det, [k for k, v in det.items() if v == 'SURVIVED']
