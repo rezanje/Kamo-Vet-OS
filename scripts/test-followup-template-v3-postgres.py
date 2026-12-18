@@ -20,7 +20,7 @@ MIGRATIONS = ROOT / 'supabase/migrations'
 CAND = sorted(p.name for p in MIGRATIONS.glob('*_followup_template_v3_draf.sql'))[0]
 SUITE = ROOT / 'supabase/tests/followup_template_v3.sql'
 ROLLBACK = ROOT / 'docs/evidence/2026-12-18-template-pesan-v3/ROLLBACK.sql'
-CASES = Path(os.environ.get('V3_CASES', '/opt/data/kamo-cost-missing-evidence/ship-template-v3/cases.json'))
+CASES = Path(os.environ.get('V3_CASES', str(ROOT / 'docs/evidence/2026-12-18-template-pesan-v3/cases.json')))
 RESULTS = []
 
 _spec = importlib.util.spec_from_file_location('futs', ROOT / 'scripts/test-followup-tanpa-stop-postgres.py')

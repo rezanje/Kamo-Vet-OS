@@ -1,0 +1,5 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS RED baseline: suite baru GAGAL tanpa kandidat (lulus 0, gagal 0; ERROR:  function clinic_private.fu_sapaan(text) does not exist) ERROR:  function clinic_private.fu_sapaan(text) does not exist
+PASS BASELINE: tidak ada draf D3_* pada rantai tanpa kandidat 0
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 2 FAIL 0

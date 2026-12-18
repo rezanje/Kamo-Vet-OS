@@ -1,0 +1,33 @@
+FAIL M01 fu_sapaan: aksen tidak dibuang: SURVIVED 
+PASS M02 fu_sapaan: putaran maksimal 2: KILLED FAIL FAIL	B01 fu_sapaan sama dengan sapaan() TypeScript pada 294 nama (19 contoh Uji nama + kasus tambahan + acak); selisih 8	'PAK TKI CMS' -> 'Kak Pak' 
+PASS M03 fu_sapaan: gelar tidak dibuang: KILLED FAIL; FAIL FAIL	B01 fu_sapaan sama dengan sapaan() TypeScript pada 294 nama (19 contoh Uji nama + kasus tambahan + acak); selisih 28	'DRH. ANDI TKI' -> 
+PASS M04 fu_sapaan: cabang di depan tidak dibuang: KILLED FAIL FAIL	B01 fu_sapaan sama dengan sapaan() TypeScript pada 294 nama (19 contoh Uji nama + kasus tambahan + acak); selisih 41	'Surya Kencana 
+PASS M05 fu_sapaan: huruf awal tidak kapital: KILLED FAIL; FAIL FAIL	B01 fu_sapaan sama dengan sapaan() TypeScript pada 294 nama (19 contoh Uji nama + kasus tambahan + acak); selisih 182	'PAK HERI CIA
+PASS M06 fu_unit: tanpa kata Kamo untuk petshop: KILLED FAIL FAIL	C01 fu_unit sama dengan unitPengirim() TypeScript pada 26 pasangan; selisih 11	'Kamo Pets Clinic Ciawi'/'petshop' -> 'Petshop Ciawi' (
+PASS M07 render: telepon pengganti salah: KILLED FAIL; FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 17	'Halo {sapaan}, kami dari {u
+PASS M08 render: minggu dibulatkan ke bawah: KILLED FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 57	'Telepon {telepon} {cabang} {si
+PASS M09 render: batas 60 hari jadi 70: KILLED FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 3	'Halo {sapaan}, kami dari {unit} 🛁
+FAIL M10 render: nama bulan salah: SURVIVED 
+PASS M11 render: variabel kosong wajib tidak dilaporkan: KILLED FAIL; FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 24	'Halo {sapaan
+PASS M12 render: variabel asing tidak dilaporkan: KILLED FAIL; FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 48	'Halo {sapaan} {jeni
+PASS M13 render: spasi sebelum tanda baca tidak dirapikan: KILLED FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 4	'Halo {sapaan} {je
+PASS M14 render: jenis vaksin tidak dirapikan: KILLED FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 504 kombinasi; selisih 6	'Halo {sapaan}, kami dari {uni
+PASS M15 evaluasi: telepon dihitung terkirim: KILLED FAIL; FAIL FAIL	F01 cabang 1: V1 terkirim 3 (k1,k2,k3; telepon dan kontrol tidak), dibalas 2, booking 1, datang 1, stop 1, pesan 3	{"hari": "2026-1
+PASS M16 evaluasi: booking = tertarik: KILLED FAIL; FAIL FAIL	F01 cabang 1: V1 terkirim 3 (k1,k2,k3; telepon dan kontrol tidak), dibalas 2, booking 1, datang 1, stop 1, pesan 3	{"hari": "2026-12-18", 
+FAIL M17 evaluasi: datang tanpa syarat pernah dikontak: SURVIVED 
+FAIL M18 evaluasi: pagar Admin Online dicabut (token tetap di komentar): SURVIVED 
+PASS M19 evaluasi: tanpa gerbang peran: KILLED FAIL FAIL	F06 staf, dokter, Finance ditolak (FU_AKSES); Admin Online ditolak pagarnya; tanpa login ditolak	{"hari": "2026-12-18", "baris": [{"stop": 0, "
+PASS M20 evaluasi: boleh saat menu mati: KILLED FAIL FAIL	F07 menu Pipeline mati = FU_NONAKTIF (sama dengan Ringkasan)	{"hari": "2026-12-18", "baris": [{"stop": 0, "pesan": 1, "datang": 0, "segmen": "
+PASS M21 evaluasi: filter cabang diabaikan: KILLED FAIL; FAIL FAIL	F01 cabang 1: V1 terkirim 3 (k1,k2,k3; telepon dan kontrol tidak), dibalas 2, booking 1, datang 1, stop 1, pesan 3	{"hari": "2026-12-
+PASS M22 hak: fungsi internal terbuka untuk authenticated: mutan gagal dipasang (dibunuh oleh pemeriksaan pasang): apat dipanggil klien
+PASS M23 hak: evaluasi terbuka untuk anon: mutan gagal dipasang (dibunuh oleh pemeriksaan pasang): evaluasi_segmen(uuid)
+PASS M24 draf: satu segmen menunjuk D3 lewat teks berbeda (teks V1b diubah): KILLED FAIL; FAIL FAIL	A02 teks draf = TEMPLATE_V3 di TypeScript, persis (oracle dari kode produksi)	V1b; FAIL	D02 contoh n
+PASS M25 riwayat draf tidak ditulis: KILLED FAIL FAIL	A03 riwayat: 1 baris v1 per draf (aktif=false, pelaku NULL); riwayat naskah lama tidak bertambah (32 = 16 lama x2 + ... diukur: tepat 16 baris bar
+PASS M26 audit draf tidak ditulis: KILLED FAIL FAIL	A04 audit: 16 baris ubah_naskah versi 1 sumber migrasi template v3; tidak ada baris audit lain dari migrasi	
+TOTAL 26 FAIL 4
+--- ulang M01,M10,M17,M18 setelah perbaikan mutan/tes:
+PASS M01 fu_sapaan: tabel aksen bergeser: KILLED FAIL FAIL	B01 fu_sapaan sama dengan sapaan() TypeScript pada 294 nama (19 contoh Uji nama + kasus tambahan + acak); selisih 2	'Ñandu' -> 'Kak Aandu' (harap 'Kak Nandu'); 'pak müller' -> 'Pak Mnller' (harap 'Pa
+PASS M10 render: nama bulan salah: KILLED FAIL FAIL	D01 fu_render_v3 sama dengan isiNaskahV3() TypeScript (teks, kurang, asing) pada 528 kombinasi; selisih 2	'{tanggal} | {bulan_tahun}' | {"sisa": 2, "unit": "Kamo Klinik Hewan Ciawi", "hewan": "Mochi", "alamat
+PASS M17 evaluasi: datang tanpa syarat pernah dikontak: EKUIVALEN: status Datang/Ulang dijaga CHECK tabel (status Datang butuh jumlah_kontak > 0): 'k.jumlah_kontak > 0' tidak dapat dibedakan dari luar 
+PASS M18 evaluasi: pagar Admin Online dicabut (token tetap di komentar): EKUIVALEN: fu_gerbang() sudah memanggil deny_admin_online() di dalamnya (kunci ADMIN_ONLINE_FUNCTION_DENIED muncul dari gerbang); panggilan langsung di fungsi ini berlapis ganda 
+TOTAL 4 FAIL 0
