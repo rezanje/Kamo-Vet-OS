@@ -1,0 +1,460 @@
+[
+ {
+  "id": "kuota-batas-atas-setting",
+  "old": "kuota_harian_bawaan integer not null default 30 check (kuota_harian_bawaan between 1 and 100)",
+  "new": "kuota_harian_bawaan integer not null default 30 check (kuota_harian_bawaan between 1 and 1000)",
+  "file": 1
+ },
+ {
+  "id": "kuota-batas-bawah-setting",
+  "old": "check (kuota_harian_bawaan between 1 and 100)",
+  "new": "check (kuota_harian_bawaan between 0 and 100)",
+  "file": 1
+ },
+ {
+  "id": "jeda-min-di-bawah-4",
+  "old": "jeda_min_menit integer not null default 4 check (jeda_min_menit >= 4)",
+  "new": "jeda_min_menit integer not null default 4 check (jeda_min_menit >= 1)",
+  "file": 1
+ },
+ {
+  "id": "jeda-rata2",
+  "old": "check (jeda_min_menit + jeda_maks_menit >= 10)",
+  "new": "check (jeda_min_menit + jeda_maks_menit >= 2)",
+  "file": 1
+ },
+ {
+  "id": "jeda-urut",
+  "old": "check (jeda_maks_menit >= jeda_min_menit)",
+  "new": "check (true)",
+  "file": 1
+ },
+ {
+  "id": "jam-urut",
+  "old": "check (jam_mulai < jam_selesai)",
+  "new": "check (true)",
+  "file": 1
+ },
+ {
+  "id": "kuota-sender-batas",
+  "old": "add column kuota_harian integer check (kuota_harian is null or kuota_harian between 1 and 100)",
+  "new": "add column kuota_harian integer check (kuota_harian is null or kuota_harian between 1 and 1000)",
+  "file": 1
+ },
+ {
+  "id": "audit-setting-mati",
+  "old": "create trigger wa_antrian_setting_audit after update on public.wa_antrian_setting for each row execute function public.wa_antrian_audit_setting();",
+  "new": "select 1;",
+  "file": 1
+ },
+ {
+  "id": "audit-kuota-mati",
+  "old": "create trigger a02_wa_senders_audit_kuota after update on public.wa_senders for each row execute function public.wa_senders_audit_kuota();",
+  "new": "select 1;",
+  "file": 1
+ },
+ {
+  "id": "riwayat-bisa-diubah",
+  "old": "create trigger wa_antrian_riwayat_tetap before update or delete on public.wa_antrian_riwayat_setting for each row execute function public.wa_antrian_tetap();",
+  "new": "select 1;",
+  "file": 1
+ },
+ {
+  "id": "kuota-tanpa-peran",
+  "old": "if new.kuota_harian is distinct from old.kuota_harian and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active and p.role in ('OWNER', 'ADMIN')) then",
+  "new": "if false then",
+  "file": 1
+ },
+ {
+  "id": "jeda-kolom-server",
+  "old": "if new.boleh_kirim_lagi_pada is distinct from old.boleh_kirim_lagi_pada or new.terakhir_lapor_at is distinct from old.terakhir_lapor_at then",
+  "new": "if false then",
+  "file": 1
+ },
+ {
+  "id": "outbox-nomor-bisa-diubah",
+  "old": "     or new.phone is distinct from old.phone or new.message is distinct from old.message or",
+  "new": "     or new.message is distinct from old.message or",
+  "file": 1
+ },
+ {
+  "id": "outbox-pesan-bisa-diubah",
+  "old": "or new.phone is distinct from old.phone or new.message is distinct from old.message or",
+  "new": "or new.phone is distinct from old.phone or",
+  "file": 1
+ },
+ {
+  "id": "outbox-transisi-bebas",
+  "old": "  if new.status is distinct from old.status and not (",
+  "new": "  if false and not (",
+  "file": 1
+ },
+ {
+  "id": "outbox-final-bisa-diubah",
+  "old": "  if new.status = old.status and old.status in ('dikirim', 'gagal', 'dibatalkan') then",
+  "new": "  if false then",
+  "file": 1
+ },
+ {
+  "id": "outbox-bisa-dihapus",
+  "old": "  if tg_op = 'DELETE' then raise exception 'WA_ANTRIAN_TETAP: antrian tidak bisa dihapus; batalkan saja.' using errcode = 'P0001'; end if;",
+  "new": "  if tg_op = 'DELETE' then return old; end if;",
+  "file": 1
+ },
+ {
+  "id": "outbox-truncate",
+  "old": "create trigger a00_wa_outbox_tr before truncate on public.wa_outbox for each statement execute function public.wa_antrian_tetap();",
+  "new": "select 1;",
+  "file": 1
+ },
+ {
+  "id": "outbox-baca-semua",
+  "old": "create policy wa_outbox_read on public.wa_outbox for select to authenticated using (public.wa_antrian_boleh_kelola(branch_id, jalur));",
+  "new": "create policy wa_outbox_read on public.wa_outbox for select to authenticated using (true);",
+  "file": 1
+ },
+ {
+  "id": "finance-semua-jalur",
+  "old": "or (p.role = 'FINANCE' and p_jalur = 'tagihan'))) $$;",
+  "new": "or (p.role = 'FINANCE'))) $$;",
+  "file": 1
+ },
+ {
+  "id": "admin-semua-cabang",
+  "old": "or (p.role = 'ADMIN' and (p_branch is null or public.user_can_access_branch(p_branch)))",
+  "new": "or (p.role = 'ADMIN')",
+  "file": 1
+ },
+ {
+  "id": "tekan-boleh-service",
+  "old": "grant execute on function public.wa_antrian_tekan_banyak(uuid[], integer), public.wa_antrian_tekan(uuid),",
+  "new": "grant execute on function public.wa_antrian_tekan(uuid) to service_role;\ngrant execute on function public.wa_antrian_tekan_banyak(uuid[], integer), public.wa_antrian_tekan(uuid),",
+  "file": 1
+ },
+ {
+  "id": "ambil-boleh-authenticated",
+  "old": "grant execute on function public.wa_pengirim_lapor(text, text, text), public.wa_antrian_ambil(text), public.wa_antrian_selesai(uuid, boolean, boolean, text, text) to service_role;",
+  "new": "grant execute on function public.wa_pengirim_lapor(text, text, text), public.wa_antrian_ambil(text), public.wa_antrian_selesai(uuid, boolean, boolean, text, text) to service_role, authenticated;",
+  "file": 1
+ },
+ {
+  "id": "tekan-tanpa-manusia",
+  "old": "  if auth.uid() is null or not exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active) then\n    raise exception 'WA_HARUS_MANUSIA: pesan hanya bisa dikirim lewat klik pengguna yang masuk; cron/server tidak bisa menekan.' using errcode = '42501'; end if;\n  v := clinic_private.wa_tekan_inti",
+  "new": "  v := clinic_private.wa_tekan_inti",
+  "file": 1
+ },
+ {
+  "id": "siapkan-tanpa-kedaluwarsa",
+  "old": "  update public.wa_outbox set status = 'dibatalkan', dibatalkan_pada = now(), alasan_batal = 'kedaluwarsa'\n   where status = 'draf' and berlaku_sampai < (now() at time zone 'Asia/Jakarta')::date;\n  get diagnostics v_exp = row_count;",
+  "new": "  v_exp := 0;",
+  "file": 1
+ },
+ {
+  "id": "siapkan-tanpa-gerbang",
+  "old": "    if (v_g->>'boleh')::boolean is not true then v_tahan := v_tahan + 1; continue; end if;",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "siapkan-tanpa-hak-cabang",
+  "old": "    if auth.uid() is not null and not public.wa_antrian_boleh_kelola(v_branch, v_jalur) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "siapkan-kasir-boleh",
+  "old": "p.is_active and p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE')) then\n    raise exception 'ACCESS_DENIED' using errcode = '42501';\n  end if;\n  update",
+  "new": "p.is_active) then\n    raise exception 'ACCESS_DENIED' using errcode = '42501';\n  end if;\n  update",
+  "file": 1
+ },
+ {
+  "id": "tekan-tanpa-hentikan",
+  "old": "  if (select hentikan_semua from public.wa_antrian_setting) then\n    raise exception 'WA_DIHENTIKAN",
+  "new": "  if false then\n    raise exception 'WA_DIHENTIKAN",
+  "file": 1
+ },
+ {
+  "id": "tekan-status-bebas",
+  "old": "    if o.status <> 'draf' then v_hasil",
+  "new": "    if false then v_hasil",
+  "file": 1
+ },
+ {
+  "id": "tekan-tanpa-stop",
+  "old": "    if (v_g->>'boleh')::boolean is not true then\n      update public.wa_outbox set status = 'dibatalkan', dibatalkan_pada = now(), alasan_batal = 'ditahan gerbang: ' || coalesce(v_g->>'kode', '?') where id = o.id;\n      v_hasil",
+  "new": "    if false then\n      update public.wa_outbox set status = 'dibatalkan', dibatalkan_pada = now(), alasan_batal = 'ditahan gerbang: ' || coalesce(v_g->>'kode', '?') where id = o.id;\n      v_hasil",
+  "file": 1
+ },
+ {
+  "id": "tekan-kedaluwarsa",
+  "old": "    if o.berlaku_sampai < (now() at time zone 'Asia/Jakarta')::date then\n      update",
+  "new": "    if false then\n      update",
+  "file": 1
+ },
+ {
+  "id": "pengirim-tanpa-status-ready",
+  "old": "where w.is_active and w.session_id is not null and w.status = 'ready' and (w.branch_id = p_branch or w.branch_id is null)",
+  "new": "where w.is_active and w.session_id is not null and (w.branch_id = p_branch or w.branch_id is null)",
+  "file": 1
+ },
+ {
+  "id": "pengirim-pusat-dulu",
+  "old": "order by (w.branch_id is null), w.id limit 1 $$;",
+  "new": "order by (w.branch_id is not null), w.id limit 1 $$;",
+  "file": 1
+ },
+ {
+  "id": "jadwal-tanpa-jam-mulai",
+  "old": "    if v_t < v_open then v_t := v_open; end if;",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "jadwal-tanpa-jam-selesai",
+  "old": "    if v_t >= v_close then v_t := ((v_d + 1) + make_interval(hours => s.jam_mulai)) at time zone 'Asia/Jakarta'; continue; end if;",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "jadwal-tanpa-kuota",
+  "old": "    if v_n >= v_cap then v_t := ((v_d + 1) + make_interval(hours => s.jam_mulai)) at time zone 'Asia/Jakarta'; continue; end if;",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "jadwal-tanpa-jeda-antar-pesan",
+  "old": "coalesce(v_last + clinic_private.wa_acak_jeda(), now())",
+  "new": "coalesce(v_last, now())",
+  "file": 1
+ },
+ {
+  "id": "jadwal-tanpa-jeda-terakhir-kirim",
+  "old": "greatest(now(), coalesce(w.boleh_kirim_lagi_pada, now()), ",
+  "new": "greatest(now(), ",
+  "file": 1
+ },
+ {
+  "id": "jeda-di-bawah-min",
+  "old": "make_interval(secs => 60 * (s.jeda_min_menit + random() * (s.jeda_maks_menit - s.jeda_min_menit)))",
+  "new": "make_interval(secs => 60 * (s.jeda_min_menit - 2 + random() * (s.jeda_maks_menit - s.jeda_min_menit)))",
+  "file": 1
+ },
+ {
+  "id": "jeda-di-atas-maks",
+  "old": "make_interval(secs => 60 * (s.jeda_min_menit + random() * (s.jeda_maks_menit - s.jeda_min_menit)))",
+  "new": "make_interval(secs => 60 * (s.jeda_min_menit + random() * (s.jeda_maks_menit - s.jeda_min_menit + 5)))",
+  "file": 1
+ },
+ {
+  "id": "kuota-bawaan-diabaikan",
+  "old": "select coalesce((select w.kuota_harian from public.wa_senders w where w.id = p_sender), s.kuota_harian_bawaan) from public.wa_antrian_setting s $$;",
+  "new": "select coalesce((select w.kuota_harian from public.wa_senders w where w.id = p_sender), 30) from public.wa_antrian_setting s $$;",
+  "file": 1
+ },
+ {
+  "id": "jumlah-konfirmasi-bebas",
+  "old": "  if p_jumlah is distinct from v_n then raise",
+  "new": "  if false then raise",
+  "file": 1
+ },
+ {
+  "id": "banyak-tanpa-batas",
+  "old": "if v_n = 0 or v_n > 100 then raise exception 'WA_JUMLAH: pilih 1 sampai 100 pesan'",
+  "new": "if v_n = 0 then raise exception 'WA_JUMLAH: pilih 1 sampai 100 pesan'",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-hentikan",
+  "old": "  if s.hentikan_semua then return jsonb_build_object('kosong', true, 'alasan', 'DIHENTIKAN'); end if;",
+  "new": "  null;",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-jam",
+  "old": "  if v_wib::time < make_time(s.jam_mulai, 0, 0) or (s.jam_selesai < 24 and v_wib::time >= make_time(s.jam_selesai, 0, 0)) then return jsonb_build_object('kosong', true, 'alasan', 'DI_LUAR_JAM'); end if;",
+  "new": "  null;",
+  "file": 1
+ },
+ {
+  "id": "ambil-denyut-basi-ok",
+  "old": "and ws.terakhir_lapor_at > now() - interval '10 minutes'",
+  "new": "and ws.terakhir_lapor_at is not null",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-status-ready",
+  "old": "ws.is_active and ws.session_id is not null and ws.status = 'ready' and ws.terakhir_lapor_at",
+  "new": "ws.is_active and ws.session_id is not null and ws.terakhir_lapor_at",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-jeda-sql",
+  "old": "       and coalesce(ws.boleh_kirim_lagi_pada, now()) <= now()\n",
+  "new": "\n",
+  "file": 1,
+  "equiv": "lapis ganda: pemeriksaan jeda di saringan SQL DAN di dalam loop (setelah kunci nomor); salah satu saja sudah cukup. Mutan gabungan ambil-tanpa-jeda-keduanya membuktikan jeda tetap diuji."
+ },
+ {
+  "id": "ambil-tanpa-jeda-loop",
+  "old": "    if coalesce(w.boleh_kirim_lagi_pada, now()) > now() or exists (select 1 from public.wa_outbox y where y.sender_id = o.sender_id and y.status = 'mengirim') then continue; end if;",
+  "new": "    if exists (select 1 from public.wa_outbox y where y.sender_id = o.sender_id and y.status = 'mengirim') then continue; end if;",
+  "file": 1,
+  "equiv": "lapis ganda (lihat ambil-tanpa-jeda-sql)."
+ },
+ {
+  "id": "ambil-tanpa-kuota",
+  "old": "         >= coalesce(w.kuota_harian, s.kuota_harian_bawaan) then continue; end if;",
+  "new": "         >= 1000000 then continue; end if;",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-stop",
+  "old": "    if (v_g->>'boleh')::boolean is not true then\n      update public.wa_outbox set status = 'dibatalkan', dibatalkan_pada = now(), alasan_batal = 'ditahan gerbang: ' || coalesce(v_g->>'kode', '?') where id = o.id; continue; end if;\n    insert into public.whatsapp_message_log",
+  "new": "    insert into public.whatsapp_message_log",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-pasang-jeda",
+  "old": "    update public.wa_senders set boleh_kirim_lagi_pada = now() + clinic_private.wa_acak_jeda() where id = w.id;\n",
+  "new": "\n",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-pulihkan",
+  "old": "  update public.wa_outbox set status = 'gagal', selesai_pada = now(), hasil_tidak_pasti = true, error = 'Hasil tidak pasti: pengirim berhenti di tengah kirim. Periksa riwayat chat di HP pengirim; TIDAK dikirim ulang otomatis.'\n   where status = 'mengirim' and mulai_kirim_pada < now() - interval '15 minutes';",
+  "new": "  null;",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-rincian-tagihan",
+  "old": "    if o.jalur = 'tagihan' and o.tagihan is not null then",
+  "new": "    if false then",
+  "file": 1
+ },
+ {
+  "id": "selesai-tanpa-riwayat",
+  "old": "    update public.whatsapp_message_log set status = 'sent', sent_at = now(), provider_message_id = left(p_message_id, 120) where id = o.log_id and status = 'queued';",
+  "new": "    null;",
+  "file": 1
+ },
+ {
+  "id": "selesai-gagal-pasti",
+  "old": "hasil_tidak_pasti = not coalesce(p_pasti, false)",
+  "new": "hasil_tidak_pasti = false",
+  "file": 1
+ },
+ {
+  "id": "pratinjau-menyimpan",
+  "old": "    raise exception 'WA_PRATINJAU' using errcode = 'WA901', detail = v::text;",
+  "new": "    v_out := v;",
+  "file": 1
+ },
+ {
+  "id": "atur-peran",
+  "old": "  if auth.uid() is null or not exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active and p.role in ('OWNER', 'ADMIN')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if jsonb_typeof(p_perubahan)",
+  "new": "  if auth.uid() is null or not exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active and p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if jsonb_typeof(p_perubahan)",
+  "file": 1
+ },
+ {
+  "id": "atur-kunci-bebas",
+  "old": "    if k not in ('kuota_harian_bawaan', 'jeda_min_menit', 'jeda_maks_menit', 'jam_mulai', 'jam_selesai') then",
+  "new": "    if false then",
+  "file": 1
+ },
+ {
+  "id": "atur-bukan-angka",
+  "old": "    if jsonb_typeof(p_perubahan->k) is distinct from 'number' then",
+  "new": "    if false then",
+  "file": 1
+ },
+ {
+  "id": "atur-kuota-nomor-peran",
+  "old": "p.role in ('OWNER', 'ADMIN')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if p_kuota is not null",
+  "new": "p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if p_kuota is not null",
+  "file": 1
+ },
+ {
+  "id": "atur-kuota-nomor-batas",
+  "old": "  if p_kuota is not null and p_kuota not between 1 and 100 then",
+  "new": "  if false then",
+  "file": 1
+ },
+ {
+  "id": "hentikan-peran-finance",
+  "old": "p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  update public.wa_antrian_setting set hentikan_semua = true",
+  "new": "p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  update public.wa_antrian_setting set hentikan_semua = true",
+  "file": 1
+ },
+ {
+  "id": "lanjutkan-peran-umum",
+  "old": "p.role in ('OWNER', 'ADMIN')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  update public.wa_antrian_setting set hentikan_semua = false",
+  "new": "p.role in ('OWNER', 'ADMIN', 'ADMIN_UMUM')) then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  update public.wa_antrian_setting set hentikan_semua = false",
+  "file": 1
+ },
+ {
+  "id": "putus-abaikan-status",
+  "old": "       and (w.status <> 'ready' or (w.terakhir_lapor_at",
+  "new": "       and (false or (w.terakhir_lapor_at",
+  "file": 1
+ },
+ {
+  "id": "putus-abaikan-denyut",
+  "old": "or (w.terakhir_lapor_at is not null and w.terakhir_lapor_at < now() - interval '15 minutes')",
+  "new": "",
+  "file": 1
+ },
+ {
+  "id": "ringkasan-kasir",
+  "old": "  if not public.wa_antrian_peran_baca() then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  return jsonb_build_object(\n    'setting'",
+  "new": "  return jsonb_build_object(\n    'setting'",
+  "file": 1
+ },
+ {
+  "id": "pratinjau-peran",
+  "old": "  if auth.uid() is null or not public.wa_antrian_peran_baca() then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if coalesce(cardinality(p_ids), 0)",
+  "new": "  if auth.uid() is null then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if coalesce(cardinality(p_ids), 0)",
+  "file": 1
+ },
+ {
+  "id": "batal-semua-status",
+  "old": "  if o.status not in ('draf', 'menunggu') then raise exception 'WA_STATUS",
+  "new": "  if false then raise exception 'WA_STATUS",
+  "file": 1
+ },
+ {
+  "id": "fk-null-diblok",
+  "old": "  if pg_trigger_depth() > 1 then return new; end if;\n",
+  "new": "\n",
+  "file": 1
+ },
+ {
+  "id": "lapor-bukan-server",
+  "old": "  perform clinic_private.wa_server_saja();\n  update public.wa_senders set status",
+  "new": "  update public.wa_senders set status",
+  "file": 1
+ },
+ {
+  "id": "server-saja-lemah",
+  "old": "  if auth.uid() is not null or coalesce(current_setting('role', true), '') in ('authenticated', 'anon') then",
+  "new": "  if false then",
+  "file": 1
+ },
+ {
+  "id": "ambil-tanpa-jeda-keduanya",
+  "file": 1,
+  "edits": [
+   {
+    "file": 1,
+    "old": "       and coalesce(ws.boleh_kirim_lagi_pada, now()) <= now()\n",
+    "new": "\n"
+   },
+   {
+    "file": 1,
+    "old": "    if coalesce(w.boleh_kirim_lagi_pada, now()) > now() or exists (select 1 from public.wa_outbox y where y.sender_id = o.sender_id and y.status = 'mengirim') then continue; end if;",
+    "new": "    if exists (select 1 from public.wa_outbox y where y.sender_id = o.sender_id and y.status = 'mengirim') then continue; end if;"
+   }
+  ],
+  "old": "",
+  "new": ""
+ }
+]
