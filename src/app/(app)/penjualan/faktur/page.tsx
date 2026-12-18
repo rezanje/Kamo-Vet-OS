@@ -28,6 +28,7 @@ import { branchDisplayName } from "@/lib/branch-display";
 import { denganTampil, laporanDiminta } from "@/lib/report-gate";
 import { InputTampil, LaporanBelumDitampilkan } from "@/components/GerbangLaporan";
 import { terimaPembayaranJual } from "./actions";
+import { alamatAsal, denganAsal } from "@/lib/asal-halaman";
 import { CabangPenerimaan } from "./CabangPenerimaan";
 import Link from "next/link";
 
@@ -194,7 +195,8 @@ export default async function FakturJualPage({
               </thead>
               <tbody>
                 {hasil.rows.map(row => {
-                  const href = hrefFaktur(row);
+                  // Faktur petshop (struk) membawa alamat daftar ini supaya Kembali di struk pulang ke sini, bukan ke daftar Penjualan.
+                  const href = denganAsal(hrefFaktur(row), alamatAsal("/penjualan/faktur", sp));
                   const umur = row.status === "belum" ? umurFaktur(row.tanggal, today) : null;
                   const sisa = sisaGrosir.get(row.id) ?? 0;
                   const um = umPerPelanggan.get(row.customerId ?? "") ?? [];

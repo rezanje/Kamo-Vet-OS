@@ -7,15 +7,17 @@ import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import { RingkasanSoParsial } from "@/components/RingkasanSoParsial";
 import { muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
 import { hariIniWIB } from "@/lib/tanggal";
+import { muatTransaksiTertunda } from "@/lib/transaksi-tertunda";
+import { TombolBatalTertunda } from "./TombolBatalTertunda";
 
 // Selesai shift (kasir buta): kasir hanya input kas fisik; tanpa breakdown/ekspektasi
 // (spec 2026-07-17). Selisih dihitung server-side, hanya terlihat manajer/finance.
 export default async function TutupShiftPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; ok?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, ok } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -26,6 +28,8 @@ export default async function TutupShiftPage({
   const { data: sales } = await supabase
     .from("sales").select("id, payment_plan, payments_finalized_at, voided_at").eq("shift_id", shift.id);
   const trx = (sales ?? []).filter(isCompletedSale).length;
+  // Struk setengah jadi (belum final) memblokir tutup shift; kasir boleh membatalkannya sendiri (lib/transaksi-tertunda).
+  const tertunda = await muatTransaksiTertunda(supabase, { shiftId: shift.id, cashierId: user.id });
   // Informasi SO parsial hari ini (baca saja; tidak memengaruhi penutupan shift). Banner di LUAR <form>: Enter tidak menyentuhnya.
   const hariIni = hariIniWIB();
   const soParsial = await muatRingkasanSoParsial(supabase, { branchId: shift.branch_id, tanggal: hariIni });
@@ -49,6 +53,36 @@ export default async function TutupShiftPage({
       {error && (
         <div className="p2ban pshop-card" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", maxWidth: 460 }}>
           <i className="ti ti-alert-circle" /> {error}
+        </div>
+      )}
+
+      {ok && (
+        <div className="p2ban pshop-card" style={{ background: "#f0fdf4", border: ".5px solid #86efac", color: "#166534", maxWidth: 460 }}>
+          <i className="ti ti-circle-check" /> {ok}
+        </div>
+      )}
+
+      {tertunda.length > 0 && (
+        <div className="card pshop-card" data-transaksi-tertunda style={{ width: "100%", maxWidth: 480, padding: 22, position: "relative", zIndex: 1 }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Transaksi tertunda ({tertunda.length})</div>
+          <div style={{ fontSize: 11, color: "var(--tm)", margin: "4px 0 10px" }}>
+            Transaksi di bawah ini tersimpan tetapi belum selesai diproses (stok dan pembayaran belum tercatat), sehingga shift belum bisa ditutup.
+            Batalkan lalu input ulang di kasir bila pembeli memang sudah membayar. Jangan batalkan bila transaksi yang sama sudah Anda input ulang dan berhasil.
+          </div>
+          {tertunda.map((t) => (
+            <div key={t.id} style={{ borderTop: ".5px solid var(--bd, #e5e7eb)", padding: "10px 0" }}>
+              <div style={{ fontSize: 12, fontWeight: 600 }}>{t.noStruk} · Rp{t.total.toLocaleString("id-ID")} · {t.metode}</div>
+              <div style={{ fontSize: 11, color: "var(--tm)", margin: "2px 0 6px" }}>
+                {new Date(t.dibuat).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                {t.barang.length > 0 ? ` · ${t.barang.join(", ")}` : ""}
+              </div>
+              {t.bolehDibatalkan
+                ? <TombolBatalTertunda saleId={t.id} shiftId={shift.id} noStruk={t.noStruk} />
+                : !t.milikSendiri
+                  ? <div style={{ fontSize: 11, color: "var(--tm)" }}>Transaksi ini dibuat kasir lain. Minta pemilik nota atau Owner untuk membatalkannya.</div>
+                  : <div style={{ fontSize: 11, color: "var(--tm)" }}>Baru dibuat, mungkin masih diproses. Tunggu 2 menit lalu muat ulang halaman ini.</div>}
+            </div>
+          ))}
         </div>
       )}
 
