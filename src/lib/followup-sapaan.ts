@@ -36,7 +36,6 @@ export function sapaan(nama: unknown): string {
   const mentah = typeof nama === "string" ? nama : "";
   let t = mentah.toUpperCase().replace(/[’‘`]/g, "'").replace(/[^A-Z' ]+/g, " ").replace(/'{2,}/g, "'").trim().split(/\s+/).filter((w) => w.replace(/'/g, "").length > 0);
   if (t.length === 0) return "Kak";
-  if (TAK_LAYAK.has(t[0]) || USAHA.has(t[0])) return "Kak";
 
   let hormat: string | null = null;
   for (let putaran = 0; putaran < 12; putaran++) {
