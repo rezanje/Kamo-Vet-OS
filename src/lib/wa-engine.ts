@@ -1,6 +1,7 @@
 import { kirimWA, type WaKirim } from "./wa-provider";
 import { tanggalWIB, geserHari } from "./tanggal";
 import { cekBolehKirim } from "./wa-gerbang";
+import { siapkanDraf } from "./wa-antrian";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -89,7 +90,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
   const { data: rawSettings, error: settingsError } = await supabase.from("wa_engine_settings").select("*").eq("id", true).maybeSingle();
   if (settingsError) throw new Error("Pengaturan WA belum bisa dibaca. Tidak ada pengingat baru yang dikirim.");
   const settings = rawSettings as Settings | null;
-  if (!settings?.is_enabled) return { enabled: false, created: 0, sent: 0, failed: 0, dilewati: 0 };
+  if (!settings?.is_enabled) return { enabled: false, disiapkan: 0, duplikat: 0, ditahan: 0, kedaluwarsa: 0 };
 
   const [customers, pets, visits, followUps, sales] = await Promise.all([
     bacaSumberWa<Customer>(supabase, "customers", "id, name, phone, dob"),
@@ -156,31 +157,14 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
     }
   }
 
-  let created = 0, sent = 0, failed = 0, dilewati = 0;
-  for (const candidate of candidates) {
-    // STOP / izin / nomor valid dibaca dari database SEBELUM pesan dicatat atau dikirim; gagal periksa = tidak dikirim.
-    const gerbang = await cekBolehKirim(supabase, { customerId: candidate.customerId, phone: candidate.phone, jalur: "retensi" });
-    if (!gerbang.boleh) { dilewati++; continue; }
-    const idempotencyKey = `${candidate.trigger}:${candidate.subject}:${candidate.customerId}:${candidate.petId ?? "owner"}`;
-    const { data: log, error: insertError } = await supabase.from("whatsapp_message_log").insert({
-      customer_id: candidate.customerId, pet_id: candidate.petId ?? null, branch_id: candidate.branchId ?? null,
-      trigger_key: candidate.trigger, idempotency_key: idempotencyKey, phone: candidate.phone, message: candidate.message,
-    }).select("id").maybeSingle();
-    if (insertError?.code === "23505") continue;
-    if (insertError || !log) throw new Error("Pesan WA belum bisa dicatat. Pemeriksaan dihentikan; periksa riwayat sebelum mencoba lagi.");
-    created++;
-    const result = await kirimWA(candidate.phone, candidate.message, { idempotencyKey, db: supabase, branchId: candidate.branchId });
-    if (result.ok) {
-      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
-      if (error || updated?.id !== log.id) throw new Error("Status WA belum bisa disimpan setelah provider menerima pesan. Periksa riwayat; jangan kirim ulang otomatis.");
-      sent++;
-    } else {
-      const { data: updated, error } = await supabase.from("whatsapp_message_log").update({ status: "failed", error: result.reason ?? "Gagal kirim", ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
-      if (error || updated?.id !== log.id) throw new Error("Status kegagalan WA belum bisa disimpan. Periksa riwayat sebelum mencoba lagi.");
-      failed++;
-    }
-  }
-  return { enabled: true, created, sent, failed, dilewati };
+  // Sejak Antrian Kirim (Andri 18 Des 2026): engine HANYA MENYIAPKAN daftar draf. Tidak ada pesan keluar tanpa klik admin
+  // di layar Antrian Kirim; jeda, kuota harian, jam kirim, STOP dan izin diputuskan database (wa_antrian_siapkan/wa_antrian_ambil).
+  const items = candidates.map((candidate) => ({
+    jalur: "retensi" as const, trigger_key: candidate.trigger, customer_id: candidate.customerId, pet_id: candidate.petId ?? null, branch_id: candidate.branchId ?? null,
+    phone: candidate.phone, message: candidate.message, idempotency_key: `${candidate.trigger}:${candidate.subject}:${candidate.customerId}:${candidate.petId ?? "owner"}`,
+    berlaku_sampai: geserHari(today, 2),
+  }));
+  return { enabled: true, ...(await siapkanDraf(supabase, items)) };
 }
 
 export async function kirimStrukWa(supabase: Db, input: {

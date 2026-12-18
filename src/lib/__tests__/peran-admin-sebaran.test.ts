@@ -19,6 +19,7 @@ const PENGECUALIAN: Record<string, Record<string, string>> = {
   "src/app/(app)/crm/promo/paket/loadPaketPage.ts": { "role:": "tipe/nilai tampilan Manager OWNER|ADMIN dari akses.isOwner; bukan pagar akses (pagar ada di lib/akses-paket)" },
   "src/app/(app)/crm/promo/paket/PaketEditor.tsx": { "type Role": "tipe tampilan OWNER|ADMIN pada editor paket promo; bukan pagar akses" },
   "src/app/(app)/pengaturan/akses-grup/page.tsx": { 'peran && editableRole(sp.peran) ? sp.peran : "ADMIN"': "peran awal yang ditampilkan di Akses Grup; bukan pagar" },
+  "src/app/(app)/pengaturan/wa-engine/WaAntrianPanel.tsx": { "const bolehAtur": "batas kirim WA (kuota/jeda/jam) hanya Owner dan Admin (keputusan Andri 18 Des); database menolak Admin Umum, jadi tombol simpan hanya tampil untuk keduanya; bukan pagar akses" },
   "src/app/(app)/pengaturan/pengguna/page.tsx": { '<option value="ADMIN">': "hanya OWNER yang bisa memberi peran ADMIN; opsi ADMIN_UMUM ada tepat di bawahnya" },
 };
 

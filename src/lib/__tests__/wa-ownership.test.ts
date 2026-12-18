@@ -19,12 +19,12 @@ function database() {
 
 describe("reminder setelah transfer kepemilikan", () => {
   beforeEach(() => vi.clearAllMocks());
-  it("treatment dan vaksin menuju pemilik sekarang, bukan pemilik pada kunjungan lama", async () => {
+  it("draf treatment dan vaksin menuju pemilik sekarang, bukan pemilik pada kunjungan lama", async () => {
     const db = database();
     const result = await jalankanWaEngine(db, new Date("2026-09-14T03:00:00Z"));
-    expect(result.sent).toBe(2);
-    expect(db.logs.map((row) => row.customer_id)).toEqual(["new", "new"]);
-    // Nomor dinormalisasi ke 62xx oleh jalur kirim (wa-provider, 29 Nov 2026) sebelum sampai ke Fonnte.
-    expect(vi.mocked(sendWA).mock.calls.every(([phone]) => phone === "628222222222")).toBe(true);
+    expect(result.disiapkan).toBe(2);
+    expect(db.outbox.map((row) => row.customer_id)).toEqual(["new", "new"]);
+    expect(db.outbox.every((row) => row.phone === "08222222222")).toBe(true); // nomor pemilik sekarang; dinormalisasi database
+    expect(sendWA).not.toHaveBeenCalled(); // engine hanya menyiapkan draf Antrian Kirim
   });
 });

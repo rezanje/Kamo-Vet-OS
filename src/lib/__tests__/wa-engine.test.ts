@@ -27,96 +27,89 @@ function allTriggers() {
   };
 }
 
-describe("WA engine uses complete eligibility sources before any send", () => {
+describe("WA engine hanya MENYIAPKAN draf Antrian Kirim (tidak ada pesan keluar)", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(sendWA).mockResolvedValue({ ok: true }); });
 
-  it("creates and records all seven existing triggers at the WIB midnight boundary", async () => {
+  it("menyiapkan draf untuk ketujuh pemicu pada batas tengah malam WIB tanpa mengirim apa pun", async () => {
     const db = waDatabase(allTriggers());
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 7, failed: 0, dilewati: 0 });
-    expect(db.logs.map((row) => row.trigger_key).sort()).toEqual(WA_TRIGGERS.map(([key]) => key).sort());
-    expect(db.logs.every((row) => row.status === "sent" && typeof row.message === "string")).toBe(true);
-    expect(db.logs.find((row) => row.trigger_key === "owner_birthday")?.idempotency_key).toContain("2026-10-04");
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, disiapkan: 7, duplikat: 0, ditahan: 0, kedaluwarsa: 0 });
+    expect(db.outbox.map((row) => row.trigger_key).sort()).toEqual(WA_TRIGGERS.map(([key]) => key).sort());
+    expect(db.outbox.every((row) => row.jalur === "retensi" && row.status === "draf" && typeof row.message === "string")).toBe(true);
+    expect(db.outbox.find((row) => row.trigger_key === "owner_birthday")?.idempotency_key).toContain("2026-10-04");
+    expect(sendWA).not.toHaveBeenCalled();
+    expect(db.logs).toEqual([]);
+    expect(db.rpcCalls.every((c) => c.name === "wa_antrian_siapkan")).toBe(true);
   });
 
-  it("does not send from a settings read failure", async () => {
+  it("berlaku hanya 2 hari: draf yang tidak ditekan kedaluwarsa, tidak menumpuk", async () => {
+    const db = waDatabase(allTriggers());
+    await jalankanWaEngine(db, now);
+    expect(db.outbox.every((row) => row.berlaku_sampai === "2026-10-06")).toBe(true);
+  });
+
+  it("tidak menyiapkan apa pun bila pengaturan tidak terbaca", async () => {
     const db = waDatabase(allTriggers(), { read: { wa_engine_settings: { message: "settings unavailable" } } });
     await expect(jalankanWaEngine(db, now)).rejects.toThrow(/pengaturan/i);
-    expect(db.logs).toEqual([]);
+    expect(db.outbox).toEqual([]);
   });
 
-  it("disabled settings skip eligibility reads and create no messages", async () => {
+  it("saklar mati: tidak membaca sumber dan tidak menyiapkan apa pun", async () => {
     const db = waDatabase({ ...allTriggers(), wa_engine_settings: [{ ...settings, is_enabled: false }] });
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: false, created: 0, sent: 0, failed: 0, dilewati: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: false, disiapkan: 0, duplikat: 0, ditahan: 0, kedaluwarsa: 0 });
     expect(db.reads.map((read) => read.table)).toEqual(["wa_engine_settings"]);
-    expect(db.logs).toEqual([]);
+    expect(db.outbox).toEqual([]);
   });
 
-  it("reads recent activity beyond the default 1,000-row cap before deciding a lapsed reminder", async () => {
+  it("membaca aktivitas terbaru melewati batas 1.000 baris sebelum memutuskan pengingat lapsed", async () => {
     const source = allTriggers();
     source.wa_engine_settings = [{ ...settings, ...Object.fromEntries(WA_TRIGGERS.map(([key]) => [`${key}_enabled`, key === "lapsed"])) }];
     source.sales = Array.from({ length: 1001 }, (_, index) => ({ id: `sale-${String(index).padStart(4, "0")}`, customer_id: "other", created_at: "2026-08-05T03:00:00Z" }));
     source.sales.unshift({ id: "old-sale", customer_id: "lapsed-owner", created_at: "2026-08-05T03:00:00Z" });
     source.sales.push({ id: "zz-recent", customer_id: "lapsed-owner", created_at: "2026-10-03T03:00:00Z" });
     const db = waDatabase(source);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
-    expect(db.logs).toEqual([]);
+    expect((await jalankanWaEngine(db, now)).disiapkan).toBe(0);
+    expect(db.outbox).toEqual([]);
     expect(db.reads.some((read) => read.table === "sales" && read.from === 1000)).toBe(true);
   });
 
-  it.each(["customers", "pets", "visits", "follow_ups", "sales"])("a %s read failure aborts before creating messages", async (table) => {
+  it.each(["customers", "pets", "visits", "follow_ups", "sales"])("galat baca %s membatalkan sebelum menyiapkan apa pun", async (table) => {
     const db = waDatabase(allTriggers(), { read: { [table]: { message: "source unavailable" } } });
     await expect(jalankanWaEngine(db, now)).rejects.toThrow(/data/i);
-    expect(db.logs).toEqual([]);
+    expect(db.outbox).toEqual([]);
   });
 
-  it("a failure after the first source page aborts without sending birthdays from the earlier page", async () => {
+  it("galat setelah halaman pertama membatalkan tanpa menyiapkan ulang tahun dari halaman awal", async () => {
     const source = allTriggers();
     source.customers = Array.from({ length: 501 }, (_, index) => ({ ...owner, id: `owner-${String(index).padStart(4, "0")}` }));
     const db = waDatabase(source, { page: { table: "customers", from: 500, error: { message: "page unavailable" } } });
     await expect(jalankanWaEngine(db, now)).rejects.toThrow(/data/i);
-    expect(db.logs).toEqual([]);
+    expect(db.outbox).toEqual([]);
   });
 
-  it.each([null, 4, 50_001])("rejects a missing, inconsistent or excessive source total %s", async (count) => {
+  it.each([null, 4, 50_001])("menolak total sumber yang hilang, tidak konsisten atau berlebihan %s", async (count) => {
     const db = waDatabase(allTriggers(), { count: { customers: count } });
     await expect(jalankanWaEngine(db, now)).rejects.toThrow(/data/i);
-    expect(db.logs).toEqual([]);
+    expect(db.outbox).toEqual([]);
   });
 
-  it("a repeated run keeps the original seven logs and does not send events twice", async () => {
+  it("dijalankan ulang: kunci anti-ganda mencegah draf kembar", async () => {
     const db = waDatabase(allTriggers());
     await jalankanWaEngine(db, now);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
-    expect(db.logs).toHaveLength(7);
-    expect(db.logs.every((log) => log.status === "sent")).toBe(true);
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, disiapkan: 0, duplikat: 7, ditahan: 0, kedaluwarsa: 0 });
+    expect(db.outbox).toHaveLength(7);
   });
 
-  it("a failed delivery-log insert is reported instead of claiming zero messages succeeded", async () => {
-    const db = waDatabase(allTriggers(), { insert: { code: "42501", message: "write denied" } });
-    await expect(jalankanWaEngine(db, now)).rejects.toThrow(/catat/i);
-    expect(db.logs).toEqual([]);
+  it("nomor STOP ditahan database: tidak masuk draf, dihitung", async () => {
+    const db = waDatabase(allTriggers(), { gerbang: { tahan: { "628123456789": "STOP_NOMOR" } } });
+    const hasil = await jalankanWaEngine(db, now);
+    expect(hasil.ditahan).toBeGreaterThan(0);
+    expect(db.outbox.every((row) => row.phone !== owner.phone)).toBe(true);
   });
 
-  it("provider rejection remains one failed attempt and is not automatically resent", async () => {
-    vi.mocked(sendWA).mockResolvedValue({ ok: false, reason: "provider declined" });
-    const db = waDatabase(allTriggers());
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 0, failed: 7, dilewati: 0 });
-    expect(db.logs.every((log) => log.status === "failed" && log.error === "provider declined")).toBe(true);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
-    expect(db.logs).toHaveLength(7);
-  });
-
-  it("a log update failure after provider acceptance stops without claiming safely completed sends", async () => {
-    const db = waDatabase(allTriggers(), { update: { message: "database unavailable" } });
-    await expect(jalankanWaEngine(db, now)).rejects.toThrow(/status/i);
-    expect(db.logs).toHaveLength(1);
-    expect(db.logs[0].status).toBe("queued");
-  });
-
-  it("an update with no visible log row cannot count as a confirmed recorded send", async () => {
-    const db = waDatabase(allTriggers(), { hideUpdatedRow: true });
-    await expect(jalankanWaEngine(db, now)).rejects.toThrow(/status/i);
-    expect(db.logs).toHaveLength(1);
+  it("gagal menyimpan draf = galat jelas, tidak ada yang terkirim", async () => {
+    const db = waDatabase(allTriggers(), { gerbang: { siapkanError: { message: "database mati" } } });
+    await expect(jalankanWaEngine(db, now)).rejects.toThrow(/disiapkan|daftar/i);
+    expect(sendWA).not.toHaveBeenCalled();
   });
 });
 
@@ -152,28 +145,9 @@ describe("WA receipt delivery log", () => {
   });
 });
 
-describe("WA gerbang STOP dibaca semua jalur sebelum mencatat/mengirim", () => {
+describe("WA gerbang STOP dibaca jalur struk", () => {
   const input = { invoiceNo: "QA-002", customerId: owner.id, phone: owner.phone, customerName: owner.name, total: 1000, items: [{ deskripsi: "Jasa Uji", qty: 1, harga: 1000 }] };
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(sendWA).mockResolvedValue({ ok: true }); });
-
-  it("pengingat ke nomor STOP dilewati: tidak dicatat, tidak dikirim, dihitung", async () => {
-    const db = waDatabase(allTriggers(), { gerbang: { tahan: { "628123456789": "STOP_NOMOR" } } });
-    const hasil = await jalankanWaEngine(db, now);
-    expect(hasil.dilewati).toBeGreaterThan(0);
-    expect(db.logs.every((row) => row.phone !== owner.phone)).toBe(true);
-    expect(db.logs.length).toBe(hasil.created);
-    expect(sendWA).toHaveBeenCalledTimes(hasil.sent);
-    expect(db.rpcCalls.filter((c) => c.name === "wa_cek_kirim").every((c) => c.args.p_jalur === "retensi")).toBe(true);
-  });
-
-  it("pemeriksaan gerbang gagal = tidak ada pesan (gagal tertutup)", async () => {
-    const db = waDatabase(allTriggers(), { gerbang: { error: { message: "rpc mati" } } });
-    const hasil = await jalankanWaEngine(db, now);
-    expect(hasil).toMatchObject({ created: 0, sent: 0, failed: 0 });
-    expect(hasil.dilewati).toBe(7);
-    expect(db.logs).toEqual([]);
-    expect(sendWA).not.toHaveBeenCalled();
-  });
 
   it("struk ke nomor STOP tidak dicatat dan tidak dikirim", async () => {
     const db = waDatabase(allTriggers(), { gerbang: { tahan: { "628123456789": "STOP_PELANGGAN" } } });
@@ -191,4 +165,5 @@ describe("WA gerbang STOP dibaca semua jalur sebelum mencatat/mengirim", () => {
     expect(db.logs[0].status).toBe("sent");
   });
 });
+
 

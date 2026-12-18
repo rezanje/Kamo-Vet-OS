@@ -7,6 +7,7 @@ import { WA_TRIGGERS } from "@/lib/wa-engine";
 import { jalankanWaManual, simpanWaSettings } from "./actions";
 import { WaTagihanPanel } from "./WaTagihanPanel";
 import { WaNomorPanel } from "./WaNomorPanel";
+import { WaAntrianPanel } from "./WaAntrianPanel";
 import { statusPengirimWa } from "@/lib/wa-provider";
 
 export default async function WaEnginePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -33,21 +34,22 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
 
       {/* Tab Blast tagihan (29 Nov 2026) memakai rute yang sama supaya tidak menambah menu/hak akses baru. */}
       <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        <Link href="/pengaturan/wa-engine" className={sp.tab === "tagihan" || sp.tab === "nomor" ? "btn-def" : "btn-acc"}>Pengingat pelanggan</Link>
+        <Link href="/pengaturan/wa-engine?tab=antrian" className={sp.tab === "antrian" ? "btn-acc" : "btn-def"}>Antrian Kirim</Link>
+        <Link href="/pengaturan/wa-engine" className={sp.tab === "tagihan" || sp.tab === "nomor" || sp.tab === "antrian" ? "btn-def" : "btn-acc"}>Pengingat pelanggan</Link>
         <Link href="/pengaturan/wa-engine?tab=tagihan" className={sp.tab === "tagihan" ? "btn-acc" : "btn-def"}>Blast tagihan</Link>
         <Link href="/pengaturan/wa-engine?tab=nomor" className={sp.tab === "nomor" ? "btn-acc" : "btn-def"}>Nomor WA</Link>
       </div>
-      {sp.tab === "nomor" ? <WaNomorPanel sp={sp} /> : sp.tab === "tagihan" ? <WaTagihanPanel sp={sp} /> : <>
+      {sp.tab === "antrian" ? <WaAntrianPanel /> : sp.tab === "nomor" ? <WaNomorPanel sp={sp} /> : sp.tab === "tagihan" ? <WaTagihanPanel sp={sp} /> : <>
       {sp.error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}><i className="ti ti-alert-circle" /> {sp.error}</div>}
       {sp.success === "settings" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengaturan WA tersimpan.</div>}
-      {sp.success === "run" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pemeriksaan selesai: {sp.sent ?? 0} terkirim, {sp.failed ?? 0} gagal, {sp.created ?? 0} pesan baru.</div>}
+      {sp.success === "run" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Daftar disiapkan: {sp.created ?? 0} pesan baru menunggu di Antrian Kirim, {sp.dup ?? 0} sudah ada, {sp.held ?? 0} ditahan (STOP/izin/nomor). Belum ada yang terkirim: buka Antrian Kirim lalu tekan Kirim.</div>}
 
       <div className="crm-sec">
         <p role="status">{pengirim.utamaSiap ? `Pengirim ${pengirim.provider === "openwa" ? "OpenWA" : "Fonnte"} sudah dikonfigurasi. Penerimaan pesan tetap perlu diuji pada nomor yang disetujui.` : "Pengiriman belum siap: akun WhatsApp pengirim perlu dihubungkan oleh admin."}</p>
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#2563eb", marginBottom: 12 }}>TRIGGER RETENSI</div>
         <form action={simpanWaSettings}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 14 }}>
-            <input type="checkbox" name="is_enabled" defaultChecked={s.is_enabled} disabled={!bolehKelola} /> Aktifkan pengiriman otomatis
+            <input type="checkbox" name="is_enabled" defaultChecked={s.is_enabled} disabled={!bolehKelola} /> Siapkan daftar pengingat tiap pagi (tidak mengirim; admin yang menekan Kirim di Antrian Kirim)
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 14 }}>
             <input type="checkbox" name="rip_enabled" defaultChecked={s.rip_enabled ?? false} disabled={!bolehKelola} /> Izinkan WA duka rawat inap (dokter menekan Kirim; bawaan mati)
@@ -60,7 +62,7 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
           </div>
           {bolehKelola && <div style={{ marginTop: 12 }}><SubmitButton className="btn-acc" icon="ti-device-floppy" pendingText="Menyimpan…">Simpan pengaturan</SubmitButton></div>}
         </form>
-        {bolehKelola && <form action={jalankanWaManual} style={{ marginTop: 10 }}><SubmitButton className="btn-def" icon="ti-player-play" pendingText="Memeriksa…">Jalankan sekarang</SubmitButton></form>}
+        {bolehKelola && <form action={jalankanWaManual} style={{ marginTop: 10 }}><SubmitButton className="btn-def" icon="ti-player-play" pendingText="Memeriksa…">Siapkan daftar sekarang</SubmitButton></form>}
         <div style={{ marginTop: 10, fontSize: 10.5, color: "var(--tm)" }}>Pesan hanya dibuat satu kali untuk kejadian yang sama. Nomor tanpa WhatsApp atau token pengiriman akan masuk riwayat gagal.</div>
       </div>
 
