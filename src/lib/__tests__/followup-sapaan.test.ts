@@ -22,6 +22,7 @@ describe("sapaan: kasus tambahan", () => {
     ["", "Kak"], ["   ", "Kak"], ["12345", "Kak"], ["---", "Kak"], ["A", "Kak"], ["TES", "Kak"],
     ["DEWI-ANGGRAINI", "Kak Dewi"], ["O'BRIEN", "Kak O'brien"], ["ratna dewi", "Kak Ratna"], ["PAK  HERI 2", "Pak Heri"],
     ["Toko Surya Ciawi", "Kak"], ["DRH ANI", "Kak Ani"], ["dr. budi", "Kak Budi"], ["UMUM CIAWI", "Kak"],
+    ["JOSÉ", "Kak Jose"], ["Ñandu", "Kak Nandu"], ["BU ÁNGELA", "Bu Angela"], ["pak müller", "Pak Muller"],
   ] as [string, string][])("%j -> %s", (nama, harapan) => { expect(sapaan(nama)).toBe(harapan); });
   it("nama tak terduga (angka, undefined) tidak melempar galat", () => {
     expect(sapaan(undefined)).toBe("Kak");

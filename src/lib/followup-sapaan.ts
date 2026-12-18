@@ -11,17 +11,17 @@ export const CABANG_SINGKATAN: readonly string[] = [
   "PANDURAYA", "PDRY", "CIOMAS", "SURKEN", "SRKN", "MUARA", "MUAR", "TKI", "GERLONG", "CMS",
 ];
 
-const SAPAAN: Record<string, string> = {
+export const SAPAAN: Record<string, string> = {
   PAK: "Pak", BAPAK: "Pak", BPK: "Pak", IBU: "Bu", IBUK: "Bu", BU: "Bu", MAS: "Mas", MBAK: "Mbak", MBA: "Mbak", KAK: "Kak", KA: "Kak",
 };
 // Gelar yang dibuang (bukan nama): dokter hewan dan sejenisnya.
-const GELAR = new Set(["DRH", "DR", "DRG", "PROF"]);
+export const GELAR = new Set(["DRH", "DR", "DRG", "PROF"]);
 // Nama tidak layak (bukan orang): akun tampungan, marketplace, tes.
-const TAK_LAYAK = new Set([
+export const TAK_LAYAK = new Set([
   "UMUM", "CUSTOMER", "CUST", "CASH", "ONLINE", "SHOPEE", "TOKOPEDIA", "LAZADA", "BLIBLI", "TIKTOK", "TANPA", "NONAME", "NN", "TEST", "TES", "TESTING", "DUMMY", "COBA", "UJI", "PELANGGAN", "WALKIN", "GUEST",
 ]);
 // Awalan nama usaha: dianggap bukan orang.
-const USAHA = new Set(["PT", "CV", "UD", "TOKO", "PETSHOP", "KLINIK", "APOTEK", "KOPERASI", "YAYASAN"]);
+export const USAHA = new Set(["PT", "CV", "UD", "TOKO", "PETSHOP", "KLINIK", "APOTEK", "KOPERASI", "YAYASAN"]);
 
 const FRASA_CABANG: string[][] = CABANG_SINGKATAN.map((s) => s.split(" ")).sort((a, b) => b.length - a.length);
 
@@ -34,7 +34,8 @@ function diawaliDengan(t: string[], f: string[]): boolean { return t.length >= f
  */
 export function sapaan(nama: unknown): string {
   const mentah = typeof nama === "string" ? nama : "";
-  let t = mentah.toUpperCase().replace(/[’‘`]/g, "'").replace(/[^A-Z' ]+/g, " ").replace(/'{2,}/g, "'").trim().split(/\s+/).filter((w) => w.replace(/'/g, "").length > 0);
+  const tanpaAksen = mentah.replace(/[ÁÀÂÄÃÅáàâäãå]/g, "A").replace(/[ÉÈÊËéèêë]/g, "E").replace(/[ÍÌÎÏíìîï]/g, "I").replace(/[ÓÒÔÖÕóòôöõ]/g, "O").replace(/[ÚÙÛÜúùûü]/g, "U").replace(/[Çç]/g, "C").replace(/[Ññ]/g, "N");
+  let t = tanpaAksen.toUpperCase().replace(/[’‘`]/g, "'").replace(/[^A-Z' ]+/g, " ").replace(/'{2,}/g, "'").trim().split(/\s+/).filter((w) => w.replace(/'/g, "").length > 0);
   if (t.length === 0) return "Kak";
 
   let hormat: string | null = null;
