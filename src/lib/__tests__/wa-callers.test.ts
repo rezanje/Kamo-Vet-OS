@@ -15,7 +15,7 @@ beforeEach(() => {
   mocks.guard.mockResolvedValue({});
   mocks.client.mockReturnValue({});
   mocks.redirect.mockImplementation((url: string) => { throw new Error(`Redirect: ${url}`); });
-  mocks.engine.mockResolvedValue({ enabled: true, created: 2, sent: 1, failed: 1 });
+  mocks.engine.mockResolvedValue({ enabled: true, disiapkan: 2, duplikat: 1, ditahan: 1, kedaluwarsa: 0 });
   vi.stubEnv("CRON_SECRET", "fictional-cron");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:55421");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-service-key");
@@ -44,7 +44,7 @@ describe("WA run callers expose incomplete execution", () => {
     await expect(jalankanWaManual()).rejects.toThrow(`Redirect: /pengaturan/wa-engine?error=${encodeURIComponent("Data WA berubah saat dibaca.")}`);
   });
 
-  it("manual success shows the actual confirmed and failed counts", async () => {
-    await expect(jalankanWaManual()).rejects.toThrow("Redirect: /pengaturan/wa-engine?success=run&sent=1&failed=1&created=2");
+  it("manual run only PREPARES the list and shows prepared/duplicate/held counts (nothing is sent)", async () => {
+    await expect(jalankanWaManual()).rejects.toThrow("Redirect: /pengaturan/wa-engine?success=run&created=2&held=1&dup=1");
   });
 });

@@ -26,7 +26,8 @@ export async function simpanWaSettings(formData: FormData) {
 }
 
 export async function jalankanWaManual() {
-  const supabase = await assertRole(BACK, "pengiriman WA", ["OWNER", "ADMIN", "ADMIN_UMUM"]);
+  // Hanya MENYIAPKAN daftar di Antrian Kirim; tidak ada pesan yang keluar dari tombol ini.
+  const supabase = await assertRole(BACK, "penyiapan daftar WA", ["OWNER", "ADMIN", "ADMIN_UMUM"]);
   let hasil;
   try {
     hasil = await jalankanWaEngine(supabase);
@@ -34,5 +35,5 @@ export async function jalankanWaManual() {
     redirect(`${BACK}?error=${encodeURIComponent(error instanceof Error ? error.message : "Pemeriksaan WA belum bisa diselesaikan. Periksa riwayat sebelum mencoba lagi.")}`);
   }
   revalidatePath(BACK);
-  redirect(`${BACK}?success=run&sent=${hasil.sent}&failed=${hasil.failed}&created=${hasil.created}`);
+  redirect(`${BACK}?success=run&created=${hasil.disiapkan}&held=${hasil.ditahan}&dup=${hasil.duplikat}`);
 }

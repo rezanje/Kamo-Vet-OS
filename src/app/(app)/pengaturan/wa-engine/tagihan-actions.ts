@@ -77,7 +77,7 @@ export async function hapusRekeningCabang(formData: FormData) {
   redirect(`${BACK}&success=rekening-hapus`);
 }
 
-/** Kirim sekarang (bukan menunggu jadwal). Tetap ditolak bila saklar mati atau aturan belum lengkap. */
+/** Siapkan daftar sekarang (bukan menunggu jadwal): HANYA menyiapkan draf di Antrian Kirim. Tetap ditolak bila saklar mati atau aturan belum lengkap. */
 export async function jalankanBlastManual() {
   const supabase = await assertRole(BACK, "pengiriman blast tagihan", PERAN);
   let hasil;
@@ -87,5 +87,5 @@ export async function jalankanBlastManual() {
   if (hasil!.kurang.length) gagal(`Aturan belum lengkap: ${hasil!.kurang.join(", ")}.`);
   if (hasil!.bukanHariKirim) gagal("Hari ini bukan hari kirim yang dipilih.");
   revalidatePath("/pengaturan/wa-engine");
-  redirect(`${BACK}&success=kirim&sent=${hasil!.sent}&failed=${hasil!.failed}&skip=${hasil!.lewati.length}`);
+  redirect(`${BACK}&success=kirim&created=${hasil!.disiapkan}&held=${hasil!.ditahan}&skip=${hasil!.lewati.length}`);
 }

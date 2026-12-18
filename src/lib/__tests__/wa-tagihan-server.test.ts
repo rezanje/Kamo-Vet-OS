@@ -11,12 +11,20 @@ function db(tables: Record<string, Row[]>) {
   let seq = 0;
   const stop = new Set<string>(); let gerbangError = false;
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  const antrian: Row[] = [];
   return { tables, tulis, stop, rpcCalls, matiGerbang: () => { gerbangError = true; },
-    // gerbang kirim (rpc wa_cek_kirim): bawaan boleh; nomor di `stop` ditahan; `matiGerbang` = pemeriksaan gagal
+    // Antrian Kirim (rpc wa_antrian_siapkan): nomor di `stop` ditahan, kunci kembar = duplikat; `matiGerbang` = rpc gagal
+    antrian,
     async rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
-      if (name !== "wa_cek_kirim" || gerbangError) return { data: null, error: { message: "rpc gagal" } };
-      return { data: stop.has(String(args.p_phone)) ? { boleh: false, kode: "STOP_NOMOR" } : { boleh: true, kode: "OK" }, error: null };
+      if (name !== "wa_antrian_siapkan" || gerbangError) return { data: null, error: { message: "rpc gagal" } };
+      let dibuat = 0, duplikat = 0, ditahan = 0;
+      for (const item of args.p_items as Row[]) {
+        if (stop.has(String(item.phone))) { ditahan++; continue; }
+        if (antrian.some(o => o.idempotency_key === item.idempotency_key)) { duplikat++; continue; }
+        antrian.push({ ...item, id: `ob-${antrian.length + 1}`, status: "draf" }); dibuat++;
+      }
+      return { data: { dibuat, duplikat, ditahan, kedaluwarsa: 0 }, error: null };
     },
     from(table: string) {
     const f: ((r: Row) => boolean)[] = []; let ins: Row[] | null = null; let upd: Row | null = null; let from = 0; let to = 999;
@@ -90,49 +98,38 @@ describe("blast tagihan — server", () => {
     expect(h.kelompok.find(k => k.customerName === "Budi")!.message).toContain("INV-1");
     expect(kirim).not.toHaveBeenCalled(); expect(d.tulis).toEqual([]);
   });
-  it("kirim: catat log + rincian tagihan DULU, lalu kirim dengan kunci anti dobel, lalu simpan status & pengirim", async () => {
+  it("menyiapkan draf Antrian Kirim per pelanggan per cabang (tanpa kirim, tanpa log WA), dengan rincian tagihan", async () => {
     const d = dasar();
     const h = await jalankanBlastTagihan(d, { now: NOW });
-    expect(h).toMatchObject({ enabled: true, created: 2, sent: 2, failed: 0 });
-    const log = d.tables.whatsapp_message_log;
-    expect(log.every(l => l.trigger_key === "billing_reminder" && l.status === "sent" && l.provider === "openwa" && l.provider_message_id === "m-1")).toBe(true);
-    expect(log.map(l => l.idempotency_key).sort()).toEqual(["billing:c1:b1:2026-11-30", "billing:c9:b1:2026-11-30"]);
-    expect(d.tables.wa_billing_reminder_items.map(r => [r.ref_no, r.reminded_on])).toEqual(expect.arrayContaining([["INV-1", "2026-11-30"], ["FJ-1", "2026-11-30"]]));
-    expect(kirim).toHaveBeenCalledWith("62812345678 90".replace(" ", ""), expect.stringContaining("Halo Budi"), expect.objectContaining({ idempotencyKey: "billing:c1:b1:2026-11-30", branchId: "b1" }));
-    expect(d.tulis.findIndex(w => w.table === "wa_billing_reminder_items")).toBeLessThan(d.tulis.findIndex(w => w.op === "update"));
+    expect(h).toMatchObject({ enabled: true, disiapkan: 2, duplikat: 0, ditahan: 0 });
+    expect(kirim).not.toHaveBeenCalled();
+    expect(d.tables.whatsapp_message_log).toEqual([]);
+    expect(d.antrian.map(o => o.idempotency_key).sort()).toEqual(["billing:c1:b1:2026-11-30", "billing:c9:b1:2026-11-30"]);
+    expect(d.antrian.every(o => o.jalur === "tagihan" && o.trigger_key === "billing_reminder" && o.berlaku_sampai === "2026-11-30")).toBe(true);
+    const budi = d.antrian.find(o => o.customer_id === "c1")!;
+    expect(budi).toMatchObject({ phone: "6281234567890", branch_id: "b1" });
+    expect(String(budi.message)).toContain("Halo Budi");
+    expect((budi.tagihan as { ref_no: string; sisa: number }[]).map(t => [t.ref_no, t.sisa])).toEqual([["INV-1", 150000]]);
   });
-  it("dijalankan dua kali di hari yang sama: tidak kirim dobel", async () => {
+  it("dijalankan dua kali di hari yang sama: tidak ada draf kembar", async () => {
     const d = dasar();
     await jalankanBlastTagihan(d, { now: NOW });
-    kirim.mockClear();
     const h = await jalankanBlastTagihan(d, { now: NOW });
-    expect(kirim).not.toHaveBeenCalled();
-    expect(h.created).toBe(0);
+    expect(h).toMatchObject({ disiapkan: 0, duplikat: 2 });
+    expect(d.antrian).toHaveLength(2);
   });
-  it("gagal kirim dicatat 'failed' dengan alasan, tidak dihitung sebagai pengingat terkirim", async () => {
-    kirim.mockResolvedValue({ ok: false, reason: "OpenWA menolak (HTTP 409)", provider: "openwa" } as never);
-    const d = dasar();
-    const h = await jalankanBlastTagihan(d, { now: NOW });
-    expect(h).toMatchObject({ sent: 0, failed: 2 });
-    expect(d.tables.whatsapp_message_log.every(l => l.status === "failed" && String(l.error).includes("HTTP 409"))).toBe(true);
-  });
-
-  it("pelanggan STOP tidak dicatat dan tidak dikirim; pelanggan lain tetap", async () => {
+  it("pelanggan STOP ditahan database: tidak masuk draf; pelanggan lain tetap", async () => {
     const d = dasar();
     d.stop.add("6281234567890"); // Budi (klinik) minta berhenti
     const h = await jalankanBlastTagihan(d, { now: NOW });
-    expect(h.stop).toBe(1);
-    expect(d.tables.whatsapp_message_log.every(l => l.phone !== "6281234567890")).toBe(true);
-    expect(kirim).toHaveBeenCalledTimes(h.sent);
-    expect(d.rpcCalls.every(c => c.args.p_jalur === "tagihan")).toBe(true);
-  });
-
-  it("pemeriksaan gerbang gagal = tidak ada yang dikirim (gagal tertutup)", async () => {
-    const d = dasar(); d.matiGerbang();
-    const h = await jalankanBlastTagihan(d, { now: NOW });
-    expect(h).toMatchObject({ created: 0, sent: 0, failed: 0 });
-    expect(h.stop).toBeGreaterThan(0);
+    expect(h).toMatchObject({ disiapkan: 1, ditahan: 1 });
+    expect(d.antrian.every(o => o.phone !== "6281234567890")).toBe(true);
     expect(kirim).not.toHaveBeenCalled();
-    expect(d.tables.whatsapp_message_log).toEqual([]);
+  });
+  it("gagal menyiapkan draf = galat, tidak ada yang dikirim", async () => {
+    const d = dasar(); d.matiGerbang();
+    await expect(jalankanBlastTagihan(d, { now: NOW })).rejects.toThrow(/disiapkan|daftar/i);
+    expect(kirim).not.toHaveBeenCalled();
+    expect(d.antrian).toEqual([]);
   });
 });

@@ -43,7 +43,7 @@ export async function WaTagihanPanel({ sp }: { sp: Record<string, string | undef
     <>
       {sp.error && <div className="p2ban" role="alert" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}><i className="ti ti-alert-circle" /> {sp.error}</div>}
       {sp.success && sukses[sp.success] && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> {sukses[sp.success]}</div>}
-      {sp.success === "kirim" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Selesai: {sp.sent ?? 0} terkirim, {sp.failed ?? 0} gagal, {sp.skip ?? 0} dilewati.</div>}
+      {sp.success === "kirim" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Daftar disiapkan: {sp.created ?? 0} pesan menunggu di Antrian Kirim, {sp.held ?? 0} ditahan (STOP/izin), {sp.skip ?? 0} dilewati. Belum ada yang terkirim: tekan Kirim di Antrian Kirim.</div>}
 
       <div className="crm-sec">
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#16a34a", marginBottom: 8 }}>PENGIRIM WHATSAPP</div>
@@ -60,7 +60,7 @@ export async function WaTagihanPanel({ sp }: { sp: Record<string, string | undef
         {kurang.length > 0 && <div className="p2ban" role="note">Belum lengkap: {kurang.join(", ")}. Blast tidak akan jalan sebelum semuanya diisi dan saklar diaktifkan.</div>}
         <form action={simpanAturanBlast}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 12 }}>
-            <input type="checkbox" name="is_enabled" defaultChecked={aturan.is_enabled} /> Aktifkan blast tagihan otomatis (dikirim tiap hari kirim, ±09.00 WIB)
+            <input type="checkbox" name="is_enabled" defaultChecked={aturan.is_enabled} /> Siapkan daftar blast tagihan tiap hari kirim, ±09.00 WIB (tidak mengirim; admin menekan Kirim di Antrian Kirim)
           </label>
           <div className="frow" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
             <div><label className="flab" htmlFor="min_days_overdue">Umur tagihan minimal (hari)</label><NumberInput id="min_days_overdue" className="fi" type="number" min={0} max={3650} name="min_days_overdue" defaultValue={aturan.min_days_overdue ?? ""} placeholder="mis. 7" /><small>Dihitung dari tanggal tagihan (faktur penjualan: jatuh tempo).</small></div>
@@ -105,8 +105,8 @@ export async function WaTagihanPanel({ sp }: { sp: Record<string, string | undef
       <div className="crm-sec">
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#16a34a", marginBottom: 8 }}>PRATINJAU HARI INI</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link href="/pengaturan/wa-engine?tab=tagihan&pratinjau=1#pratinjau" className="btn-def">Lihat siapa yang akan dikirimi (tanpa kirim)</Link>
-          <form action={jalankanBlastManual}><SubmitButton className="btn-acc" icon="ti-send" pendingText="Mengirim…" disabled={!aturan.is_enabled || kurang.length > 0}>Kirim sekarang</SubmitButton></form>
+          <Link href="/pengaturan/wa-engine?tab=tagihan&pratinjau=1#pratinjau" className="btn-def">Lihat siapa yang akan masuk daftar (tanpa kirim)</Link>
+          <form action={jalankanBlastManual}><SubmitButton className="btn-acc" icon="ti-list-check" pendingText="Menyiapkan…" disabled={!aturan.is_enabled || kurang.length > 0}>Siapkan daftar sekarang</SubmitButton></form>
         </div>
         <div id="pratinjau" />
         {pratinjauError && <div className="p2ban" role="alert" style={{ marginTop: 8 }}>{pratinjauError}</div>}
@@ -114,7 +114,7 @@ export async function WaTagihanPanel({ sp }: { sp: Record<string, string | undef
           {pratinjau.kurang.length > 0 ? <p>Aturan belum lengkap: {pratinjau.kurang.join(", ")}.</p>
             : pratinjau.bukanHariKirim ? <p>Hari ini bukan hari kirim.</p>
             : <>
-              <p><b>{pratinjau.kelompok.length}</b> pesan akan dikirim · <b>{pratinjau.lewati.length}</b> dilewati.</p>
+              <p><b>{pratinjau.kelompok.length}</b> pesan akan masuk Antrian Kirim · <b>{pratinjau.lewati.length}</b> dilewati.</p>
               {pratinjau.kelompok.map(k => <details key={`${k.customerId}:${k.branchId}`} style={{ borderTop: ".5px solid var(--bd)", padding: "6px 0" }}>
                 <summary>{k.customerName} · {k.branchName} · {k.tagihan.length} tagihan · {rupiah(k.totalSisa)} · {k.phone}</summary>
                 <div style={{ fontSize: 10.5, color: "var(--tm)" }}>{k.tagihan.map(t => `${SUMBER[t.source]} ${t.refNo}`).join(", ")}</div>

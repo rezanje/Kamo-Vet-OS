@@ -1,8 +1,6 @@
 // Blast pengingat tagihan — bagian yang membaca/menulis database dan mengirim WA. Aturan memilihnya ada di ./wa-tagihan.
-import { kirimWA } from "./wa-provider";
-import { jejakProvider } from "./wa-engine";
 import { tanggalWIB } from "./tanggal";
-import { cekBolehKirim } from "./wa-gerbang";
+import { siapkanDraf, type HasilSiapkan } from "./wa-antrian";
 import { susunBlastTagihan, type AturanBlast, type KelompokBlast, type Lewati, type Rekening, type RiwayatTagihan, type Tagihan } from "./wa-tagihan";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -101,7 +99,7 @@ async function bacaRiwayatTerkirim(supabase: Db): Promise<RiwayatTagihan[]> {
 
 export type HasilBlast = {
   enabled: boolean; dryRun: boolean; kurang: string[]; bukanHariKirim: boolean;
-  kelompok: KelompokBlast[]; lewati: Lewati[]; created: number; sent: number; failed: number; duplikat: number; stop: number;
+  kelompok: KelompokBlast[]; lewati: Lewati[]; disiapkan: number; duplikat: number; ditahan: number; kedaluwarsa: number;
 };
 
 /**
@@ -113,37 +111,19 @@ export async function jalankanBlastTagihan(supabase: Db, opts: { now?: Date; dry
   const dryRun = !!opts.dryRun;
   const hariIni = tanggalWIB(now.toISOString());
   const aturan = await bacaAturanBlast(supabase);
-  const kosong = { created: 0, sent: 0, failed: 0, duplikat: 0, stop: 0 };
+  const kosong: HasilSiapkan = { disiapkan: 0, duplikat: 0, ditahan: 0, kedaluwarsa: 0 };
   if (!dryRun && !aturan.is_enabled) return { enabled: false, dryRun, kurang: [], bukanHariKirim: false, kelompok: [], lewati: [], ...kosong };
   const [tagihan, rekening, riwayat] = await Promise.all([bacaTagihanBelumLunas(supabase), bacaRekeningCabang(supabase), bacaRiwayatTerkirim(supabase)]);
   const susun = susunBlastTagihan({ tagihan, aturan, rekening, riwayat, hariIni });
   const hasil: HasilBlast = { enabled: aturan.is_enabled, dryRun, ...susun, ...kosong };
   if (dryRun || susun.kurang.length || susun.bukanHariKirim) return hasil;
 
-  for (const k of susun.kelompok) {
-    const gerbang = await cekBolehKirim(supabase, { customerId: k.customerId, phone: k.phone, jalur: "tagihan" });
-    if (!gerbang.boleh) { hasil.stop++; continue; }
-    const idempotencyKey = `billing:${k.customerId}:${k.branchId}:${hariIni}`;
-    const { data: log, error: insertError } = await supabase.from("whatsapp_message_log").insert({
-      customer_id: k.customerId, branch_id: k.branchId, trigger_key: "billing_reminder", idempotency_key: idempotencyKey,
-      phone: k.phone, message: k.message,
-    }).select("id").maybeSingle();
-    if (insertError?.code === "23505") { hasil.duplikat++; continue; }
-    if (insertError || !log) throw new Error("Pengingat tagihan belum bisa dicatat. Pengiriman dihentikan; periksa riwayat sebelum mencoba lagi.");
-    const { error: itemError } = await supabase.from("wa_billing_reminder_items").insert(k.tagihan.map(t => ({
-      log_id: log.id, customer_id: k.customerId, branch_id: k.branchId, source: t.source, ref_id: t.refId, ref_no: t.refNo, sisa: t.sisa, reminded_on: hariIni,
-    })));
-    if (itemError) {
-      await supabase.from("whatsapp_message_log").update({ status: "failed", error: "Rincian tagihan belum tercatat; pesan tidak dikirim." }).eq("id", log.id);
-      throw new Error("Rincian pengingat tagihan belum bisa dicatat. Pengiriman dihentikan; periksa riwayat sebelum mencoba lagi.");
-    }
-    hasil.created++;
-    const kirim = await kirimWA(k.phone, k.message, { idempotencyKey, db: supabase, branchId: k.branchId });
-    const { data: updated, error } = await supabase.from("whatsapp_message_log").update(kirim.ok
-      ? { status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(kirim) }
-      : { status: "failed", error: kirim.reason ?? "Gagal kirim", ...jejakProvider(kirim) }).eq("id", log.id).select("id").maybeSingle();
-    if (error || updated?.id !== log.id) throw new Error("Status pengingat tagihan belum tersimpan. Periksa riwayat; jangan kirim ulang otomatis.");
-    if (kirim.ok) hasil.sent++; else hasil.failed++;
-  }
+  // Antrian Kirim: hanya menyiapkan draf (tanpa kirim). Admin menekan Kirim di layar Antrian Kirim; STOP/izin dicek database.
+  const items = susun.kelompok.map((k) => ({
+    jalur: "tagihan", trigger_key: "billing_reminder", customer_id: k.customerId, branch_id: k.branchId, phone: k.phone, message: k.message,
+    idempotency_key: `billing:${k.customerId}:${k.branchId}:${hariIni}`, berlaku_sampai: hariIni,
+    tagihan: k.tagihan.map((t) => ({ source: t.source, ref_id: t.refId, ref_no: t.refNo, sisa: t.sisa })),
+  }));
+  Object.assign(hasil, await siapkanDraf(supabase, items));
   return hasil;
 }

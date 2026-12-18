@@ -10,14 +10,15 @@ export function waDatabase(tables: Record<string, Row[]> = {}, failures: {
   hideUpdatedRow?: boolean;
   count?: Record<string, number | null>;
   /** Gerbang kirim (rpc wa_cek_kirim): nomor -> kode penahan (STOP_NOMOR, ...); `error` = pemeriksaan gagal; `tandaiError` = wa_log_tandai gagal. */
-  gerbang?: { tahan?: Record<string, string>; error?: Failure; tandaiError?: Failure };
+  gerbang?: { tahan?: Record<string, string>; error?: Failure; tandaiError?: Failure; siapkanError?: Failure };
 } = {}) {
   const logs: Row[] = [];
   const reads: { table: string; from: number; to?: number }[] = [];
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  const outbox: Row[] = [];
   const digit = (v: unknown) => String(v ?? "").replace(/\D/g, "").replace(/^0/, "62");
   return {
-    logs, reads, rpcCalls,
+    logs, reads, rpcCalls, outbox,
     async rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
       if (name === "wa_cek_kirim") {
@@ -32,6 +33,17 @@ export function waDatabase(tables: Record<string, Row[]> = {}, failures: {
         Object.assign(log, args.p_status === "sent" ? { status: "sent", sent_at: "x", provider: args.p_provider, provider_message_id: args.p_message_id, sender_session_id: args.p_session }
           : { status: "failed", error: args.p_error, provider: args.p_provider, provider_message_id: args.p_message_id, sender_session_id: args.p_session });
         return { data: null, error: null };
+      }
+      if (name === "wa_antrian_siapkan") {
+        // Cermin fungsi database: gerbang STOP, nomor valid, kunci anti-ganda; hanya membuat DRAF (tidak ada pengiriman).
+        if (failures.gerbang?.siapkanError) return { data: null, error: failures.gerbang.siapkanError };
+        let dibuat = 0, duplikat = 0, ditahan = 0;
+        for (const item of args.p_items as Row[]) {
+          if (failures.gerbang?.tahan?.[digit(item.phone)] || !/^628\d{7,12}$/.test(digit(item.phone))) { ditahan++; continue; }
+          if (outbox.some((row) => row.idempotency_key === item.idempotency_key)) { duplikat++; continue; }
+          outbox.push({ ...item, id: `ob-${outbox.length + 1}`, status: "draf" }); dibuat++;
+        }
+        return { data: { dibuat, duplikat, ditahan, kedaluwarsa: 0 }, error: null };
       }
       return { data: null, error: { message: `rpc ${name} tidak dikenal` } };
     },
