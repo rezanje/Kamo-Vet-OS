@@ -1,0 +1,17 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS GREEN suite followup_template_v3 (31 asersi lulus, 0 gagal) 
+PASS GREEN + HAK BAWAAN ala Supabase hosted suite followup_template_v3 (31 asersi lulus, 0 gagal) 
+PASS suite lama followup_pipeline sesudah migrasi: 172 lulus, 6 gagal; gagal = ['A10', 'F04', 'F08', 'F09', 'H01', 'H19'] (harus tepat himpunan perubahan yang DIHARAPKAN: ['A10', 'F04', 'F08', 'F09', 'H01', 'H19']) FAIL	F04 17 segmen, 16 naskah (12 pipeline + 4 halaman lama); naskah bawaan memuat baris STOP persis (sebelum migrasi tanpa-STOP) atau tidak memuat STOP sama sekali (sesudahnya)	; FAIL	F08 fungsi internal fu_* tidak dapat dipanggil klien; 24 fungsi publik: authenticated saja	; FAIL	F09 fungsi baca S
+PASS suite lama followup_pipeline sebelum migrasi (kontrol): 178 lulus, 0 gagal 
+PASS pemasangan kedua gagal tertutup (FU_PRECONDITION: sudah terpasang) 
+PASS prasyarat hilang (followup_template_simpan): migrasi berhenti FU_PRECONDITION dan tidak meninggalkan draf ERROR:  FU_PRECONDITION: Pipeline Follow-up belum terpasang lengkap (urutan migrasi)
+CONTEXT:  PL/pgSQL function inline_code_block line 7 at RAISE
+
+PASS sudah ada kode D3_*: migrasi berhenti FU_PRECONDITION ERROR:  FU_PRECONDITION: Template Pesan v3 (draf) sudah terpasang
+CONTEXT:  PL/pgSQL function inline_code_block line 12 at RAISE
+
+PASS migrasi hanya MEMBUAT 5 fungsi baru, tidak mengganti fungsi lama (tanpa create or replace) ['clinic_private.fu_bersih', 'clinic_private.fu_sapaan', 'clinic_private.fu_unit', 'clinic_private.fu_render_v3', 'public.followup_evaluasi_segmen']
+PASS migrasi hanya menulis ke followup_template dan followup_template_riwayat (+ audit lewat fu_audit); tanpa update/delete/drop/alter ['followup_template', 'followup_template_riwayat']
+PASS migrasi tidak menyebut WhatsApp, pengirim, followup_segmen (tidak menyambung ke kartu) dan tidak memakai begin/commit 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 10 FAIL 0

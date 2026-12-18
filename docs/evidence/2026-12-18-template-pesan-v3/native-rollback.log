@@ -1,0 +1,8 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS ROLLBACK.sql berjalan tanpa galat 
+PASS sesudah rollback: digest skema = rantai tanpa kandidat (12117 objek, selisih []) 
+PASS sesudah rollback: draf D3_* hilang, 16 naskah lama utuh (0/16) 0/16
+PASS rollback meninggalkan jejak audit batal_template_v3 (riwayat/audit append-only tidak dihapus) 1
+PASS kandidat dapat dipasang ulang sesudah rollback 
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 5 FAIL 0

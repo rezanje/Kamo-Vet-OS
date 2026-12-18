@@ -1,0 +1,29 @@
+Applied 516 repository migrations to isolated PostgreSQL 17.11 (Debian 17.11-0+deb13u1) with fictional auth/storage shims.
+PASS DIGEST skema: dari 12117 objek lama (fungsi+ACL, trigger, kolom, constraint, policy, index, RLS/ACL tabel) TIDAK ADA yang berubah atau hilang (berubah: []) []
+PASS DIGEST skema: tambahan = tepat 5 fungsi baru (['Fclinic_private.fu_bersih(text)', 'Fclinic_private.fu_render_v3(text,jsonb)', 'Fclinic_private.fu_sapaan(text)', 'Fclinic_private.fu_unit(text,text)', 'Ffollowup_evaluasi_segmen(uuid)']) ['Fclinic_private.fu_bersih(text)', 'Fclinic_private.fu_render_v3(text,jsonb)', 'Fclinic_private.fu_sapaan(text)', 'Fclinic_private.fu_unit(text,text)', 'Ffollowup_evaluasi_segmen(uuid)']
+PASS isi tabel followup_*: hanya followup_template, followup_template_riwayat, followup_audit yang berubah (['followup_audit', 'followup_template', 'followup_template_riwayat']) ['followup_audit', 'followup_template', 'followup_template_riwayat']
+PASS baris lama followup_template identik sebelum/sesudah (hanya baris D3 / migrasi v3 yang bertambah) 16
+|16
+
+PASS baris lama followup_template_riwayat identik sebelum/sesudah (hanya baris D3 / migrasi v3 yang bertambah) 29b6c82482c1b00a12c20225f84943c3
+|29b6c82482c1b00a12c20225f84943c3
+
+PASS baris lama followup_audit identik sebelum/sesudah (hanya baris D3 / migrasi v3 yang bertambah) 95e9fe0129a68dfdc246c105d0549dc5
+|95e9fe0129a68dfdc246c105d0549dc5
+
+PASS 16 naskah lama: isi baris (teks, aktif, versi, pelaku) identik byte demi byte 
+PASS followup_segmen (prioritas, template_kode) identik 
+PASS followup_setting (jeda 7 hari, jam kirim, flag) identik 
+PASS followup_aturan identik 
+PASS DIGEST baris data lama (jurnal, pelanggan, profil, invoice, struk, loyalti, flag, WA) tidak berubah 
+PASS fungsi hidup tidak disentuh: clinic_private.fu_render definisi + ACL identik c0e64a41 | c0e64a41
+PASS fungsi hidup tidak disentuh: clinic_private.fu_naskah definisi + ACL identik ba238015 | ba238015
+PASS fungsi hidup tidak disentuh: public.followup_template_simpan definisi + ACL identik 6ad76abf | 6ad76abf
+PASS fungsi hidup tidak disentuh: public.followup_template_pratinjau definisi + ACL identik c196c961 | c196c961
+PASS fungsi hidup tidak disentuh: public.followup_ringkasan definisi + ACL identik a7f0f319 | a7f0f319
+PASS fungsi hidup tidak disentuh: clinic_private.fu_cek definisi + ACL identik 5c81c30b | 5c81c30b
+PASS fungsi hidup tidak disentuh: public.followup_buka_kartu definisi + ACL identik 7d1862d4 | 7d1862d4
+PASS fungsi hidup tidak disentuh: public.followup_template_lama definisi + ACL identik ecfa7a64 | ecfa7a64
+PASS Admin Online: guard_all()/fence_all() sesudah kandidat menambah apa pun? = 0/0 (diharapkan 0/0) 0/0
+Stopped and removed the throwaway PostgreSQL cluster.
+TOTAL 20 FAIL 0
