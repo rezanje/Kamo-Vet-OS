@@ -61,7 +61,7 @@ describe("aturan isi (keputusan Andri 11 dan 18 Des)", () => {
     const boleh = new Set(VARIABEL_V3.map((v) => v.v));
     const tunda = DITUNDA_V3.map((d) => d.v);
     for (const t of [...TEMPLATE_V3, ...DITAHAN_V3.filter((d) => d.teks)]) {
-      for (const v of variabelDalam(t.teks as string)) { expect(boleh.has(v), `${t.kodeDraf ?? ""} ${v}`).toBe(true); expect(tunda).not.toContain(v); }
+      for (const v of variabelDalam(t.teks as string)) { expect(boleh.has(v), `${"kodeDraf" in t ? t.kodeDraf : t.segmen} ${v}`).toBe(true); expect(tunda).not.toContain(v); }
     }
     expect(tunda.slice().sort()).toEqual(["{aturan_stempel}", "{masa_berlaku}", "{nama_cs}", "{opsi_antar}", "{produk_terakhir}", "{promo}"]);
   });
