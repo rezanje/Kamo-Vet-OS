@@ -1,16 +1,25 @@
--- Bahan Operasional Medis (sarung tangan, spuit, alkohol, kapas, ...) — DRAFT PR-A, 17 Des 2026.
--- Permintaan Andri: pemakaian bahan klinik yang dipakai untuk banyak pasien (bukan per tindakan = bukan BMHP)
--- dicatat sebagai pengeluaran stok gudang klinik + beban operasional, dengan kategori khusus di luar BMHP.
+-- Bahan Operasional Medis (sarung tangan, kasa, alkohol, kapas, ...) — DRAFT PR-A, 17 Des 2026; diubah 18 Des 2026.
+-- Permintaan Andri: pemakaian bahan klinik yang dipakai untuk banyak pasien (bukan per tindakan) dicatat sebagai
+-- pengeluaran stok gudang klinik + beban operasional.
+-- KEPUTUSAN ANDRI 18 Des: hanya barang di DAFTAR PUTIH (tabel bahan_ops_medis_item, diatur Owner) yang boleh diinput di sini;
+-- barang lain (mis. spuit/syringe) DITOLAK oleh fungsi catat (bukan hanya disembunyikan di layar).
+-- Tiap barang di daftar punya satu dari dua status: dual_bmhp=false ("hanya Bahan Operasional") atau dual_bmhp=true
+-- ("juga boleh di BMHP": underpad, pot salep, botol plastik 30 ml, chlorhexidine; tiap pemakaian = dokumen sendiri, tanpa hitung ganda).
+-- Barang tidak di daftar = status "Tidak". Menambah barang susulan = ubah status barang itu (RPC bahan_ops_medis_item_set, Owner, tanpa kode/migrasi).
+-- SEKSI TERPISAH (mengubah alur klinik yang ada, perlu izin Reza): trigger k03_bahan_ops_medis_bukan_bmhp pada prescription_items
+-- menolak barang daftar putih BUKAN dual sebagai komponen BMHP BARU, HANYA bila setelan.aktif=true. Saat fitur mati BMHP persis seperti
+-- sekarang. Komponen yang sudah tersimpan (riwayat) tidak diperiksa ulang dan tidak diubah.
+-- Kategori barang SENGAJA tidak dipakai (kategori mengatur diskon golongan, komisi, target, SO, laporan, filter POS/promo); lihat docs.
 --
--- Semua objek BARU (aditif). Tidak ada fungsi/tabel live yang diubah. Satu trigger tambahan di prescription_items
--- menolak barang kategori khusus sebagai komponen BMHP BARU. Fitur MATI saat dipasang (setelan.aktif=false) dan
--- tanpa akun beban (setelan.beban_code=null) sampai Owner mengaturnya.
+-- Objek BARU, ditambah SATU trigger di prescription_items (seksi BMHP). Tidak ada fungsi/tabel/trigger live yang diubah. Fitur MATI saat
+-- dipasang (setelan.aktif=false), tanpa akun beban (setelan.beban_code=null) dan DAFTAR KOSONG sampai Owner mengaturnya (migrasi tidak
+-- mengisi barang apa pun; usulan 51 barang ada di docs/seed/ dan TIDAK dijalankan otomatis).
 --
 -- Jurnal per dokumen:  Dr <akun beban setelan>  /  Cr 170001 Persediaan   (biaya = FIFO nyata dari lapisan stok)
 -- Batal (Owner saja):  stok kembali ke biaya aslinya + jurnal pembalik (Dr 170001 / Cr akun beban).
 --
--- ROLLBACK (belum ada data): drop trigger k02_bahan_ops_medis_bukan_bmhp on public.prescription_items;
---   drop function public.bahan_ops_medis_*; drop table public.bahan_ops_medis_* ; (lihat docs/2026-12-17-bahan-operasional-medis.md)
+-- ROLLBACK (belum ada data): drop trigger k03_bahan_ops_medis_bukan_bmhp on public.prescription_items; drop function public.bahan_ops_medis_*; drop table public.bahan_ops_medis_* ;
+--   (lihat docs/rollback/2026-12-17-bahan-operasional-medis.sql)
 
 do $pre$
 begin
@@ -28,8 +37,9 @@ begin
      or to_regprocedure('admin_online_private.guard_all()') is null or to_regprocedure('admin_online_private.fence_all()') is null then
     raise exception 'BOM_PRECONDITION: objek dasar belum lengkap; bahan operasional medis tidak dipasang';
   end if;
-  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='prescription_items' and column_name='bmhp_components') then
-    raise exception 'BOM_PRECONDITION: kolom prescription_items.bmhp_components tidak ada';
+  if not exists (select 1 from information_schema.columns where table_schema='public' and table_name='prescription_items' and column_name='bmhp_components')
+     or not exists (select 1 from pg_trigger g where g.tgrelid='public.prescription_items'::regclass and g.tgname='k02_prescription_bmhp' and not g.tgisinternal) then
+    raise exception 'BOM_PRECONDITION: kolom/pemicu BMHP prescription_items tidak seperti yang diharapkan';
   end if;
   if to_regclass('public.bahan_ops_medis_doc') is not null or to_regproc('public.bahan_ops_medis_catat') is not null then
     raise exception 'BOM_PRECONDITION: objek bahan_ops_medis sudah ada';
@@ -53,12 +63,13 @@ create table public.bahan_ops_medis_setelan(
 insert into public.bahan_ops_medis_setelan(id) values (true);
 comment on table public.bahan_ops_medis_setelan is 'Satu baris. aktif=false = fitur mati (saklar rilis). beban_code=null = tanpa akun biaya, pencatatan ditolak.';
 
-create table public.bahan_ops_medis_kategori(
- category_id uuid primary key references public.item_categories(id),
+create table public.bahan_ops_medis_item(
+ item_id uuid primary key references public.items(id),
+ dual_bmhp boolean not null default false,
  dibuat_oleh uuid references public.profiles(id),
  created_at timestamptz not null default now()
 );
-comment on table public.bahan_ops_medis_kategori is 'Kategori barang yang dihitung Bahan Operasional Medis: bukan BMHP, bukan barang jual klinik. Hanya Owner (RPC).';
+comment on table public.bahan_ops_medis_item is 'DAFTAR PUTIH barang yang boleh dicatat sebagai Bahan Operasional Medis (keputusan Andri 18 Des). Hanya Owner (RPC bahan_ops_medis_item_set). dual_bmhp = barang ini juga tetap dipilih di BMHP (penanda saja, BMHP tidak diubah).';
 
 create table public.bahan_ops_medis_doc(
  id uuid primary key default gen_random_uuid(),
@@ -114,7 +125,7 @@ create table public.bahan_ops_medis_request(
 
 create table public.bahan_ops_medis_log(
  id bigint generated always as identity primary key,
- jenis text not null check (jenis in ('setelan','kategori_tambah','kategori_hapus','batal')),
+ jenis text not null check (jenis in ('setelan','item_tambah','item_hapus','item_ubah','batal')),
  detail jsonb not null,
  actor_id uuid not null references public.profiles(id),
  created_at timestamptz not null default now()
@@ -126,26 +137,21 @@ language sql stable security definer set search_path='' as $$
  select exists(select 1 from public.profiles p where p.id=auth.uid() and p.is_active and p.role::text<>'ADMIN_ONLINE'
    and (p.role::text in ('OWNER','FINANCE') or p.role::text = any(coalesce((select s.peran from public.bahan_ops_medis_setelan s where s.id),array[]::text[]))))
 $$;
-create function public.bahan_ops_medis_boleh_tahu() returns boolean
-language sql stable security definer set search_path='' as $$
- select exists(select 1 from public.profiles p where p.id=auth.uid() and p.is_active and p.role::text<>'ADMIN_ONLINE')
-$$;
 revoke all on function public.bahan_ops_medis_boleh_baca() from public,anon,authenticated,service_role;
-revoke all on function public.bahan_ops_medis_boleh_tahu() from public,anon,authenticated,service_role;
 grant execute on function public.bahan_ops_medis_boleh_baca() to authenticated;
-grant execute on function public.bahan_ops_medis_boleh_tahu() to authenticated;
 
 alter table public.bahan_ops_medis_setelan enable row level security;
-alter table public.bahan_ops_medis_kategori enable row level security;
+alter table public.bahan_ops_medis_item enable row level security;
 alter table public.bahan_ops_medis_doc enable row level security;
 alter table public.bahan_ops_medis_line enable row level security;
 alter table public.bahan_ops_medis_request enable row level security;
 alter table public.bahan_ops_medis_log enable row level security;
-revoke all on public.bahan_ops_medis_setelan, public.bahan_ops_medis_kategori, public.bahan_ops_medis_doc, public.bahan_ops_medis_line,
+revoke all on public.bahan_ops_medis_setelan, public.bahan_ops_medis_item, public.bahan_ops_medis_doc, public.bahan_ops_medis_line,
  public.bahan_ops_medis_request, public.bahan_ops_medis_log from public,anon,authenticated,service_role;
-grant select on public.bahan_ops_medis_setelan, public.bahan_ops_medis_kategori, public.bahan_ops_medis_doc, public.bahan_ops_medis_line, public.bahan_ops_medis_log to authenticated;
--- Daftar kategori khusus dibaca semua akun aktif (pemilih BMHP/obat dokter perlu menyaringnya); isinya hanya id kategori.
-create policy bahan_ops_medis_kategori_baca on public.bahan_ops_medis_kategori for select to authenticated using ((select public.bahan_ops_medis_boleh_tahu()));
+grant select on public.bahan_ops_medis_setelan, public.bahan_ops_medis_item, public.bahan_ops_medis_doc, public.bahan_ops_medis_line, public.bahan_ops_medis_log to authenticated;
+-- Daftar putih dibaca pencatat (peran di setelan + Owner/Finance): hanya layar Bahan Operasional Medis yang membutuhkannya;
+-- pemilih BMHP/obat dokter TIDAK memakai daftar ini (BMHP tidak diubah).
+create policy bahan_ops_medis_item_baca on public.bahan_ops_medis_item for select to authenticated using ((select public.bahan_ops_medis_boleh_baca()));
 create policy bahan_ops_medis_setelan_baca on public.bahan_ops_medis_setelan for select to authenticated using ((select public.bahan_ops_medis_boleh_baca()));
 create policy bahan_ops_medis_doc_baca on public.bahan_ops_medis_doc for select to authenticated
  using ((select public.bahan_ops_medis_boleh_baca()) and public.user_can_access_branch(branch_id));
@@ -237,25 +243,39 @@ end $$;
 revoke all on function public.bahan_ops_medis_setel(boolean,text,text[],integer) from public,anon,authenticated,service_role;
 grant execute on function public.bahan_ops_medis_setel(boolean,text,text[],integer) to authenticated;
 
-create function public.bahan_ops_medis_kategori_set(p_category_id uuid, p_aktif boolean) returns boolean
+create function public.bahan_ops_medis_item_set(p_item_id uuid, p_aktif boolean, p_dual_bmhp boolean default false) returns jsonb
 language plpgsql security definer set search_path='' set lock_timeout='8s' as $$
-declare v_p public.profiles; v_n integer;
+declare v_p public.profiles; v_it public.items%rowtype; v_old public.bahan_ops_medis_item%rowtype; v_jenis text; v_hasil text;
 begin
  v_p:=public.bahan_ops_medis_pelaku(null,true);
- if p_category_id is null or p_aktif is null or not exists(select 1 from public.item_categories c where c.id=p_category_id and c.is_active) then
-  raise exception 'BOM_DATA: kategori tidak ditemukan atau tidak aktif' using errcode='22023'; end if;
+ if p_item_id is null or p_aktif is null or (p_aktif and p_dual_bmhp is null) then
+  raise exception 'BOM_DATA: data barang tidak valid' using errcode='22023'; end if;
+ select * into v_it from public.items where id=p_item_id;
+ if not found then raise exception 'BOM_BARANG: barang tidak ditemukan' using errcode='22023'; end if;
+ select * into v_old from public.bahan_ops_medis_item where item_id=p_item_id for update;
  if p_aktif then
-  insert into public.bahan_ops_medis_kategori(category_id,dibuat_oleh) values(p_category_id,v_p.id) on conflict do nothing;
+  if not v_it.is_active or coalesce(v_it.item_type,'')<>'Persediaan' then
+   raise exception 'BOM_BARANG: "%" tidak aktif atau bukan barang persediaan, tidak bisa masuk daftar',v_it.name using errcode='22023'; end if;
+  if not found then
+   insert into public.bahan_ops_medis_item(item_id,dual_bmhp,dibuat_oleh) values(p_item_id,p_dual_bmhp,v_p.id);
+   v_jenis:='item_tambah'; v_hasil:='ditambah';
+  elsif v_old.dual_bmhp is distinct from p_dual_bmhp then
+   -- hanya penanda dual_bmhp yang berubah; trigger tidak ada, jadi satu-satunya penulis tetap RPC ini (hak tulis klien dicabut)
+   update public.bahan_ops_medis_item set dual_bmhp=p_dual_bmhp where item_id=p_item_id;
+   v_jenis:='item_ubah'; v_hasil:='diubah';
+  else v_hasil:='tetap'; end if;
  else
-  delete from public.bahan_ops_medis_kategori where category_id=p_category_id;
+  if found then delete from public.bahan_ops_medis_item where item_id=p_item_id; v_jenis:='item_hapus'; v_hasil:='dihapus';
+  else v_hasil:='tetap'; end if;
  end if;
- get diagnostics v_n=row_count;
- if v_n>0 then insert into public.bahan_ops_medis_log(jenis,detail,actor_id)
-  values(case when p_aktif then 'kategori_tambah' else 'kategori_hapus' end,jsonb_build_object('category_id',p_category_id),v_p.id); end if;
- return v_n>0;
+ if v_jenis is not null then
+  insert into public.bahan_ops_medis_log(jenis,detail,actor_id)
+   values(v_jenis,jsonb_build_object('item_id',p_item_id,'kode',v_it.code,'nama',v_it.name,'dual_bmhp',case when p_aktif then p_dual_bmhp else v_old.dual_bmhp end,'sebelumnya_dual_bmhp',v_old.dual_bmhp),v_p.id);
+ end if;
+ return jsonb_build_object('item_id',p_item_id,'hasil',v_hasil,'berubah',v_jenis is not null);
 end $$;
-revoke all on function public.bahan_ops_medis_kategori_set(uuid,boolean) from public,anon,authenticated,service_role;
-grant execute on function public.bahan_ops_medis_kategori_set(uuid,boolean) to authenticated;
+revoke all on function public.bahan_ops_medis_item_set(uuid,boolean,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.bahan_ops_medis_item_set(uuid,boolean,boolean) to authenticated;
 
 -- ---------------------------------------------------------------- catat pemakaian
 create function public.bahan_ops_medis_catat(p_request_key text, p_warehouse_id uuid, p_tanggal date, p_catatan text, p_rows jsonb) returns jsonb
@@ -313,6 +333,8 @@ begin
   raise exception 'BOM_AKUN: akun persediaan/beban tidak tersedia' using errcode='55000'; end if;
 
  perform 1 from public.items where id=any(v_ids) order by id for share;
+ -- daftar putih dikunci bersama selama dokumen ditulis: Owner yang mencabut barang menunggu, tidak menyelip di tengah.
+ perform 1 from public.bahan_ops_medis_item where item_id=any(v_ids) order by item_id for share;
  perform 1 from public.stock where warehouse_id=wh.id and item_id=any(v_ids) order by item_id for update;
 
  -- nomor dokumen: PBO-YYMM-#### (per bulan, di bawah kunci advisori)
@@ -325,8 +347,8 @@ begin
   select * into v_item from public.items i where i.id=r.item_id;
   if not found or not v_item.is_active or coalesce(v_item.item_type,'')<>'Persediaan' then
    raise exception 'BOM_BARANG: barang tidak aktif atau bukan barang persediaan' using errcode='22023'; end if;
-  if not exists(select 1 from public.bahan_ops_medis_kategori k where k.category_id=v_item.category_id) then
-   raise exception 'BOM_KATEGORI: "%" bukan barang kategori Bahan Operasional Medis',v_item.name using errcode='22023'; end if;
+  if not exists(select 1 from public.bahan_ops_medis_item k where k.item_id=v_item.id) then
+   raise exception 'BOM_DAFTAR: "%" tidak ada di daftar Bahan Operasional Medis, jadi tidak bisa diinput di sini. Hanya barang yang sudah didaftarkan Owner yang boleh dipakai',v_item.name using errcode='22023'; end if;
   v_unit:=coalesce(r.unit,v_item.unit);
   if v_unit=v_item.unit then v_factor:=1;
   else select iu.factor into v_factor from public.item_units iu where iu.item_id=v_item.id and iu.unit=v_unit;
@@ -414,39 +436,58 @@ end $$;
 revoke all on function public.bahan_ops_medis_batal(uuid,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.bahan_ops_medis_batal(uuid,text,text) to authenticated;
 
--- ---------------------------------------------------------------- bukan BMHP (komponen BARU)
--- Barang kategori khusus tidak boleh DITAMBAHKAN sebagai komponen BMHP. Komponen yang sudah ada di baris itu
--- (riwayat/penagihan lama) tidak diperiksa ulang; fungsi BMHP live tidak diubah.
+-- ---------------------------------------------------------------- BMHP (SEKSI TERPISAH, aktif hanya bila fitur ON)
+-- Barang daftar putih BUKAN dual tidak boleh DITAMBAHKAN sebagai komponen BMHP baru. Hanya berlaku bila setelan.aktif=true:
+-- saat fitur mati BMHP tidak berubah sama sekali. Komponen yang sudah ada di baris itu (riwayat/penagihan lama) tidak diperiksa
+-- ulang; fungsi BMHP live tidak diubah. Daftar id yang diblokir = satu sumber untuk trigger dan pemilih di layar.
+create function public.bahan_ops_medis_bmhp_blokir() returns uuid[]
+language sql stable security definer set search_path='' as $$
+ select case when coalesce((select s.aktif from public.bahan_ops_medis_setelan s where s.id),false)
+   then coalesce((select array_agg(i.item_id order by i.item_id) from public.bahan_ops_medis_item i where not i.dual_bmhp),array[]::uuid[])
+   else array[]::uuid[] end
+$$;
+revoke all on function public.bahan_ops_medis_bmhp_blokir() from public,anon,authenticated,service_role;
+-- Pembaca untuk layar dokter/rawat inap (hanya id; kosong untuk akun nonaktif/Admin Online).
+create function public.bahan_ops_medis_bmhp_diblokir() returns uuid[]
+language sql stable security definer set search_path='' as $$
+ select case when exists(select 1 from public.profiles p where p.id=auth.uid() and p.is_active and p.role::text<>'ADMIN_ONLINE')
+   then public.bahan_ops_medis_bmhp_blokir() else array[]::uuid[] end
+$$;
+revoke all on function public.bahan_ops_medis_bmhp_diblokir() from public,anon,authenticated,service_role;
+grant execute on function public.bahan_ops_medis_bmhp_diblokir() to authenticated;
+
 create function public.bahan_ops_medis_bukan_bmhp() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare v_bad text; v_old jsonb;
+declare v_blokir uuid[]; v_bad text; v_old jsonb;
 begin
  if new.bmhp_components is null or jsonb_typeof(new.bmhp_components)<>'array' then return new; end if;
  if tg_op='UPDATE' then
   if new.bmhp_components is not distinct from old.bmhp_components then return new; end if;
   v_old:=old.bmhp_components;
  end if;
+ v_blokir:=public.bahan_ops_medis_bmhp_blokir();
+ if cardinality(v_blokir)=0 then return new; end if;
  select i.name into v_bad
   from jsonb_array_elements(new.bmhp_components) c
-  join public.items i on i.id::text=lower(c.value->>'item_id')
-  join public.bahan_ops_medis_kategori k on k.category_id=i.category_id
+  join public.items i on i.id::text=lower(c.value->>'item_id') and i.id=any(v_blokir)
   where v_old is null or jsonb_typeof(v_old)<>'array'
-     or not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(v_old)='array' then v_old else '[]'::jsonb end) o where lower(o.value->>'item_id')=lower(c.value->>'item_id'))
+     or not exists(select 1 from jsonb_array_elements(v_old) o where lower(o.value->>'item_id')=lower(c.value->>'item_id'))
   limit 1;
  if v_bad is not null then
-  raise exception using errcode='P0001', message='BMHP_INVALID: "'||v_bad||'" adalah Bahan Operasional Medis, bukan BMHP tindakan';
+  raise exception using errcode='P0001', message='BMHP_INVALID: "'||v_bad||'" dicatat lewat Bahan Operasional Medis, bukan BMHP tindakan. Pakai menu Klinik > Bahan Operasional Medis';
  end if;
  return new;
 end $$;
 revoke all on function public.bahan_ops_medis_bukan_bmhp() from public,anon,authenticated,service_role;
-create trigger k02_bahan_ops_medis_bukan_bmhp before insert or update on public.prescription_items
+-- Nama k03_ > k02_prescription_bmhp: berjalan SESUDAH penormal BMHP live.
+create trigger k03_bahan_ops_medis_bukan_bmhp before insert or update on public.prescription_items
  for each row execute function public.bahan_ops_medis_bukan_bmhp();
 
 -- ---------------------------------------------------------------- pemeriksaan pasang
 do $check$
 declare f regprocedure; t text;
 begin
- foreach f in array array['public.bahan_ops_medis_setel(boolean,text,text[],integer)'::regprocedure,'public.bahan_ops_medis_kategori_set(uuid,boolean)'::regprocedure,
+ foreach f in array array['public.bahan_ops_medis_setel(boolean,text,text[],integer)'::regprocedure,'public.bahan_ops_medis_item_set(uuid,boolean,boolean)'::regprocedure,
    'public.bahan_ops_medis_catat(text,uuid,date,text,jsonb)'::regprocedure,'public.bahan_ops_medis_batal(uuid,text,text)'::regprocedure] loop
   if has_function_privilege('anon',f,'execute') or has_function_privilege('service_role',f,'execute') or not has_function_privilege('authenticated',f,'execute') then
    raise exception 'BOM_CHECK: hak fungsi salah: %',f; end if;
@@ -456,7 +497,7 @@ begin
  if position('deny_admin_online' in pg_get_functiondef('public.bahan_ops_medis_catat(text,uuid,date,text,jsonb)'::regprocedure))=0
     or position('deny_admin_online' in pg_get_functiondef('public.bahan_ops_medis_batal(uuid,text,text)'::regprocedure))=0 then
   raise exception 'BOM_CHECK: penjaga Admin Online hilang'; end if;
- foreach t in array array['bahan_ops_medis_setelan','bahan_ops_medis_kategori','bahan_ops_medis_doc','bahan_ops_medis_line','bahan_ops_medis_request','bahan_ops_medis_log'] loop
+ foreach t in array array['bahan_ops_medis_setelan','bahan_ops_medis_item','bahan_ops_medis_doc','bahan_ops_medis_line','bahan_ops_medis_request','bahan_ops_medis_log'] loop
   if not (select c.relrowsecurity from pg_class c where c.oid=('public.'||t)::regclass)
      or has_table_privilege('authenticated','public.'||t,'insert') or has_table_privilege('authenticated','public.'||t,'update')
      or has_table_privilege('authenticated','public.'||t,'delete') or has_table_privilege('anon','public.'||t,'select')
@@ -465,6 +506,14 @@ begin
  end loop;
  if (select aktif from public.bahan_ops_medis_setelan where id) or (select beban_code from public.bahan_ops_medis_setelan where id) is not null then
   raise exception 'BOM_CHECK: fitur harus MATI dan tanpa akun saat dipasang'; end if;
+ if (select count(*) from public.bahan_ops_medis_item)<>0 then raise exception 'BOM_CHECK: daftar barang harus KOSONG saat dipasang (diisi Owner)'; end if;
+ if (select count(*) from pg_trigger g where g.tgrelid='public.prescription_items'::regclass and not g.tgisinternal and g.tgfoid in
+     (select p.oid from pg_proc p where p.proname like 'bahan\_ops\_medis\_%'))<>1
+    or not exists(select 1 from pg_trigger g where g.tgrelid='public.prescription_items'::regclass and g.tgname='k03_bahan_ops_medis_bukan_bmhp' and g.tgenabled='O')
+    or has_function_privilege('anon','public.bahan_ops_medis_bmhp_diblokir()','execute') or not has_function_privilege('authenticated','public.bahan_ops_medis_bmhp_diblokir()','execute')
+    or has_function_privilege('authenticated','public.bahan_ops_medis_bmhp_blokir()','execute') then
+  raise exception 'BOM_CHECK: pemicu BMHP tidak terpasang benar'; end if;
+ if public.bahan_ops_medis_bmhp_blokir()<>array[]::uuid[] then raise exception 'BOM_CHECK: BMHP harus tidak berubah saat dipasang'; end if;
 end $check$;
 
 -- Pagar Admin Online HANYA untuk 6 tabel baru (sama persis dengan fence_all). Sengaja TIDAK memanggil guard_all()/fence_all():
@@ -472,7 +521,7 @@ end $check$;
 do $fence$
 declare t text;
 begin
- foreach t in array array['bahan_ops_medis_setelan','bahan_ops_medis_kategori','bahan_ops_medis_doc','bahan_ops_medis_line','bahan_ops_medis_request','bahan_ops_medis_log'] loop
+ foreach t in array array['bahan_ops_medis_setelan','bahan_ops_medis_item','bahan_ops_medis_doc','bahan_ops_medis_line','bahan_ops_medis_request','bahan_ops_medis_log'] loop
   if not exists (select 1 from pg_trigger g where g.tgrelid = ('public.'||t)::regclass and g.tgname = 'zz_admin_online_write_fence') then
    execute format('create trigger zz_admin_online_write_fence before insert or update or delete or truncate on public.%I for each statement execute function admin_online_private.write_fence()', t);
   end if;
