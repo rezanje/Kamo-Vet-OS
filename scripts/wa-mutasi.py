@@ -26,9 +26,12 @@ base = [Path(m).read_text() for m in migs]
 res = []
 st, d = variant('mu_ctl', base); res.append(dict(id='KONTROL', hasil=st, detail=d if st != 'PASS' else '')); print(res[-1]['id'], st, flush=True)
 for mu in json.loads(Path(muts).read_text()):
-    texts = list(base); t = texts[mu.get('file', 0)]
-    if t.count(mu['old']) != 1: res.append(dict(id=mu['id'], hasil='ANCHOR', detail='count=%d' % t.count(mu['old']))); print(res[-1], flush=True); continue
-    texts[mu.get('file', 0)] = t.replace(mu['old'], mu['new'])
+    texts = list(base); bad = None
+    for e in (mu.get('edits') or [mu]):
+        t = texts[e.get('file', 0)]
+        if t.count(e['old']) != 1: bad = 'count=%d' % t.count(e['old']); break
+        texts[e.get('file', 0)] = t.replace(e['old'], e['new'])
+    if bad: res.append(dict(id=mu['id'], hasil='ANCHOR', detail=bad)); print(res[-1], flush=True); continue
     st, d = variant('mu_x', texts)
     hasil = 'EQUIV' if mu.get('equiv') else ('KILLED' if st in ('FAIL',) else ('KILLED-APPLY' if st == 'APPLYFAIL' else 'SURVIVED'))
     res.append(dict(id=mu['id'], hasil=hasil, detail=(mu.get('equiv') or d[-200:]) if hasil != 'KILLED' else d[-160:].replace('\n', ' '))); print(mu['id'], hasil, flush=True)

@@ -108,6 +108,16 @@ select pg_temp.as_user(pg_temp.u(7));
 select pg_temp.tolak($$select public.wa_antrian_tekan(pg_temp.id('uji:retensi:1'))$$,'ADMIN_ONLINE','Admin Online tidak bisa menekan');
 select pg_temp.fin();
 
+-- draf yang kedaluwarsa tidak bisa ditekan
+select pg_temp.as_server();
+select public.wa_antrian_siapkan(jsonb_build_array(pg_temp.item(700,'a7b00000-0000-4000-8000-000000000001')));
+select pg_temp.fin();
+alter table wa_outbox disable trigger a00_wa_outbox_jaga; update wa_outbox set berlaku_sampai=current_date-3 where idempotency_key='uji:retensi:700'; alter table wa_outbox enable trigger a00_wa_outbox_jaga;
+select pg_temp.as_user(pg_temp.u(2));
+select pg_temp.ok((public.wa_antrian_tekan(pg_temp.id('uji:retensi:700')))->>'kode'='KEDALUWARSA', 'menekan draf kedaluwarsa ditolak');
+select pg_temp.fin();
+select pg_temp.ok(pg_temp.st('uji:retensi:700')='dibatalkan', 'draf kedaluwarsa dibatalkan saat ditekan');
+
 -- 3. satu klik = satu pesan, terjadwal; jeda 4-7 menit per nomor; kuota
 select pg_temp.as_user(pg_temp.u(2));
 select pg_temp.ok((public.wa_antrian_tekan(pg_temp.id('uji:retensi:1')))->>'ok'='true', 'admin cabang 1 menekan satu pesan');
@@ -181,7 +191,30 @@ select pg_temp.ok((select case when current_setting('uji.h')::int <= 21
    then dijadwalkan_pada = ((now() at time zone 'Asia/Jakarta')::date + make_interval(hours => current_setting('uji.h')::int + 1)) at time zone 'Asia/Jakarta'
    else dijadwalkan_pada = (((now() at time zone 'Asia/Jakarta')::date + 1)::timestamp) at time zone 'Asia/Jakarta' end
    from wa_outbox where idempotency_key='uji:retensi:200'), 'di luar jam kirim: dijadwalkan pada jam mulai berikutnya (dari pengaturan)');
+-- sudah lewat jam selesai hari ini -> hari berikutnya pada jam mulai
+do $$ declare h int := extract(hour from (now() at time zone 'Asia/Jakarta'))::int; begin
+  if h >= 1 then update wa_antrian_setting set jam_mulai=0, jam_selesai=h; else update wa_antrian_setting set jam_mulai=0, jam_selesai=24; end if;
+  perform set_config('uji.h', h::text, true); end $$;
+update wa_senders set boleh_kirim_lagi_pada=null;
+select pg_temp.as_server();
+select public.wa_antrian_siapkan(jsonb_build_array(pg_temp.item(210,'a7b00000-0000-4000-8000-000000000001')));
+select pg_temp.fin();
+select pg_temp.as_user(pg_temp.u(2));
+select public.wa_antrian_tekan(pg_temp.id('uji:retensi:210'));
+select pg_temp.fin();
+select pg_temp.ok(current_setting('uji.h')::int < 1 or pg_temp.sch('uji:retensi:210') = (((now() at time zone 'Asia/Jakarta')::date + 1)::timestamp) at time zone 'Asia/Jakarta', 'lewat jam selesai: dijadwalkan besok pada jam mulai');
 update wa_antrian_setting set jam_mulai=0, jam_selesai=24;
+-- jeda sejak pengiriman terakhir nomor itu dihormati saat menjadwalkan
+update wa_outbox set status='dibatalkan', dibatalkan_pada=now(), alasan_batal='uji' where status='menunggu';
+update wa_senders set boleh_kirim_lagi_pada=now()+interval '30 minutes' where session_id='s-b1';
+select pg_temp.as_server();
+select public.wa_antrian_siapkan(jsonb_build_array(pg_temp.item(211,'a7b00000-0000-4000-8000-000000000001')));
+select pg_temp.fin();
+select pg_temp.as_user(pg_temp.u(2));
+select public.wa_antrian_tekan(pg_temp.id('uji:retensi:211'));
+select pg_temp.fin();
+select pg_temp.ok(pg_temp.sch('uji:retensi:211') >= now()+interval '30 minutes', 'jadwal tidak lebih awal dari jeda sejak kirim terakhir nomor itu');
+update wa_senders set boleh_kirim_lagi_pada=null;
 
 -- 6. pengirim VPS: ambil satu, jeda, kuota, STOP, nomor putus, hentikan semua
 update wa_outbox set status='dibatalkan', dibatalkan_pada=now(), alasan_batal='uji' where status in ('menunggu','draf');
@@ -203,6 +236,17 @@ select pg_temp.tolak($$select public.wa_antrian_ambil('x')$$,'permission denied'
 select pg_temp.tolak($$select public.wa_antrian_selesai(gen_random_uuid(),true,true,null,null)$$,'permission denied','authenticated tidak bisa menandai selesai');
 select pg_temp.tolak($$select public.wa_pengirim_lapor('s-b1','ready',null)$$,'permission denied','authenticated tidak bisa melapor status nomor');
 select pg_temp.fin();
+-- pagar dalam: walau hak panggil diberikan keliru ke pengguna masuk, fungsi pengirim tetap menolak
+grant execute on function public.wa_antrian_ambil(text), public.wa_pengirim_lapor(text,text,text), public.wa_antrian_selesai(uuid,boolean,boolean,text,text) to authenticated;
+select pg_temp.as_user(pg_temp.u(1));
+select pg_temp.tolak($$select public.wa_antrian_ambil('x')$$,'ACCESS_DENIED','pagar dalam: ambil menolak pengguna masuk');
+select pg_temp.tolak($$select public.wa_pengirim_lapor('s-b1','ready',null)$$,'ACCESS_DENIED','pagar dalam: lapor menolak pengguna masuk');
+select pg_temp.tolak($$select public.wa_antrian_selesai(gen_random_uuid(),true,true,null,null)$$,'ACCESS_DENIED','pagar dalam: selesai menolak pengguna masuk');
+select pg_temp.fin();
+select pg_temp.as_user(pg_temp.u(7));
+select pg_temp.tolak($$select public.wa_antrian_ambil('x')$$,'ADMIN_ONLINE','pagar dalam: Admin Online ditolak');
+select pg_temp.fin();
+revoke execute on function public.wa_antrian_ambil(text), public.wa_pengirim_lapor(text,text,text), public.wa_antrian_selesai(uuid,boolean,boolean,text,text) from authenticated;
 select pg_temp.as_server();
 select pg_temp.ok((public.wa_antrian_ambil('w1'))->>'kosong'='true', 'nomor belum pernah dilaporkan pengirim: tidak ada yang diambil');
 select public.wa_pengirim_lapor('s-b1','ready',null); select public.wa_pengirim_lapor('s-pusat','ready',null);
@@ -350,7 +394,7 @@ select public.wa_antrian_atur('{"kuota_harian_bawaan": 40, "jam_mulai": 8}'::jso
 select pg_temp.tolak($$select public.wa_antrian_atur('{"kuota_harian_bawaan": 101}'::jsonb)$$,'WA_ATUR','kuota 101 ditolak lewat fungsi');
 select pg_temp.tolak($$select public.wa_antrian_atur('{"jeda_min_menit": 3}'::jsonb)$$,'WA_ATUR','jeda minimum 3 ditolak lewat fungsi');
 select pg_temp.tolak($$select public.wa_antrian_atur('{"jeda_min_menit": 4, "jeda_maks_menit": 5}'::jsonb)$$,'WA_ATUR','rata-rata jeda < 5 ditolak lewat fungsi');
-select pg_temp.tolak($$select public.wa_antrian_atur('{"hentikan_semua": true}'::jsonb)$$,'WA_ATUR','kunci tak dikenal ditolak');
+select pg_temp.tolak($$select public.wa_antrian_atur('{"hentikan_semua": true}'::jsonb)$$,'tidak dikenal','kunci tak dikenal ditolak');
 select pg_temp.tolak($$select public.wa_antrian_atur('{"kuota_harian_bawaan": "30"}'::jsonb)$$,'WA_ATUR','bukan angka ditolak');
 select pg_temp.tolak($$select public.wa_antrian_atur('{}'::jsonb)$$,'WA_ATUR','tanpa perubahan ditolak');
 select pg_temp.tolak($q$update wa_antrian_setting set kuota_harian_bawaan=99$q$,'permission denied','klien tidak bisa menulis setting langsung');
