@@ -120,7 +120,7 @@ export async function jalankanBlastTagihan(supabase: Db, opts: { now?: Date; dry
 
   // Antrian Kirim: hanya menyiapkan draf (tanpa kirim). Admin menekan Kirim di layar Antrian Kirim; STOP/izin dicek database.
   const items = susun.kelompok.map((k) => ({
-    jalur: "tagihan", trigger_key: "billing_reminder", customer_id: k.customerId, branch_id: k.branchId, phone: k.phone, message: k.message,
+    jalur: "tagihan" as const, trigger_key: "billing_reminder", customer_id: k.customerId, branch_id: k.branchId, phone: k.phone, message: k.message,
     idempotency_key: `billing:${k.customerId}:${k.branchId}:${hariIni}`, berlaku_sampai: hariIni,
     tagihan: k.tagihan.map((t) => ({ source: t.source, ref_id: t.refId, ref_no: t.refNo, sisa: t.sisa })),
   }));

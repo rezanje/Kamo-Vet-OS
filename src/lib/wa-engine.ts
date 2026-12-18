@@ -160,7 +160,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
   // Sejak Antrian Kirim (Andri 18 Des 2026): engine HANYA MENYIAPKAN daftar draf. Tidak ada pesan keluar tanpa klik admin
   // di layar Antrian Kirim; jeda, kuota harian, jam kirim, STOP dan izin diputuskan database (wa_antrian_siapkan/wa_antrian_ambil).
   const items = candidates.map((candidate) => ({
-    jalur: "retensi", trigger_key: candidate.trigger, customer_id: candidate.customerId, pet_id: candidate.petId ?? null, branch_id: candidate.branchId ?? null,
+    jalur: "retensi" as const, trigger_key: candidate.trigger, customer_id: candidate.customerId, pet_id: candidate.petId ?? null, branch_id: candidate.branchId ?? null,
     phone: candidate.phone, message: candidate.message, idempotency_key: `${candidate.trigger}:${candidate.subject}:${candidate.customerId}:${candidate.petId ?? "owner"}`,
     berlaku_sampai: geserHari(today, 2),
   }));
