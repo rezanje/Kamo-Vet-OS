@@ -1,0 +1,162 @@
+[
+ {
+  "id": "policy-tanpa-cabang-sendiri",
+  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)",
+  "new": "and branch_id is not null"
+ },
+ {
+  "id": "policy-boleh-tanpa-cabang",
+  "old": "and branch_id is not null and public.user_can_access_branch(branch_id)",
+  "new": "and (branch_id is null or public.user_can_access_branch(branch_id))"
+ },
+ {
+  "id": "policy-semua-jenis",
+  "old": "trigger_key in ('receipt', 'rip_condolence') and status = 'queued'",
+  "new": "trigger_key in ('receipt', 'rip_condolence', 'lapsed') and status = 'queued'"
+ },
+ {
+  "id": "policy-boleh-status-sent",
+  "old": "and trigger_key in ('receipt', 'rip_condolence') and status = 'queued'",
+  "new": "and trigger_key in ('receipt', 'rip_condolence') and status in ('queued','sent')"
+ },
+ {
+  "id": "policy-tanpa-pembuat",
+  "old": "    and dibuat_oleh = auth.uid() and sent_at is null",
+  "new": "    and sent_at is null"
+ },
+ {
+  "id": "policy-boleh-id-palsu",
+  "old": "and error is null and provider_message_id is null and provider is null",
+  "new": "and error is null and provider is null"
+ },
+ {
+  "id": "policy-peran-melebar",
+  "old": "p.is_active and p.role in ('STAFF', 'DOCTOR'))\n    and trigger_key",
+  "new": "p.is_active and p.role in ('STAFF', 'DOCTOR', 'ADMIN_ONLINE'))\n    and trigger_key"
+ },
+ {
+  "id": "tandai-bukan-pemilik",
+  "old": "if auth.uid() is not null and (r.dibuat_oleh is distinct from auth.uid() or r.branch_id is null or not public.user_can_access_branch(r.branch_id)) then",
+  "new": "if auth.uid() is not null and (r.branch_id is null or not public.user_can_access_branch(r.branch_id)) then"
+ },
+ {
+  "id": "tandai-bukan-cabang",
+  "old": "or r.branch_id is null or not public.user_can_access_branch(r.branch_id)) then",
+  "new": "or r.branch_id is null) then"
+ },
+ {
+  "id": "tandai-boleh-ulang",
+  "old": "if r.status <> 'queued' then raise exception 'WA_LOG_SUDAH_FINAL",
+  "new": "if false then raise exception 'WA_LOG_SUDAH_FINAL"
+ },
+ {
+  "id": "tandai-status-queued",
+  "old": "if p_status not in ('sent', 'failed') then",
+  "new": "if p_status not in ('sent', 'failed', 'queued') then"
+ },
+ {
+  "id": "tandai-semua-jenis",
+  "old": "or r.trigger_key not in ('receipt', 'rip_condolence') then raise",
+  "new": "or false then raise"
+ },
+ {
+  "id": "tandai-pengirim-bebas",
+  "old": "if p_provider is not null and p_provider not in ('openwa', 'fonnte') then",
+  "new": "if false then"
+ },
+ {
+  "id": "cek-tanpa-stop-nomor",
+  "old": "if exists (select 1 from public.wa_stop_nomor s where s.nomor = v_no) then",
+  "new": "if false then"
+ },
+ {
+  "id": "cek-tanpa-stop-pelanggan",
+  "old": "if p_customer is not null and exists (select 1 from public.followup_izin z where z.customer_id = p_customer and z.status = 'stop') then",
+  "new": "if false then"
+ },
+ {
+  "id": "cek-tanpa-stop-pipeline-nomor",
+  "old": "  if exists (select 1 from public.followup_izin z join public.customers c on c.id = z.customer_id\n              where z.status = 'stop' and public.wa_nomor_norm(c.phone) = v_no) then",
+  "new": "  if false then"
+ },
+ {
+  "id": "cek-izin-wajib-mati",
+  "old": "if coalesce(v_izin_wajib, false) then",
+  "new": "if false then"
+ },
+ {
+  "id": "cek-izin-wajib-semua-jalur",
+  "old": "if p_jalur = 'retensi' then\n    select s.izin_wajib",
+  "new": "if true then\n    select s.izin_wajib"
+ },
+ {
+  "id": "cek-nomor-tak-valid-lolos",
+  "old": "if v_no is null then return jsonb_build_object('boleh', false, 'kode', 'NOMOR_TIDAK_VALID'); end if;",
+  "new": "if v_no is null then v_no := '0'; end if;"
+ },
+ {
+  "id": "cek-jalur-bebas",
+  "old": "if p_jalur is null or p_jalur not in ('retensi', 'tagihan', 'struk', 'duka') then",
+  "new": "if false then"
+ },
+ {
+  "id": "stop-dokter-boleh",
+  "old": "p.role in ('OWNER','ADMIN','ADMIN_UMUM','FINANCE','STAFF')) then\n    raise exception 'ACCESS_DENIED'",
+  "new": "p.role in ('OWNER','ADMIN','ADMIN_UMUM','FINANCE','STAFF','DOCTOR')) then\n    raise exception 'ACCESS_DENIED'"
+ },
+ {
+  "id": "stop-tidak-ke-pipeline",
+  "old": "    perform clinic_private.fu_set_izin(c.id, 'stop', 'wa_stop', p_catatan); v_n := v_n + 1;",
+  "new": "    v_n := v_n + 1;"
+ },
+ {
+  "id": "stop-bisa-diubah",
+  "old": "create trigger wa_stop_nomor_tetap before update or delete on public.wa_stop_nomor for each row execute function public.wa_stop_tetap();",
+  "new": "select 1;"
+ },
+ {
+  "id": "stop-bisa-dikosongkan",
+  "old": "create trigger wa_stop_nomor_tr before truncate on public.wa_stop_nomor for each statement execute function public.wa_stop_tetap();",
+  "new": "select 1;"
+ },
+ {
+  "id": "stop-tulis-langsung",
+  "old": "grant select on table public.wa_stop_nomor to authenticated;",
+  "new": "grant select, insert on table public.wa_stop_nomor to authenticated;"
+ },
+ {
+  "id": "anon-boleh-cek",
+  "old": "revoke all on function public.wa_pemanggil_sah(), public.wa_stop_tetap() from authenticated, service_role;",
+  "new": "grant execute on function public.wa_catat_stop(text, uuid, text, text) to anon;"
+ },
+ {
+  "id": "sah-tanpa-jwt-klien",
+  "old": "not in ('authenticated', 'anon')",
+  "new": "<> 'zzz'"
+ },
+ {
+  "id": "saklar-duka-nyala",
+  "old": "add column if not exists rip_enabled boolean not null default false",
+  "new": "add column if not exists rip_enabled boolean not null default true"
+ },
+ {
+  "id": "cek-tanpa-admin-online",
+  "old": "  perform admin_online_private.deny_admin_online();\n  if not public.wa_pemanggil_sah() then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if p_jalur",
+  "new": "  if not public.wa_pemanggil_sah() then raise exception 'ACCESS_DENIED' using errcode = '42501'; end if;\n  if p_jalur"
+ },
+ {
+  "id": "baca-stop-semua-peran",
+  "old": "p.is_active and p.role in ('OWNER','ADMIN','ADMIN_UMUM','FINANCE')));\ncreate policy admin_online_fence_r",
+  "new": "p.is_active));\ncreate policy admin_online_fence_r"
+ },
+ {
+  "id": "baca-kasir-semua-baris",
+  "old": "and trigger_key in ('receipt', 'rip_condolence') and dibuat_oleh = auth.uid() and branch_id is not null and public.user_can_access_branch(branch_id));",
+  "new": "and trigger_key in ('receipt', 'rip_condolence') and branch_id is not null and public.user_can_access_branch(branch_id));"
+ },
+ {
+  "id": "baca-kasir-semua-jenis",
+  "old": "and trigger_key in ('receipt', 'rip_condolence') and dibuat_oleh = auth.uid() and branch_id is not null",
+  "new": "and dibuat_oleh = auth.uid() and branch_id is not null"
+ }
+]

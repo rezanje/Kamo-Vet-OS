@@ -15,6 +15,7 @@ export async function simpanWaSettings(formData: FormData) {
   const supabase = await assertRole(BACK, "pengaturan WA", ["OWNER", "ADMIN", "ADMIN_UMUM"]);
   const payload: Record<string, boolean | string> = {
     is_enabled: formData.get("is_enabled") === "on",
+    rip_enabled: formData.get("rip_enabled") === "on",
     updated_at: new Date().toISOString(),
   };
   for (const key of KEYS) payload[key] = formData.get(key) === "on";
