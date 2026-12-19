@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   CATATAN_HUBUNGI_NONAKTIF, HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, SALURAN, hubungiNonaktif, tautanWa, type Hasil, type Kartu,
 } from "@/lib/followup-pipeline";
+import { SkripBalasanPanel } from "./SkripBalasanPanel";
 
 // Kartu pelanggan: Salin naskah, Buka WhatsApp (milik petugas sendiri), Hubungi (NONAKTIF sampai pengirim siap), Catat hasil.
 // Tanpa elemen <form>: Enter di kolom isian tidak pernah mengirim apa pun; hanya tombol yang ditekan yang bekerja (aturan kamo-enter-submit-form-guard).
@@ -90,6 +91,8 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
         </div>
         <div style={{ fontSize: 11, color: "var(--td)", marginTop: 6 }}>Satu klik = satu pelanggan. Pesan dikirim sendiri dari WhatsApp Anda; sistem tidak mengirim apa pun di tahap ini.</div>
       </section>
+
+      <SkripBalasanPanel hewan={kartu.hewan} />
 
       {!kartu.milik_saya && !kartu.is_kontrol && terbuka && kartu.ditugaskan_ke == null && (
         <button type="button" className="btn-def" onClick={ambilKasus} disabled={sibuk} style={{ justifySelf: "start" }}><i className="ti ti-hand-grab" /> Ambil kasus ini</button>
