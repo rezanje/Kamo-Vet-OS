@@ -11,6 +11,7 @@ import { tanggalTertutupCuti, type CutiDisetujui } from "./cuti";
 import { assertServiceAttributionReady } from "./commission-readiness";
 import { readCompleteList } from "./checked-list";
 import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover";
+import { komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
 import { komponenEfektif, type BarisKaryawan, type BarisTemplate, type KomponenMaster } from "./payslip-template";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,6 +25,8 @@ export type BarisGaji = {
   componentBreakdown: { name: string; type: "tunjangan" | "potongan"; basis: number | null; ratePercent: number | null; amount: number; source: string | null; scope: string | null;
     /** H02: template = from the employee's payslip template; pengecualian = explicit override; individu = extra. */
     origin?: "template" | "pengecualian" | "individu" }[];
+  /** Insentif dokter periode ini (0 bila bukan dokter berkategori); sudah termasuk di rincian.tunjangan. */
+  insentifDokter: number;
   /** Cicilan periode ini per kasbon — satu karyawan bisa punya lebih dari satu utang. */
   cicilanKasbon: { id?: string; jumlah: number }[];
   reimburseIds: string[];
@@ -48,6 +51,8 @@ export async function kumpulkanDataGaji(
   supabase: AnyClient,
   periode: string,
   penyesuaianPer: Map<string, number> = new Map(),
+  /** Hasil insentifDokterUntukGaji untuk periode yang sama; layar penggajian selalu mengisinya. */
+  insentifDokterPer: ReadonlyMap<string, InsentifGaji> = new Map(),
 ): Promise<BarisGaji[]> {
   const awal = `${periode}-01`;
   const akhir = akhirBulan(periode);
@@ -192,6 +197,14 @@ export async function kumpulkanDataGaji(
     }
   }
 
+  // Insentif dokter (laporan Insentif Dokter, periode yang sama) = satu baris tunjangan di slip.
+  for (const { id: employeeId } of karyawan) {
+    const baris = komponenInsentifDokter(insentifDokterPer.get(employeeId));
+    if (!baris) continue;
+    kompPer.set(employeeId, [...(kompPer.get(employeeId) ?? []), { tipe: "tunjangan", nominal: baris.amount }]);
+    breakdownPer.set(employeeId, [...(breakdownPer.get(employeeId) ?? []), baris]);
+  }
+
   // SEMUA kasbon berjalan per karyawan, bukan satu. Dulu memakai `set` di dalam
   // loop sehingga hanya kasbon terakhir yang terbaca — utang lainnya diam-diam
   // tidak pernah dipotong dari gaji.
@@ -241,6 +254,7 @@ export async function kumpulkanDataGaji(
       jabatan: k.jabatan,
       rincian,
       componentBreakdown: breakdownPer.get(k.id) ?? [],
+      insentifDokter: komponenInsentifDokter(insentifDokterPer.get(k.id))?.amount ?? 0,
       cicilanKasbon: rincian.cicilanPerKasbon,
       reimburseIds: reim.ids,
     };
