@@ -32,7 +32,7 @@ describe("WA engine uses complete eligibility sources before any send", () => {
 
   it("creates and records all seven existing triggers at the WIB midnight boundary", async () => {
     const db = waDatabase(allTriggers());
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 7, failed: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 7, failed: 0, dilewati: 0 });
     expect(db.logs.map((row) => row.trigger_key).sort()).toEqual(WA_TRIGGERS.map(([key]) => key).sort());
     expect(db.logs.every((row) => row.status === "sent" && typeof row.message === "string")).toBe(true);
     expect(db.logs.find((row) => row.trigger_key === "owner_birthday")?.idempotency_key).toContain("2026-10-04");
@@ -46,7 +46,7 @@ describe("WA engine uses complete eligibility sources before any send", () => {
 
   it("disabled settings skip eligibility reads and create no messages", async () => {
     const db = waDatabase({ ...allTriggers(), wa_engine_settings: [{ ...settings, is_enabled: false }] });
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: false, created: 0, sent: 0, failed: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: false, created: 0, sent: 0, failed: 0, dilewati: 0 });
     expect(db.reads.map((read) => read.table)).toEqual(["wa_engine_settings"]);
     expect(db.logs).toEqual([]);
   });
@@ -58,7 +58,7 @@ describe("WA engine uses complete eligibility sources before any send", () => {
     source.sales.unshift({ id: "old-sale", customer_id: "lapsed-owner", created_at: "2026-08-05T03:00:00Z" });
     source.sales.push({ id: "zz-recent", customer_id: "lapsed-owner", created_at: "2026-10-03T03:00:00Z" });
     const db = waDatabase(source);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
     expect(db.logs).toEqual([]);
     expect(db.reads.some((read) => read.table === "sales" && read.from === 1000)).toBe(true);
   });
@@ -86,7 +86,7 @@ describe("WA engine uses complete eligibility sources before any send", () => {
   it("a repeated run keeps the original seven logs and does not send events twice", async () => {
     const db = waDatabase(allTriggers());
     await jalankanWaEngine(db, now);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
     expect(db.logs).toHaveLength(7);
     expect(db.logs.every((log) => log.status === "sent")).toBe(true);
   });
@@ -100,9 +100,9 @@ describe("WA engine uses complete eligibility sources before any send", () => {
   it("provider rejection remains one failed attempt and is not automatically resent", async () => {
     vi.mocked(sendWA).mockResolvedValue({ ok: false, reason: "provider declined" });
     const db = waDatabase(allTriggers());
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 0, failed: 7 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 7, sent: 0, failed: 7, dilewati: 0 });
     expect(db.logs.every((log) => log.status === "failed" && log.error === "provider declined")).toBe(true);
-    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0 });
+    expect(await jalankanWaEngine(db, now)).toEqual({ enabled: true, created: 0, sent: 0, failed: 0, dilewati: 0 });
     expect(db.logs).toHaveLength(7);
   });
 
@@ -151,3 +151,44 @@ describe("WA receipt delivery log", () => {
     expect(db.logs).toHaveLength(1);
   });
 });
+
+describe("WA gerbang STOP dibaca semua jalur sebelum mencatat/mengirim", () => {
+  const input = { invoiceNo: "QA-002", customerId: owner.id, phone: owner.phone, customerName: owner.name, total: 1000, items: [{ deskripsi: "Jasa Uji", qty: 1, harga: 1000 }] };
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(sendWA).mockResolvedValue({ ok: true }); });
+
+  it("pengingat ke nomor STOP dilewati: tidak dicatat, tidak dikirim, dihitung", async () => {
+    const db = waDatabase(allTriggers(), { gerbang: { tahan: { "628123456789": "STOP_NOMOR" } } });
+    const hasil = await jalankanWaEngine(db, now);
+    expect(hasil.dilewati).toBeGreaterThan(0);
+    expect(db.logs.every((row) => row.phone !== owner.phone)).toBe(true);
+    expect(db.logs.length).toBe(hasil.created);
+    expect(sendWA).toHaveBeenCalledTimes(hasil.sent);
+    expect(db.rpcCalls.filter((c) => c.name === "wa_cek_kirim").every((c) => c.args.p_jalur === "retensi")).toBe(true);
+  });
+
+  it("pemeriksaan gerbang gagal = tidak ada pesan (gagal tertutup)", async () => {
+    const db = waDatabase(allTriggers(), { gerbang: { error: { message: "rpc mati" } } });
+    const hasil = await jalankanWaEngine(db, now);
+    expect(hasil).toMatchObject({ created: 0, sent: 0, failed: 0 });
+    expect(hasil.dilewati).toBe(7);
+    expect(db.logs).toEqual([]);
+    expect(sendWA).not.toHaveBeenCalled();
+  });
+
+  it("struk ke nomor STOP tidak dicatat dan tidak dikirim", async () => {
+    const db = waDatabase(allTriggers(), { gerbang: { tahan: { "628123456789": "STOP_PELANGGAN" } } });
+    expect(await kirimStrukWa(db, input)).toMatchObject({ ok: false, reason: expect.stringMatching(/STOP/) });
+    expect(db.logs).toEqual([]);
+    expect(sendWA).not.toHaveBeenCalled();
+  });
+
+  it("struk: status akhir ditandai lewat wa_log_tandai (bukan update langsung oleh kasir)", async () => {
+    const db = waDatabase(allTriggers());
+    expect(await kirimStrukWa(db, input)).toEqual({ ok: true });
+    const tandai = db.rpcCalls.filter((c) => c.name === "wa_log_tandai");
+    expect(tandai).toHaveLength(1);
+    expect(tandai[0].args).toMatchObject({ p_status: "sent", p_log: db.logs[0].id });
+    expect(db.logs[0].status).toBe("sent");
+  });
+});
+

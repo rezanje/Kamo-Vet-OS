@@ -49,6 +49,9 @@ export default async function WaEnginePage({ searchParams }: { searchParams: Pro
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 14 }}>
             <input type="checkbox" name="is_enabled" defaultChecked={s.is_enabled} disabled={!bolehKelola} /> Aktifkan pengiriman otomatis
           </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, marginBottom: 14 }}>
+            <input type="checkbox" name="rip_enabled" defaultChecked={s.rip_enabled ?? false} disabled={!bolehKelola} /> Izinkan WA duka rawat inap (dokter menekan Kirim; bawaan mati)
+          </label>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
             {WA_TRIGGERS.map(([key, label]) => {
               const settingKey = `${key}_enabled` as keyof typeof s;
