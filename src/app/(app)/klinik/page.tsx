@@ -8,6 +8,8 @@ import { ModuleHome } from "@/components/ModuleHome";
 import { StaffKlinikHome } from "@/components/StaffKlinikHome";
 import { batasPerluDiingatkan, HARI_INGAT_DEFAULT } from "@/lib/followup";
 import { hariIniWIB } from "@/lib/tanggal";
+import { BOM_PATH, bomBolehCatat } from "@/lib/bahan-operasional-medis";
+import { loadBomSetelan } from "@/lib/bahan-operasional-medis-server";
 
 type Klien = Awaited<ReturnType<typeof createClient>>;
 /** Jumlah follow up cabang aktif yang perlu diingatkan (RLS membatasi ke cabang operasional). */
@@ -22,6 +24,12 @@ async function hitungFollowUpPerlu(supabase: Klien): Promise<number | null> {
   }
 }
 
+/** Menu Bahan operasional medis hanya untuk Owner dan peran yang dicentang Owner di Pengaturannya. Gagal baca = tersembunyi (database tetap penentu). */
+async function tampilkanBom(supabase: Klien, role: string | null | undefined): Promise<boolean> {
+  if (role === "OWNER") return true;
+  try { return bomBolehCatat(role, await loadBomSetelan(supabase)); } catch { return false; }
+}
+
 export default async function Page() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -30,11 +38,12 @@ export default async function Page() {
   const { data: profile } = await supabase
     .from("profiles").select("full_name, role").eq("id", user.id).single();
   const shift = await getOpenShift(supabase, user.id, "klinik");
+  const tampilBom = await tampilkanBom(supabase, profile?.role);
 
   // STAFF dapat layar sambutan klinik; admin/owner tetap tile-grid.
   if (profile?.role === "STAFF" && (await headers()).get(BRANCH_HEADER) !== ALL_BRANCHES) {
     if (!shift) redirect("/klinik/shift");
-    return <StaffKlinikHome fullName={profile.full_name ?? "Staff"} followUpPerlu={await hitungFollowUpPerlu(supabase)} hariIngat={HARI_INGAT_DEFAULT} />;
+    return <StaffKlinikHome fullName={profile.full_name ?? "Staff"} followUpPerlu={await hitungFollowUpPerlu(supabase)} hariIngat={HARI_INGAT_DEFAULT} bahanOperasional={tampilBom} />;
   }
 
   return <>
@@ -47,6 +56,6 @@ export default async function Page() {
       </div>
       <Link href="/klinik/shift" className="btn-acc">{shift ? "Tutup shift klinik" : "Mulai shift klinik"}</Link>
     </div>
-    <ModuleHome moduleId="klinik" />
+    <ModuleHome moduleId="klinik" sembunyikanHref={tampilBom ? [] : [BOM_PATH]} />
   </>;
 }

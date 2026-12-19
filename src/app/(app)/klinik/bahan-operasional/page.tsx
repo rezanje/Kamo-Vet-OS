@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ListLoadFailure } from "@/components/ListPagination";
 import { SecHeader } from "@/components/SecHeader";
 import {
-  BOM_PATH, BOM_PENGATURAN_PATH, fmtJumlah, hariIniWib, rupiah, type BomDokumen,
+  BOM_PATH, BOM_PENGATURAN_PATH, bomBolehCatat, fmtJumlah, hariIniWib, rupiah, type BomDokumen,
 } from "@/lib/bahan-operasional-medis";
 import { loadBomBarang, loadBomContext, loadBomRiwayat, loadBomSetelan } from "@/lib/bahan-operasional-medis-server";
 import { BatalBom } from "./BatalBom";
@@ -27,6 +27,8 @@ export default async function BahanOperasionalMedisPage({ searchParams }: { sear
   }
   const { branches, branch, role } = ctx;
   const owner = role === "OWNER";
+  // Layar ini boleh DIBUKA lewat hak Klinik, tetapi mencatat hanya Owner + peran yang dicentang di Pengaturan (database menolak selain itu).
+  const bolehCatat = bomBolehCatat(role, setelan);
 
   return (
     <>
@@ -47,7 +49,12 @@ export default async function BahanOperasionalMedisPage({ searchParams }: { sear
         <div className="crm-sec" style={{ textAlign: "center", color: "var(--td)", fontSize: 12, padding: "24px 0" }}>Akun ini belum punya cabang yang bisa dibuka.</div>
       ) : (
         <>
-          {setelan && !setelan.aktif && (
+          {!owner && !bolehCatat && (
+            <div className="p2ban" role="status" data-testid="bom-baca-saja" style={{ background: "#eff6ff", border: ".5px solid #bfdbfe", color: "#1e40af" }}>
+              <i className="ti ti-lock" /> Akun ini tidak diizinkan mencatat bahan operasional medis (peran belum dicentang Owner di Pengaturan{setelan && !setelan.aktif ? ", atau fitur belum diaktifkan" : ""}). Layar ini hanya untuk dilihat; hubungi Owner bila perlu akses mencatat.
+            </div>
+          )}
+          {bolehCatat && setelan && !setelan.aktif && (
             <div className="p2ban" role="status" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
               <i className="ti ti-player-pause" /> Fitur belum diaktifkan Owner{owner ? " (Pengaturan)" : ""}. Pencatatan akan ditolak sampai diaktifkan.
             </div>
@@ -55,7 +62,7 @@ export default async function BahanOperasionalMedisPage({ searchParams }: { sear
           <div className="crm-sec">
             <SecHeader num="01" title="CATAT PEMAKAIAN"
               desc="Untuk sarung tangan, spuit, alkohol, kapas, dan bahan lain yang dipakai untuk banyak pasien (bukan satu tindakan). Satu simpan boleh memuat banyak barang, misalnya rekap akhir hari. Stok masuk tetap lewat pembelian atau pemindahan." />
-            <BomForm gudang={data.gudang} barang={data.barang} stok={data.stok} hariIni={hariIni} mundurHari={setelan?.mundur_hari ?? 1} owner={owner} />
+            {bolehCatat ? <BomForm gudang={data.gudang} barang={data.barang} stok={data.stok} hariIni={hariIni} mundurHari={setelan?.mundur_hari ?? 1} owner={owner} /> : <p style={{ fontSize: 12, color: "var(--td)" }}>Pencatatan dinonaktifkan untuk akun ini.</p>}
           </div>
 
           <div className="crm-sec">
