@@ -35,6 +35,15 @@ export type BomSetelan = { aktif: boolean; beban_code: string | null; peran: str
 export const BOM_AKUN_DEFAULT = "740024";
 /** Akun yang tampil terpilih di Pengaturan: yang tersimpan; bila belum diatur, 740024 kalau ada & aktif di daftar akun beban. */
 export const akunAwal = (tersimpan: string | null, akun: { code: string }[]): string => tersimpan ?? (akun.some(a => a.code === BOM_AKUN_DEFAULT) ? BOM_AKUN_DEFAULT : "");
+/**
+ * Siapa yang MELIHAT menu dan layar pencatatan: Owner, atau peran yang dicentang di Pengaturan (setelan.peran) selagi fitur aktif.
+ * Hanya tampilan; keputusan sebenarnya tetap di database (bahan_ops_medis_pelaku). `setelan` null = tidak terbaca (RLS menolak
+ * peran di luar daftar atau belum ada setelan) => tersembunyi untuk selain Owner.
+ */
+export function bomBolehCatat(role: string | null | undefined, setelan: Pick<BomSetelan, "aktif" | "peran"> | null | undefined): boolean {
+  if (role === "OWNER") return true;
+  return !!role && !!setelan && setelan.aktif && setelan.peran.includes(role);
+}
 export const BOM_PERAN = ["ADMIN", "ADMIN_UMUM", "STAFF", "DOCTOR", "FINANCE"] as const;
 export const BOM_PERAN_LABEL: Record<string, string> = { ADMIN: "Admin", ADMIN_UMUM: "Admin Umum", STAFF: "Staf klinik / perawat", DOCTOR: "Dokter", FINANCE: "Finance" };
 

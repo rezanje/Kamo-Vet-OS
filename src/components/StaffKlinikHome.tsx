@@ -112,12 +112,18 @@ function HeroCard({ h, badge }: { h: Hero; badge?: number | null }) {
   );
 }
 
-export function StaffKlinikHome({ fullName, followUpPerlu = null, hariIngat = 3 }: {
+// Bahan operasional medis (Andri, 19 Des 2026): perawat/staf yang dicentang Owner di Pengaturan harus punya pintu masuk di sini.
+// Hanya tampil bila server menyatakan peran ini boleh mencatat (lib/bahan-operasional-medis.ts: bomBolehCatat).
+export const LAINLAIN_BAHAN_OPERASIONAL = { label: "Bahan operasional medis", href: "/klinik/bahan-operasional" };
+
+export function StaffKlinikHome({ fullName, followUpPerlu = null, hariIngat = 3, bahanOperasional = false }: {
   fullName: string;
   /** Jumlah follow up yang perlu diingatkan; null = belum terbaca (kartu tetap tampil). */
   followUpPerlu?: number | null;
   hariIngat?: number;
+  bahanOperasional?: boolean;
 }) {
+  const lainlain = bahanOperasional ? [...LAINLAIN, LAINLAIN_BAHAN_OPERASIONAL] : LAINLAIN;
   return (
     <div className="skl-wrap">
       {/* watermark paw + plus (dekoratif, ala referensi KAMO CLINIC) */}
@@ -148,7 +154,7 @@ export function StaffKlinikHome({ fullName, followUpPerlu = null, hariIngat = 3 
             LAIN-LAIN
           </div>
           <ul className="skl-list">
-            {LAINLAIN.map((f) =>
+            {lainlain.map((f) =>
               f.href ? (
                 <li key={f.label}>
                   <Link href={f.href}>{f.label}</Link>

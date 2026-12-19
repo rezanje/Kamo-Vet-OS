@@ -42,13 +42,13 @@ function TileCard({ tile }: { tile: Tile }) {
 // Deretan kotak menu saja (tanpa judul halaman) — dipakai modul yang halaman
 // root-nya sudah punya konten sendiri (Penjualan, Pembelian) supaya submenunya
 // tetap punya pintu masuk.
-export function TileGrid({ moduleId }: { moduleId: string }) {
+export function TileGrid({ moduleId, sembunyikanHref = [] }: { moduleId: string; sembunyikanHref?: readonly string[] }) {
   const access = useRoleMenu();
   const v2 = access?.rules.some(r => r.role === access.role && r.module_id === ROLE_V2_MARKER);
   // Modul yang dibatasi sub-menu: tile tanpa halaman ("dalam pengembangan") tidak punya sub-menu, jadi ikut disembunyikan.
   const dibatasi = !!access && access.rules.some(r => r.role === access.role && r.module_id === moduleId && r.submenus !== undefined);
   const ada = !!access && access.rules.some(r => r.role === access.role && r.submenus !== undefined);
-  const tiles = (TILES[moduleId] ?? []).filter(t => (t.href ? !(v2 || ada) || bolehBukaPath(access!.role, t.href, access!.rules) : !dibatasi));
+  const tiles = (TILES[moduleId] ?? []).filter(t => !(t.href && sembunyikanHref.includes(t.href))).filter(t => (t.href ? !(v2 || ada) || bolehBukaPath(access!.role, t.href, access!.rules) : !dibatasi));
   return (
     <div className="tile-grid">
       {tiles.map((t) => (
@@ -58,12 +58,13 @@ export function TileGrid({ moduleId }: { moduleId: string }) {
   );
 }
 
-export function ModuleHome({ moduleId }: { moduleId: string }) {
+/** `sembunyikanHref`: tile yang disembunyikan server karena hak non-modul (mis. Bahan operasional medis ikut setelan peran Owner). */
+export function ModuleHome({ moduleId, sembunyikanHref }: { moduleId: string; sembunyikanHref?: readonly string[] }) {
   return (
     <>
       <div className="pg-hd">{MODULE_LABEL[moduleId]}</div>
       <div className="pg-sub">Pilih fitur yang ingin diakses</div>
-      <TileGrid moduleId={moduleId} />
+      <TileGrid moduleId={moduleId} sembunyikanHref={sembunyikanHref} />
     </>
   );
 }
