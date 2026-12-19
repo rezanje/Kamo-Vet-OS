@@ -1,0 +1,205 @@
+rantai: 520 migrasi (tanpa kandidat)
+PASS PRA migrasi dipasang dua kali tanpa galat (idempoten)
+PASS PRA fungsi ada: public.snapshot_nilai_stok(date,text)
+PASS PRA fungsi ada: public.snapshot_nilai_stok_inti(date,text,timestamptz)
+PASS PRA fungsi ada: public.snapshot_nilai_stok_manual()
+PASS PRA fungsi ada: public.snapshot_nilai_stok_taksir(date,date)
+PASS PRA fungsi ada: public.laporan_nilai_persediaan(date,uuid)
+PASS PRA fungsi ada: public.laporan_nilai_persediaan_rinci(date,uuid)
+PASS PRA tabel ada: stock_value_snapshots
+PASS PRA tabel ada: stock_value_snapshot_runs
+PASS PRA tidak ada objek lain yang berubah (digest fungsi/trigger/kebijakan/kolom sebelum == sesudah)
+PASS PRA kebijakan pagar Admin Online terpasang di kedua tabel baru
+PASS PRA fixture
+PASS PAGAR tabel: tanpa hak bagi klien, RLS menyala
+PASS PAGAR ACL fungsi: cron=service_role, layar=authenticated, inti=tertutup
+PASS PAGAR authenticated tidak bisa memanggil snapshot_nilai_stok
+PASS PAGAR anon tidak bisa memanggil laporan
+PASS PAGAR authenticated tidak bisa membaca tabel snapshot
+PASS PAGAR service_role tidak bisa menulis tabel langsung
+PASS PAGAR atribut laporan: SECURITY DEFINER, STABLE, search_path kosong
+PASS PAGAR laporan jalan di transaksi read-only
+PASS GUARD INSERT snapshot tanpa izin (pemilik pun ditolak)
+PASS GUARD UPDATE snapshot tanpa izin (pemilik pun ditolak)
+PASS GUARD DELETE snapshot tanpa izin (pemilik pun ditolak)
+PASS GUARD INSERT run tanpa izin (pemilik pun ditolak)
+PASS GUARD UPDATE run tanpa izin (pemilik pun ditolak)
+PASS GUARD DELETE run tanpa izin (pemilik pun ditolak)
+PASS GUARD TRUNCATE snapshot (pemilik pun ditolak)
+PASS GUARD TRUNCATE run (pemilik pun ditolak)
+PASS GUARD izin tidak bocor sesudah fungsi selesai (satu transaksi)
+PASS GUARD izin tidak bocor sesudah taksir (satu transaksi)
+PASS SNAP isi == hitung tangan (nilai FIFO, round 4 desimal, tanpa lapis, tanpa stok, stok minus, lapis habis tak muncul)
+PASS SNAP idempoten: panggilan ulang hari yang sama tidak menggandakan, memperbarui waktu
+PASS SNAP hari berjalan boleh diganti snapshot yang lebih baru (nilai ikut data terbaru)
+PASS SNAP hari yang sudah lewat dibekukan (cron meleset lewat tengah malam tidak menimpa)
+PASS SNAP tanggal default: sebelum 02:00 WIB = kemarin, sesudahnya = hari ini (batas 01:59:59 / 02:00:00)
+PASS SNAP tanggal lampau (3 hari lalu) ditolak
+PASS SNAP tanggal besok ditolak
+PASS SNAP kemarin sesudah 02:00 WIB ditolak
+PASS SNAP kemarin sebelum 02:00 WIB diterima
+PASS SNAP sumber tidak dikenal ditolak
+PASS SNAP pembungkus publik (jam sungguhan, pemilik/cron) mengambil dan mencatat sumber
+PASS SNAP manual: OWNER dan FINANCE (semua cabang) boleh; tercatat sumber manual + pelaku
+PASS SNAP manual ditolak untuk admin
+PASS SNAP manual ditolak untuk staff
+PASS SNAP manual ditolak untuk dokter
+PASS SNAP manual ditolak untuk admin_umum
+PASS SNAP manual ditolak untuk owner_nonaktif
+PASS SNAP manual ditolak untuk Admin Online dengan pesan Admin Online
+PASS SNAP manual ditolak tanpa profil / tanpa login
+PASS SNAP manual ditolak bila pemilik memilih satu cabang operasional (data total semua cabang)
+PASS RETEN 400 hari: rincian lama di luar batas dibuang, run tetap
+PASS RETEN snapshot terakhir tiap bulan dipertahankan walau bukan tanggal akhir bulan
+PASS RETEN batas persis (399 hari tetap, 401 hari dibuang)
+PASS TAKSIR qty pasti dari stock_moves, nilai = qty x HPP rata-rata lapis sekarang, minus => nilai 0, basis estimasi
+PASS TAKSIR tidak pernah menimpa snapshot yang sudah ada (asli maupun taksiran), ulang = 0 dibuat
+PASS TAKSIR hari ini ditolak
+PASS TAKSIR rentang terbalik ditolak
+PASS TAKSIR kosong ditolak
+PASS TAKSIR lebih dari 120 hari ditolak
+PASS TAKSIR sebelum mutasi stok pertama ditolak
+PASS LAPOR laporan owner header=semua tanggal=2027-03-10
+PASS LAPOR laporan owner header=semua tanggal=2027-03-11
+PASS LAPOR laporan owner header=semua tanggal=None
+PASS LAPOR laporan owner header=A tanggal=2027-03-10
+PASS LAPOR laporan owner header=A tanggal=2027-03-11
+PASS LAPOR laporan owner header=A tanggal=None
+PASS LAPOR laporan owner header=B tanggal=2027-03-10
+PASS LAPOR laporan owner header=B tanggal=2027-03-11
+PASS LAPOR laporan owner header=B tanggal=None
+PASS LAPOR laporan owner header=O tanggal=2027-03-10
+PASS LAPOR laporan owner header=O tanggal=2027-03-11
+PASS LAPOR laporan owner header=O tanggal=None
+PASS LAPOR laporan owner header=Z tanggal=2027-03-10
+PASS LAPOR laporan owner header=Z tanggal=2027-03-11
+PASS LAPOR laporan owner header=Z tanggal=None
+PASS LAPOR laporan finance header=semua tanggal=2027-03-10
+PASS LAPOR laporan finance header=semua tanggal=2027-03-11
+PASS LAPOR laporan finance header=semua tanggal=None
+PASS LAPOR laporan finance header=A tanggal=2027-03-10
+PASS LAPOR laporan finance header=A tanggal=2027-03-11
+PASS LAPOR laporan finance header=A tanggal=None
+PASS LAPOR laporan finance header=B tanggal=2027-03-10
+PASS LAPOR laporan finance header=B tanggal=2027-03-11
+PASS LAPOR laporan finance header=B tanggal=None
+PASS LAPOR laporan finance header=O tanggal=2027-03-10
+PASS LAPOR laporan finance header=O tanggal=2027-03-11
+PASS LAPOR laporan finance header=O tanggal=None
+PASS LAPOR laporan finance header=Z tanggal=2027-03-10
+PASS LAPOR laporan finance header=Z tanggal=2027-03-11
+PASS LAPOR laporan finance header=Z tanggal=None
+PASS LAPOR laporan admin header=semua tanggal=2027-03-10
+PASS LAPOR laporan admin header=semua tanggal=2027-03-11
+PASS LAPOR laporan admin header=semua tanggal=None
+PASS LAPOR laporan admin header=A tanggal=2027-03-10
+PASS LAPOR laporan admin header=A tanggal=2027-03-11
+PASS LAPOR laporan admin header=A tanggal=None
+PASS LAPOR laporan admin header=B tanggal=2027-03-10
+PASS LAPOR laporan admin header=B tanggal=2027-03-11
+PASS LAPOR laporan admin header=B tanggal=None
+PASS LAPOR laporan admin header=O tanggal=2027-03-10
+PASS LAPOR laporan admin header=O tanggal=2027-03-11
+PASS LAPOR laporan admin header=O tanggal=None
+PASS LAPOR laporan admin header=Z tanggal=2027-03-10
+PASS LAPOR laporan admin header=Z tanggal=2027-03-11
+PASS LAPOR laporan admin header=Z tanggal=None
+PASS LAPOR laporan staff header=semua tanggal=2027-03-10
+PASS LAPOR laporan staff header=semua tanggal=2027-03-11
+PASS LAPOR laporan staff header=semua tanggal=None
+PASS LAPOR laporan staff header=A tanggal=2027-03-10
+PASS LAPOR laporan staff header=A tanggal=2027-03-11
+PASS LAPOR laporan staff header=A tanggal=None
+PASS LAPOR laporan staff header=B tanggal=2027-03-10
+PASS LAPOR laporan staff header=B tanggal=2027-03-11
+PASS LAPOR laporan staff header=B tanggal=None
+PASS LAPOR laporan staff header=O tanggal=2027-03-10
+PASS LAPOR laporan staff header=O tanggal=2027-03-11
+PASS LAPOR laporan staff header=O tanggal=None
+PASS LAPOR laporan staff header=Z tanggal=2027-03-10
+PASS LAPOR laporan staff header=Z tanggal=2027-03-11
+PASS LAPOR laporan staff header=Z tanggal=None
+PASS LAPOR laporan dokter header=semua tanggal=2027-03-10
+PASS LAPOR laporan dokter header=semua tanggal=2027-03-11
+PASS LAPOR laporan dokter header=semua tanggal=None
+PASS LAPOR laporan dokter header=A tanggal=2027-03-10
+PASS LAPOR laporan dokter header=A tanggal=2027-03-11
+PASS LAPOR laporan dokter header=A tanggal=None
+PASS LAPOR laporan dokter header=B tanggal=2027-03-10
+PASS LAPOR laporan dokter header=B tanggal=2027-03-11
+PASS LAPOR laporan dokter header=B tanggal=None
+PASS LAPOR laporan dokter header=O tanggal=2027-03-10
+PASS LAPOR laporan dokter header=O tanggal=2027-03-11
+PASS LAPOR laporan dokter header=O tanggal=None
+PASS LAPOR laporan dokter header=Z tanggal=2027-03-10
+PASS LAPOR laporan dokter header=Z tanggal=2027-03-11
+PASS LAPOR laporan dokter header=Z tanggal=None
+PASS LAPOR laporan admin_umum header=semua tanggal=2027-03-10
+PASS LAPOR laporan admin_umum header=semua tanggal=2027-03-11
+PASS LAPOR laporan admin_umum header=semua tanggal=None
+PASS LAPOR laporan admin_umum header=A tanggal=2027-03-10
+PASS LAPOR laporan admin_umum header=A tanggal=2027-03-11
+PASS LAPOR laporan admin_umum header=A tanggal=None
+PASS LAPOR laporan admin_umum header=B tanggal=2027-03-10
+PASS LAPOR laporan admin_umum header=B tanggal=2027-03-11
+PASS LAPOR laporan admin_umum header=B tanggal=None
+PASS LAPOR laporan admin_umum header=O tanggal=2027-03-10
+PASS LAPOR laporan admin_umum header=O tanggal=2027-03-11
+PASS LAPOR laporan admin_umum header=O tanggal=None
+PASS LAPOR laporan admin_umum header=Z tanggal=2027-03-10
+PASS LAPOR laporan admin_umum header=Z tanggal=2027-03-11
+PASS LAPOR laporan admin_umum header=Z tanggal=None
+PASS LAPOR laporan admin_online header=semua tanggal=2027-03-10
+PASS LAPOR laporan admin_online header=semua tanggal=2027-03-11
+PASS LAPOR laporan admin_online header=semua tanggal=None
+PASS LAPOR laporan admin_online header=A tanggal=2027-03-10
+PASS LAPOR laporan admin_online header=A tanggal=2027-03-11
+PASS LAPOR laporan admin_online header=A tanggal=None
+PASS LAPOR laporan admin_online header=B tanggal=2027-03-10
+PASS LAPOR laporan admin_online header=B tanggal=2027-03-11
+PASS LAPOR laporan admin_online header=B tanggal=None
+PASS LAPOR laporan admin_online header=O tanggal=2027-03-10
+PASS LAPOR laporan admin_online header=O tanggal=2027-03-11
+PASS LAPOR laporan admin_online header=O tanggal=None
+PASS LAPOR laporan admin_online header=Z tanggal=2027-03-10
+PASS LAPOR laporan admin_online header=Z tanggal=2027-03-11
+PASS LAPOR laporan admin_online header=Z tanggal=None
+PASS LAPOR laporan owner_nonaktif header=semua tanggal=2027-03-10
+PASS LAPOR laporan owner_nonaktif header=semua tanggal=2027-03-11
+PASS LAPOR laporan owner_nonaktif header=semua tanggal=None
+PASS LAPOR laporan owner_nonaktif header=A tanggal=2027-03-10
+PASS LAPOR laporan owner_nonaktif header=A tanggal=2027-03-11
+PASS LAPOR laporan owner_nonaktif header=A tanggal=None
+PASS LAPOR laporan owner_nonaktif header=B tanggal=2027-03-10
+PASS LAPOR laporan owner_nonaktif header=B tanggal=2027-03-11
+PASS LAPOR laporan owner_nonaktif header=B tanggal=None
+PASS LAPOR laporan owner_nonaktif header=O tanggal=2027-03-10
+PASS LAPOR laporan owner_nonaktif header=O tanggal=2027-03-11
+PASS LAPOR laporan owner_nonaktif header=O tanggal=None
+PASS LAPOR laporan owner_nonaktif header=Z tanggal=2027-03-10
+PASS LAPOR laporan owner_nonaktif header=Z tanggal=2027-03-11
+PASS LAPOR laporan owner_nonaktif header=Z tanggal=None
+PASS LAPOR filter satu cabang (termasuk cabang yang hanya punya jurnal)
+PASS LAPOR filter cabang di luar header ditolak
+PASS LAPOR tanggal tanpa snapshot => ada=false (tidak mengarang angka); tanpa snapshot sama sekali
+PASS LAPOR dasar 'estimasi' tampil di laporan (taksiran tidak menyamar sebagai snapshot)
+PASS LAPOR rincian == hitung tangan, urut cabang/gudang/kode, hpp_rata (null bila tanpa lapis)
+PASS LAPOR rincian dibatasi header cabang A
+PASS LAPOR rincian dibatasi header cabang B
+PASS LAPOR rincian dibatasi header cabang O
+PASS LAPOR rincian dibatasi header cabang Z
+PASS LAPOR rincian filter cabang
+PASS LAPOR rincian tanggal tanpa snapshot => ada=false
+PASS LAPOR rincian tanggal wajib
+PASS LAPOR rincian filter cabang di luar header ditolak
+PASS LAPOR rincian ditolak untuk staff
+PASS LAPOR rincian ditolak untuk dokter
+PASS LAPOR rincian ditolak untuk admin_umum
+PASS LAPOR rincian ditolak untuk owner_nonaktif
+PASS LAPOR rincian ditolak untuk Admin Online dengan pesan Admin Online
+PASS LAPOR tidak menulis apa pun (md5 semua baris snapshot sebelum == sesudah)
+
+RINGKAS: 199 PASS, 0 FAIL dari 199 kasus (KANDIDAT)
+UKURAN: {"baris_per_hari": 5608, "detik_ambil": 0.09, "byte_per_baris_termasuk_indeks": 165.1, "MB_per_bulan_30_hari": 27.8, "MB_per_tahun_retensi_400h_plus_akhir_bulan": 404.0}
+Stopped and removed the throwaway PostgreSQL cluster.
+exit=0
