@@ -116,3 +116,60 @@ describe("Template pesan dan Pengaturan", () => {
     expect(renderToStaticMarkup(await PengaturanPage())).toContain("hanya untuk Owner dan Admin Umum");
   });
 });
+
+describe("daftar bersih: tab Perlu dikerjakan / Sedang menunggu", () => {
+  const tabs = (h: string) => [...(/<nav aria-label="Daftar kerja"[^>]*>([\s\S]*?)<\/nav>/.exec(h)?.[1] ?? "").matchAll(/<a ([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({
+    href: /href="([^"]*)"/.exec(m[1])![1].replaceAll("&amp;", "&"), aktif: /aria-current="page"/.test(m[1]), teks: m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }));
+  const penghitung = { terdeteksi: 306, ditugaskan: 0, dihubungi: 3, tertarik_janji: 2, datang: 0, ulang: 0, ditolak: 0, ditutup: 0, hari_ini: 300, milik_saya: 0, perlu: 307, menunggu: 4 };
+  const owner = (o: Record<string, unknown> = {}) => status({ level: "owner", boleh_kelola: true, boleh_ringkasan: true, boleh_edit_naskah: true, nomor_penuh_semua: true, ...o });
+  const siapkan = (st: Record<string, unknown>, rows = [baris()], pc: Record<string, number> = penghitung) => {
+    state.jawab.followup_status = { data: st };
+    state.jawab.followup_daftar_kerja = { data: { ...daftar(rows), total: rows.length, penghitung: pc } };
+    state.jawab.followup_konfigurasi = { data: { segmen: [{ kode: "G5a", nama: "Grooming telat" }], cabang: [{ cabang_id: CAB, nama: "Kamo Pets Clinic Ciawi", aktif: true }], petugas: [] } };
+  };
+  it("tanpa saringan status: minta 'perlu' ke database; dua tab dengan jumlah dari database; tab aktif ditandai", async () => {
+    siapkan(status());
+    const h = await buka();
+    expect(state.rpc.find((r) => r.name === "followup_daftar_kerja")!.args).toMatchObject({ p_status: "perlu" });
+    expect(tabs(h)).toEqual([{ href: "/crm/pipeline-follow-up", aktif: true, teks: "Perlu dikerjakan 307" }, { href: "/crm/pipeline-follow-up?status=menunggu", aktif: false, teks: "Sedang menunggu 4" }]);
+  });
+  it("tab Sedang menunggu: status 'menunggu' ke database, tab ditandai, penjelasan kembali otomatis; tab lain mempertahankan cabang/segmen/saya", async () => {
+    siapkan(status());
+    const h = await buka({ status: "menunggu", cabang: CAB, segmen: "G5a", saya: "1" });
+    expect(state.rpc.find((r) => r.name === "followup_daftar_kerja")!.args).toMatchObject({ p_status: "menunggu", p_cabang: CAB, p_segmen: "G5a", p_saya: true });
+    expect(tabs(h)).toEqual([{ href: `/crm/pipeline-follow-up?cabang=${CAB}&segmen=G5a&saya=1`, aktif: false, teks: "Perlu dikerjakan 307" }, { href: `/crm/pipeline-follow-up?cabang=${CAB}&segmen=G5a&status=menunggu&saya=1`, aktif: true, teks: "Sedang menunggu 4" }]);
+    expect(h).toContain("kembali otomatis ke Perlu dikerjakan");
+  });
+  it("kartu hitung: Perlu dikerjakan = jumlah database (bukan jumlah status lama), Sedang menunggu ada; tidak ada kartu 'Sudah dihubungi'", async () => {
+    siapkan(status());
+    const h = await buka();
+    expect(h).toMatch(/Perlu dikerjakan<\/div><div[^>]*>307</); expect(h).toMatch(/Sedang menunggu<\/div><div[^>]*>4</);
+    expect(h).not.toContain("Sudah dihubungi");
+  });
+  it("database lama (belum ada penghitung perlu/menunggu): jatuh kembali ke jumlah status lama, tidak menampilkan NaN", async () => {
+    const { perlu, menunggu, ...lama } = penghitung; void perlu; void menunggu;
+    siapkan(status(), [baris()], lama);
+    const h = await buka();
+    expect(h).not.toContain("NaN"); expect(h).toMatch(/Perlu dikerjakan<\/div><div[^>]*>311</);
+  });
+  it("saringan Status di formulir: Perlu dikerjakan, Sedang menunggu, Semua yang masih terbuka, Semua, lalu status satuan; bawaan = Perlu dikerjakan", async () => {
+    siapkan(status());
+    const h = await buka();
+    const sel = /<select name="status"[^>]*>([\s\S]*?)<\/select>/.exec(h)![1];
+    expect([...sel.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)</g)].slice(0, 4).map((m) => m[1] + ":" + m[2])).toEqual(["perlu:Perlu dikerjakan", "menunggu:Sedang menunggu", "aktif:Semua yang masih terbuka", "semua:Semua"]);
+    expect(sel).toMatch(/<option value="perlu" selected/);
+  });
+  it("panel Tutup kasus hanya untuk Owner dan Admin Umum; petugas dan Admin pusat tidak melihatnya; tab menunggu juga menampilkannya", async () => {
+    siapkan(owner()); expect(await buka()).toContain("Tutup kasus yang dicentang");
+    expect(await buka({ status: "menunggu" })).toContain("Tutup kasus yang dicentang");
+    siapkan(owner({ level: "admin_umum" })); expect(await buka()).toContain("Tutup kasus yang dicentang");
+    siapkan(status({ level: "admin_pusat", boleh_kelola: true, boleh_ringkasan: true })); expect(await buka()).not.toContain("Tutup kasus yang dicentang");
+    siapkan(status()); expect(await buka()).not.toContain("Tutup kasus yang dicentang");
+  });
+  it("tab tidak memuat formulir tambahan: satu-satunya <form> tetap saringan GET", async () => {
+    siapkan(owner());
+    const h = await buka();
+    const forms = [...h.matchAll(/<form[^>]*>/g)].map((m) => m[0]);
+    expect(forms).toHaveLength(1); expect(forms[0]).toContain('method="get"'); expect(forms[0]).not.toContain("action=");
+  });
+});

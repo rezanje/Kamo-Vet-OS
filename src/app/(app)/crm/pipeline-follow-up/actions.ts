@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { HALAMAN_PIPELINE, adalahUuid, kodeGalat, pesanGalat, type Hasil } from "@/lib/followup-pipeline";
+import { HALAMAN_PIPELINE, MAKS_CATATAN_TUTUP, MAKS_KASUS_TUTUP, adalahAlasanTutup, adalahUuid, kodeGalat, pesanGalat, type Hasil } from "@/lib/followup-pipeline";
 import { catatHasilKontak } from "@/lib/followup-catat-server";
 
 // Semua aksi: validasi bentuk di sini, lalu SELURUH aturan (peran, cabang, STOP, jeda 7 hari, 3 per 30 hari, jam, kontrol) ditegakkan fungsi database.
@@ -32,6 +32,15 @@ export async function buatKasusAksi(i: { segmen: string; cabang: string; maks: n
 export async function tugaskanAksi(i: { kasus: string[]; user: string | null }): Promise<Hasil> {
   if (!Array.isArray(i?.kasus) || i.kasus.length < 1 || i.kasus.length > 200 || !i.kasus.every(adalahUuid) || (i.user !== null && !adalahUuid(i.user))) return tidakLengkap;
   return panggil("followup_tugaskan", { p_kasus: i.kasus, p_user: i.user });
+}
+
+/** Tutup kasus (daftar bersih): sudah datang / tidak berminat / nomor salah / sudah ditangani di luar sistem / lainnya. Hak per kasus, kelompok kontrol, kasus yang sudah tertutup, dan audit ditegakkan fungsi database; kasus yang dilewati bukan galat. */
+export async function tutupKasusAksi(i: { kasus: string[]; alasan: string; catatan: string }): Promise<Hasil> {
+  if (!Array.isArray(i?.kasus) || !i.kasus.every(adalahUuid) || !adalahAlasanTutup(i.alasan) || (i.catatan != null && typeof i.catatan !== "string")) return tidakLengkap;
+  const kasus = [...new Set(i.kasus)];
+  const catatan = (i.catatan ?? "").trim();
+  if (kasus.length < 1 || kasus.length > MAKS_KASUS_TUTUP || catatan.length > MAKS_CATATAN_TUTUP || (i.alasan === "lainnya" && catatan.length < 3)) return tidakLengkap;
+  return panggil("followup_tutup_kasus", { p_kasus: kasus, p_alasan: i.alasan, p_catatan: catatan || null });
 }
 
 export async function ambilAksi(kasus: string): Promise<Hasil> {
