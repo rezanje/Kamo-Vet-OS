@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kalimatSelisih, nilaiBaru, pesanKoreksi, ringkasanHasil, susunTambahan, type BarisTagihanKonteks, type HasilKoreksi, type PilihanPengganti } from "../koreksi-tindakan";
+import { kalimatSelisih, kalimatUangMukaIkut, nilaiBaru, pesanKoreksi, ringkasanHasil, susunTambahan, type BarisTagihanKonteks, type HasilKoreksi, type PilihanPengganti } from "../koreksi-tindakan";
 import type { ResepPaket } from "../paket-klinik";
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -78,5 +78,19 @@ describe("nilaiBaru dan ringkasan", () => {
   it("sisa piutang menunjuk ke terima selisih; replay dinyatakan", () => {
     const t = ringkasanHasil({ ...H, advance: null, still_due: 80000, paid_status: "DP", replayed: true }).join(" ");
     expect(t).toContain("Rp 80.000"); expect(t).toMatch(/terima selisihnya/); expect(t).toMatch(/sudah pernah tersimpan/);
+  });
+});
+
+describe("uang muka kwitansi yang ikut dicatat ulang (temuan review B1)", () => {
+  it("dijelaskan sebelum simpan dengan nomor dan jumlahnya; tidak tampil bila tidak ada", () => {
+    const t = kalimatUangMukaIkut(40000, ["UMK-202612-0001"])!;
+    expect(t).toContain("UMK-202612-0001"); expect(t).toContain("Rp 40.000"); expect(t).toMatch(/tidak hilang/);
+    expect(kalimatUangMukaIkut(0, ["UMK-1"])).toBeNull(); expect(kalimatUangMukaIkut(undefined, undefined)).toBeNull();
+  });
+  it("ringkasan hasil menyebut uang muka lama yang dibawa dan uang muka baru", () => {
+    const H: HasilKoreksi = { status: "OK", state: "A", invoice_id: U(1), invoice_no: "INV-9", total_before: 180000, total_after: 200000, received: 220000, paid_to_invoice: 200000, selisih: -20000,
+      still_due: 0, paid_status: "Lunas", advance: { id: U(6), no_uang_muka: "UMK-2", amount: 20000 }, advance_carried: { amount: 40000, ids: [U(5)], nos: ["UMK-1"] } };
+    const t = ringkasanHasil(H).join(" ");
+    expect(t).toContain("UMK-1"); expect(t).toContain("Rp 40.000"); expect(t).toMatch(/tidak ada uang yang hilang/); expect(t).toContain("UMK-2");
   });
 });

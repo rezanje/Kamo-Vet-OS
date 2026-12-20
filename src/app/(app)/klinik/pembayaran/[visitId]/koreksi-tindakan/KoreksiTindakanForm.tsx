@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { NumberInput } from "@/components/NumberInput";
-import { kalimatSelisih, nilaiBaru, ringkasanHasil, rupiah, susunTambahan, type HapusRpc, type HasilKoreksi, type KonteksKoreksi, type PilihanPengganti } from "@/lib/koreksi-tindakan";
+import { kalimatSelisih, kalimatUangMukaIkut, nilaiBaru, ringkasanHasil, rupiah, susunTambahan, type HapusRpc, type HasilKoreksi, type KonteksKoreksi, type PilihanPengganti } from "@/lib/koreksi-tindakan";
 import type { ResepPaket } from "@/lib/paket-klinik";
 import { pratinjauKoreksiTindakan, simpanKoreksiTindakan } from "./actions";
 
@@ -91,6 +91,7 @@ export function KoreksiTindakanForm({ visitId, invoiceId, konteks, katalog, pake
   return <div className="card">
     {konteks.state === "B" && <div className="p2ban" role="alert" style={{ marginBottom: 8 }}>Penerimaan {rupiah(diterima)} sudah dibatalkan sebelumnya, tetapi pelanggan sudah membayar. Jangan tagih ulang: koreksi di sini lalu uangnya dicatat ulang sesuai tagihan baru.</div>}
     <p style={{ fontSize: 11 }}>Uang yang sudah diterima {rupiah(diterima)} ({konteks.parts.map((p) => `${p.method} ${rupiah(p.amount)}`).join(", ")}). Tagihan tetap SATU nomor ({konteks.invoice_no}); tidak ada tagihan baru.</p>
+    {kalimatUangMukaIkut(konteks.advance_carry, konteks.advance_carry_nos) && <p style={{ fontSize: 11 }} data-testid="uang-muka-ikut">{kalimatUangMukaIkut(konteks.advance_carry, konteks.advance_carry_nos)}</p>}
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 12, marginTop: 8 }}>
       <section aria-label="Tagihan sekarang">
         <b style={{ fontSize: 12 }}>Tagihan sekarang</b>

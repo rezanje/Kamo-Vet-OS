@@ -13,6 +13,8 @@ export type BarisRekamMedisKonteks = { id: string; nama: string; qty: number; ha
 export type KonteksKoreksi = {
   invoice_id: string; invoice_no: string; visit_id: string; total: number; paid_status: string; state: "A" | "B" | null;
   received: number; parts: { method: string; amount: number }[]; refuse: { code: string; message: string } | null; has_customer: boolean;
+  /** Uang tagihan saja; `received` = uang tagihan + uang muka kwitansi yang ikut dibatalkan lalu dicatat ulang (advance_carry). */
+  received_invoice?: number; advance_carry?: number; advance_carry_nos?: string[];
   invoice_lines: BarisTagihanKonteks[]; record_rows: BarisRekamMedisKonteks[];
 };
 export type TambahanRpc = { item_id: string; qty: number; price: number; unit?: string; package_item_id?: string; package_qty?: number };
@@ -21,6 +23,8 @@ export type HasilKoreksi = {
   status: string; state: "A" | "B"; invoice_id: string; invoice_no: string; total_before: number; total_after: number; received: number;
   paid_to_invoice: number; selisih: number; still_due: number; paid_status: string; replayed?: boolean;
   advance: { id: string; no_uang_muka: string; amount: number } | null; dry?: boolean;
+  /** Uang muka lama dari kwitansi yang sama: ikut dibatalkan bersama kwitansinya, lalu dicatat ulang bersama uang tagihan (uang pelanggan utuh). */
+  advance_carried?: { amount: number; ids: string[]; nos: string[] } | null; received_invoice?: number;
 };
 
 export const rupiah = (n: number) => "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
@@ -34,8 +38,19 @@ export function kalimatSelisih(totalBaru: number, diterima: number, adaPemilik =
   return `Total baru ${rupiah(totalBaru)}, uang yang sudah diterima ${rupiah(diterima)}. Kelebihan ${rupiah(-selisih)} disimpan sebagai Uang Muka pasien: dipakai di tagihan berikutnya, atau dikembalikan lewat Refund Uang Muka (Finance).`;
 }
 
+/** Uang muka lama dari kwitansi yang sama ikut dicatat ulang: dijelaskan sebelum menyimpan supaya Owner tahu nomor uang muka akan berganti. */
+export function kalimatUangMukaIkut(jumlah: number | null | undefined, nomor: string[] | null | undefined): string | null {
+  if (!(Number(jumlah) > 0)) return null;
+  const no = (nomor ?? []).filter(Boolean).join(", ");
+  return `Termasuk Uang Muka ${no || "pelanggan"} ${rupiah(Number(jumlah))} dari kwitansi yang sama: uang muka itu ikut dibatalkan lalu dicatat ulang bersama uang tagihan (dipakai dulu untuk tagihan ini bila totalnya naik; sisanya menjadi Uang Muka baru). Uang pelanggan tidak hilang.`;
+}
+
 export function ringkasanHasil(h: HasilKoreksi): string[] {
   const out = [`Tagihan ${h.invoice_no} dikoreksi: total ${rupiah(h.total_before)} menjadi ${rupiah(h.total_after)} (nomor tagihan tetap sama).`];
+  if (h.advance_carried && Number(h.advance_carried.amount) > 0) {
+    const lama = (h.advance_carried.nos ?? []).join(", ") || "lama";
+    out.push(`Uang Muka ${lama} (${rupiah(h.advance_carried.amount)}) dari kwitansi yang sama dibatalkan dan dicatat ulang bersama uang tagihan; tidak ada uang yang hilang.`);
+  }
   if (h.advance) out.push(`Kelebihan ${rupiah(h.advance.amount)} tersimpan sebagai Uang Muka ${h.advance.no_uang_muka}. Kembalikan ke pelanggan lewat Refund Uang Muka bila diminta.`);
   else if (h.still_due > 0) out.push(`Masih kurang ${rupiah(h.still_due)}: terima selisihnya di halaman tagihan (status ${h.paid_status}).`);
   else out.push("Tagihan Lunas. Struk/PDF yang dicetak ulang hanya memuat baris yang sekarang.");

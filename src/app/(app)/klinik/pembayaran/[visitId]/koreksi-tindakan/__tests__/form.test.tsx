@@ -112,3 +112,10 @@ it("keadaan B (penerimaan sudah dibatalkan): peringatan jangan tagih ulang tampi
   await render({ ...KONTEKS, state: "B", paid_status: "Belum Lunas" });
   expect(host.textContent).toMatch(/Jangan tagih ulang/);
 });
+it("uang muka kwitansi yang sama ikut dicatat ulang: dijelaskan di form (nomor + jumlah); tidak tampil bila tidak ada", async () => {
+  expect(host.querySelector("[data-testid=uang-muka-ikut]")).toBeNull();
+  await act(async () => root.unmount()); root = createRoot(host);
+  await render({ ...KONTEKS, received: 390000, received_invoice: 350000, advance_carry: 40000, advance_carry_nos: ["UMK-7"] });
+  const p = host.querySelector("[data-testid=uang-muka-ikut]")!;
+  expect(p.textContent).toContain("UMK-7"); expect(p.textContent).toContain("Rp 40.000");
+});
