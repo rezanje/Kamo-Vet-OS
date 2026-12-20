@@ -256,6 +256,14 @@ def sec_keadaan_b(h):
     check('ditagih ulang sebagian (uang baru 50.000 tercatat): bukan keadaan B lagi; koreksi dikerjakan dari keadaan A atas uang yang tercatat sekarang (bukan menebak yang lama)',
           st3['state'] == 'A' and (e3 is None or has(e3, 'KOREKSI_')), dict(st=st3['state'], err=(e3 or '')[:200]))
 
+    # jejak pembatalan yang jumlahnya tidak cocok dengan rincian: tidak ditebak (JEJAK_TIDAK_COCOK), tanpa efek
+    J = rj(h, nxt(), 'QRIS', slots=(1, 2)); bk.do_cancel(h, J['inv'], f"c-{J['n']}", OWNER, 'Salah item')
+    h.sistem(f"alter table public.clinic_receipt_cancellations disable trigger user; update public.clinic_receipt_cancellations set total_amount = total_amount - 1000 where invoice_id={q(J['inv'])}; alter table public.clinic_receipt_cancellations enable trigger user;")
+    snapj = snapshot(h)
+    ej, _ = corr(h, J['inv'], [dict(invoice_item_id=ii(h, J, 2))], [add_jasa(JASA_P, 80000)], f"jejak-{J['n']}")
+    check('keadaan B dengan jejak yang jumlahnya tidak cocok dengan rinciannya: ditolak KOREKSI_JEJAK_TIDAK_COCOK (tidak menebak uang), tidak ada yang berubah',
+          has(ej, 'KOREKSI_JEJAK_TIDAK_COCOK') and snapshot(h) == snapj, dict(err=(ej or '')[:200]))
+
 
 def sec_ulang(h):
     """Idempotensi: ulang kunci sama = hasil sama, satu efek; kunci sama payload beda = konflik."""
@@ -340,6 +348,8 @@ def sec_tolak(h):
     e5, _ = corr(h, W['inv'], [dict(invoice_item_id=ii(h, W, 2))], [add_jasa(JASA_P, -5)], f"neg-{W['n']}")
     e6, _ = corr(h, W['inv'], [dict(invoice_item_id=ii(h, W, 2))], [dict(item_id=GRUP, qty=1, price=1000)], f"grup-{W['n']}")
     e7, _ = corr(h, W['inv'], [dict(invoice_item_id=r.uid(9, 1))], [add_jasa(JASA_P, 80000)], f"asing-{W['n']}")
+    e8, _ = corr(h, W['inv'], [dict(invoice_item_id=ii(h, W, 1)), dict(invoice_item_id=ii(h, W, 2))], [add_jasa(JASA_P, 0)], f"nolrp-{W['n']}")
+    check('semua baris diganti satu baris Rp 0 (total baru nol): ditolak dengan pesan "harus lebih dari nol", tanpa efek', has(e8, 'harus lebih dari nol') and snapshot(h) == snap5, dict(err=(e8 or '')[:200]))
     check('kosongkan semua baris / tanpa isi / alasan terlalu pendek / baris dobel / harga negatif / paket sebagai satu baris / baris milik tagihan lain: semuanya ditolak, tanpa efek',
           has(e1, 'LAST_LINE') and has(e2, 'LINE_INVALID') and has(e3, 'REASON_REQUIRED') and has(e4, 'LINE_INVALID') and has(e5, 'LINE_INVALID') and has(e6, 'LINE_INVALID') and has(e7, 'LINE_INVALID') and snapshot(h) == snap5,
           dict(e1=(e1 or '')[:60], e2=(e2 or '')[:60], e3=(e3 or '')[:60], e4=(e4 or '')[:60], e5=(e5 or '')[:60], e6=(e6 or '')[:60], e7=(e7 or '')[:60]))

@@ -3,7 +3,8 @@
 M = []
 def add(name, secs, *pairs): M.append((name, secs, list(pairs)))
 
-add('M01 gerbang peran dibuang', ['tolak'], ("  if v_role is null then\n", "  if false then\n", 1))
+add('M01 gerbang peran dibuang (kedua lapis: sebelum dan sesudah kunci)', ['tolak'], ("  if v_role is null then\n", "  if false then\n", 1),
+    ("if not public.user_can_access_branch(v_vis.branch_id) or clinic_private.koreksi_bayar_actor() is null then", "if not public.user_can_access_branch(v_vis.branch_id) then -- koreksi_bayar_actor", 1))
 add('M02 peran di luar daftar edit tagihan boleh (STAFF berizin lolos)', ['tolak'],
     ("if v_role = any (array['OWNER', 'ADMIN', 'ADMIN_UMUM', 'FINANCE']) then return v_role; end if;", "if true then return v_role; end if;", 1))
 add('M03 izin Batalkan penerimaan tidak diperiksa', ['tolak'], ("if clinic_private.cancel_receipt_actor() is null then return null; end if;", "null; -- cancel_receipt_actor", 1))
@@ -36,6 +37,7 @@ MUTANTS = M
 
 # Setara (bukan mutan): lapisan ganda yang saling menutup, dibuktikan di laporan, bukan dipaksa dengan tes:
 #  - kunci idempotensi advisory 'koreksi-bayar:' (kunci koordinator tagihan di atasnya sudah menserialkan dua permintaan identik);
+#  - M01 sendiri-sendiri (lapis sebelum kunci ATAU lapis sesudah kunci): lapisan ganda, mati hanya bila KEDUANYA dibuang (M01 gabungan);
 #  - cek ulang peran/cabang sesudah kunci (hanya berarti bila izin dicabut saat menunggu);
 #  - pemeriksaan hasil akhir `KOREKSI_JUMLAH` (pertahanan berlapis; fungsi dalam sudah menjamin);
 #  - penolakan kwitansi yang mencakup tagihan lain (butuh kwitansi lintas-tagihan).
