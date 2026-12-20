@@ -111,7 +111,8 @@ def matrix(h,db,version,v,m,stay,row,sql):
         err=h.gagal(save(s2,f'compound-{n}',[],[x.payload(version,f'compound-issue-{n}',custom)]),user)
         check(r.PERAN[user]+(' manual' if custom else ' official')+' standalone compound preserves original issue-once contract',not err and x.state(h)['stock']==before['stock']-(3 if custom else 2) and x.state(h)['logs']==before['logs'],dict(error=err))
     denied(h,'STAFF manual compound still denied; ordinary rows roll back too',save(ss,'staff-manual-atomic',[row],[x.payload(version,'staff-manual-issue',True)]),r.STAFF,'ACCESS_DENIED')
-    denied(h,'checkpoint rejects compound batch before any issue',save(ss,'compound-batch',[],[x.payload(version,'batch-a'),x.payload(version,'batch-b')]),r.DOCTOR,'COMPOUND_BATCH_UNSUPPORTED')
+    # Batas satu racikan dicabut (20261226700000_inpatient_billables_multi_racikan.sql); batas 50 tetap.
+    denied(h,'batch of 51 compounds still refused before any issue',save(ss,'compound-batch',[],[x.payload(version,f'batch-{n}') for n in range(51)]),r.DOCTOR,'ENTRY_INVALID')
     # Original one-action bill/pay scans the pending SAME VISIT prescriptions.
     before=x.state(h);stock=h.angka(f'select qty from stock where item_id={q(r.ITEM)}')
     bill=f"select public.clinic_bill_and_pay_inpatient({q(ss)},{q(vv)},'standalone-bill','2026-11-03','[]'::jsonb,null,false,null);"
