@@ -253,7 +253,7 @@ begin
   end if;
   select v.* into v_vis from public.visits v join public.invoices i on i.visit_id = v.id where i.id = p_invoice_id;
   if not found or not public.user_can_access_branch(v_vis.branch_id) then
-    raise exception using errcode = 'P0001', message = 'ACCESS_DENIED: tagihan tidak ditemukan atau cabang tidak diizinkan';
+    raise exception using errcode = 'P0001', message = 'ACCESS_DENIED: koreksi: tagihan tidak ditemukan atau cabang tidak diizinkan';
   end if;
   -- koordinator tagihan kunjungan (sama dengan kasir, edit, batal penerimaan), lalu kunci idempotensi, baru baris
   perform clinic_private.billing_lock(clinic_private.billing_keys_invoice(p_invoice_id));
@@ -287,7 +287,7 @@ begin
     raise exception using errcode = 'P0001', message = format('PERIOD_LOCKED: periode akuntansi sampai %s sudah ditutup; koreksi dibukukan hari ini', (select closed_until from public.accounting_locks where id));
   end if;
   if not exists (select 1 from public.cashier_shifts s where s.branch_id = v_vis.branch_id and s.opened_by = v_user and s.shift_type = 'klinik' and s.status = 'open') then
-    raise exception using errcode = 'P0001', message = 'SHIFT_INVALID: buka shift klinik Anda dulu; uang yang dicatat ulang masuk ke shift Anda';
+    raise exception using errcode = 'P0001', message = 'SHIFT_BELUM_DIBUKA: buka shift klinik Anda dulu; uang yang dicatat ulang masuk ke shift Anda';
   end if;
 
   select * into v_inv from public.invoices where id = p_invoice_id for update;

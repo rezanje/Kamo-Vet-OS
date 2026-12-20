@@ -283,16 +283,16 @@ def sec_tolak(h):
     h.sistem("update public.accounting_locks set closed_until=current_date + 1 where id;")
     e, _ = corr(h, F['inv'], rm, ad, f"lock-{F['n']}")
     h.sistem("update public.accounting_locks set closed_until=null where id;")
-    check('periode akuntansi terkunci (sampai hari ini): ditolak PERIOD_LOCKED, tidak ada yang berubah', has(e, 'PERIOD_LOCKED') and snapshot(h) == snap, dict(err=(e or '')[:200]))
+    check('periode akuntansi terkunci (sampai hari ini): ditolak PERIOD_LOCKED, tidak ada yang berubah', has(e, 'PERIOD_LOCKED') and 'PERIODE_TERKUNCI' not in e and snapshot(h) == snap, dict(err=(e or '')[:200]))
     # tanpa shift terbuka
     bk.set_shift(h, OWNER, 'closed')
     e, _ = corr(h, F['inv'], rm, ad, f"shift-{F['n']}")
     bk.set_shift(h, OWNER, 'open')
-    check('Owner tanpa shift klinik terbuka: ditolak SHIFT_INVALID dengan pesan jelas, tidak ada yang berubah', has(e, 'SHIFT_INVALID') and snapshot(h) == snap, dict(err=(e or '')[:200]))
+    check('Owner tanpa shift klinik terbuka: ditolak SHIFT_BELUM_DIBUKA dengan pesan jelas, tidak ada yang berubah', has(e, 'SHIFT_BELUM_DIBUKA') and snapshot(h) == snap, dict(err=(e or '')[:200]))
     # peran
     for role, user in (('ADMIN', ADMIN), ('FINANCE', FINANCE), ('STAFF', STAFF), ('DOCTOR', r.DOCTOR)):
         e, _ = corr(h, F['inv'], rm, ad, f"role-{role}-{F['n']}", user=user)
-        check(f'peran {role} tanpa izin: ditolak ACCESS_DENIED, tidak ada yang berubah', has(e, 'ACCESS_DENIED') and snapshot(h) == snap, dict(err=(e or '')[:200]))
+        check(f'peran {role} tanpa izin: ditolak ACCESS_DENIED (pesan koreksi sendiri, bukan pesan fungsi dalam), tidak ada yang berubah', has(e, 'ACCESS_DENIED', 'koreksi tindakan setelah bayar') and snapshot(h) == snap, dict(err=(e or '')[:200]))
         e2, _ = quote(h, F['inv'], rm, ad, user=user)
         e3 = h.gagal(f"select public.{CTX}({q(F['inv'])});", user)
         check(f'peran {role} tanpa izin: pratinjau dan konteks juga ditolak', has(e2, 'ACCESS_DENIED') and has(e3, 'ACCESS_DENIED'), dict(e2=(e2 or '')[:100], e3=(e3 or '')[:100]))
@@ -314,7 +314,7 @@ def sec_tolak(h):
     try:
         h.sql(f"insert into role_settings_private.action_policies(role,allowed) values ('FINANCE', array[{q(GRANT)}]);")
         e, _ = corr(h, H2['inv'], [dict(invoice_item_id=ii(h, H2, 2))], ad, f"luar-{H2['n']}", user=r.FIN_LUAR)
-        check('FINANCE cabang lain MESKI diberi izin: ditolak karena cabang, tidak ada yang berubah', has(e, 'ACCESS_DENIED') and snapshot(h) == snap3, dict(err=(e or '')[:200]))
+        check('FINANCE cabang lain MESKI diberi izin: ditolak karena cabang (pesan koreksi), tidak ada yang berubah', has(e, 'ACCESS_DENIED', 'koreksi: tagihan') and snapshot(h) == snap3, dict(err=(e or '')[:200]))
     finally:
         h.sql("delete from role_settings_private.action_policies where role='FINANCE';")
     # keadaan tagihan
