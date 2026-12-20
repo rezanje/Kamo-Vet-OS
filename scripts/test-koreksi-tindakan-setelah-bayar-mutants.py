@@ -38,7 +38,7 @@ add('M20 B1 uang muka kwitansi tidak ikut dicatat ulang (prasyarat)', ['um'],
     ("              v_src := v_src || v_rows; v_carry := v_carry + v_adv.amount;\n              v_carry_ids := v_carry_ids || v_adv.id;", "              null;", 1))
 add('M21 B1 uang muka tidak dibawa DAN pemeriksaan pembatalan+kekekalan uang di inti dibuang (perilaku sebelum review)', ['um'],
     ("              v_src := v_src || v_rows; v_carry := v_carry + v_adv.amount;\n              v_carry_ids := v_carry_ids || v_adv.id;", "              null;", 1),
-    ("    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal') <> cardinality(v_carry_ids)\n       or exists", "    if false and exists", 1),
+    ("    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal'\n          and coalesce(a.applied, 0) = 0 and coalesce(a.refunded_amount, 0) = 0 and coalesce(a.refund_reserved, 0) = 0) <> cardinality(v_carry_ids)\n       or exists", "    if false and exists", 1),
     ("  if clinic_private.invoice_received(p_invoice_id) + coalesce(v_adv.amount, 0) is distinct from v_received\n     or coalesce(", "  if false and coalesce(", 1))
 add('M22 M2 rekening asal tidak dicocokkan dengan peta rekening sekarang', ['kas'],
     ("      if v_code is null or v_code is distinct from (v_el ->> 'kas_code') then", "      if false then", 1))
@@ -51,12 +51,20 @@ add('M24 M3 kwitansi Tunai di shift lain yang terbuka tidak diperiksa (A)', ['la
 add('M25 M3 Tunai tanpa laci tidak ditolak (A)', ['laci'],
     ("      if exists (select 1 from jsonb_array_elements(coalesce(v_scan -> 'payments', '[]'::jsonb)) e\n                 where e ->> 'metode' = 'Tunai' and not coalesce((e ->> 'checkout')::boolean, false)) then",
      "      if false then", 1))
-add('M26 M3 keadaan B: laci shift pembatalan (kepala tagihan) tidak diperiksa', ['laci'],
-    ("            select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;\n            if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
-     "            select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;\n            if false then", 1))
-add('M27 M3 keadaan B: laci shift pembatalan (kwitansi) tidak diperiksa', ['laci'],
-    ("              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;\n              if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
-     "              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;\n              if false then", 1))
+add('M26 M3 keadaan B: laci shift pembatalan (kepala tagihan) tidak diperiksa sama sekali', ['laci', 'lacib'],
+    ("          if coalesce(v_c.cash_amount, 0) > 0 and (v_c.cancel_shift_id is null or v_c.cancel_shift_id is distinct from v_my_shift) then",
+     "          if false then", 1))
+add('M27 M3 keadaan B: laci shift pembatalan (kwitansi) tidak diperiksa sama sekali', ['laci', 'lacib'],
+    ("               and (nullif(v_el ->> 'void_shift_id', '') is null or (v_el ->> 'void_shift_id')::uuid is distinct from v_my_shift) then",
+     "               and false then", 1))
+add('M30 M3b keadaan B: pembatalan Tunai tanpa laci lolos (kepala tagihan + kwitansi; hanya laci berisi yang diperiksa = versi 756051ba)', ['lacib'],
+    ("          if coalesce(v_c.cash_amount, 0) > 0 and (v_c.cancel_shift_id is null or v_c.cancel_shift_id is distinct from v_my_shift) then",
+     "          if coalesce(v_c.cash_amount, 0) > 0 and (v_c.cancel_shift_id is not null and v_c.cancel_shift_id is distinct from v_my_shift) then", 1),
+    ("               and (nullif(v_el ->> 'void_shift_id', '') is null or (v_el ->> 'void_shift_id')::uuid is distinct from v_my_shift) then",
+     "               and (nullif(v_el ->> 'void_shift_id', '') is not null and (v_el ->> 'void_shift_id')::uuid is distinct from v_my_shift) then", 1))
+add('M31 M3b keadaan B: laci shift yang sudah ditutup diterima (kepala tagihan)', ['lacib'],
+    ("              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',\n                'Uang Tunai yang dibatalkan dikeluarkan",
+     "              v_refuse := coalesce(v_refuse, null::jsonb); perform jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',\n                'Uang Tunai yang dibatalkan dikeluarkan", 1))
 add('M28 M1 keadaan B dengan uang muka kwitansi yang ikut batal tidak ditolak', ['bum'],
     ("        elsif exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'receipts', '[]'::jsonb)) e where nullif(e ->> 'advance_cancelled', '') is not null) then",
      "        elsif false then", 1))

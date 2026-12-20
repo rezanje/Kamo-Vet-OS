@@ -573,8 +573,58 @@ def sec_ranap_edit(h):
     check('M4 tagihan tahap rawat inap: Edit tagihan membuang 1 baris -> baris rekam medis TIDAK ditarik (tetap bisa ditagih di tahap berikutnya)',
           e is None and on == 1 and w == 'NULL', dict(err=(e or '')[:200], withdrawn=w, lines=on))
 
+
+def sec_laci_b(h):
+    """M3b (review ulang): keadaan B Tunai hanya dicatat ulang ke laci tempat uang itu dikeluarkan (= shift terbuka pemanggil)."""
+    NEW_OWNER_SHIFT = 'fab00000-0000-4000-8000-0000000000f1'
+    # (1) pembatalan tanpa laci (Owner tanpa shift, shift asal tutup): kepala tagihan Tunai dan kwitansi Tunai
+    X = rj(h, nxt(), 'Tunai', user=ADMIN)
+    K = bk.rj(h, nxt(), 'Tunai', status='Belum Lunas', user=FINANCE)
+    h.sql(r.bayar_sql(K['v'], f"tun-{K['n']}", [{'method': 'Tunai', 'amount': K['total']}], K['inv']), FINANCE)
+    for u in (ADMIN, FINANCE, OWNER): bk.set_shift(h, u, 'closed')
+    try:
+        ex, rx_ = bk.do_cancel(h, X['inv'], f"c-{X['n']}", OWNER, 'Salah item')
+        ek, rk = bk.do_cancel(h, K['inv'], f"c-{K['n']}", OWNER, 'Salah item')
+    finally:
+        for u in (ADMIN, FINANCE, OWNER): bk.set_shift(h, u, 'open')
+    snap = snapshot(h)
+    e1, _ = corr(h, X['inv'], [dict(invoice_item_id=ii(h, X, 2))], [add_jasa(JASA_P, 80000)], f"lb1-{X['n']}")
+    e2, _ = corr(h, K['inv'], [dict(invoice_item_id=ii(h, K, 2))], [add_jasa(JASA_P, 80000)], f"lb2-{K['n']}")
+    check('M3b keadaan B, pembatalan Tunai TANPA laci (mode tanpa_shift / kwitansi void_shift kosong): koreksi ditolak KOREKSI_TUNAI_TANPA_LACI, laci Owner tidak bertambah, tidak ada yang berubah',
+          ex is None and ek is None and rx_['shift_mode'] == 'tanpa_shift' and has(e1, 'KOREKSI_TUNAI_TANPA_LACI') and has(e2, 'KOREKSI_TUNAI_TANPA_LACI') and snapshot(h) == snap,
+          dict(mode=(rx_ or {}).get('shift_mode'), e1=(e1 or '')[:160], e2=(e2 or '')[:160]))
+    # (2) pembatalan di shift Owner yang kemudian DITUTUP, koreksi di shift Owner yang baru
+    Y = rj(h, nxt(), 'Tunai', user=STAFF)
+    bk.set_shift(h, STAFF, 'closed')
+    try:
+        ey, ry = bk.do_cancel(h, Y['inv'], f"c-{Y['n']}", OWNER, 'Salah item')
+    finally:
+        bk.set_shift(h, STAFF, 'open')
+    bk.set_shift(h, OWNER, 'closed')
+    h.sistem(f"insert into public.cashier_shifts(id,branch_id,opened_by,opening_balance,status,shift_type) values ({q(NEW_OWNER_SHIFT)},{q(r.BRANCH)},{q(OWNER)},0,'open','klinik') on conflict (id) do update set status='open', closed_at=null;")
+    try:
+        snap = snapshot(h)
+        e3, _ = corr(h, Y['inv'], [dict(invoice_item_id=ii(h, Y, 2))], [add_jasa(JASA_P, 80000)], f"lb3-{Y['n']}")
+        check('M3b keadaan B, Tunai dikeluarkan dari laci shift yang sudah DITUTUP, koreksi di shift baru: ditolak KOREKSI_TUNAI_SHIFT_TUTUP, tidak ada yang berubah',
+              ey is None and ry['shift_mode'] == 'shift_berjalan' and has(e3, 'KOREKSI_TUNAI_SHIFT_TUTUP') and snapshot(h) == snap, dict(e3=(e3 or '')[:200]))
+    finally:
+        h.sistem(f"update public.cashier_shifts set status='closed', closed_at=now() where id={q(NEW_OWNER_SHIFT)};")
+        bk.set_shift(h, OWNER, 'open')
+    # (3) positif: pembatalan dicatat di shift Owner yang MASIH terbuka -> koreksi berhasil, laci Owner bersih 0
+    Z = rj(h, nxt(), 'Tunai', user=STAFF)
+    bk.set_shift(h, STAFF, 'closed')
+    try:
+        ez, rz = bk.do_cancel(h, Z['inv'], f"c-{Z['n']}", OWNER, 'Salah item')
+    finally:
+        bk.set_shift(h, STAFF, 'open')
+    e4, r4 = corr(h, Z['inv'], [dict(invoice_item_id=ii(h, Z, 2))], [add_jasa(JASA_P, 80000)], f"lb4-{Z['n']}")
+    tun = h.nilai(f"select coalesce(sum(pt.amount),0) from public.clinic_payment_receipt_parts pt join public.clinic_payment_receipts rc on rc.id=pt.receipt_id where rc.id={q((r4 or {}).get('receipt_id') or '00000000-0000-4000-8000-000000000000')} and rc.shift_id={q(r.SHIFT[OWNER])} and pt.metode='Tunai'")
+    check('M3b keadaan B, Tunai dikeluarkan dari laci shift Owner yang masih terbuka: koreksi berhasil; keluar 220.000 dan masuk 220.000 di laci yang sama (bersih 0)',
+          ez is None and rz['shift_mode'] == 'shift_berjalan' and rz['cancel_shift_id'] == r.SHIFT[OWNER] and e4 is None and r4['state'] == 'B' and D(str(tun)) == 220000 and bk.tb(h) == 0,
+          dict(e4=(e4 or '')[:200], tun=tun))
+
 # ---------------------------------------------------------------- run
-SECTIONS = ['pre', 'swap', 'obat', 'paket', 'b', 'ulang', 'tolak', 'pratinjau', 'edit', 'race', 'static', 'um', 'bum', 'kas', 'laci', 'ranapedit']
+SECTIONS = ['pre', 'swap', 'obat', 'paket', 'b', 'ulang', 'tolak', 'pratinjau', 'edit', 'race', 'static', 'um', 'bum', 'kas', 'laci', 'lacib', 'ranapedit']
 
 
 def run(h, db, setup=True, baseline=False, sections=None):
@@ -582,7 +632,7 @@ def run(h, db, setup=True, baseline=False, sections=None):
     if h.angka("select count(*) from public.items where code='KT-JP'") == 0: catalog(h)
     want = [s for s in SECTIONS if sections is None or s in sections]
     fns = dict(pre=sec_pre, swap=sec_swap, obat=sec_obat, paket=sec_paket, b=sec_keadaan_b, ulang=sec_ulang, tolak=sec_tolak, pratinjau=sec_pratinjau, edit=sec_edit_biasa, static=sec_static,
-               um=sec_uang_muka, bum=sec_b_uang_muka, kas=sec_kas, laci=sec_laci, ranapedit=sec_ranap_edit)
+               um=sec_uang_muka, bum=sec_b_uang_muka, kas=sec_kas, laci=sec_laci, lacib=sec_laci_b, ranapedit=sec_ranap_edit)
     for s in want:
         print('=== section', s, flush=True)
         try:

@@ -30,6 +30,8 @@
 --   M2  rekening asal tiap bagian uang harus sama dengan rekening yang dipakai pencatatan ulang (peta rekening sekarang) -> beda = KAS_BERBEDA.
 --   M3  uang Tunai yang masih berada di laci shift kasir LAIN yang masih terbuka -> ditolak (TUNAI_SHIFT_LAIN); Tunai tanpa laci
 --       (pelunasan piutang tanpa kwitansi) -> ditolak (TUNAI_TANPA_LACI). Uang laci tidak pernah berpindah shift.
+--       Keadaan B (review ulang M3b): Tunai yang sudah dibatalkan hanya dicatat ulang bila laci tempat uang itu dikeluarkan = shift terbuka
+--       pemanggil; tanpa laci (TUNAI_TANPA_LACI) atau laci shift yang sudah ditutup (TUNAI_SHIFT_TUTUP) ditolak.
 --   M4  penarikan baris rekam medis oleh Edit tagihan TIDAK berlaku untuk tagihan rawat inap/tahap (baris kembali menunggu ditagih seperti dulu).
 --   m1  kunjungan dikunci sebelum tagihan (urutan sama dengan edit/batal penerimaan); m3 baris yang masih ditagih di tagihan aktif LAIN
 --       pada kunjungan yang sama tidak ditarik; m4 baris racikan tidak pernah ditarik oleh pembantu ini.
@@ -270,21 +272,36 @@ begin
             v_rid := (v_el ->> 'id')::uuid;
             v_src := v_src || coalesce((select jsonb_agg(jsonb_build_object('method', a.metode, 'amount', a.amount, 'kas_code', a.kas_code, 'kind', 'tagihan'))
               from clinic_private.receipt_allocations(v_rid) a where a.target_invoice_id = p_invoice_id), '[]'::jsonb);
-            -- M3: laci tempat bagian Tunai kwitansi dikeluarkan masih terbuka milik kasir lain
-            if exists (select 1 from jsonb_array_elements(coalesce(v_el -> 'parts', '[]'::jsonb)) pt where pt ->> 'metode' = 'Tunai') and nullif(v_el ->> 'void_shift_id', '') is not null then
-              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;
-              if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+            -- M3/M3b: Tunai kwitansi yang sudah dibatalkan hanya boleh dicatat ulang ke laci TEMPAT uang itu dikeluarkan (= shift terbuka pemanggil).
+            -- Laci lain yang masih terbuka, laci yang sudah ditutup, atau tanpa laci (void_shift_id kosong) = ditolak: uang laci tidak berpindah shift.
+            if exists (select 1 from jsonb_array_elements(coalesce(v_el -> 'parts', '[]'::jsonb)) pt where pt ->> 'metode' = 'Tunai')
+               and (nullif(v_el ->> 'void_shift_id', '') is null or (v_el ->> 'void_shift_id')::uuid is distinct from v_my_shift) then
+              select * into v_sh from public.cashier_shifts where id = nullif(v_el ->> 'void_shift_id', '')::uuid;
+              if not found then
+                v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_TANPA_LACI', 'message',
+                  'Uang Tunai kwitansi yang dibatalkan tidak dikeluarkan dari laci mana pun; pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
+              elsif v_sh.status = 'open' then
                 v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
-                  'Uang Tunai yang dibatalkan dikeluarkan dari laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi).'));
+                  'Uang Tunai kwitansi yang dibatalkan dikeluarkan dari laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi).'));
+              else
+                v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',
+                  'Uang Tunai kwitansi yang dibatalkan dikeluarkan dari laci shift yang sudah ditutup; pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
               end if;
             end if;
           end loop;
-          -- M3: Tunai kepala/checkout dikeluarkan dari laci shift pembatalan (shift asal terbuka atau shift pelaku pembatalan)
-          if coalesce(v_c.cash_amount, 0) > 0 and v_c.cancel_shift_id is not null then
+          -- M3/M3b: Tunai kepala/checkout dikeluarkan dari laci shift pembatalan (shift asal terbuka atau shift pelaku pembatalan, atau tanpa laci):
+          -- hanya boleh dicatat ulang bila laci itu = shift terbuka pemanggil (saling meniadakan di laci yang sama).
+          if coalesce(v_c.cash_amount, 0) > 0 and (v_c.cancel_shift_id is null or v_c.cancel_shift_id is distinct from v_my_shift) then
             select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;
-            if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+            if not found then
+              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_TANPA_LACI', 'message',
+                'Uang Tunai yang dibatalkan tidak dikeluarkan dari laci mana pun (pembatalan tanpa shift); pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
+            elsif v_sh.status = 'open' then
               v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
                 'Uang Tunai yang dibatalkan dikeluarkan dari laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi).'));
+            else
+              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',
+                'Uang Tunai yang dibatalkan dikeluarkan dari laci shift yang sudah ditutup; pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
             end if;
           end if;
           if exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'payments', '[]'::jsonb)) e
@@ -568,7 +585,8 @@ begin
       raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: pembatalan penerimaan tidak sama dengan uang yang dihitung (atau kwitansi mencakup tagihan lain); tidak ada yang diubah';
     end if;
     -- B1: uang muka kwitansi yang ikut dibatalkan harus persis yang dihitung (tidak lebih, tidak kurang); semuanya dicatat ulang di langkah (3)
-    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal') <> cardinality(v_carry_ids)
+    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal'
+          and coalesce(a.applied, 0) = 0 and coalesce(a.refunded_amount, 0) = 0 and coalesce(a.refund_reserved, 0) = 0) <> cardinality(v_carry_ids)
        or exists (select 1 from public.clinic_customer_advances a join public.clinic_payment_receipts rc on rc.id = a.receipt_id
                   where rc.void_request_key = left(v_key, 80) || ':batal' and not (a.id = any (v_carry_ids))) then
       raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: uang muka kwitansi yang ikut dibatalkan tidak sama dengan yang dihitung; tidak ada yang diubah';
@@ -730,7 +748,7 @@ begin
   end if;
   d := pg_get_functiondef('clinic_private.koreksi_bayar_prasyarat(uuid)'::regprocedure);
   if position('advance_carry' in d) = 0 or position('KAS_BERBEDA' in d) = 0 or position('TUNAI_SHIFT_LAIN' in d) = 0
-     or position('UANG_MUKA_BATAL' in d) = 0 or position('TUNAI_TANPA_LACI' in d) = 0 then
+     or position('UANG_MUKA_BATAL' in d) = 0 or position('TUNAI_TANPA_LACI' in d) = 0 or position('TUNAI_SHIFT_TUTUP' in d) = 0 then
     raise exception 'KOREKSI_BAYAR: prasyarat tidak sesuai setelah dipasang';
   end if;
   d := pg_get_functiondef('clinic_private.koreksi_tarik_resep(uuid,uuid,uuid[],text)'::regprocedure);
