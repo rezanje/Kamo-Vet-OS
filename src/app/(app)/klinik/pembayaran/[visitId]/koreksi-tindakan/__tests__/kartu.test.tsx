@@ -19,6 +19,15 @@ describe("KoreksiBayarKartu", () => {
     expect(b).toContain("Minta Owner");
     expect(b).not.toContain("koreksi-tindakan?invoice_id");
   });
+  it("penerimaan dibatalkan tetapi database menolak koreksi otomatis (mis. uang muka ikut batal): banner TIDAK menjanjikan pencatatan ulang, alasan tampil, tanpa tautan", () => {
+    const b = html({ state: "B", cancelled_unpaid: true, cancelled_amount: 250000, can_correct: true,
+      refuse: { code: "UANG_MUKA_BATAL", message: "Uang muka itu tidak dicatat ulang otomatis; periksa dengan Finance." } }, "banner");
+    expect(b).toContain("jangan tagih ulang");
+    expect(b).toContain("TIDAK bisa dicatat ulang otomatis");
+    expect(b).toContain("periksa dengan Finance");
+    expect(b).not.toContain("dicatat ulang lewat Koreksi");
+    expect(b).not.toContain("koreksi-tindakan?invoice_id");
+  });
   it("tagihan Lunas yang boleh dikoreksi: hanya tombol, tanpa banner", () => {
     const st = { state: "A", cancelled_unpaid: false, can_correct: true, refuse: null };
     expect(html(st, "banner")).toBe("");
