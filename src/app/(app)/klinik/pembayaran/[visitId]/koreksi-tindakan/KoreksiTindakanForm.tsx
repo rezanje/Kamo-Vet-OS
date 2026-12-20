@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { NumberInput } from "@/components/NumberInput";
 import { kalimatSelisih, nilaiBaru, ringkasanHasil, rupiah, susunTambahan, type HapusRpc, type HasilKoreksi, type KonteksKoreksi, type PilihanPengganti } from "@/lib/koreksi-tindakan";
 import type { ResepPaket } from "@/lib/paket-klinik";
 import { pratinjauKoreksiTindakan, simpanKoreksiTindakan } from "./actions";
@@ -130,9 +131,9 @@ export function KoreksiTindakanForm({ visitId, invoiceId, konteks, katalog, pake
       {baris.length > 0 && <ul style={{ listStyle: "none", padding: 0, margin: "6px 0" }}>
         {baris.map((b) => <li key={b.uid} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11.5, padding: "3px 0", flexWrap: "wrap" }}>
           <b>{b.jenis === "paket" ? "Paket · " : ""}{b.nama}</b>
-          <label>Jumlah <input type="number" min={1} step={1} className="fi" style={{ width: 64 }} value={b.jenis === "paket" ? b.jumlah : b.qty}
+          <label>Jumlah <NumberInput type="number" min={1} step={1} className="fi" style={{ width: 64 }} value={b.jenis === "paket" ? b.jumlah : b.qty}
             onChange={(e) => ubahBaris(b.uid, b.jenis === "paket" ? { jumlah: Math.max(1, Math.floor(Number(e.target.value) || 1)) } : { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })} /></label>
-          <label>{b.jenis === "paket" ? "Harga per paket" : "Harga"} <input type="number" min={0} className="fi" style={{ width: 110 }} value={b.harga} onChange={(e) => ubahBaris(b.uid, { harga: Math.max(0, Number(e.target.value) || 0) })} /></label>
+          <label>{b.jenis === "paket" ? "Harga per paket" : "Harga"} <NumberInput type="number" min={0} className="fi" style={{ width: 110 }} value={b.harga} onChange={(e) => ubahBaris(b.uid, { harga: Math.max(0, Number(e.target.value) || 0) })} /></label>
           <button type="button" className="btn-def" onClick={() => { setBaris(baris.filter((x) => x.uid !== b.uid)); setPratinjau(null); }}>Buang</button>
         </li>)}
       </ul>}

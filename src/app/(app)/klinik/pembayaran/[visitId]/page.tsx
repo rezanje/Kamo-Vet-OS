@@ -33,6 +33,7 @@ import { chipLoyalti } from "@/lib/grooming-loyalti";
 import { InpatientPaymentPage } from "./InpatientPaymentPage";
 import { LunasiRombonganForm } from "./LunasiRombonganForm";
 import { PelunasanTagihanForm } from "./PelunasanTagihanForm";
+import { KoreksiBayarPanel } from "./koreksi-tindakan/KoreksiBayarPanel";
 import { TanggalEfektifBanner } from "./batal-penerimaan/TanggalEfektifBanner";
 import { sisaTagihan } from "@/lib/pelunasan-klinik";
 import { getPajakSettings } from "@/lib/pajak";
@@ -373,10 +374,6 @@ export default async function PembayaranPage({
 
   const lunas = invoice?.paid_status === "Lunas";
   // Pemberitahuan tanggal efektif (Owner memilih tanggal saat Batalkan penerimaan): diselesaikan di sini supaya halaman tetap satu render; gagal baca = tidak tampil.
-  // Koreksi tindakan setelah bayar: keadaan dibaca dari database (banner untuk semua peran; tombol hanya bila boleh dan tagihan didukung).
-  const koreksiBayarState = invoice && !inpat ? await supabase.rpc("clinic_invoice_receipt_state", { p_invoice_id: invoice.id }) : { data: null };
-  const koreksiBayar = (koreksiBayarState.data ?? null) as { state?: string | null; cancelled_unpaid?: boolean; cancelled_amount?: number | null; can_correct?: boolean; refuse?: unknown } | null;
-  const tawarkanKoreksiBayar = !!invoice && !!koreksiBayar?.can_correct && !!koreksiBayar.state && !koreksiBayar.refuse;
   const bannerTanggalEfektif = invoice && !lunas ? await TanggalEfektifBanner({ visitId: visit.id, tagihan: [{ id: invoice.id, no: invoice.invoice_no ?? null }] }) : null;
   // Pelunasan DP/Belum Lunas rawat jalan oleh kasir klinik: invoice sama, laci shift sendiri.
   const sisaPelunasan = invoice ? sisaTagihan(Number(invoice.total), paidAmount) : 0;
@@ -511,9 +508,7 @@ export default async function PembayaranPage({
         </div>
       )}
       {!error && success === "bayar" && invoice && invoice.paid_status !== "Lunas" && <div className="p2ban" role="status">Invoice tersimpan. Status {invoice.paid_status}; pembayaran belum lunas. Lanjutkan pelunasan melalui tagihan yang sama.</div>}
-      {koreksiBayar?.cancelled_unpaid && invoice && <div className="p2ban" role="alert" data-testid="banner-penerimaan-dibatalkan"><i className="ti ti-alert-triangle" /> Penerimaan dibatalkan: jangan tagih ulang, pakai Koreksi tindakan.{" "}
-        Pelanggan sudah membayar {Number(koreksiBayar.cancelled_amount ?? 0).toLocaleString("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 })}; uang itu dicatat ulang lewat Koreksi tindakan setelah bayar.{" "}
-        {tawarkanKoreksiBayar ? <Link href={`/klinik/pembayaran/${visit.id}/koreksi-tindakan?invoice_id=${invoice.id}`} className="btn-def"><i className="ti ti-replace" /> Koreksi tindakan setelah bayar</Link> : "Minta Owner membuka Koreksi tindakan."}</div>}
+      {invoice && !inpat && <KoreksiBayarPanel visitId={visit.id} invoiceId={invoice.id} mode="banner" />}
       {invoice?.paid_status === "Lunas" && visit.status !== "Selesai" && <div className="p2ban" role="alert">Pembayaran sudah tercatat, tetapi status kunjungan belum selesai. Jangan menerima pembayaran ulang; periksa penyelesaian kunjungan.</div>}
       {!error && success === "edit" && (
         <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
@@ -832,11 +827,7 @@ export default async function PembayaranPage({
           )}
 
           {/* Koreksi tindakan setelah bayar: ganti/buang baris tagihan yang sudah dibayar dalam satu transaksi (Owner / peran berizin). */}
-          {tawarkanKoreksiBayar && invoice && !koreksiBayar?.cancelled_unpaid && (
-            <div style={{ marginTop: 8 }}>
-              <Link href={`/klinik/pembayaran/${visit.id}/koreksi-tindakan?invoice_id=${invoice.id}`} className="btn-def"><i className="ti ti-replace" /> Koreksi tindakan setelah bayar</Link>
-            </div>
-          )}
+          {invoice && !inpat && <KoreksiBayarPanel visitId={visit.id} invoiceId={invoice.id} mode="tombol" />}
 
           {/* B2 Batalkan tagihan (void murni, tanpa pengganti): tagihan Belum Lunas/DP; Lunas harus Batalkan penerimaan dulu. */}
           {bolehBatalTagihan && invoice && (
