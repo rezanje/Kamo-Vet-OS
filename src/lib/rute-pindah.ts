@@ -15,6 +15,8 @@ export const RUTE_PINDAH: readonly { baru: string; lama: string }[] = [
   // Hak sebenarnya (peran, petugas terdaftar, cabang, menu dinyalakan) diputuskan fungsi database followup_*; ini hanya pintu halaman.
   // Bahan Operasional Medis (17 Des 2026): hak buka = hak rekam medis klinik (modul Klinik). Hak sebenarnya (peran di setelan, cabang, Owner untuk batal/pengaturan) diputuskan fungsi database bahan_ops_medis_*.
   { baru: "/klinik/bahan-operasional", lama: "/klinik/rekam-medis" },
+  // Laporan Bahan Operasional Medis (20 Des 2026): halaman laporan baru tanpa sub-menu katalog sendiri (tanpa migrasi); hak buka = hak laporan Penjualan di Bawah Modal (Owner/Admin/Admin Umum/Finance bawaan), seperti Rincian BMHP. Hak membaca data tetap diputuskan RLS bahan_ops_medis_*.
+  { baru: "/laporan/bahan-operasional-medis", lama: "/laporan/jual-bawah-modal" },
   { baru: "/crm/pipeline-follow-up", lama: "/crm/follow-up" },
   { baru: "/crm/grooming-loyalti/segmen", lama: "/laporan/grooming-loyalti/segmen" },
   { baru: "/crm/grooming-loyalti/laporan", lama: "/laporan/grooming-loyalti" },
