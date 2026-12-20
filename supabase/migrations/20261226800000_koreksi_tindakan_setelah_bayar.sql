@@ -21,6 +21,18 @@
 --       membuang baris sebelum bayar adalah pekerjaan kasir sehari-hari; memblokirnya akan merusak alur itu.
 --
 -- Pemasangan: migrasi ini tidak membuat tabel yang menyimpan uang; hanya tabel jejak baru. ROLLBACK: lihat ROLLBACK.sql di bukti.
+--
+-- Revisi sesudah review independen (20 Des 2026):
+--   B1  keadaan A: kwitansi yang membayar tagihan ini dan JUGA membuat uang muka (sisa uang, belum dipakai) ikut dibatalkan utuh oleh
+--       clinic_cancel_invoice_receipt. Uang muka itu sekarang DICATAT ULANG bersama uang tagihan (metode+rekening aslinya), sehingga uang
+--       pelanggan tidak pernah hilang: uang total = uang tagihan + uang muka kwitansi; tagihan dilunasi lebih dulu, sisanya uang muka baru.
+--   M1  keadaan B: pembatalan penerimaan terdahulu yang juga membatalkan uang muka kwitansi -> ditolak (UANG_MUKA_BATAL), tidak ditebak.
+--   M2  rekening asal tiap bagian uang harus sama dengan rekening yang dipakai pencatatan ulang (peta rekening sekarang) -> beda = KAS_BERBEDA.
+--   M3  uang Tunai yang masih berada di laci shift kasir LAIN yang masih terbuka -> ditolak (TUNAI_SHIFT_LAIN); Tunai tanpa laci
+--       (pelunasan piutang tanpa kwitansi) -> ditolak (TUNAI_TANPA_LACI). Uang laci tidak pernah berpindah shift.
+--   M4  penarikan baris rekam medis oleh Edit tagihan TIDAK berlaku untuk tagihan rawat inap/tahap (baris kembali menunggu ditagih seperti dulu).
+--   m1  kunjungan dikunci sebelum tagihan (urutan sama dengan edit/batal penerimaan); m3 baris yang masih ditagih di tagihan aktif LAIN
+--       pada kunjungan yang sama tidak ditarik; m4 baris racikan tidak pernah ditarik oleh pembantu ini.
 
 -- ============================================================== jejak
 create table if not exists clinic_private.paid_invoice_corrections (
@@ -42,6 +54,8 @@ create table if not exists clinic_private.paid_invoice_corrections (
   received numeric(15,2) not null,
   paid_to_invoice numeric(15,2) not null,
   advance_amount numeric(15,2) not null default 0,
+  advance_carried numeric(15,2) not null default 0,   -- B1: uang muka kwitansi lama yang ikut dicatat ulang
+  carried_advance_ids uuid[] not null default array[]::uuid[],
   still_due numeric(15,2) not null default 0,
   parts jsonb not null,
   cancellation_id uuid,
@@ -64,12 +78,20 @@ returns integer language plpgsql security definer set search_path = '' as $$
 declare v_user uuid := auth.uid(); v_n integer;
 begin
   if v_user is null or p_rx is null or coalesce(array_length(p_rx, 1), 0) = 0 then return 0; end if;
+  -- M4: tagihan rawat inap/tahap TIDAK menarik baris: baris yang dibuang kembali menunggu ditagih di tahap berikutnya (perilaku lama).
+  if exists (select 1 from public.invoices i where i.id = p_invoice_id and i.stage_billing)
+     or exists (select 1 from public.inpatient_records r where r.visit_id = p_visit_id) then
+    return 0;
+  end if;
   insert into clinic_private.record_edit_permits values (txid_current(), v_user, p_visit_id);
   update public.prescription_items pi set billing_withdrawn_at = clock_timestamp(), billing_withdrawn_by = v_user,
     billing_withdrawal_reason = left('Koreksi tagihan (baris dibuang): ' || coalesce(p_reason, ''), 1000)
   where pi.id = any (p_rx) and pi.billing_withdrawn_at is null and pi.compound_recipe_id is null
+    and coalesce(pi.jenis, '') <> 'racikan'
     and exists (select 1 from public.medical_records m where m.id = pi.medical_record_id and m.visit_id = p_visit_id)
-    and not exists (select 1 from public.invoice_items l where l.invoice_id = p_invoice_id and l.prescription_item_id = pi.id);
+    -- m3: baris yang masih ditagih di tagihan AKTIF mana pun (bukan hanya tagihan ini) tidak ditarik
+    and not exists (select 1 from public.invoice_items l join public.invoices i on i.id = l.invoice_id
+                    where l.prescription_item_id = pi.id and i.voided_at is null);
   get diagnostics v_n = row_count;
   delete from clinic_private.record_edit_permits where transaction_id = txid_current();
   return v_n;
@@ -105,13 +127,18 @@ begin
 end $patch$;
 
 -- ============================================================== prasyarat + keadaan (dipakai fungsi inti, konteks, dan banner)
--- Mengembalikan {state: 'A'|'B'|null, received, parts[], refuse:{code,message}|null}. A = uang masih tercatat; B = penerimaan sudah dibatalkan.
+-- Mengembalikan {state: 'A'|'B'|null, received, received_invoice, advance_carry, advance_carry_ids, parts[], sources[], refuse:{code,message}|null}.
+-- A = uang masih tercatat; B = penerimaan sudah dibatalkan. received = SEMUA uang yang dicatat ulang (uang tagihan + uang muka kwitansi yang
+-- ikut batal, B1); parts = per metode (dikirim ke clinic_receive_visit_payment); sources = per metode+rekening asal (untuk M2).
+-- Pemeriksaan laci (M3) memakai shift klinik terbuka milik pemanggil (auth.uid()).
 create or replace function clinic_private.koreksi_bayar_prasyarat(p_invoice_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_inv public.invoices%rowtype; v_vis public.visits%rowtype; v_state text; v_recv numeric(15,2); v_parts jsonb := '[]'::jsonb;
-  v_direct numeric(15,2) := 0; v_c public.clinic_receipt_cancellations%rowtype; v_sum numeric(15,2); v_refuse jsonb := null; v_el jsonb; v_rid uuid;
-  v_method text;
+  v_src jsonb := '[]'::jsonb; v_direct numeric(15,2) := 0; v_c public.clinic_receipt_cancellations%rowtype; v_sum numeric(15,2);
+  v_refuse jsonb := null; v_el jsonb; v_rid uuid; v_method text; v_scan jsonb; v_r jsonb; v_adv public.clinic_customer_advances%rowtype;
+  v_carry numeric(15,2) := 0; v_carry_ids uuid[] := array[]::uuid[]; v_carry_nos text[] := array[]::text[]; v_rows jsonb; v_n numeric(15,2);
+  v_my_shift uuid; v_code text; v_sh public.cashier_shifts%rowtype; v_inv_sum numeric(15,2);
 begin
   select * into v_inv from public.invoices where id = p_invoice_id;
   if not found then return jsonb_build_object('state', null, 'refuse', jsonb_build_object('code', 'TAGIHAN', 'message', 'Tagihan tidak ditemukan.')); end if;
@@ -142,13 +169,83 @@ begin
      or exists (select 1 from public.clinic_advance_applications a where a.invoice_id = p_invoice_id and a.released_at is null) then
     v_refuse := jsonb_build_object('code', 'UANG_MUKA', 'message', 'Tagihan dibayar dengan uang muka atau uang pindahan. Versi ini belum mendukungnya; batalkan penerimaan lebih dulu lewat jalur yang ada.');
   end if;
+  -- shift klinik terbuka milik pemanggil di cabang ini (laci tujuan pencatatan ulang)
+  select s.id into v_my_shift from public.cashier_shifts s
+   where s.branch_id = v_vis.branch_id and s.opened_by = auth.uid() and s.shift_type = 'klinik' and s.status = 'open'
+   order by s.opened_at desc nulls last, s.id limit 1;
 
   if v_recv > 0 then
     v_state := 'A';
     if v_refuse is null then
-      if v_direct > 0 then v_parts := jsonb_build_array(jsonb_build_object('method', v_inv.metode_bayar, 'amount', v_direct)); end if;
-      select coalesce(jsonb_agg(jsonb_build_object('method', t.metode, 'amount', t.s) order by t.metode), '[]'::jsonb) || v_parts into v_parts
-        from (select p.metode, sum(p.amount) s from public.invoice_payments p where p.invoice_id = p_invoice_id group by p.metode having sum(p.amount) > 0) t;
+      -- Pembatalan memakai pemindaian yang SAMA; penolakannya diteruskan dengan pesan aslinya (tanpa menulis apa pun).
+      v_scan := clinic_private.cancel_receipt_scan(p_invoice_id);
+      if jsonb_typeof(v_scan -> 'refuse') = 'object' then
+        v_refuse := jsonb_build_object('code', 'PENERIMAAN_' || (v_scan #>> '{refuse,code}'), 'message', v_scan #>> '{refuse,message}');
+      end if;
+    end if;
+    if v_refuse is null then
+      -- (a) uang tagihan: kepala tagihan (rekening dari jurnal, sama dengan yang dibalik pembatalan) + baris pembayaran bersih per metode+rekening
+      if v_direct > 0 then
+        v_src := jsonb_build_array(jsonb_build_object('method', v_inv.metode_bayar, 'amount', v_direct, 'kas_code', v_scan #>> '{direct,kas_code}', 'kind', 'tagihan'));
+      end if;
+      select v_src || coalesce(jsonb_agg(jsonb_build_object('method', t.metode, 'amount', t.s, 'kas_code', t.kas_code, 'kind', 'tagihan') order by t.metode, t.kas_code), '[]'::jsonb)
+        into v_src
+        from (select p.metode::text metode, p.kas_code::text kas_code, sum(p.amount) s from public.invoice_payments p
+              where p.invoice_id = p_invoice_id group by 1, 2 having sum(p.amount) <> 0) t;
+      -- (b) kwitansi: tidak boleh mencakup tagihan lain; uang muka sisa kwitansi (ikut dibatalkan utuh) dicatat ulang (B1)
+      for v_r in select e from jsonb_array_elements(coalesce(v_scan -> 'receipts', '[]'::jsonb)) e loop
+        if jsonb_array_length(coalesce(v_r -> 'other_invoices', '[]'::jsonb)) > 0 then
+          v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'KWITANSI_GABUNGAN', 'message',
+            format('Kwitansi %s juga membayar tagihan lain; koreksi dari sini akan membuat tagihan lain itu belum lunas. Batalkan penerimaannya lewat jalur yang ada.', v_r ->> 'no')));
+        end if;
+        if jsonb_typeof(v_r -> 'advance') = 'object' then
+          select * into v_adv from public.clinic_customer_advances a where a.id = (v_r #>> '{advance,id}')::uuid;
+          if not found or v_adv.status <> 'aktif' or coalesce(v_adv.applied, 0) <> 0 or coalesce(v_adv.refunded_amount, 0) <> 0 or coalesce(v_adv.refund_reserved, 0) <> 0 then
+            v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'UANG_MUKA_KWITANSI', 'message',
+              format('Uang muka %s dari kwitansi %s sudah dipakai/dikembalikan; tidak bisa dicatat ulang otomatis.', v_r #>> '{advance,no}', v_r ->> 'no')));
+          else
+            select coalesce(jsonb_agg(jsonb_build_object('method', t.metode, 'amount', t.sisa, 'kas_code', t.kas_code, 'kind', 'uang_muka') order by t.metode, t.kas_code), '[]'::jsonb),
+                   coalesce(sum(t.sisa), 0)
+              into v_rows, v_n
+              from (select pt.metode::text metode, pt.kas_code::text kas_code,
+                           sum(pt.amount) - coalesce((select sum(al.amount) from clinic_private.receipt_allocations(v_adv.receipt_id) al
+                                                      where al.kas_code = pt.kas_code and al.metode = pt.metode), 0) sisa
+                    from public.clinic_payment_receipt_parts pt where pt.receipt_id = v_adv.receipt_id group by 1, 2) t
+             where t.sisa <> 0;
+            if v_n is distinct from v_adv.amount or exists (select 1 from jsonb_array_elements(v_rows) e where (e ->> 'amount')::numeric < 0) then
+              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'UANG_MUKA_TIDAK_COCOK', 'message',
+                format('Sisa uang kwitansi %s per rekening tidak sama dengan uang muka %s; tidak ditebak.', v_r ->> 'no', v_adv.no_uang_muka)));
+            else
+              v_src := v_src || v_rows; v_carry := v_carry + v_adv.amount;
+              v_carry_ids := v_carry_ids || v_adv.id; v_carry_nos := v_carry_nos || v_adv.no_uang_muka::text;
+            end if;
+          end if;
+        end if;
+        -- M3: bagian Tunai kwitansi masih di laci shift lain yang terbuka
+        if exists (select 1 from jsonb_array_elements(coalesce(v_r -> 'parts', '[]'::jsonb)) pt where pt ->> 'metode' = 'Tunai') and v_r ->> 'shift_id' is not null then
+          select * into v_sh from public.cashier_shifts where id = (v_r ->> 'shift_id')::uuid;
+          if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+            v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
+              format('Uang Tunai kwitansi %s masih di laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi), supaya uang laci tidak berpindah shift.', v_r ->> 'no')));
+          end if;
+        end if;
+      end loop;
+      -- M3: Tunai di kepala tagihan / bagian checkout ada di laci shift tagihan; shift lain yang masih terbuka = tolak
+      if ((v_inv.metode_bayar = 'Tunai' and v_direct > 0)
+          or exists (select 1 from jsonb_array_elements(coalesce(v_scan -> 'payments', '[]'::jsonb)) e where e ->> 'metode' = 'Tunai' and (e ->> 'checkout')::boolean))
+         and v_inv.shift_id is not null then
+        select * into v_sh from public.cashier_shifts where id = v_inv.shift_id;
+        if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+          v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
+            'Uang Tunai tagihan ini masih di laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi), supaya uang laci tidak berpindah shift.'));
+        end if;
+      end if;
+      -- M3: pelunasan Tunai tanpa kwitansi dan bukan checkout tidak pernah masuk laci mana pun; pencatatan ulang akan menambah laci pelaku
+      if exists (select 1 from jsonb_array_elements(coalesce(v_scan -> 'payments', '[]'::jsonb)) e
+                 where e ->> 'metode' = 'Tunai' and not coalesce((e ->> 'checkout')::boolean, false)) then
+        v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_TANPA_LACI', 'message',
+          'Sebagian uang Tunai tagihan ini dicatat sebagai pelunasan piutang tanpa laci kasir; pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
+      end if;
     end if;
   else
     select * into v_c from public.clinic_receipt_cancellations c where c.invoice_id = p_invoice_id order by c.created_at desc, c.id desc limit 1;
@@ -157,23 +254,46 @@ begin
       if v_refuse is null then
         if jsonb_array_length(coalesce(v_c.detail -> 'applications', '[]'::jsonb)) > 0 then
           v_refuse := jsonb_build_object('code', 'UANG_MUKA', 'message', 'Penerimaan yang dibatalkan memakai uang muka; versi ini belum mendukungnya.');
+        elsif exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'receipts', '[]'::jsonb)) e where nullif(e ->> 'advance_cancelled', '') is not null) then
+          -- M1: uang muka kwitansi ikut dibatalkan oleh pembatalan terdahulu; jumlah/statusnya tidak ditebak
+          v_refuse := jsonb_build_object('code', 'UANG_MUKA_BATAL', 'message',
+            'Pembatalan penerimaan terdahulu juga membatalkan uang muka dari kwitansi yang sama. Uang muka itu tidak dicatat ulang otomatis; periksa dengan Finance.');
         else
           if coalesce(v_c.direct_amount, 0) > 0 then
-            v_parts := jsonb_build_array(jsonb_build_object('method', coalesce(v_c.detail #>> '{direct,metode}', v_inv.metode_bayar), 'amount', v_c.direct_amount));
+            v_src := jsonb_build_array(jsonb_build_object('method', coalesce(v_c.detail #>> '{direct,metode}', v_inv.metode_bayar), 'amount', v_c.direct_amount,
+              'kas_code', v_c.detail #>> '{direct,kas_code}', 'kind', 'tagihan'));
           end if;
           for v_el in select e from jsonb_array_elements(coalesce(v_c.detail -> 'payments', '[]'::jsonb)) e loop
-            v_parts := v_parts || jsonb_build_array(jsonb_build_object('method', v_el ->> 'metode', 'amount', (v_el ->> 'amount')::numeric));
+            v_src := v_src || jsonb_build_array(jsonb_build_object('method', v_el ->> 'metode', 'amount', (v_el ->> 'amount')::numeric, 'kas_code', v_el ->> 'kas_code', 'kind', 'tagihan'));
           end loop;
           for v_el in select e from jsonb_array_elements(coalesce(v_c.detail -> 'receipts', '[]'::jsonb)) e loop
             v_rid := (v_el ->> 'id')::uuid;
-            v_parts := v_parts || coalesce((select jsonb_agg(jsonb_build_object('method', a.metode, 'amount', a.amount))
+            v_src := v_src || coalesce((select jsonb_agg(jsonb_build_object('method', a.metode, 'amount', a.amount, 'kas_code', a.kas_code, 'kind', 'tagihan'))
               from clinic_private.receipt_allocations(v_rid) a where a.target_invoice_id = p_invoice_id), '[]'::jsonb);
+            -- M3: laci tempat bagian Tunai kwitansi dikeluarkan masih terbuka milik kasir lain
+            if exists (select 1 from jsonb_array_elements(coalesce(v_el -> 'parts', '[]'::jsonb)) pt where pt ->> 'metode' = 'Tunai') and nullif(v_el ->> 'void_shift_id', '') is not null then
+              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;
+              if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+                v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
+                  'Uang Tunai yang dibatalkan dikeluarkan dari laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi).'));
+              end if;
+            end if;
           end loop;
-          -- satu entri per metode
-          select coalesce(jsonb_agg(jsonb_build_object('method', t.m, 'amount', t.s) order by t.m), '[]'::jsonb) into v_parts
-            from (select e ->> 'method' m, sum((e ->> 'amount')::numeric) s from jsonb_array_elements(v_parts) e group by 1) t;
-          v_recv := coalesce((select sum((e ->> 'amount')::numeric) from jsonb_array_elements(v_parts) e), 0);
-          if v_recv <= 0 or v_recv is distinct from v_c.total_amount then
+          -- M3: Tunai kepala/checkout dikeluarkan dari laci shift pembatalan (shift asal terbuka atau shift pelaku pembatalan)
+          if coalesce(v_c.cash_amount, 0) > 0 and v_c.cancel_shift_id is not null then
+            select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;
+            if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then
+              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_LAIN', 'message',
+                'Uang Tunai yang dibatalkan dikeluarkan dari laci shift kasir lain yang belum ditutup. Tutup shift itu dulu (atau kasir itu yang mengoreksi).'));
+            end if;
+          end if;
+          if exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'payments', '[]'::jsonb)) e
+                 where e ->> 'metode' = 'Tunai' and not coalesce((e ->> 'checkout')::boolean, false)) then
+            v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_TANPA_LACI', 'message',
+              'Sebagian uang Tunai tagihan ini dicatat sebagai pelunasan piutang tanpa laci kasir; pencatatan ulang akan menambah laci Anda tanpa uang fisik. Koreksi lewat Finance.'));
+          end if;
+          v_recv := coalesce((select sum((e ->> 'amount')::numeric) from jsonb_array_elements(v_src) e), 0);
+          if v_refuse is null and (v_recv <= 0 or v_recv is distinct from v_c.total_amount) then
             v_refuse := jsonb_build_object('code', 'JEJAK_TIDAK_COCOK', 'message', 'Jumlah uang pada jejak pembatalan penerimaan tidak dapat dipastikan; tidak ditebak. Periksa dengan Finance.');
           end if;
         end if;
@@ -183,19 +303,42 @@ begin
     end if;
   end if;
   if v_refuse is null then
-    -- metode valid + jumlah sama dengan uang diterima (A)
-    for v_el in select e from jsonb_array_elements(v_parts) e loop
+    -- metode valid; rekening asal = rekening pencatatan ulang (M2); jumlah uang tagihan sama dengan uang tercatat
+    for v_el in select e from jsonb_array_elements(v_src) e loop
       v_method := v_el ->> 'method';
       if v_method is null or v_method not in ('Tunai', 'Transfer', 'Debit', 'Kredit', 'QRIS', 'E-Wallet') then
-        v_refuse := jsonb_build_object('code', 'METODE', 'message', 'Metode pembayaran tagihan tidak dikenal; tidak ditebak.');
+        v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'METODE', 'message', 'Metode pembayaran tagihan tidak dikenal; tidak ditebak.'));
+        continue;
+      end if;
+      if (v_el ->> 'amount')::numeric <= 0 then
+        v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'JUMLAH', 'message', 'Rincian uang yang diterima tidak wajar (nol/negatif per rekening); tidak ditebak.'));
+      end if;
+      begin
+        v_code := clinic_private.kas_code(v_method, v_vis.branch_id);
+      exception when others then
+        v_code := null;
+      end;
+      if v_code is null or v_code is distinct from (v_el ->> 'kas_code') then
+        v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'KAS_BERBEDA', 'message',
+          format('Uang %s %s dulu masuk rekening %s, sedangkan pencatatan ulang sekarang memakai rekening %s (peta rekening sudah berubah). Tidak ada yang diubah; koreksi lewat Finance.',
+            v_method, to_char((v_el ->> 'amount')::numeric, 'FM999G999G999G990'), coalesce(v_el ->> 'kas_code', '?'), coalesce(v_code, '?'))));
       end if;
     end loop;
+    select coalesce(sum((e ->> 'amount')::numeric), 0) into v_inv_sum from jsonb_array_elements(v_src) e where e ->> 'kind' = 'tagihan';
+    if v_refuse is null and v_inv_sum is distinct from v_recv then
+      v_refuse := jsonb_build_object('code', 'JUMLAH', 'message', 'Rincian uang yang diterima tidak sama dengan total tercatat; tidak ditebak.');
+    end if;
+    -- satu entri per metode (urut metode) untuk pencatatan ulang
+    select coalesce(jsonb_agg(jsonb_build_object('method', t.m, 'amount', t.s) order by t.m), '[]'::jsonb) into v_parts
+      from (select e ->> 'method' m, sum((e ->> 'amount')::numeric) s from jsonb_array_elements(v_src) e group by 1) t;
     select coalesce(sum((e ->> 'amount')::numeric), 0) into v_sum from jsonb_array_elements(v_parts) e;
-    if v_refuse is null and v_sum is distinct from v_recv then
+    if v_refuse is null and v_sum is distinct from v_recv + v_carry then
       v_refuse := jsonb_build_object('code', 'JUMLAH', 'message', 'Rincian uang yang diterima tidak sama dengan total tercatat; tidak ditebak.');
     end if;
   end if;
-  return jsonb_build_object('state', v_state, 'received', v_recv, 'parts', v_parts, 'refuse', v_refuse, 'invoice_no', v_inv.invoice_no,
+  return jsonb_build_object('state', v_state, 'received', v_recv + v_carry, 'received_invoice', v_recv, 'advance_carry', v_carry,
+    'advance_carry_ids', to_jsonb(v_carry_ids), 'advance_carry_nos', to_jsonb(v_carry_nos),
+    'parts', case when v_refuse is null then v_parts else '[]'::jsonb end, 'sources', v_src, 'refuse', v_refuse, 'invoice_no', v_inv.invoice_no,
     'total', v_inv.total, 'visit_id', v_inv.visit_id, 'branch_id', v_vis.branch_id, 'customer_id', v_vis.customer_id);
 end $$;
 revoke all on function clinic_private.koreksi_bayar_prasyarat(uuid) from public, anon, authenticated, service_role;
@@ -228,7 +371,7 @@ declare
   v_subtotal numeric(15,2); v_total_before numeric(15,2); v_edit_key text; v_cancel jsonb; v_cancel_id uuid;
   v_receipt uuid; v_adv public.clinic_customer_advances%rowtype; v_paid_inv numeric(15,2); v_still numeric(15,2); v_today date := (now() at time zone 'Asia/Jakarta')::date;
   v_audit uuid := gen_random_uuid(); v_result jsonb; v_mrow jsonb; v_cnt int; v_n int; v_old_pi numeric; v_comp record; v_need numeric; v_have numeric;
-  v_open_orphans uuid[];
+  v_open_orphans uuid[]; v_received_inv numeric(15,2); v_carry numeric(15,2); v_carry_ids uuid[];
 begin
   if coalesce(auth.role(), '') <> 'authenticated' or v_user is null then
     raise exception using errcode = 'P0001', message = 'ACCESS_DENIED: pengguna tidak terautentikasi';
@@ -276,6 +419,12 @@ begin
     raise exception using errcode = 'P0001', message = 'KOREKSI_' || (v_pre #>> '{refuse,code}') || ': ' || (v_pre #>> '{refuse,message}');
   end if;
   v_state := v_pre ->> 'state'; v_received := (v_pre ->> 'received')::numeric; v_parts := v_pre -> 'parts';
+  -- B1: v_received = SEMUA uang yang dicatat ulang (uang tagihan + uang muka kwitansi yang ikut batal); v_received_inv = uang tagihan saja
+  v_received_inv := (v_pre ->> 'received_invoice')::numeric; v_carry := coalesce((v_pre ->> 'advance_carry')::numeric, 0);
+  select coalesce(array_agg(x::uuid), array[]::uuid[]) into v_carry_ids from jsonb_array_elements_text(coalesce(v_pre -> 'advance_carry_ids', '[]'::jsonb)) x;
+  if v_received is distinct from v_received_inv + v_carry or v_parts is null or jsonb_array_length(v_parts) = 0 then
+    raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: rincian uang tidak lengkap; tidak ada yang diubah';
+  end if;
 
   -- Periode, shift: pesan jelas SEBELUM ada yang ditulis (fungsi dalam akan menolak juga).
   begin
@@ -290,6 +439,8 @@ begin
     raise exception using errcode = 'P0001', message = 'SHIFT_BELUM_DIBUKA: buka shift klinik Anda dulu; uang yang dicatat ulang masuk ke shift Anda';
   end if;
 
+  -- m1: urutan kunci sama dengan edit tagihan / batal penerimaan: kunjungan -> tagihan -> baris
+  perform 1 from public.visits where id = v_vis.id for update;
   select * into v_inv from public.invoices where id = p_invoice_id for update;
   v_total_before := v_inv.total;
 
@@ -340,8 +491,9 @@ begin
     if v_rx.compound_recipe_id is not null or v_rx.jenis = 'racikan' then
       raise exception using errcode = 'P0001', message = format('RECIPE_LINKED: %s adalah racikan; koreksi lewat jalur racikan', v_rx.nama_obat);
     end if;
-    if exists (select 1 from public.invoice_items l where l.invoice_id = p_invoice_id and l.prescription_item_id = v_rx.id) then
-      raise exception using errcode = 'P0001', message = format('LINE_INVALID: %s masih ada di tagihan; pilih barisnya di sisi tagihan', v_rx.nama_obat);
+    if exists (select 1 from public.invoice_items l join public.invoices i on i.id = l.invoice_id
+               where l.prescription_item_id = v_rx.id and i.voided_at is null) then
+      raise exception using errcode = 'P0001', message = format('LINE_INVALID: %s masih ada di tagihan aktif; pilih barisnya di sisi tagihan', v_rx.nama_obat);
     end if;
     v_orphans := v_orphans || jsonb_build_array(jsonb_build_object('prescription_item_id', v_rx.id, 'nama', v_rx.nama_obat, 'qty', v_rx.qty));
   end loop;
@@ -411,9 +563,15 @@ begin
   if v_state = 'A' then
     v_cancel := public.clinic_cancel_invoice_receipt(p_invoice_id, left(v_key, 80) || ':batal', 'Koreksi tindakan setelah bayar: ' || v_reason, null);
     v_cancel_id := (v_cancel ->> 'cancellation_id')::uuid;
-    if coalesce((v_cancel ->> 'amount')::numeric, -1) is distinct from v_received
+    if coalesce((v_cancel ->> 'amount')::numeric, -1) is distinct from v_received_inv
        or jsonb_array_length(coalesce(v_cancel -> 'other_invoices_unpaid', '[]'::jsonb)) > 0 then
       raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: pembatalan penerimaan tidak sama dengan uang yang dihitung (atau kwitansi mencakup tagihan lain); tidak ada yang diubah';
+    end if;
+    -- B1: uang muka kwitansi yang ikut dibatalkan harus persis yang dihitung (tidak lebih, tidak kurang); semuanya dicatat ulang di langkah (3)
+    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal') <> cardinality(v_carry_ids)
+       or exists (select 1 from public.clinic_customer_advances a join public.clinic_payment_receipts rc on rc.id = a.receipt_id
+                  where rc.void_request_key = left(v_key, 80) || ':batal' and not (a.id = any (v_carry_ids))) then
+      raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: uang muka kwitansi yang ikut dibatalkan tidak sama dengan yang dihitung; tidak ada yang diubah';
     end if;
   else
     select c.id into v_cancel_id from public.clinic_receipt_cancellations c where c.invoice_id = p_invoice_id order by c.created_at desc, c.id desc limit 1;
@@ -447,13 +605,19 @@ begin
      or (v_still = 0 and v_after.paid_status is distinct from 'Lunas') or (v_still > 0 and v_after.paid_status = 'Lunas') then
     raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: hasil akhir tidak sama dengan hitungan (uang tercatat, uang muka, status); tidak ada yang diubah';
   end if;
+  -- B1: uang pelanggan utuh = uang tagihan yang tercatat sekarang + uang muka baru dari kwitansi ini = semua uang yang diterima
+  if clinic_private.invoice_received(p_invoice_id) + coalesce(v_adv.amount, 0) is distinct from v_received
+     or coalesce((select sum(pt.amount) from public.clinic_payment_receipt_parts pt where pt.receipt_id = v_receipt), 0) is distinct from v_received then
+    raise exception using errcode = 'P0001', message = 'KOREKSI_JUMLAH: uang pelanggan tidak utuh sesudah koreksi; tidak ada yang diubah';
+  end if;
   if coalesce((select sum(l.debit - l.credit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
                where e.source_ref = v_inv.invoice_no and e.source like 'klinik%'), 0) <> 0 then
     raise exception using errcode = 'P0001', message = 'JOURNAL_UNBALANCED: jurnal koreksi tidak seimbang; tidak ada yang diubah';
   end if;
 
   v_result := jsonb_build_object('status', 'OK', 'dry', p_dry, 'state', v_state, 'invoice_id', p_invoice_id, 'invoice_no', v_inv.invoice_no, 'visit_id', v_vis.id,
-    'total_before', v_total_before, 'total_after', v_subtotal, 'received', v_received, 'paid_to_invoice', v_paid_inv,
+    'total_before', v_total_before, 'total_after', v_subtotal, 'received', v_received, 'received_invoice', v_received_inv, 'paid_to_invoice', v_paid_inv,
+    'advance_carried', case when v_carry > 0 then jsonb_build_object('amount', v_carry, 'ids', to_jsonb(v_carry_ids), 'nos', v_pre -> 'advance_carry_nos') else null end,
     'selisih', v_subtotal - v_received, 'still_due', v_still,
     'advance', case when v_adv.id is null then null else jsonb_build_object('id', v_adv.id, 'no_uang_muka', v_adv.no_uang_muka, 'amount', v_adv.amount) end,
     'paid_status', v_after.paid_status, 'receipt_id', v_receipt, 'cancellation_id', v_cancel_id, 'parts', v_parts,
@@ -462,9 +626,11 @@ begin
     raise exception using errcode = 'P0Z99', message = 'QUOTE', detail = v_result::text;
   end if;
   insert into clinic_private.paid_invoice_corrections(id, actor_id, actor_role, visit_id, invoice_id, invoice_no, state, reason, request_key, request_hash,
-    removed_lines, added_lines, total_before, total_after, received, paid_to_invoice, advance_amount, still_due, parts, cancellation_id, receipt_id, advance_id, result)
+    removed_lines, added_lines, total_before, total_after, received, paid_to_invoice, advance_amount, advance_carried, carried_advance_ids, still_due, parts,
+    cancellation_id, receipt_id, advance_id, result)
   values (v_audit, v_user, v_role, v_vis.id, p_invoice_id, v_inv.invoice_no, v_state, v_reason, v_key, v_hash,
-    v_removed || v_orphans, v_added, v_total_before, v_subtotal, v_received, v_paid_inv, coalesce(v_adv.amount, 0), v_still, v_parts, v_cancel_id, v_receipt, v_adv.id, v_result);
+    v_removed || v_orphans, v_added, v_total_before, v_subtotal, v_received, v_paid_inv, coalesce(v_adv.amount, 0), v_carry, v_carry_ids, v_still, v_parts,
+    v_cancel_id, v_receipt, v_adv.id, v_result);
   return v_result;
 end $$;
 revoke all on function clinic_private.koreksi_bayar(uuid, jsonb, jsonb, text, text, boolean) from public, anon, authenticated, service_role;
@@ -533,6 +699,7 @@ begin
   return jsonb_build_object('invoice_id', p_invoice_id, 'invoice_no', v_inv.invoice_no, 'visit_id', v_vis.id, 'branch_id', v_vis.branch_id,
     'total', v_inv.total, 'paid_status', v_inv.paid_status, 'state', v_pre ->> 'state', 'received', v_pre -> 'received', 'parts', v_pre -> 'parts',
     'refuse', v_pre -> 'refuse', 'has_customer', v_vis.customer_id is not null,
+    'received_invoice', v_pre -> 'received_invoice', 'advance_carry', v_pre -> 'advance_carry', 'advance_carry_nos', v_pre -> 'advance_carry_nos',
     'invoice_lines', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'deskripsi', l.deskripsi, 'qty', l.qty, 'harga', l.harga, 'jenis', l.jenis, 'item_id', l.item_id,
         'prescription_item_id', l.prescription_item_id, 'package_item_id', l.package_item_id,
         'package_name', (select g.name from public.items g where g.id = l.package_item_id),
@@ -540,7 +707,8 @@ begin
       from public.invoice_items l where l.invoice_id = p_invoice_id), '[]'::jsonb),
     'record_rows', coalesce((select jsonb_agg(jsonb_build_object('id', pi.id, 'nama', pi.nama_obat, 'qty', pi.qty, 'harga', pi.harga, 'jenis', pi.jenis,
         'withdrawn', pi.billing_withdrawn_at is not null,
-        'on_invoice', exists (select 1 from public.invoice_items l where l.invoice_id = p_invoice_id and l.prescription_item_id = pi.id)) order by pi.created_at, pi.id)
+        'on_invoice', exists (select 1 from public.invoice_items l join public.invoices i on i.id = l.invoice_id
+                              where l.prescription_item_id = pi.id and i.voided_at is null)) order by pi.created_at, pi.id)
       from public.prescription_items pi join public.medical_records m on m.id = pi.medical_record_id where m.visit_id = v_vis.id), '[]'::jsonb));
 end $$;
 revoke all on function public.clinic_paid_correction_context(uuid) from public, anon, service_role;
@@ -556,7 +724,17 @@ begin
   end if;
   d := pg_get_functiondef('clinic_private.koreksi_bayar(uuid,jsonb,jsonb,text,text,boolean)'::regprocedure);
   if position('billing_lock' in d) = 0 or position('clinic_cancel_invoice_receipt' in d) = 0 or position('clinic_receive_visit_payment' in d) = 0
-     or position('koreksi_bayar_actor' in d) = 0 or position('paid_invoice_corrections' in d) = 0 or position('accounting_locks' in d) = 0 then
+     or position('koreksi_bayar_actor' in d) = 0 or position('paid_invoice_corrections' in d) = 0 or position('accounting_locks' in d) = 0
+     or position('v_received_inv' in d) = 0 or position('v_carry_ids' in d) = 0 then
     raise exception 'KOREKSI_BAYAR: definisi inti tidak sesuai setelah dipasang';
+  end if;
+  d := pg_get_functiondef('clinic_private.koreksi_bayar_prasyarat(uuid)'::regprocedure);
+  if position('advance_carry' in d) = 0 or position('KAS_BERBEDA' in d) = 0 or position('TUNAI_SHIFT_LAIN' in d) = 0
+     or position('UANG_MUKA_BATAL' in d) = 0 or position('TUNAI_TANPA_LACI' in d) = 0 then
+    raise exception 'KOREKSI_BAYAR: prasyarat tidak sesuai setelah dipasang';
+  end if;
+  d := pg_get_functiondef('clinic_private.koreksi_tarik_resep(uuid,uuid,uuid[],text)'::regprocedure);
+  if position('stage_billing' in d) = 0 or position('inpatient_records' in d) = 0 then
+    raise exception 'KOREKSI_BAYAR: pembantu tarik resep tidak sesuai setelah dipasang';
   end if;
 end $check$;

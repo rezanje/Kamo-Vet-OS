@@ -26,13 +26,43 @@ add('M12 baris rekam medis yatim tidak ditarik', ['b'],
 add('M13 Edit tagihan tidak menarik baris yang dibuang (patch edit core)', ['swap', 'edit'],
     ("perform clinic_private.koreksi_tarik_resep(p_invoice_id,v_visit.id,v_old_rx,v_reason);", "null; -- koreksi_tarik_resep", 1))
 add('M14 penarikan juga menarik baris yang masih ditagih', ['edit'],
-    ("and not exists (select 1 from public.invoice_items l where l.invoice_id = p_invoice_id and l.prescription_item_id = pi.id);", ";", 1))
+    ("    and not exists (select 1 from public.invoice_items l join public.invoices i on i.id = l.invoice_id\n                    where l.prescription_item_id = pi.id and i.voided_at is null);", ";", 1))
 add('M15 asal paket tidak dibawa ke baris tagihan (patch edit core)', ['paket'],
     ("nullif(v_line->>''package_item_id'','''')::uuid,nullif(v_line->>''package_qty'','''')::numeric);", "null,null);", 1))
 add('M16 uang langsung di kepala tagihan dihitung nol', ['swap'], ("then v_inv.total\n                   else coalesce(v_inv.dp_amount, 0) end;", "then 0\n                   else coalesce(v_inv.dp_amount, 0) end;", 1))
-add('M17 keadaan B: jumlah jejak tidak dicocokkan', ['b'], ("if v_recv <= 0 or v_recv is distinct from v_c.total_amount then", "if false then", 1))
+add('M17 keadaan B: jumlah jejak tidak dicocokkan', ['b'], ("if v_refuse is null and (v_recv <= 0 or v_recv is distinct from v_c.total_amount) then", "if false then", 1))
 add('M18 semua baris boleh dikosongkan', ['tolak'], ("if jsonb_array_length(v_lines) = 0 then", "if false then", 1))
 add('M19 total nol/negatif tidak ditolak', ['tolak'], ("if v_subtotal <= 0 then", "if false then", 1))
+# --- temuan review independen (B1, M1-M4): tiap penjaga baru harus dibunuh oleh suite
+add('M20 B1 uang muka kwitansi tidak ikut dicatat ulang (prasyarat)', ['um'],
+    ("              v_src := v_src || v_rows; v_carry := v_carry + v_adv.amount;\n              v_carry_ids := v_carry_ids || v_adv.id;", "              null;", 1))
+add('M21 B1 uang muka tidak dibawa DAN pemeriksaan pembatalan+kekekalan uang di inti dibuang (perilaku sebelum review)', ['um'],
+    ("              v_src := v_src || v_rows; v_carry := v_carry + v_adv.amount;\n              v_carry_ids := v_carry_ids || v_adv.id;", "              null;", 1),
+    ("    if (select count(*) from public.clinic_customer_advances a where a.id = any (v_carry_ids) and a.status = 'batal') <> cardinality(v_carry_ids)\n       or exists", "    if false and exists", 1),
+    ("  if clinic_private.invoice_received(p_invoice_id) + coalesce(v_adv.amount, 0) is distinct from v_received\n     or coalesce(", "  if false and coalesce(", 1))
+add('M22 M2 rekening asal tidak dicocokkan dengan peta rekening sekarang', ['kas'],
+    ("      if v_code is null or v_code is distinct from (v_el ->> 'kas_code') then", "      if false then", 1))
+add('M23 M3 Tunai kepala tagihan di shift lain yang terbuka tidak diperiksa (A)', ['laci'],
+    ("        select * into v_sh from public.cashier_shifts where id = v_inv.shift_id;\n        if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
+     "        select * into v_sh from public.cashier_shifts where id = v_inv.shift_id;\n        if false then", 1))
+add('M24 M3 kwitansi Tunai di shift lain yang terbuka tidak diperiksa (A)', ['laci'],
+    ("          select * into v_sh from public.cashier_shifts where id = (v_r ->> 'shift_id')::uuid;\n          if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
+     "          select * into v_sh from public.cashier_shifts where id = (v_r ->> 'shift_id')::uuid;\n          if false then", 1))
+add('M25 M3 Tunai tanpa laci tidak ditolak (A)', ['laci'],
+    ("      if exists (select 1 from jsonb_array_elements(coalesce(v_scan -> 'payments', '[]'::jsonb)) e\n                 where e ->> 'metode' = 'Tunai' and not coalesce((e ->> 'checkout')::boolean, false)) then",
+     "      if false then", 1))
+add('M26 M3 keadaan B: laci shift pembatalan (kepala tagihan) tidak diperiksa', ['laci'],
+    ("            select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;\n            if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
+     "            select * into v_sh from public.cashier_shifts where id = v_c.cancel_shift_id;\n            if false then", 1))
+add('M27 M3 keadaan B: laci shift pembatalan (kwitansi) tidak diperiksa', ['laci'],
+    ("              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;\n              if found and v_sh.status = 'open' and v_sh.id is distinct from v_my_shift then",
+     "              select * into v_sh from public.cashier_shifts where id = (v_el ->> 'void_shift_id')::uuid;\n              if false then", 1))
+add('M28 M1 keadaan B dengan uang muka kwitansi yang ikut batal tidak ditolak', ['bum'],
+    ("        elsif exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'receipts', '[]'::jsonb)) e where nullif(e ->> 'advance_cancelled', '') is not null) then",
+     "        elsif false then", 1))
+add('M29 M4 tagihan tahap rawat inap tetap menarik baris rekam medis', ['ranapedit'],
+    ("  if exists (select 1 from public.invoices i where i.id = p_invoice_id and i.stage_billing)\n     or exists (select 1 from public.inpatient_records r where r.visit_id = p_visit_id) then\n    return 0;",
+     "  if false then -- stage_billing inpatient_records\n    return 0;", 1))
 MUTANTS = M
 
 # Setara (bukan mutan): lapisan ganda yang saling menutup, dibuktikan di laporan, bukan dipaksa dengan tes:
@@ -40,4 +70,7 @@ MUTANTS = M
 #  - M01 sendiri-sendiri (lapis sebelum kunci ATAU lapis sesudah kunci): lapisan ganda, mati hanya bila KEDUANYA dibuang (M01 gabungan);
 #  - cek ulang peran/cabang sesudah kunci (hanya berarti bila izin dicabut saat menunggu);
 #  - pemeriksaan hasil akhir `KOREKSI_JUMLAH` (pertahanan berlapis; fungsi dalam sudah menjamin);
-#  - penolakan kwitansi yang mencakup tagihan lain (butuh kwitansi lintas-tagihan).
+#  - penolakan kwitansi yang mencakup tagihan lain (butuh kwitansi lintas-tagihan; lapisan kedua: other_invoices_unpaid di inti).
+#  - M21 tanpa M20: pemeriksaan pembatalan uang muka + kekekalan uang di inti adalah lapisan kedua di belakang prasyarat (setara bila prasyarat benar);
+#    M21 membuang KEDUANYA bersama prasyarat (= perilaku sebelum review) dan harus mati.
+#  - m1 kunci kunjungan lebih dulu: koordinator tagihan sudah menserialkan semua penulis tagihan; tidak teramati tanpa penulis kunjungan liar.

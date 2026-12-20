@@ -27,7 +27,12 @@ JASA_P, JASA_D, OBAT2, GRUP, JASA_N = (r.uid('e', 9300 + i) for i in range(5))  
 D = Decimal
 
 
-def cand_path(): return MIG / CANDIDATE if (MIG / CANDIDATE).exists() else CAND_DIR / CANDIDATE
+CAND_OVERRIDE = [None]   # --candidate-file: jalankan suite ini terhadap teks kandidat lain (bukti RED terhadap versi sebelum review)
+
+
+def cand_path():
+    if CAND_OVERRIDE[0]: return Path(CAND_OVERRIDE[0])
+    return MIG / CANDIDATE if (MIG / CANDIDATE).exists() else CAND_DIR / CANDIDATE
 
 
 def check(name, ok, detail):
@@ -423,15 +428,161 @@ def sec_static(h):
     check('statik: tanpa begin/commit sendiri; patch clinic_edit_invoice_core memakai jangkar tepat-satu + pemeriksaan pasca-pasang', text != '' and not any(l_.strip().lower() in ('begin;', 'commit;') for l_ in text.splitlines()) and 'jangkar clinic_edit_invoice_core harus tepat satu' in text and '$check$' in text, {})
 
 
+
+# ---------------------------------------------------------------- temuan review independen (20 Des): B1, M1-M4
+def adv_rows(h, v):
+    return json.loads(h.nilai(f"select coalesce(jsonb_agg(jsonb_build_object('no',no_uang_muka,'amt',amount,'st',status) order by no_uang_muka),'[]') from public.clinic_customer_advances where visit_id={q(v)}"))
+
+
+def aktif_um(h, v): return sum(D(str(a['amt'])) for a in adv_rows(h, v) if a['st'] == 'aktif')
+
+
+def uang_utuh(h, F, bank_code, paid):
+    """uang pelanggan: rekening kas/bank bersih atas tagihan + semua uang muka kunjungan = yang dibayar; 314001 = -(uang muka aktif)"""
+    refs = [F['no']] + adv_nos(h, F['inv'])
+    bank = acct_all(h, refs, bank_code); um = acct_all(h, refs, '314001'); act = aktif_um(h, F['v'])
+    return bank == paid and um == -act, dict(bank=str(bank), um=str(um), aktif=str(act), adv=adv_rows(h, F['v']))
+
+
+def sec_uang_muka(h):
+    """B1: uang muka dari kwitansi yang sama tidak boleh hilang (koreksi kedua; kelebihan bayar di kasir)."""
+    F = rj(h, nxt(), 'QRIS', slots=(1, 2)); no = F['no']                       # 220.000 QRIS
+    e1, r1 = corr(h, F['inv'], [dict(invoice_item_id=ii(h, F, 2))], [add_jasa(JASA_P, 80000)], f"um1-{F['n']}")
+    ok1, d1 = uang_utuh(h, F, '120002', 220000)
+    check('B1 koreksi #1 (220k -> 180k): uang muka 40.000 aktif, uang pelanggan utuh 220.000', e1 is None and ok1 and aktif_um(h, F['v']) == 40000, dict(err=(e1 or '')[:200], **d1))
+    jp = h.nilai(f"select id from public.invoice_items where invoice_id={q(F['inv'])} and item_id={q(JASA_P)}")
+    e2, r2 = corr(h, F['inv'], [dict(invoice_item_id=jp)], [add_jasa(JASA_N, 100000)], f"um2-{F['n']}")
+    ok2, d2 = uang_utuh(h, F, '120002', 220000); row = bk.inv_row(h, F['inv'])
+    check('B1 koreksi #2 pada tagihan yang sama (180k -> 200k): uang muka lama ikut dicatat ulang: bank 220.000, tagihan Lunas, uang muka aktif 20.000, piutang 0, neraca 0',
+          e2 is None and ok2 and row['paid_status'] == 'Lunas' and aktif_um(h, F['v']) == 20000 and acct(h, [no], '150001') == 0 and bk.tb(h) == 0
+          and r2 and r2.get('advance_carried') and D(str(r2['advance_carried']['amount'])) == 40000 and D(str(r2['advance']['amount'])) == 20000, dict(err=(e2 or '')[:300], res=str(r2)[:300], **d2))
+    jn = h.nilai(f"select id from public.invoice_items where invoice_id={q(F['inv'])} and item_id={q(JASA_N)}")
+    e3, r3 = corr(h, F['inv'], [dict(invoice_item_id=jn)], [add_jasa(JASA_D, 200000)], f"um3-{F['n']}")
+    ok3, d3 = uang_utuh(h, F, '120002', 220000); row = bk.inv_row(h, F['inv'])
+    check('B1 koreksi #3 lebih mahal dari semua uang (200k -> 300k): uang muka 20.000 terpakai ke tagihan, sisa piutang 80.000, tidak ada uang muka aktif, bank tetap 220.000',
+          e3 is None and ok3 and row['paid_status'] == 'DP' and r3 and D(str(r3['still_due'])) == 80000 and aktif_um(h, F['v']) == 0 and acct(h, [no], '150001') == 80000 and bk.tb(h) == 0,
+          dict(err=(e3 or '')[:300], **d3))
+    # kelebihan bayar di kasir (kwitansi 250k untuk tagihan 220k -> uang muka 30k), lalu koreksi lebih murah
+    U = bk.rj(h, nxt(), 'QRIS', status='Belum Lunas', slots=(1, 2))
+    h.sql(r.bayar_sql(U['v'], f"lebih-{U['n']}", [{'method': 'QRIS', 'amount': 250000}], U['inv']), OWNER)
+    e4, r4 = corr(h, U['inv'], [dict(invoice_item_id=ii(h, U, 2))], [add_jasa(JASA_P, 80000)], f"um4-{U['n']}")
+    ok4, d4 = uang_utuh(h, U, '120002', 250000)
+    check('B1 kwitansi kasir dengan kelebihan bayar (uang muka 30.000) lalu koreksi 220k -> 180k: uang muka baru 70.000, uang muka lama batal, bank 250.000, neraca 0',
+          e4 is None and ok4 and aktif_um(h, U['v']) == 70000 and bk.inv_row(h, U['inv'])['paid_status'] == 'Lunas' and bk.tb(h) == 0
+          and any(a['st'] == 'batal' and D(str(a['amt'])) == 30000 for a in adv_rows(h, U['v'])), dict(err=(e4 or '')[:300], **d4))
+    # uang muka kwitansi yang sedang dikembalikan (refund dipesan): ditolak tanpa efek
+    W = bk.rj(h, nxt(), 'QRIS', status='Belum Lunas', slots=(1, 2))
+    h.sql(r.bayar_sql(W['v'], f"lebih-{W['n']}", [{'method': 'QRIS', 'amount': 250000}], W['inv']), OWNER)
+    h.sistem(f"alter table public.clinic_customer_advances disable trigger user; update public.clinic_customer_advances set refund_reserved=1000 where visit_id={q(W['v'])}; alter table public.clinic_customer_advances enable trigger user;")
+    snap = snapshot(h)
+    e5, _ = corr(h, W['inv'], [dict(invoice_item_id=ii(h, W, 2))], [add_jasa(JASA_P, 80000)], f"um5-{W['n']}")
+    check('B1 uang muka kwitansi sedang dikembalikan (refund dipesan): ditolak dengan pesan pembatalan penerimaan, tidak ada yang berubah',
+          has(e5, 'KOREKSI_PENERIMAAN_UANG_MUKA_DIKEMBALIKAN') and snapshot(h) == snap, dict(err=(e5 or '')[:200]))
+    n_aud = h.angka(f"select count(*) from clinic_private.paid_invoice_corrections where invoice_id={q(F['inv'])} and advance_carried > 0 and cardinality(carried_advance_ids) = 1")
+    check('B1 jejak: koreksi yang membawa uang muka lama mencatat jumlah + id uang muka yang dibawa (koreksi #2 dan #3)', n_aud == 2, dict(n=n_aud))
+
+
+def sec_b_uang_muka(h):
+    """M1: keadaan B yang pembatalannya juga membatalkan uang muka kwitansi: ditolak, tidak ditebak."""
+    U = bk.rj(h, nxt(), 'QRIS', status='Belum Lunas', slots=(1, 2))
+    h.sql(r.bayar_sql(U['v'], f"lebih-{U['n']}", [{'method': 'QRIS', 'amount': 250000}], U['inv']), OWNER)
+    err, _ = bk.do_cancel(h, U['inv'], f"c-{U['n']}", OWNER, 'Salah item')
+    snap = snapshot(h)
+    e, _ = corr(h, U['inv'], [dict(invoice_item_id=ii(h, U, 2))], [add_jasa(JASA_P, 80000)], f"bum-{U['n']}")
+    ctx = json.loads(h.nilai(f"select public.{CTX}({q(U['inv'])});", OWNER))
+    check('M1 keadaan B, pembatalan terdahulu ikut membatalkan uang muka kwitansi: koreksi ditolak KOREKSI_UANG_MUKA_BATAL, konteks menolak juga, tidak ada yang berubah',
+          err is None and has(e, 'KOREKSI_UANG_MUKA_BATAL') and snapshot(h) == snap and (ctx.get('refuse') or {}).get('code') == 'UANG_MUKA_BATAL', dict(err=(e or '')[:200], ctx=ctx.get('refuse')))
+
+
+def peta_qris(h, on):
+    if on:
+        h.sistem(f"""insert into public.coa_accounts(code,name,type,normal_balance) values ('120099','Bank Fiktif Baru','ASET','D') on conflict (code) do nothing;
+insert into public.cash_accounts(id,nama,jenis,coa_code,branch_id,is_active) values ('fae00000-0000-4000-8000-00000000c099','Bank Fiktif Baru','Bank','120099',{q(r.BRANCH)},true) on conflict (id) do nothing;
+insert into public.payment_account_map(metode,branch_id,cash_account_id) values ('QRIS',{q(r.BRANCH)},'fae00000-0000-4000-8000-00000000c099');""")
+    else:
+        h.sistem("delete from public.payment_account_map where cash_account_id='fae00000-0000-4000-8000-00000000c099';")
+
+
+def sec_kas(h):
+    """M2: rekening asal harus sama dengan rekening pencatatan ulang (peta rekening berubah = ditolak)."""
+    F = rj(h, nxt(), 'QRIS', slots=(1, 2)); G = rj(h, nxt(), 'QRIS', slots=(1, 2)); bk.do_cancel(h, G['inv'], f"c-{G['n']}", OWNER, 'Salah item')
+    try:
+        peta_qris(h, True)
+        snap = snapshot(h)
+        e, _ = corr(h, F['inv'], [dict(invoice_item_id=ii(h, F, 2))], [add_jasa(JASA_P, 80000)], f"kas-{F['n']}")
+        e2, _ = corr(h, G['inv'], [dict(invoice_item_id=ii(h, G, 2))], [add_jasa(JASA_P, 80000)], f"kasb-{G['n']}")
+        ctx = json.loads(h.nilai(f"select public.{CTX}({q(F['inv'])});", OWNER))
+        check('M2 peta rekening QRIS cabang berubah (120002 -> 120099): koreksi keadaan A dan B ditolak KOREKSI_KAS_BERBEDA (menyebut rekening lama+baru), konteks menolak, tidak ada yang berubah',
+              has(e, 'KOREKSI_KAS_BERBEDA', '120002', '120099') and has(e2, 'KOREKSI_KAS_BERBEDA') and snapshot(h) == snap and (ctx.get('refuse') or {}).get('code') == 'KAS_BERBEDA',
+              dict(err=(e or '')[:240], err2=(e2 or '')[:120], ctx=ctx.get('refuse')))
+    finally:
+        peta_qris(h, False)
+    e3, _ = corr(h, F['inv'], [dict(invoice_item_id=ii(h, F, 2))], [add_jasa(JASA_P, 80000)], f"kas2-{F['n']}")
+    refs = [F['no']] + adv_nos(h, F['inv'])
+    check('M2 peta rekening kembali sama: koreksi berhasil, bank asal 120002 = 220.000, rekening lain tidak tersentuh',
+          e3 is None and acct_all(h, refs, '120002') == 220000 and acct_all(h, refs, '120099') == 0 and bk.tb(h) == 0, dict(err=(e3 or '')[:200]))
+
+
+def sec_laci(h):
+    """M3: uang Tunai tidak boleh berpindah laci shift (shift asal masih terbuka milik kasir lain; Tunai tanpa laci)."""
+    F = rj(h, nxt(), 'Tunai', user=STAFF)                                      # Tunai di laci shift STAFF yang masih terbuka
+    snap = snapshot(h)
+    e, _ = corr(h, F['inv'], [dict(invoice_item_id=ii(h, F, 2))], [add_jasa(JASA_P, 80000)], f"laci-{F['n']}")
+    check('M3 Tunai kepala tagihan di shift STAFF yang masih TERBUKA: Owner ditolak KOREKSI_TUNAI_SHIFT_LAIN, tidak ada yang berubah',
+          has(e, 'KOREKSI_TUNAI_SHIFT_LAIN') and snapshot(h) == snap, dict(err=(e or '')[:200]))
+    U = bk.rj(h, nxt(), 'Tunai', status='Belum Lunas', user=FINANCE)
+    h.sql(r.bayar_sql(U['v'], f"tun-{U['n']}", [{'method': 'Tunai', 'amount': U['total']}], U['inv']), FINANCE)
+    snap = snapshot(h)
+    e2, _ = corr(h, U['inv'], [dict(invoice_item_id=ii(h, U, 2))], [add_jasa(JASA_P, 80000)], f"laci2-{U['n']}")
+    check('M3 kwitansi Tunai di shift FINANCE yang masih TERBUKA: Owner ditolak KOREKSI_TUNAI_SHIFT_LAIN, tidak ada yang berubah',
+          has(e2, 'KOREKSI_TUNAI_SHIFT_LAIN') and snapshot(h) == snap, dict(err=(e2 or '')[:200]))
+    T = bk.rj(h, nxt(), 'Tunai', status='Belum Lunas')
+    h.sql(f"select public.clinic_receive_invoice_payment({q(T['inv'])},current_date,{T['total']},'Tunai','110003','pelunasan fiktif',{q('pl-' + str(T['n']))});", OWNER)
+    snap = snapshot(h)
+    e3, _ = corr(h, T['inv'], [dict(invoice_item_id=ii(h, T, 2))], [add_jasa(JASA_P, 80000)], f"laci3-{T['n']}")
+    check('M3 pelunasan Tunai tanpa kwitansi/laci: ditolak KOREKSI_TUNAI_TANPA_LACI (laci Owner tidak bertambah tanpa uang fisik), tidak ada yang berubah',
+          has(e3, 'KOREKSI_TUNAI_TANPA_LACI') and snapshot(h) == snap, dict(err=(e3 or '')[:200]))
+    B = rj(h, nxt(), 'Tunai', user=STAFF); eb, rb = bk.do_cancel(h, B['inv'], f"c-{B['n']}", OWNER, 'Salah item')
+    V = bk.rj(h, nxt(), 'Tunai', status='Belum Lunas', user=FINANCE)
+    h.sql(r.bayar_sql(V['v'], f"tun-{V['n']}", [{'method': 'Tunai', 'amount': V['total']}], V['inv']), FINANCE)
+    ev, _ = bk.do_cancel(h, V['inv'], f"c-{V['n']}", OWNER, 'Salah item')
+    snap = snapshot(h)
+    e4, _ = corr(h, B['inv'], [dict(invoice_item_id=ii(h, B, 2))], [add_jasa(JASA_P, 80000)], f"laci4-{B['n']}")
+    e5, _ = corr(h, V['inv'], [dict(invoice_item_id=ii(h, V, 2))], [add_jasa(JASA_P, 80000)], f"laci5-{V['n']}")
+    check('M3 keadaan B: Tunai dikeluarkan dari laci shift STAFF/FINANCE yang masih terbuka (kepala tagihan dan kwitansi): ditolak KOREKSI_TUNAI_SHIFT_LAIN, tidak ada yang berubah',
+          eb is None and ev is None and rb['shift_mode'] == 'shift_asal_terbuka' and has(e4, 'KOREKSI_TUNAI_SHIFT_LAIN') and has(e5, 'KOREKSI_TUNAI_SHIFT_LAIN') and snapshot(h) == snap,
+          dict(e4=(e4 or '')[:160], e5=(e5 or '')[:160]))
+    bk.set_shift(h, STAFF, 'closed')
+    try:
+        e6, r6 = corr(h, F['inv'], [dict(invoice_item_id=ii(h, F, 2))], [add_jasa(JASA_P, 80000)], f"laci6-{F['n']}")
+        c6 = json.loads(h.nilai(f"select to_jsonb(c) from public.clinic_receipt_cancellations c where invoice_id={q(F['inv'])} order by created_at desc limit 1") or 'null') or {}
+        rc = json.loads(h.nilai(f"select coalesce(jsonb_build_object('shift',rc.shift_id,'tunai',(select sum(amount) from public.clinic_payment_receipt_parts pt where pt.receipt_id=rc.id and pt.metode='Tunai')),'null') from public.clinic_payment_receipts rc where rc.id={q((r6 or {}).get('receipt_id') or '00000000-0000-4000-8000-000000000000')}") or 'null') or {}
+        check('M3 shift STAFF sudah TUTUP: koreksi berhasil; pembatalan Tunai dan kwitansi ulang sama-sama di shift Owner (220.000 keluar, 220.000 masuk: laci Owner bersih 0), shift tertutup tidak berubah',
+              e6 is None and c6.get('shift_mode') == 'shift_berjalan' and c6.get('cancel_shift_id') == r.SHIFT[OWNER] and D(str(c6.get('cash_amount'))) == 220000
+              and rc.get('shift') == r.SHIFT[OWNER] and D(str(rc.get('tunai'))) == 220000 and bk.tb(h) == 0, dict(err=(e6 or '')[:200], c=c6.get('shift_mode'), rc=rc))
+    finally:
+        bk.set_shift(h, STAFF, 'open')
+
+
+def sec_ranap_edit(h):
+    """M4: Edit tagihan biasa pada tagihan TAHAP rawat inap tidak menarik baris rekam medis (baris kembali menunggu ditagih)."""
+    S = bk.ranap(h, nxt(), 'none', slots=(1, 2))
+    e = h.gagal(r.koreksi_sql(h, S['inv'], f"re-{S['n']}", r.baris(S['n'], 1)), OWNER)
+    w = h.nilai(f"select coalesce(billing_withdrawn_at::text,'NULL') from public.prescription_items where id={q(rx(h, S, 2))}")
+    on = h.angka(f"select count(*) from public.invoice_items where invoice_id={q(S['inv'])}")
+    check('M4 tagihan tahap rawat inap: Edit tagihan membuang 1 baris -> baris rekam medis TIDAK ditarik (tetap bisa ditagih di tahap berikutnya)',
+          e is None and on == 1 and w == 'NULL', dict(err=(e or '')[:200], withdrawn=w, lines=on))
+
 # ---------------------------------------------------------------- run
-SECTIONS = ['pre', 'swap', 'obat', 'paket', 'b', 'ulang', 'tolak', 'pratinjau', 'edit', 'race', 'static']
+SECTIONS = ['pre', 'swap', 'obat', 'paket', 'b', 'ulang', 'tolak', 'pratinjau', 'edit', 'race', 'static', 'um', 'bum', 'kas', 'laci', 'ranapedit']
 
 
 def run(h, db, setup=True, baseline=False, sections=None):
     if setup: x.setup(h)
     if h.angka("select count(*) from public.items where code='KT-JP'") == 0: catalog(h)
     want = [s for s in SECTIONS if sections is None or s in sections]
-    fns = dict(pre=sec_pre, swap=sec_swap, obat=sec_obat, paket=sec_paket, b=sec_keadaan_b, ulang=sec_ulang, tolak=sec_tolak, pratinjau=sec_pratinjau, edit=sec_edit_biasa, static=sec_static)
+    fns = dict(pre=sec_pre, swap=sec_swap, obat=sec_obat, paket=sec_paket, b=sec_keadaan_b, ulang=sec_ulang, tolak=sec_tolak, pratinjau=sec_pratinjau, edit=sec_edit_biasa, static=sec_static,
+               um=sec_uang_muka, bum=sec_b_uang_muka, kas=sec_kas, laci=sec_laci, ranapedit=sec_ranap_edit)
     for s in want:
         print('=== section', s, flush=True)
         try:
@@ -469,7 +620,9 @@ def apply_candidate(db, text): db.sql('begin;\n' + text + '\ncommit;')
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--json', type=Path, required=True); ap.add_argument('--pg-bin'); ap.add_argument('--attach')
-    ap.add_argument('--baseline', action='store_true'); ap.add_argument('--sections'); ap.add_argument('--mutations', action='store_true'); ap.add_argument('--only'); a = ap.parse_args()
+    ap.add_argument('--baseline', action='store_true'); ap.add_argument('--sections'); ap.add_argument('--mutations', action='store_true'); ap.add_argument('--only')
+    ap.add_argument('--candidate-file', help='teks kandidat lain (mis. versi sebelum review) untuk bukti RED'); a = ap.parse_args()
+    if a.candidate_file: CAND_OVERRIDE[0] = a.candidate_file
     if a.pg_bin: r.BIN = a.pg_bin
     SEC = set(a.sections.split(',')) if a.sections else None
     extra = {}
@@ -509,7 +662,11 @@ def main():
                         check(name + ' KILLED', bool(fails), fails[:3] or [crash]); print('   failing:', fails[:4], flush=True)
         else:
             with r.NativePostgres(r.BIN) as db:
-                build_chain(db, {CANDIDATE} if a.baseline else set()); run(x.Harness(db), db, baseline=a.baseline, sections=SEC)
+                if a.candidate_file and not a.baseline:
+                    build_chain(db, {CANDIDATE}); apply_candidate(db, cand_path().read_text())
+                else:
+                    build_chain(db, {CANDIDATE} if a.baseline else set())
+                run(x.Harness(db), db, baseline=a.baseline, sections=SEC)
     except Exception as e:
         import traceback; traceback.print_exc(); check('HARNESS', False, str(e)[:800])
     totals = {s: sum(cc['status'] == s for cc in RESULTS) for s in ['PASS', 'FAIL']}
