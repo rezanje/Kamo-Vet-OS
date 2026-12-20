@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cekLokasiAbsen, jarakMeter, pesanTolakLokasi, validasiKoordinat } from "../lokasi";
+import { bulatkanKoordinat, cekLokasiAbsen, jarakMeter, pesanGagalGps, peringatanAkurasi, pesanTolakLokasi, validasiKoordinat } from "../lokasi";
 
 // Titik acuan: Kebun Raya Bogor.
 const CABANG = { lat: -6.5971, lng: 106.7991 };
@@ -60,5 +60,25 @@ describe("validasiKoordinat", () => {
 
   it("menerima koordinat wajar", () => {
     expect(validasiKoordinat(CABANG.lat, CABANG.lng)).toBeNull();
+  });
+});
+
+describe("titik dari peta / GPS", () => {
+  it("dibulatkan 6 desimal", () => {
+    expect(bulatkanKoordinat(-6.597123456789)).toBe(-6.597123);
+    expect(bulatkanKoordinat(106.79915)).toBe(106.79915);
+  });
+
+  it("pesan GPS gagal sesuai penyebab", () => {
+    expect(pesanGagalGps(1)).toContain("Izin lokasi ditolak");
+    expect(pesanGagalGps(2)).toContain("Nyalakan GPS");
+    expect(pesanGagalGps(3)).toContain("terlalu lama");
+    expect(pesanGagalGps(null)).toContain("Pilih titik di peta");
+  });
+
+  it("akurasi GPS kasar dibanding radius diberi peringatan", () => {
+    expect(peringatanAkurasi(12, 100)).toBe("Akurasi GPS sekitar 12 m.");
+    expect(peringatanAkurasi(80.4, 100)).toContain("cukup kasar dibanding radius 100 m");
+    expect(peringatanAkurasi(Number.NaN, 100)).toBeNull();
   });
 });
