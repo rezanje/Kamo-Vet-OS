@@ -431,7 +431,29 @@ def run(h, db, setup=True, baseline=False, sections=None):
             check(f'SECTION {s} aborted', False, str(e).strip()[:500])
 
 
-def build_chain(db, exclude): okr.build(db, exclude)
+SEED = ("insert into coa_accounts(code,name,type,normal_balance) select c,'Fiktif '||c,'BEBAN','D' from unnest(array['720002','720003','720004','740017','740005','720008',"
+        "'740021','740016','730002','720005','720006','720009','740002','740014','740013','740022','740012','760003']) c on conflict(code) do update set is_active=true,is_header=false;")
+DATA_FIX_KEYS = ("koreksi_saldo_awal_fb", "ralat_saldo_awal", "sambung_jurnal_pengeluaran", "saldo_awal_kas_toko_ke_cabang")
+
+
+def build_chain(db, exclude):
+    """Rantai migrasi main (tanpa yang dikecualikan) dengan akun fiktif untuk 20261123084004 (sama dengan klaster dev)."""
+    import tempfile
+    hspec = importlib.util.spec_from_file_location('hris_kt', ROOT / 'scripts/test-hris-cabang-postgres.py'); hris = importlib.util.module_from_spec(hspec); hspec.loader.exec_module(hris)
+    with tempfile.TemporaryDirectory(prefix='empty-mig-', dir='/opt/data') as d:
+        (Path(d) / 'supabase/migrations').mkdir(parents=True)
+        r.fixture.ROOT = Path(d)
+        r.fixture.DisposablePostgres.bootstrap(db)
+    for f in sorted(MIG.glob('*.sql')):
+        if f.name in exclude: continue
+        if f.name.startswith('0068'):
+            db.sql("insert into coa_accounts(code,name,type,normal_balance) values('1101','Fictional test cash','ASET','D'),('1102','Fictional test bank','ASET','D') on conflict do nothing;")
+        if f.name in hris.SEBELUM: db.sql(hris.SEBELUM[f.name])
+        if 'kategori_pengeluaran_rinci' in f.name: db.sql(SEED)
+        try: db.sql('begin;\n' + f.read_text() + '\ncommit;')
+        except RuntimeError as e:
+            if any(k in f.name for k in DATA_FIX_KEYS): continue
+            raise AssertionError(f'{f.name}: {str(e)[:1200]}') from None
 def apply_candidate(db, text): db.sql('begin;\n' + text + '\ncommit;')
 
 
