@@ -64,7 +64,7 @@ add('M30 M3b keadaan B: pembatalan Tunai tanpa laci lolos (kepala tagihan + kwit
      "               and (nullif(v_el ->> 'void_shift_id', '') is not null and (v_el ->> 'void_shift_id')::uuid is distinct from v_my_shift) then", 1))
 add('M31 M3b keadaan B: laci shift yang sudah ditutup diterima (kepala tagihan)', ['lacib'],
     ("              v_refuse := coalesce(v_refuse, jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',\n                'Uang Tunai yang dibatalkan dikeluarkan",
-     "              v_refuse := coalesce(v_refuse, null::jsonb); perform jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',\n                'Uang Tunai yang dibatalkan dikeluarkan", 1))
+     "              v_refuse := v_refuse; perform (jsonb_build_object('code', 'TUNAI_SHIFT_TUTUP', 'message',\n                'Uang Tunai yang dibatalkan dikeluarkan", 1))
 add('M28 M1 keadaan B dengan uang muka kwitansi yang ikut batal tidak ditolak', ['bum'],
     ("        elsif exists (select 1 from jsonb_array_elements(coalesce(v_c.detail -> 'receipts', '[]'::jsonb)) e where nullif(e ->> 'advance_cancelled', '') is not null) then",
      "        elsif false then", 1))
