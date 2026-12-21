@@ -15,12 +15,12 @@ create function pg_temp.qt(q text) returns text language plpgsql as $$declare v 
 create function pg_temp.u(n int) returns text language sql as $$select ('c7100000-0000-4000-8000-0000000000'||lpad(n::text,2,'0'))$$;
 
 -- ── fixtures ────────────────────────────────────────────────────────────────────────────────
-insert into auth.users(id,raw_user_meta_data) select pg_temp.u(n)::uuid,jsonb_build_object('full_name','SW user '||n) from generate_series(1,26) n;
+insert into auth.users(id,raw_user_meta_data) select pg_temp.u(n)::uuid,jsonb_build_object('full_name','SW user '||n) from generate_series(1,27) n;
 -- 01 owner | 02 kasir A1 (jual, tanpa SO) | 03 finance | 04 kasir A2 | 05 admin | 06 admin umum | 07 kasir B | 08 staf klinik | 09 kasir tanpa jual | 10 kasir hanya batal
 -- 11 kasir catatan online | 12 kasir shift lama | 13 kasir semalam | 14 kasir 2 hari lalu | 15 kasir jual asli | 16 admin online | 17 kasir struk tertunda | 18 dokter
 -- 19 kasir shift 5 hari | 20 kasir uji cek gagal | 21 kasir uji SO hilang daftar | 22 kasir uji sakelar | 23 admin 2 (izin lain) | 24 kasir tanpa gudang retail | 25 kasir idempoten | 26 kasir cabang A tanpa SO (cadangan)
 update profiles set role='OWNER',is_active=true where id=pg_temp.u(1)::uuid;
-update profiles set role='STAFF',is_active=true where id in(select pg_temp.u(n)::uuid from unnest(array[2,4,7,8,9,10,11,12,13,14,15,17,19,20,21,22,24,25,26]) n);
+update profiles set role='STAFF',is_active=true where id in(select pg_temp.u(n)::uuid from unnest(array[2,4,7,8,9,10,11,12,13,14,15,17,19,20,21,22,24,25,26,27]) n);
 update profiles set role='FINANCE',is_active=true where id=pg_temp.u(3)::uuid;
 update profiles set role='ADMIN',is_active=true where id in(pg_temp.u(5)::uuid,pg_temp.u(23)::uuid);
 update profiles set role='ADMIN_UMUM',is_active=true where id=pg_temp.u(6)::uuid;
@@ -41,7 +41,7 @@ insert into user_branches(user_id,branch_id)
   (12,'c7200000-0000-4000-8000-000000000001'),(13,'c7200000-0000-4000-8000-000000000001'),(14,'c7200000-0000-4000-8000-000000000001'),(15,'c7200000-0000-4000-8000-000000000001'),
   (16,'c7200000-0000-4000-8000-000000000001'),(17,'c7200000-0000-4000-8000-000000000001'),(18,'c7200000-0000-4000-8000-000000000001'),(19,'c7200000-0000-4000-8000-000000000001'),
   (20,'c7200000-0000-4000-8000-000000000001'),(21,'c7200000-0000-4000-8000-000000000001'),(22,'c7200000-0000-4000-8000-000000000001'),(23,'c7200000-0000-4000-8000-000000000001'),
-  (24,'c7200000-0000-4000-8000-000000000003'),(25,'c7200000-0000-4000-8000-000000000001'),(26,'c7200000-0000-4000-8000-000000000001')) v(x,b);
+  (24,'c7200000-0000-4000-8000-000000000003'),(25,'c7200000-0000-4000-8000-000000000001'),(26,'c7200000-0000-4000-8000-000000000001'),(27,'c7200000-0000-4000-8000-000000000001')) v(x,b);
 create function pg_temp.ba() returns uuid language sql as $$select 'c7200000-0000-4000-8000-000000000001'::uuid$$;
 create function pg_temp.bb() returns uuid language sql as $$select 'c7200000-0000-4000-8000-000000000002'::uuid$$;
 create function pg_temp.bc() returns uuid language sql as $$select 'c7200000-0000-4000-8000-000000000003'::uuid$$;
@@ -53,7 +53,7 @@ create function pg_temp.owner() returns text language sql as $$select pg_temp.u(
 -- shift petshop terbuka (kasir n -> shift n), dibuka SEKARANG (now() tetap dalam satu transaksi: hari bisnis tak bisa bergeser di tengah uji)
 insert into cashier_shifts(id,branch_id,opened_by,shift_type,status,opened_at,opening_balance)
  select pg_temp.sh(n),case when n=7 then pg_temp.bb() when n=24 then pg_temp.bc() else pg_temp.ba() end,pg_temp.u(n)::uuid,'petshop','open',now(),10000
- from unnest(array[1,2,4,5,6,7,9,10,11,15,17,20,21,22,23,24,25,26]) n;
+ from unnest(array[1,2,4,5,6,7,9,10,11,15,17,20,21,22,23,24,25,26,27]) n;
 insert into cashier_shifts(id,branch_id,opened_by,shift_type,status,opened_at,opening_balance) values
  (pg_temp.sh(8),pg_temp.ba(),pg_temp.u(8)::uuid,'klinik','open',now(),10000),
  (pg_temp.sh(12),pg_temp.ba(),pg_temp.u(12)::uuid,'petshop','open',now()-interval '3 hours',10000),
@@ -171,7 +171,7 @@ do $$begin
  perform pg_temp.ordp('batal',pg_temp.wa(),array['a1']);perform pg_temp.ordp('vet',pg_temp.wv(),array['v1']);perform pg_temp.ordp('cabb',pg_temp.wb(),array['b1']);
  perform pg_temp.ordp('kemarin',pg_temp.wa(),array['a2']);perform pg_temp.ordp('lamasimpan',pg_temp.wa(),array['a3']);perform pg_temp.ordp('tglkemarin',pg_temp.wa(),array['a4']);
  perform pg_temp.ordp('hilanglist',pg_temp.wa(),array['a5']);perform pg_temp.ordp('valid',pg_temp.wa(),array['a6']);perform pg_temp.ordp('semalam',pg_temp.wa(),array['a7']);
- perform pg_temp.ordp('batal2',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid2',pg_temp.wa(),array['a9']);
+ perform pg_temp.ordp('batal2',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid3',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid2',pg_temp.wa(),array['a9']);
 end$$;
 
 -- ═════════ A. BAWAAN MATI: perilaku lama persis ═════════
@@ -351,6 +351,31 @@ select pg_temp.rpr(format('public.so_parsial_wajib_cek(%L,true)',pg_temp.sh(21))
 select pg_temp.ok(md5(pg_temp.dbmap()::text)=current_setting('kamo.test.m0',true),'K7 TIDAK ADA TULISAN: peta md5 seluruh tabel (stok, lapisan, jurnal, laporan, shift, penjualan, ...) sama sebelum dan sesudah cek (dengan dan tanpa kunci) dan penutupan yang ditolak');
 select pg_temp.ok((select count(*)=0 from public.stock_moves where source in('opname','opname-laporan') and item_id in(select id from public.items where code like 'SW-%')) and (select count(*)=0 from public.journal_entries where source='opname'),'K8 SO tetap hanya LAPORAN: tidak ada mutasi stok maupun jurnal opname');
 select pg_temp.ok(pg_temp.qb($q$select count(*)=1 from pg_trigger t where t.tgrelid='public.cashier_shifts'::regclass and t.tgname='cashier_shift_so_parsial_wajib' and t.tgenabled='O' and (t.tgtype & 31)=19$q$),'K9 trigger BEFORE UPDATE per baris terpasang dan aktif');
+
+
+-- ═════════ L. PENJUALAN ASLI lewat jalur kasir (cashier_post_stock_atomic), bukan baris suntikan ═════════
+insert into coa_accounts(code,name,type,normal_balance,is_header) values
+ ('1111','SW kas','ASET','D',false),('1112','SW bank transfer','ASET','D',false),('1113','SW debit','ASET','D',false),('1114','SW kredit','ASET','D',false),('1115','SW qris','ASET','D',false),('1116','SW ewallet','ASET','D',false),
+ ('150001','Piutang Usaha','ASET','D',false),('130009','Piutang Marketplace','ASET','D',false),('510001','Pendapatan','PENDAPATAN','K',false),('520002','Diskon','PENDAPATAN','D',false),
+ ('312005','PPN','LIABILITAS','K',false),('600001','HPP','BEBAN','D',false),('170001','Persediaan','ASET','D',false),('810004','Pendapatan lain','PENDAPATAN','K',false),('740020','Komisi marketplace','BEBAN','D',false)
+ on conflict(code) do update set is_active=true,is_header=false;
+insert into cash_accounts(id,nama,jenis,coa_code) values('c7500000-0000-4000-8000-000000000001','SW kas','Kas','1111') on conflict do nothing;
+insert into payment_account_map(metode,branch_id,cash_account_id) values('Tunai','c7200000-0000-4000-8000-000000000001','c7500000-0000-4000-8000-000000000001') on conflict do nothing;
+update company_settings set mode_pkp=false,ppn_rate=11;
+create function pg_temp.jual_asli(ref text,who int,shift uuid,item uuid,qty numeric,price numeric) returns uuid language plpgsql as $$
+declare doc uuid;tot numeric:=qty*price;begin
+ perform pg_temp.as_(pg_temp.u(who));
+ insert into sales(branch_id,no_struk,subtotal,discount,total,metode_bayar,bayar,kembali,poin_earned,cashier_id,shift_id,payment_plan,checkout_key,checkout_fingerprint)
+  values(pg_temp.ba(),ref,tot,0,tot,'Tunai',tot,0,0,pg_temp.u(who)::uuid,shift,jsonb_build_array(jsonb_build_object('method','Tunai','amount',tot)),'k:'||ref,repeat('a',64)) returning id into doc;
+ insert into sale_items(sale_id,item_id,nama,qty,harga,satuan,faktor,hpp) values(doc,item,'Barang',qty,price,'PCS',1,0);
+ perform public.cashier_post_stock_atomic(doc,pg_temp.wa());
+ return doc;end$$;
+select pg_temp.st('real_sale',pg_temp.jual_asli('SW.REAL.A',27,pg_temp.sh(27),pg_temp.iid('a10'),2,1000)::text);
+select pg_temp.ok((select payments_finalized_at is not null and voided_at is null and shift_id=pg_temp.sh(27) from public.sales where id=pg_temp.gv('real_sale')::uuid) and (select count(*)>0 from public.journal_entries where source_ref='SW.REAL.A' or deskripsi like '%SW.REAL.A%'),'L1 penjualan asli selesai lewat cashier_post_stock_atomic: struk final, tertaut ke shift, jurnal terbentuk');
+select pg_temp.ok((pg_temp.cek(27,pg_temp.sh(27)))->>'jumlah_penjualan'='1' and pg_temp.kep(27,pg_temp.sh(27))='BLOKIR','L2 penjualan asli dihitung sebagai penjualan shift: kasir tanpa SO DIBLOKIR');
+select pg_temp.ok(pg_temp.close_try(27,pg_temp.sh(27),null,'',12000,'{"Tunai":2000,"Transfer":0,"Debit":0,"Kredit":0,"QRIS":0,"E-Wallet":0}'::jsonb) like 'ERR|42501|SO_PARSIAL_WAJIB:%','L3 penutupan dengan angka kas yang benar tetap ditolak aturan SO (bukan oleh penjaga lama)');
+select pg_temp.simpan('valid3','{"a8":9}'::jsonb,pg_temp.today());
+select pg_temp.ok(pg_temp.close_try(27,pg_temp.sh(27),null,'',12000,'{"Tunai":2000,"Transfer":0,"Debit":0,"Kredit":0,"QRIS":0,"E-Wallet":0}'::jsonb)='OK|1','L4 setelah ada SO hari ini: penutupan penjualan asli lolos semua penjaga (penjaga lama pos_shift_pending_checkout_guard ikut lulus)');
 
 -- ═════════ akhir ═════════
 select pg_temp.ok((select count(*) from rec where not pass)=0,'S99 tidak ada kasus gagal di atas ('||(select count(*) from rec where not pass)||' gagal dari '||(select count(*) from rec)||')');
