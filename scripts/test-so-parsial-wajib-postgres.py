@@ -195,7 +195,7 @@ P_ST = "l.status='aktif' and l.batal_at is null"
 P_TG = "l.tanggal in(v_dari,v_sampai)"
 P_DB = "(l.dibuat_at at time zone 'Asia/Jakarta')::date in(v_dari,v_sampai)"
 P_OI = "and exists(select 1 from public.opname_order_items i where i.order_id=l.order_id)"
-CONC_ONLY = {'M70 lock removed (FOR SHARE dropped, token kept in a comment)'}
+CONC_ONLY = {'M70 lock removed (FOR SHARE dropped, token kept in a comment)', 'M72 trigger reads without lock (cek(old.id,false), token kept)'}
 
 
 def mutants():
