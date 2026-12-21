@@ -39,7 +39,7 @@ NativePostgres, RESULTS = bp.NativePostgres, bp.RESULTS
 PRELUDE = lap.PRELUDE
 FN_Q, TRG_Q, POL_Q, COL_Q, CON_Q, IDX_Q, digest, norm = lap.FN_Q, lap.TRG_Q, lap.POL_Q, lap.COL_Q, lap.CON_Q, lap.IDX_Q, lap.digest, lap.norm
 ACL_Q = "select c.oid::regclass::text||'|'||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in('public','clinic_private') and c.relkind in('r','v','m') order by 1"
-NEWFN = ['atur_so_parsial_wajib(timestamptz,text)', 'so_parsial_wajib_catat_alasan(uuid,text)', 'so_parsial_wajib_cek(uuid,boolean)', 'so_parsial_wajib_guard()',
+NEWFN = ['atur_so_parsial_wajib(timestamp with time zone,text)', 'so_parsial_wajib_catat_alasan(uuid,text)', 'so_parsial_wajib_cek(uuid,boolean)', 'so_parsial_wajib_guard()',
          'so_parsial_wajib_kekal()', 'so_parsial_wajib_setelan_audit()', 'so_parsial_wajib_status()']
 NEWTBL = ['so_parsial_wajib_setelan', 'so_parsial_wajib_log', 'so_parsial_wajib_pengecualian']
 
@@ -139,8 +139,9 @@ def run_green(db, a):
     r = {norm(k): v for k, v in digest(db, 'rb', FN_Q).items()}
     check('ROLLBACK native: every function digest equals the pre-candidate chain', r == before, [k for k in set(r) | set(before) if r.get(k) != before.get(k)][:5])
     check('ROLLBACK native: triggers, policies, columns, constraints, indexes and table ACLs equal the pre-candidate chain', all(digest(db, 'rb', q) == b[n] for n, q in (('trg', TRG_Q), ('pol', POL_Q), ('col', COL_Q), ('con', CON_Q), ('idx', IDX_Q), ('acl', ACL_Q))), None)
-    rc, out, err = raw(db, "select admin_online_private.guard_all()||'/'||admin_online_private.fence_all()", 'cand')
-    check('Admin Online: guard_all()/fence_all() on the candidate chain add nothing (0/0)', out.strip() == '0/0', out + err[-200:])
+    clone(db, 'aob'); clone(db, 'aoc'); apply_cand(db, 'aoc')
+    rb_ = raw(db, "select admin_online_private.guard_all()||'/'||admin_online_private.fence_all()", 'aob')[1].strip(); rc_ = raw(db, "select admin_online_private.guard_all()||'/'||admin_online_private.fence_all()", 'aoc')[1].strip()
+    check('Admin Online: guard_all()/fence_all() on the candidate chain do exactly what they do on the chain without it (the candidate fences its own 3 tables and guards its own functions: adds nothing): before=%s cand=%s' % (rb_, rc_), rb_ == rc_ and rb_ != '', (rb_, rc_))
     rc, out, err = raw(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_language l on l.oid=p.prolang where n.nspname='public' and p.prokind='f' and p.prosecdef and l.lanname='plpgsql' and p.prorettype<>'trigger'::regtype and has_function_privilege('authenticated',p.oid,'execute') and p.prosrc !~ 'admin_online_private\\.deny_admin_online' and p.proname<>'post_online_order' and p.proname not like 'admin\\_online\\_%' and not exists (select 1 from pg_depend d join pg_policy pol on d.classid='pg_policy'::regclass and d.objid=pol.oid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)", 'cand')
     check('Admin Online: no client-callable SECURITY DEFINER function lacks deny_admin_online', out.strip() == '0', out)
 

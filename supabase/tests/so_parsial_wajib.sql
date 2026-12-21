@@ -162,7 +162,11 @@ declare r record;m jsonb:='{}';v text;begin
   execute format('select md5(coalesce(string_agg(x::text,''|'' order by x::text),'''')) from %I.%I x',r.s,r.t) into v;
   m:=m||jsonb_build_object(r.s||'.'||r.t,v);
  end loop;return m;end$$;
-create function pg_temp.n_log() returns bigint language sql as $$select count(*) from public.so_parsial_wajib_log$$;
+create function pg_temp.qv(q text) returns text language plpgsql as $$declare v text;begin execute q into v;return v;exception when others then return null;end$$;
+create function pg_temp.n_log() returns bigint language sql as $$select coalesce(pg_temp.qv('select count(*) from public.so_parsial_wajib_log'),'-1')::bigint$$;
+create function pg_temp.act(uid int,stmt text) returns text language plpgsql as $$declare s text;begin
+ perform pg_temp.as_(pg_temp.u(uid));
+ begin set local role authenticated;execute stmt;reset role;return 'OK';exception when others then get stacked diagnostics s=returned_sqlstate;reset role;return 'ERR|'||s||'|'||sqlerrm;end;end$$;
 
 do $$begin
  perform pg_temp.mkl('a1',pg_temp.wa(),10);perform pg_temp.mkl('a2',pg_temp.wa(),10);perform pg_temp.mkl('a3',pg_temp.wa(),10);perform pg_temp.mkl('a4',pg_temp.wa(),10);perform pg_temp.mkl('a5',pg_temp.wa(),10);
@@ -175,8 +179,8 @@ do $$begin
 end$$;
 
 -- ═════════ A. BAWAAN MATI: perilaku lama persis ═════════
-select pg_temp.ok((select berlaku_mulai is null from public.so_parsial_wajib_setelan) and (select count(*)=1 from public.so_parsial_wajib_setelan),'A1 terpasang MATI: satu baris sakelar, berlaku_mulai NULL');
-select pg_temp.ok((select count(*)=0 from public.so_parsial_wajib_log) and (select count(*)=0 from public.so_parsial_wajib_pengecualian),'A1 log dan pengecualian kosong saat dipasang');
+select pg_temp.ok(pg_temp.qv($q$select (berlaku_mulai is null)::text from public.so_parsial_wajib_setelan$q$)='true' and pg_temp.qv($q$select count(*)::text from public.so_parsial_wajib_setelan$q$)='1','A1 terpasang MATI: satu baris sakelar, berlaku_mulai NULL');
+select pg_temp.ok(pg_temp.qv($q$select count(*)::text from public.so_parsial_wajib_log$q$)='0' and pg_temp.qv($q$select count(*)::text from public.so_parsial_wajib_pengecualian$q$)='0','A1 log dan pengecualian kosong saat dipasang');
 select pg_temp.ok(pg_temp.close_try(2,pg_temp.sh(2)) = 'OK|1','A2 MATI: kasir yang punya penjualan dan tanpa SO tetap bisa menutup shift (perilaku lama)');
 select pg_temp.ok(pg_temp.kep(2,pg_temp.sh(2))='TIDAK_BERLAKU' and (pg_temp.cek(2,pg_temp.sh(2)))->>'aktif'='false','A3 MATI: cek mengatakan TIDAK_BERLAKU (aktif=false)');
 select pg_temp.ok(pg_temp.rpr(format('public.so_parsial_wajib_cek(%L,true)','00000000-0000-0000-0000-000000000000'),pg_temp.u(2)) like 'OK|%TIDAK_BERLAKU%','A3 MATI: cek dengan id sembarang tidak galat (tidak ada jalur galat baru saat mati)');
@@ -196,14 +200,13 @@ select pg_temp.ok(pg_temp.rpr(format('public.atur_so_parsial_wajib(%L,null)',now
 select pg_temp.ok(pg_temp.rpr(format('public.atur_so_parsial_wajib(%L,%L)',now()-interval '2 days','uji'),pg_temp.owner()) like 'ERR|22023|SO_PARSIAL_ATUR_DITOLAK: tanggal%','B3 tanggal berlaku lebih dari sehari ke belakang ditolak (salah ketik)');
 select pg_temp.ok(pg_temp.rpr(format('public.atur_so_parsial_wajib(%L,%L)',now()+interval '61 days','uji'),pg_temp.owner()) like 'ERR|22023|SO_PARSIAL_ATUR_DITOLAK: tanggal%','B3 tanggal berlaku lebih dari 60 hari ke depan ditolak');
 select pg_temp.ok(pg_temp.rpr('public.atur_so_parsial_wajib(''infinity''::timestamptz,''uji'')',pg_temp.owner()) like 'ERR|22023%','B3 tanggal tak hingga ditolak');
-select pg_temp.ok((select berlaku_mulai is null from public.so_parsial_wajib_setelan) and pg_temp.n_log()=0,'B4 semua penolakan tidak mengubah sakelar dan tidak menulis log');
+select pg_temp.ok(pg_temp.qv($q$select (berlaku_mulai is null)::text from public.so_parsial_wajib_setelan$q$)='true' and pg_temp.n_log()=0,'B4 semua penolakan tidak mengubah sakelar dan tidak menulis log');
 select pg_temp.ok(pg_temp.rpr('public.so_parsial_wajib_status()',pg_temp.u(2)) like 'ERR|42501%' and pg_temp.rpr('public.so_parsial_wajib_status()',pg_temp.owner()) like 'OK|%"aktif": false%','B5 status sakelar hanya untuk Owner/Admin (kasir ditolak; Owner melihat aktif=false)');
 -- Owner menyalakan: berlaku untuk shift yang dibuka 1 jam lalu atau sesudahnya (shift sekarang kena; shift 3 jam lalu bebas)
-do $$begin perform pg_temp.as_(pg_temp.owner());set local role authenticated;
- perform public.atur_so_parsial_wajib(now()-interval '1 hour','Mulai berlaku uji');reset role;end$$;
-select pg_temp.ok((select berlaku_mulai is not null from public.so_parsial_wajib_setelan) and pg_temp.n_log()=1
- and (select actor=pg_temp.owner()::uuid and actor_role='OWNER' and lama is null and baru is not null and alasan='Mulai berlaku uji' from public.so_parsial_wajib_log),'B6 Owner menyalakan: sakelar terisi dan SATU baris log (siapa, peran, lama->baru, alasan)');
-select pg_temp.ok((select diubah_oleh=pg_temp.owner()::uuid from public.so_parsial_wajib_setelan),'B6 kolom diubah_oleh diisi server dengan akun yang menyalakan');
+select pg_temp.act(1,$s$select public.atur_so_parsial_wajib(now()-interval '1 hour','Mulai berlaku uji')$s$);
+select pg_temp.ok(pg_temp.qv($q$select (berlaku_mulai is not null)::text from public.so_parsial_wajib_setelan$q$)='true' and pg_temp.n_log()=1
+ and pg_temp.qv(format($q$select (actor=%L::uuid and actor_role='OWNER' and lama is null and baru is not null and alasan='Mulai berlaku uji')::text from public.so_parsial_wajib_log$q$,pg_temp.owner()))='true','B6 Owner menyalakan: sakelar terisi dan SATU baris log (siapa, peran, lama->baru, alasan)');
+select pg_temp.ok(pg_temp.qv(format($q$select (diubah_oleh=%L::uuid)::text from public.so_parsial_wajib_setelan$q$,pg_temp.owner()))='true','B6 kolom diubah_oleh diisi server dengan akun yang menyalakan');
 select pg_temp.ok(pg_temp.rpr('public.so_parsial_wajib_status()',pg_temp.u(5)) like 'OK|%"aktif": true%','B7 Admin dapat membaca status (aktif)');
 select pg_temp.ok(pg_temp.try_($q$update public.so_parsial_wajib_setelan set berlaku_mulai=null$q$)=false,'B8 UPDATE langsung (SQL) tanpa alasan ditolak: perubahan sakelar wajib alasan');
 select pg_temp.ok(pg_temp.try_($q$delete from public.so_parsial_wajib_setelan$q$)=false and pg_temp.try_($q$truncate public.so_parsial_wajib_setelan$q$)=false,'B8 sakelar tidak bisa dihapus atau dikosongkan');
@@ -259,27 +262,27 @@ select pg_temp.ok(pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L
  and pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L)',pg_temp.sh(2),'alasan admin online tidak boleh'),pg_temp.u(16)) like 'ERR%','E3 hanya Owner/Admin/Admin Umum yang boleh mencatat alasan (kasir, Finance, Dokter, Admin Online ditolak)');
 select pg_temp.ok(pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L)',pg_temp.sh(5),'pendek'),pg_temp.u(5)) like 'ERR|22023%' and pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,null)',pg_temp.sh(5)),pg_temp.u(5)) like 'ERR|22023%'
  and pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L)',pg_temp.sh(5),repeat('x',501)),pg_temp.u(5)) like 'ERR|22023%','E4 alasan kurang dari 10 / kosong / lebih dari 500 karakter ditolak');
-select pg_temp.ok((select count(*)=0 from public.so_parsial_wajib_pengecualian),'E4 penolakan tidak menulis baris pengecualian');
+select pg_temp.ok(pg_temp.qv($q$select count(*)::text from public.so_parsial_wajib_pengecualian$q$)='0','E4 penolakan tidak menulis baris pengecualian');
 -- admin mencatat alasan SEBELUM tutup (satu transaksi uji persisten untuk admin 5, 6, 1 pada shift sendiri)
 create function pg_temp.catat(uid int,shift uuid,alasan text) returns text language plpgsql as $$declare s text;begin
  perform pg_temp.as_(pg_temp.u(uid));
  begin set local role authenticated;perform public.so_parsial_wajib_catat_alasan(shift,alasan);reset role;return 'OK';
  exception when others then get stacked diagnostics s=returned_sqlstate;reset role;return 'ERR|'||s||'|'||sqlerrm;end;end$$;
 select pg_temp.catat(5,pg_temp.sh(5),'SO belum sempat dibuat, toko ramai sekali');
-select pg_temp.ok((select count(*)=1 from public.so_parsial_wajib_pengecualian where shift_id=pg_temp.sh(5) and actor_id=pg_temp.u(5)::uuid and actor_role='ADMIN' and branch_id=pg_temp.ba() and alasan='SO belum sempat dibuat, toko ramai sekali'),'E5 alasan Admin tercatat: shift, cabang, aktor, peran, alasan');
+select pg_temp.ok(pg_temp.qv(format($q$select count(*)::text from public.so_parsial_wajib_pengecualian where shift_id=%L and actor_id=%L::uuid and actor_role='ADMIN' and branch_id=%L and alasan='SO belum sempat dibuat, toko ramai sekali'$q$,pg_temp.sh(5),pg_temp.u(5),pg_temp.ba()))='1','E5 alasan Admin tercatat: shift, cabang, aktor, peran, alasan');
 select pg_temp.ok(pg_temp.kep(5,pg_temp.sh(5))='BOLEH_ALASAN' and pg_temp.close_try(5,pg_temp.sh(5))='OK|1','E6 Admin dengan alasan segar menutup shift (tanpa SO): BOLEH_ALASAN');
 select pg_temp.ok(pg_temp.close_try(6,pg_temp.sh(6)) like 'ERR|42501|SO_PARSIAL_ALASAN_WAJIB:%','E7 alasan milik ADMIN lain / shift lain tidak berlaku bagi Admin Umum');
 select pg_temp.catat(5,pg_temp.sh(6),'Admin lain menulis alasan untuk shift orang lain');
 select pg_temp.ok(pg_temp.close_try(6,pg_temp.sh(6)) like 'ERR|42501|SO_PARSIAL_ALASAN_WAJIB:%','E7 alasan yang ditulis aktor LAIN untuk shift ini tidak berlaku bagi penutupnya');
 select pg_temp.catat(6,pg_temp.sh(6),'Admin Umum menutup tanpa SO karena stok sedang dipindah');
-select pg_temp.ok((select actor_role from public.so_parsial_wajib_pengecualian where shift_id=pg_temp.sh(6) and actor_id=pg_temp.u(6)::uuid)='ADMIN_UMUM' and pg_temp.close_try(6,pg_temp.sh(6))='OK|1','E8 Admin Umum dengan alasan sendiri menutup (peran ADMIN_UMUM tercatat)');
+select pg_temp.ok(pg_temp.qv(format($q$select actor_role from public.so_parsial_wajib_pengecualian where shift_id=%L and actor_id=%L::uuid$q$,pg_temp.sh(6),pg_temp.u(6)))='ADMIN_UMUM' and pg_temp.close_try(6,pg_temp.sh(6))='OK|1','E8 Admin Umum dengan alasan sendiri menutup (peran ADMIN_UMUM tercatat)');
 -- alasan basi (31 menit) dan alasan 29 menit untuk Owner
-insert into public.so_parsial_wajib_pengecualian(shift_id,branch_id,actor_id,actor_role,alasan,dibuat_at) values(pg_temp.sh(1),pg_temp.ba(),pg_temp.u(1)::uuid,'OWNER','alasan lama sekali sudah basi',now()-interval '31 minutes');
+select pg_temp.try_(format($q$insert into public.so_parsial_wajib_pengecualian(shift_id,branch_id,actor_id,actor_role,alasan,dibuat_at) values(%L,%L,%L,'OWNER','alasan lama sekali sudah basi',now()-interval '31 minutes')$q$,pg_temp.sh(1),pg_temp.ba(),pg_temp.u(1)));
 select pg_temp.ok(pg_temp.close_try(1,pg_temp.sh(1)) like 'ERR|42501|SO_PARSIAL_ALASAN_WAJIB:%','E9 alasan berumur 31 menit sudah basi: ALASAN_WAJIB lagi');
-insert into public.so_parsial_wajib_pengecualian(shift_id,branch_id,actor_id,actor_role,alasan,dibuat_at) values(pg_temp.sh(1),pg_temp.ba(),pg_temp.u(1)::uuid,'OWNER','alasan masih segar 29 menit',now()-interval '29 minutes');
+select pg_temp.try_(format($q$insert into public.so_parsial_wajib_pengecualian(shift_id,branch_id,actor_id,actor_role,alasan,dibuat_at) values(%L,%L,%L,'OWNER','alasan masih segar 29 menit',now()-interval '29 minutes')$q$,pg_temp.sh(1),pg_temp.ba(),pg_temp.u(1)));
 select pg_temp.ok(pg_temp.close_try(1,pg_temp.sh(1))='OK|1','E9 alasan berumur 29 menit masih berlaku: Owner menutup');
 select pg_temp.ok(pg_temp.try_($q$update public.so_parsial_wajib_pengecualian set alasan='diubah semaunya'$q$)=false and pg_temp.try_($q$delete from public.so_parsial_wajib_pengecualian$q$)=false and pg_temp.try_($q$truncate public.so_parsial_wajib_pengecualian$q$)=false,'E10 jejak pengecualian kekal (tidak bisa diubah/dihapus/dikosongkan)');
-select pg_temp.ok(pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L)',pg_temp.sh(9),'shift tanpa penjualan tidak perlu alasan'),pg_temp.u(5)) like 'OK|%"perlu": false%' and (select count(*)=0 from public.so_parsial_wajib_pengecualian where shift_id=pg_temp.sh(9)),'E11 shift yang tidak perlu alasan tidak menulis baris pengecualian (tidak ada sampah log)');
+select pg_temp.ok(pg_temp.rpr(format('public.so_parsial_wajib_catat_alasan(%L,%L)',pg_temp.sh(9),'shift tanpa penjualan tidak perlu alasan'),pg_temp.u(5)) like 'OK|%"perlu": false%' and pg_temp.qv(format($q$select count(*)::text from public.so_parsial_wajib_pengecualian where shift_id=%L$q$,pg_temp.sh(9)))='0','E11 shift yang tidak perlu alasan tidak menulis baris pengecualian (tidak ada sampah log)');
 
 -- ═════════ F. SATU SO MEMENUHI SEMUA SHIFT HARI ITU, dibuat akun mana pun ═════════
 select pg_temp.simpan('valid','{"a6":9}'::jsonb,pg_temp.today());
@@ -300,7 +303,7 @@ select pg_temp.ok(pg_temp.upd_try(25,pg_temp.sh(25),'closed_at=closed_at') = 'OK
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.close_try(20,pg_temp.sh(20)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','F10 SO sudah dibatalkan: kasir berikutnya diblokir lagi (aturan membaca status SAAT menutup)');
 
 -- ═════════ G. HARI BISNIS WIB: shift semalam, shift dua hari lalu ═════════
-do $$begin perform set_config('session_replication_role','replica',true);update public.so_parsial_wajib_setelan set berlaku_mulai=now()-interval '10 days',catatan='uji: tanggal berlaku dimundurkan';perform set_config('session_replication_role','origin',true);end$$;
+select pg_temp.try_($q$select set_config('session_replication_role','replica',true)$q$);select pg_temp.try_($q$update public.so_parsial_wajib_setelan set berlaku_mulai=now()-interval '10 days',catatan='uji: tanggal berlaku dimundurkan'$q$);select set_config('session_replication_role','origin',true);
 select pg_temp.batal('kemarin');select pg_temp.batal('tglkemarin');
 select pg_temp.ok(pg_temp.close_try(13,pg_temp.sh(13)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.close_try(14,pg_temp.sh(14)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','G1 shift semalam dan shift dua hari lalu: tanpa SO yang cocok (SO kemarin dibatalkan dulu) -> diblokir');
 select pg_temp.simpan('semalam','{"a7":9}'::jsonb,pg_temp.today()-1);select pg_temp.dibuat('semalam',((pg_temp.today()-1)::timestamp+interval '21 hours') at time zone 'Asia/Jakarta');
@@ -317,13 +320,13 @@ select pg_temp.ok(pg_temp.rpr(format('public.cashier_shift_supervisor_close(%L,%
 
 -- ═════════ I. SAKELAR: mati lagi = perilaku lama; tanggal berlaku di masa depan; Admin Umum ═════════
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','I1 (kontrol) masih diblokir selagi menyala');
-do $$begin perform pg_temp.as_(pg_temp.u(6));set local role authenticated;perform public.atur_so_parsial_wajib(null,'Dimatikan sementara oleh admin umum');reset role;end$$;
-select pg_temp.ok((select berlaku_mulai is null from public.so_parsial_wajib_setelan) and (select actor_role='ADMIN_UMUM' and baru is null from public.so_parsial_wajib_log order by id desc limit 1),'I2 Admin Umum mematikan; tercatat (baru NULL, peran ADMIN_UMUM)');
+select pg_temp.act(6,$s$select public.atur_so_parsial_wajib(null,'Dimatikan sementara oleh admin umum')$s$);
+select pg_temp.ok(pg_temp.qv($q$select (berlaku_mulai is null)::text from public.so_parsial_wajib_setelan$q$)='true' and pg_temp.qv($q$select (actor_role='ADMIN_UMUM' and baru is null)::text from public.so_parsial_wajib_log order by id desc limit 1$q$)='true','I2 Admin Umum mematikan; tercatat (baru NULL, peran ADMIN_UMUM)');
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15))='OK|1' and pg_temp.close_try(20,pg_temp.sh(20))='OK|1','I3 sakelar MATI: shift yang tadi diblokir menutup bebas (perilaku lama)');
-do $$begin perform pg_temp.as_(pg_temp.u(5));set local role authenticated;perform public.atur_so_parsial_wajib(now()+interval '2 hours','Mulai nanti sore');reset role;end$$;
+select pg_temp.act(5,$s$select public.atur_so_parsial_wajib(now()+interval '2 hours','Mulai nanti sore')$s$);
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15))='OK|1' and pg_temp.kep(15,pg_temp.sh(15))='TIDAK_BERLAKU','I4 tanggal berlaku di masa depan: shift yang dibuka sebelum itu bebas');
-select pg_temp.ok((select count(*)=1 from public.so_parsial_wajib_log where actor_role='ADMIN' and baru>now()),'I5 Admin menyalakan dengan tanggal masa depan: tercatat');
-do $$begin perform pg_temp.as_(pg_temp.owner());set local role authenticated;perform public.atur_so_parsial_wajib(now()-interval '1 hour','Nyalakan lagi');reset role;end$$;
+select pg_temp.ok(pg_temp.qv($q$select count(*)::text from public.so_parsial_wajib_log where actor_role='ADMIN' and baru>now()$q$)='1','I5 Admin menyalakan dengan tanggal masa depan: tercatat');
+select pg_temp.act(1,$s$select public.atur_so_parsial_wajib(now()-interval '1 hour','Nyalakan lagi')$s$);
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','I6 dinyalakan lagi: shift yang dibuka setelah tanggal berlaku diblokir lagi');
 
 -- ═════════ J. PENCARIAN SENDIRI GALAT: kasir ditolak terang-terangan, Owner/Admin tidak terkunci ═════════

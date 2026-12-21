@@ -279,6 +279,20 @@ end$$;
 revoke all on function public.so_parsial_wajib_guard() from public,anon,authenticated,service_role;
 create trigger cashier_shift_so_parsial_wajib before update on public.cashier_shifts for each row execute function public.so_parsial_wajib_guard();
 
+-- Pagar Admin Online (#549) HANYA untuk tiga tabel baru (sama persis dengan fence_all; sengaja TIDAK memanggil guard_all()/fence_all() yang menyisir objek milik fitur lain). RPC baru sudah memuat deny_admin_online().
+do $fence$
+declare t text;
+begin
+ foreach t in array array['so_parsial_wajib_setelan','so_parsial_wajib_log','so_parsial_wajib_pengecualian'] loop
+  if not exists(select 1 from pg_trigger g where g.tgrelid=('public.'||t)::regclass and g.tgname='zz_admin_online_write_fence') then
+   execute format('create trigger zz_admin_online_write_fence before insert or update or delete or truncate on public.%I for each statement execute function admin_online_private.write_fence()',t);
+  end if;
+  if not exists(select 1 from pg_policy pol where pol.polrelid=('public.'||t)::regclass and pol.polname='admin_online_fence_r') then
+   execute format('create policy admin_online_fence_r on public.%I as restrictive for select to authenticated using (not (select admin_online_private.is_admin_online()))',t);
+  end if;
+ end loop;
+end $fence$;
+
 -- ───────────────────────── pemeriksaan pasang: gagal = seluruh migrasi batal ─────────────────────────
 do $check$
 declare p record;f text;
@@ -308,6 +322,10 @@ begin
      or has_table_privilege('authenticated',f::regclass,'insert') or has_table_privilege('authenticated',f::regclass,'update') or has_table_privilege('service_role',f::regclass,'select') then
    raise exception 'SO_WAJIB_CHECK: tabel % harus RLS aktif tanpa hak klien',f;
   end if;
+ end loop;
+ foreach f in array array['so_parsial_wajib_setelan','so_parsial_wajib_log','so_parsial_wajib_pengecualian'] loop
+  if not exists(select 1 from pg_trigger g where g.tgrelid=('public.'||f)::regclass and g.tgname='zz_admin_online_write_fence') or not exists(select 1 from pg_policy pol where pol.polrelid=('public.'||f)::regclass and pol.polname='admin_online_fence_r') then
+   raise exception 'SO_WAJIB_CHECK: pagar Admin Online tabel % tidak terpasang',f; end if;
  end loop;
  if exists(select 1 from public.so_parsial_wajib_setelan where berlaku_mulai is not null) or (select count(*) from public.so_parsial_wajib_setelan)<>1 then
   raise exception 'SO_WAJIB_CHECK: sakelar harus tepat satu baris dan MATI saat dipasang';
