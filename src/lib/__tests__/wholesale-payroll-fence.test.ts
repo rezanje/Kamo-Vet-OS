@@ -54,3 +54,9 @@ it("warns about doctor incentive of employees outside the payroll run", async ()
   fixture.insentif.mockResolvedValue(new Map([["keluar", { employeeId: "keluar", nama: "Drh Keluar", kategori: "A", persen: 0, omset: null, total: 25000 }]]));
   await expect(hitungPenggajian(form())).rejects.toThrow("insentif_tanpa_slip=" + encodeURIComponent("Drh Keluar (Rp 25.000)"));
 });
+it("shows skipped doctor commission and zeroed negative incentive after Hitung", async () => {
+  fixture.calculate.mockResolvedValue([{ employeeId: "d", nama: "Drh D", rincian: { komisi: 0 }, komisiDilewati: 50000, insentifMinus: -7000 }]);
+  const run = hitungPenggajian(form());
+  await expect(run).rejects.toThrow("komisi_dokter_dilewati=" + encodeURIComponent("Drh D (Rp 50.000)"));
+  await expect(hitungPenggajian(form())).rejects.toThrow("insentif_minus=" + encodeURIComponent("Drh D (Rp -7.000)"));
+});

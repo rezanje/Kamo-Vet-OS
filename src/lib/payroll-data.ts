@@ -11,7 +11,7 @@ import { tanggalTertutupCuti, type CutiDisetujui } from "./cuti";
 import { assertServiceAttributionReady } from "./commission-readiness";
 import { readCompleteList } from "./checked-list";
 import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover";
-import { komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
+import { insentifMinusDinolkan, komisiUntukSlip, komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
 import { komponenEfektif, type BarisKaryawan, type BarisTemplate, type KomponenMaster } from "./payslip-template";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +27,10 @@ export type BarisGaji = {
     origin?: "template" | "pengecualian" | "individu" }[];
   /** Insentif dokter periode ini (0 bila bukan dokter berkategori); sudah termasuk di rincian.tunjangan. */
   insentifDokter: number;
+  /** Komisi Penjual dokter berkategori insentif yang TIDAK dibayar (default tidak dobel). */
+  komisiDilewati: number;
+  /** Insentif minus yang dinolkan (tidak memotong gaji). */
+  insentifMinus: number;
   /** Cicilan periode ini per kasbon — satu karyawan bisa punya lebih dari satu utang. */
   cicilanKasbon: { id?: string; jumlah: number }[];
   reimburseIds: string[];
@@ -242,7 +246,7 @@ export async function kumpulkanDataGaji(
       jamLembur: lemburPer.get(k.id) ?? 0,
       komponen: kompPer.get(k.id) ?? [],
       reimburse: reim.total,
-      komisi: komisiPer.get(k.id) ?? 0,
+      komisi: komisiUntukSlip(komisiPer.get(k.id) ?? 0, insentifDokterPer.get(k.id)).dibayar,
       kasbon,
       penyesuaian: penyesuaianPer.get(k.id) ?? 0,
       aturan,
@@ -255,6 +259,8 @@ export async function kumpulkanDataGaji(
       rincian,
       componentBreakdown: breakdownPer.get(k.id) ?? [],
       insentifDokter: komponenInsentifDokter(insentifDokterPer.get(k.id))?.amount ?? 0,
+      komisiDilewati: komisiUntukSlip(komisiPer.get(k.id) ?? 0, insentifDokterPer.get(k.id)).dilewati,
+      insentifMinus: insentifMinusDinolkan(insentifDokterPer.get(k.id)),
       cicilanKasbon: rincian.cicilanPerKasbon,
       reimburseIds: reim.ids,
     };

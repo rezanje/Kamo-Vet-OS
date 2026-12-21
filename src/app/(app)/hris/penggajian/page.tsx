@@ -29,7 +29,7 @@ type Slip = {
 export default async function PenggajianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string }>;
+  searchParams: Promise<{ periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string; komisi_dokter_dilewati?: string; insentif_minus?: string }>;
 }) {
   const sp = await searchParams;
   const supabase = await createClient();
@@ -100,6 +100,18 @@ export default async function PenggajianPage({
         <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
           <i className="ti ti-alert-triangle" /> Insentif dokter berikut tidak masuk slip karena karyawannya tidak berstatus Aktif:{" "}
           {sp.insentif_tanpa_slip}. Aktifkan karyawannya lalu hitung ulang, atau bayarkan lewat koreksi/di luar penggajian.
+        </div>
+      )}
+      {sp.success === "hitung" && sp.komisi_dokter_dilewati && (
+        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+          <i className="ti ti-alert-triangle" /> Komisi Penjual dokter berikut tidak dibayar karena dokter sudah menerima insentif dokter
+          (supaya tidak dobel): {sp.komisi_dokter_dilewati}. Bila memang berhak keduanya, tambahkan lewat kolom Koreksi.
+        </div>
+      )}
+      {sp.success === "hitung" && sp.insentif_minus && (
+        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+          <i className="ti ti-alert-triangle" /> Insentif dokter bulan ini minus (retur lebih besar dari penjualan) dan dibayar Rp 0,
+          tidak memotong gaji: {sp.insentif_minus}.
         </div>
       )}
       {sp.success === "koreksi" && (

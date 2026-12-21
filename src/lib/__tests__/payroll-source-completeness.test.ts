@@ -110,3 +110,11 @@ it("tanpa insentif dokter slip tidak mendapat baris insentif", async () => {
   expect(result.insentifDokter).toBe(0);
   expect(result.componentBreakdown.some(c => c.source === "insentif_dokter")).toBe(false);
 });
+
+it("default aman di slip: insentif minus tidak memotong total gaji", async () => {
+  const insentif = new Map([["employee", { employeeId: "employee", nama: "Fictional", kategori: "A" as const, persen: 0, omset: null, total: -20_000 }]]);
+  const [result] = await kumpulkanDataGaji(fixture().client, "2026-10", new Map(), insentif);
+  expect(result.rincian.total).toBe(1500);
+  expect(result.insentifDokter).toBe(0);
+  expect(result.insentifMinus).toBe(-20_000);
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hitungInsentifDokter } from "../insentif-dokter";
 import {
-  insentifTanpaSlip, jumlahInsentifDariRincian, komponenInsentifDokter, namaKomponenInsentif, ringkasInsentifUntukGaji,
+  insentifMinusDinolkan, insentifTanpaSlip, jumlahInsentifDariRincian, komisiUntukSlip, komponenInsentifDokter, namaKomponenInsentif, ringkasInsentifUntukGaji,
   SUMBER_INSENTIF_DOKTER, type InsentifGaji,
 } from "../insentif-dokter-gaji";
 import type { HasilInsentif } from "../insentif-dokter";
@@ -46,5 +46,20 @@ describe("insentif dokter ke slip gaji", () => {
   it("jumlah insentif dibaca ulang dari rincian slip tersimpan", () => {
     expect(jumlahInsentifDariRincian([{ source: SUMBER_INSENTIF_DOKTER, amount: 5 }, { source: "klinik", amount: 7 }])).toBe(5);
     expect(jumlahInsentifDariRincian(null)).toBe(0);
+  });
+
+  it("default aman: insentif minus tidak memotong gaji (tanpa baris slip) dan dilaporkan", () => {
+    const minus: InsentifGaji = { employeeId: "a", nama: "A", kategori: "A", persen: 0, omset: null, total: -13_952 };
+    expect(komponenInsentifDokter(minus)).toBeNull();
+    expect(insentifMinusDinolkan(minus)).toBe(-13_952);
+    expect(insentifMinusDinolkan({ ...minus, total: 5 })).toBe(0);
+    expect(insentifMinusDinolkan(undefined)).toBe(0);
+  });
+
+  it("default aman: dokter berkategori insentif tidak dibayar Komisi Penjual (tidak dobel); karyawan lain tetap", () => {
+    const dokter: InsentifGaji = { employeeId: "d", nama: "D", kategori: "Z", persen: 0.07, omset: 0, total: 0 };
+    expect(komisiUntukSlip(50_000, dokter)).toEqual({ dibayar: 0, dilewati: 50_000 });
+    expect(komisiUntukSlip(50_000, undefined)).toEqual({ dibayar: 50_000, dilewati: 0 });
+    expect(komisiUntukSlip(0, dokter)).toEqual({ dibayar: 0, dilewati: 0 });
   });
 });

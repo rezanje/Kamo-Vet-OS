@@ -92,8 +92,13 @@ export async function hitungPenggajian(formData: FormData) {
   if (error) gagal(error.message);
 
   // Insentif dokter milik karyawan yang tidak Aktif tidak masuk slip mana pun: tampilkan supaya dibayar manual/diputuskan.
-  const peringatan = tanpaSlip.map((i) => `${i.nama} (Rp ${Math.round(i.total).toLocaleString("id-ID")})`).join(", ");
-  redirect(`${kembali(periode)}&success=hitung${peringatan ? `&insentif_tanpa_slip=${encodeURIComponent(peringatan)}` : ""}`);
+  const rpTeks = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+  const daftar = (rows: { nama: string; nilai: number }[]) => rows.map((r) => `${r.nama} (${rpTeks(r.nilai)})`).join(", ");
+  const param = (key: string, teks: string) => (teks ? `&${key}=${encodeURIComponent(teks)}` : "");
+  const peringatan = daftar(tanpaSlip.map((i) => ({ nama: i.nama, nilai: i.total })));
+  const komisiDilewati = daftar(baris.filter((b) => b.komisiDilewati !== 0).map((b) => ({ nama: b.nama, nilai: b.komisiDilewati })));
+  const insentifMinus = daftar(baris.filter((b) => b.insentifMinus !== 0).map((b) => ({ nama: b.nama, nilai: b.insentifMinus })));
+  redirect(`${kembali(periode)}&success=hitung${param("insentif_tanpa_slip", peringatan)}${param("komisi_dokter_dilewati", komisiDilewati)}${param("insentif_minus", insentifMinus)}`);
 }
 
 // Koreksi manual per karyawan. Hasil hitungan otomatis tidak ditimpa — koreksi
