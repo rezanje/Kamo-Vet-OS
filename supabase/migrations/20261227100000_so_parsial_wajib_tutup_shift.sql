@@ -266,7 +266,7 @@ begin
   end if;
   return new;
  end if;
- if new.status is distinct from 'closed' then return new; end if;
+ -- Setiap peralihan KELUAR dari 'open' (bukan hanya 'closed') dianggap menutup shift: status aneh tidak boleh menjadi jalan keluar dari aturan.
  v:=public.so_parsial_wajib_cek(old.id,true);
  if v->>'keputusan'='BLOKIR' then
   raise exception 'SO_PARSIAL_WAJIB: Buat SO parsial hari ini dulu' using errcode='42501';
