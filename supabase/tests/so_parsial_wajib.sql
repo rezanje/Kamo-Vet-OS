@@ -318,15 +318,15 @@ select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15)) like 'ERR|42501|SO_PARSIA
 -- ═════════ G. HARI BISNIS WIB: shift semalam, shift dua hari lalu ═════════
 select pg_temp.try_($q$select set_config('session_replication_role','replica',true)$q$);select pg_temp.try_($q$update public.so_parsial_wajib_setelan set berlaku_mulai=now()-interval '10 days',catatan='uji: tanggal berlaku dimundurkan'$q$);select set_config('session_replication_role','origin',true);
 select pg_temp.batal('kemarin');select pg_temp.batal('tglkemarin');
-select pg_temp.ok(pg_temp.close_try(13,pg_temp.sh(13)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.close_try(14,pg_temp.sh(14)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','G1 shift semalam dan shift dua hari lalu: tanpa SO yang cocok (SO kemarin dibatalkan dulu) -> diblokir');
+select pg_temp.ok(pg_temp.close_try(13,pg_temp.sh(13)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.close_try(14,pg_temp.sh(14)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.kep(13,pg_temp.sh(13))='BLOKIR' and pg_temp.kep(14,pg_temp.sh(14))='BLOKIR','G1 shift semalam dan shift dua hari lalu: tanpa SO yang cocok (SO kemarin dibatalkan dulu) -> diblokir');
 select pg_temp.simpan('semalam','{"a7":9}'::jsonb,pg_temp.today()-1);select pg_temp.dibuat('semalam',((pg_temp.today()-1)::timestamp+interval '21 hours') at time zone 'Asia/Jakarta');
-select pg_temp.ok(pg_temp.close_try(13,pg_temp.sh(13))='OK|1','G2 shift dibuka kemarin malam, SO dibuat kemarin (hari BUKA): boleh ditutup lewat tengah malam');
-select pg_temp.ok(pg_temp.close_try(14,pg_temp.sh(14)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','G3 shift dibuka 2 hari lalu: SO kemarin BUKAN hari buka dan BUKAN hari tutup -> tetap diblokir');
+select pg_temp.ok(pg_temp.close_try(13,pg_temp.sh(13))='OK|1' and pg_temp.kep(13,pg_temp.sh(13))='BOLEH','G2 shift dibuka kemarin malam, SO dibuat kemarin (hari BUKA): boleh ditutup lewat tengah malam');
+select pg_temp.ok(pg_temp.close_try(14,pg_temp.sh(14)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.kep(14,pg_temp.sh(14))='BLOKIR','G3 shift dibuka 2 hari lalu: SO kemarin BUKAN hari buka dan BUKAN hari tutup -> tetap diblokir');
 select pg_temp.simpan('valid2','{"a9":9}'::jsonb,pg_temp.today());
-select pg_temp.ok(pg_temp.close_try(14,pg_temp.sh(14))='OK|1' and pg_temp.close_try(13,pg_temp.sh(13))='OK|1','G4 SO hari ini (hari TUTUP) memenuhi shift yang dibuka kemarin maupun dua hari lalu');
-select pg_temp.ok(pg_temp.close_try(19,pg_temp.sh(19))='OK|1','G5 shift 5 hari lalu: SO hari ini (hari tutup) memenuhi');
+select pg_temp.ok(pg_temp.close_try(14,pg_temp.sh(14))='OK|1' and pg_temp.close_try(13,pg_temp.sh(13))='OK|1' and pg_temp.kep(14,pg_temp.sh(14))='BOLEH' and pg_temp.kep(13,pg_temp.sh(13))='BOLEH','G4 SO hari ini (hari TUTUP) memenuhi shift yang dibuka kemarin maupun dua hari lalu');
+select pg_temp.ok(pg_temp.close_try(19,pg_temp.sh(19))='OK|1' and pg_temp.kep(19,pg_temp.sh(19))='BOLEH','G5 shift 5 hari lalu: SO hari ini (hari tutup) memenuhi');
 select pg_temp.batal('valid2');
-select pg_temp.ok(pg_temp.close_try(19,pg_temp.sh(19)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','G6 shift 5 hari lalu tanpa SO di hari buka maupun hari tutup: diblokir (SO kemarin tidak cukup)');
+select pg_temp.ok(pg_temp.close_try(19,pg_temp.sh(19)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.kep(19,pg_temp.sh(19))='BLOKIR','G6 shift 5 hari lalu tanpa SO di hari buka maupun hari tutup: diblokir (SO kemarin tidak cukup)');
 
 -- ═════════ H. tutup paksa supervisor TIDAK disentuh; shift klinik tidak disentuh ═════════
 select pg_temp.ok(pg_temp.rpr(format('public.cashier_shift_supervisor_close(%L,%L,0,%L::jsonb)',pg_temp.sh(19),'Kasir lupa menutup laci sudah lima hari','{}'),pg_temp.u(5)) like 'OK|%closed%','H1 tutup paksa supervisor (DEFINER, alasan >= 10 karakter, jejak sendiri) atas shift petshop yang akan diblokir tetap berjalan');
