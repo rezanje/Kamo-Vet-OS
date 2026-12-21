@@ -384,6 +384,7 @@ select set_config('request.jwt.claim.sub','c8100000-0000-4000-8000-000000000001'
 select public.simpan_opname_laporan('c8500000-0000-4000-8000-000000000001',(now() at time zone 'Asia/Jakarta')::date,'{"c8400000-0000-4000-8000-000000000001":9}'::jsonb) is not null;
 select public.simpan_opname_laporan('c8500000-0000-4000-8000-000000000002',(now() at time zone 'Asia/Jakarta')::date,'{"c8400000-0000-4000-8000-000000000002":9}'::jsonb) is not null;
 select public.simpan_opname_laporan('c8500000-0000-4000-8000-000000000003',(now() at time zone 'Asia/Jakarta')::date,'{"c8400000-0000-4000-8000-000000000003":9}'::jsonb) is not null;
+select public.simpan_opname_laporan('c8500000-0000-4000-8000-000000000004',(now() at time zone 'Asia/Jakarta')::date,'{"c8400000-0000-4000-8000-000000000004":9}'::jsonb) is not null;
 update public.so_parsial_wajib_setelan set berlaku_mulai=now()-interval '1 hour',catatan='konkurensi: sakelar dinyalakan';
 """
 

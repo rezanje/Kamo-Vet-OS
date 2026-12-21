@@ -184,7 +184,7 @@ do $$begin
  perform pg_temp.ordp('batal',pg_temp.wa(),array['a1']);perform pg_temp.ordp('vet',pg_temp.wv(),array['v1']);perform pg_temp.ordp('cabb',pg_temp.wb(),array['b1']);
  perform pg_temp.ordp('kemarin',pg_temp.wa(),array['a2']);perform pg_temp.ordp('lamasimpan',pg_temp.wa(),array['a3']);perform pg_temp.ordp('tglkemarin',pg_temp.wa(),array['a4']);
  perform pg_temp.ordp('hilanglist',pg_temp.wa(),array['a5']);perform pg_temp.ordp('valid',pg_temp.wa(),array['a6']);perform pg_temp.ordp('semalam',pg_temp.wa(),array['a7']);
- perform pg_temp.ordp('batal2',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid3',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid2',pg_temp.wa(),array['a9']);
+ perform pg_temp.ordp('batal2',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid4',pg_temp.wa(),array['a3']);perform pg_temp.ordp('valid3',pg_temp.wa(),array['a8']);perform pg_temp.ordp('valid2',pg_temp.wa(),array['a9']);
 end$$;
 
 -- ═════════ A. BAWAAN MATI: perilaku lama persis ═════════
@@ -314,6 +314,21 @@ select pg_temp.batal('valid');
 select pg_temp.ok((select status='batal' from public.opname_laporan where order_id=(select id from ords where label='valid')) and (select status='closed' from public.cashier_shifts where id=pg_temp.sh(25)),'F8 membatalkan SO sesudah shift ditutup tidak membuka kembali shift itu');
 select pg_temp.ok(pg_temp.upd_try(25,pg_temp.sh(25),'closed_at=closed_at') = 'OK|1','F9 UPDATE tanpa perubahan pada shift tertutup tidak dihalangi aturan SO (aturan hanya memeriksa peralihan terbuka -> tertutup)');
 select pg_temp.ok(pg_temp.close_try(15,pg_temp.sh(15)) like 'ERR|42501|SO_PARSIAL_WAJIB:%' and pg_temp.close_try(20,pg_temp.sh(20)) like 'ERR|42501|SO_PARSIAL_WAJIB:%','F10 SO sudah dibatalkan: kasir berikutnya diblokir lagi (aturan membaca status SAAT menutup)');
+
+
+-- ═════════ F11. Klarifikasi Andri 21 Des: gerbang bergantung pada PERAN PENUTUP (yang menekan tutup), bukan pembuka shift atau penginput penjualan ═════════
+select pg_temp.ok((select cashier_id=pg_temp.u(1)::uuid from public.sales where no_struk='SW.OW.1') and (select opened_by=pg_temp.u(1)::uuid from public.cashier_shifts where id=pg_temp.sh(1)),'F11a fixture: shift dibuka OWNER, penjualannya diinput OWNER');
+select pg_temp.ok(pg_temp.close_try(2,pg_temp.sh(1)) like 'ERR|42501|SO_PARSIAL_WAJIB: Buat SO parsial hari ini dulu' and pg_temp.kep(2,pg_temp.sh(1))='BLOKIR' and (pg_temp.cek(2,pg_temp.sh(1)))->>'punya_penjualan'='true',
+ 'F11b shift dibuka Owner dengan penjualan yang diinput Owner, DITUTUP STAFF tanpa SO: DIBLOKIR (penjualan Owner tetap dihitung sebagai "ada penjualan"; yang dinilai peran penutup)');
+select pg_temp.ok(pg_temp.close_try(5,pg_temp.sh(26)) like 'ERR|42501|SO_PARSIAL_ALASAN_WAJIB:%' and pg_temp.kep(5,pg_temp.sh(26))='ALASAN_WAJIB','F11c shift dibuka STAFF dengan penjualan, DITUTUP Admin tanpa SO: tidak diblokir tetapi minta alasan');
+select pg_temp.catat(5,pg_temp.sh(26),'Admin menutup shift kasir tanpa SO, kasir sudah pulang');
+select pg_temp.ok(pg_temp.close_try(5,pg_temp.sh(26))='OK|1' and pg_temp.qv(format($q$select count(*)::text from public.so_parsial_wajib_pengecualian where shift_id=%L and actor_id=%L::uuid and actor_role='ADMIN'$q$,pg_temp.sh(26),pg_temp.u(5)))='1','F11d ... dengan alasan tercatat Admin menutup shift milik STAFF: lolos, alasan terekam (shift, aktor, peran)');
+select pg_temp.ok(pg_temp.close_try(1,pg_temp.sh(26)) like 'ERR|42501|SO_PARSIAL_ALASAN_WAJIB:%','F11e alasan Admin tidak ikut berlaku bagi Owner (alasan per aktor) pada shift yang sama');
+select pg_temp.simpan('valid4','{"a3":9}'::jsonb,pg_temp.today());
+select pg_temp.ok(pg_temp.qv(format($q$select count(*)::text from public.so_parsial_wajib_pengecualian where shift_id=%L$q$,pg_temp.sh(23)))='0' and pg_temp.kep(23,pg_temp.sh(23))='BOLEH' and pg_temp.close_try(23,pg_temp.sh(23))='OK|1'
+ and pg_temp.qv(format($q$select count(*)::text from public.so_parsial_wajib_pengecualian where shift_id=%L$q$,pg_temp.sh(23)))='0','F11f Admin menutup shift ketika SO hari itu SUDAH ada: tutup biasa tanpa alasan dan tanpa baris pengecualian');
+select pg_temp.ok(pg_temp.close_try(2,pg_temp.sh(1))='OK|1','F11g dengan SO hari itu sudah ada, STAFF boleh menutup shift yang dibuka Owner');
+select pg_temp.batal('valid4');
 
 -- ═════════ G. HARI BISNIS WIB: shift semalam, shift dua hari lalu ═════════
 select pg_temp.try_($q$select set_config('session_replication_role','replica',true)$q$);select pg_temp.try_($q$update public.so_parsial_wajib_setelan set berlaku_mulai=now()-interval '10 days',catatan='uji: tanggal berlaku dimundurkan'$q$);select set_config('session_replication_role','origin',true);
