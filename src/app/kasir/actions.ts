@@ -1,4 +1,5 @@
 "use server";
+import { siapkanAlasanSoWajib } from "@/lib/so-parsial-wajib";
 import { transactionDraftAck } from "@/lib/transaction-draft-ack";
 
 import { redirect } from "next/navigation";
@@ -100,6 +101,10 @@ export async function tutupShiftKasir(formData: FormData) {
   // Selisih kas wajib punya jurnal — shift jangan ditutup kalau periodenya terkunci.
   const pesanPeriode = await cekPeriode(supabase, hariIniWIB());
   if (pesanPeriode) redirect(`/kasir/tutup?error=${encodeURIComponent(pesanPeriode)}`);
+
+  // SO parsial wajib: Owner/Admin tanpa SO hari ini mencatat alasan dulu (kasir: tidak ada langkah di sini; database yang menolak bila SO belum ada).
+  const galatAlasan = await siapkanAlasanSoWajib(supabase, shift!.id, formData.get("alasan_so"));
+  if (galatAlasan) redirect(`/kasir/tutup?error=${encodeURIComponent(galatAlasan)}`);
 
   const hasil = await tutupShift(supabase, { shift: shift!, closing });
   if (!hasil.ok) redirect(`/kasir/tutup?error=${encodeURIComponent(hasil.error)}`);

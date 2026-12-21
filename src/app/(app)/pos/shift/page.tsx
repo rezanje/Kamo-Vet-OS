@@ -4,7 +4,8 @@ import { TransactionForm } from "@/components/LocalTransactionDraft";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
-import { openShift, closeShift, forceCloseShift } from "./actions";
+import { openShift, closeShift, forceCloseShift, aturSoParsialWajib } from "./actions";
+import { KALIMAT_SO_WAJIB, TAUTAN_BUAT_SO, muatPengaturanSoWajib, muatStatusSoWajib, perluAlasan, tutupDiblokir } from "@/lib/so-parsial-wajib";
 import { cashExpenseTotal, expectedCash, methodBreakdown } from "@/lib/shift-calc";
 import { isCompletedSale } from "@/lib/sale-payment-reporting";
 import { efekPenerimaanShift } from "@/lib/tutup-shift";
@@ -82,6 +83,9 @@ export default async function ShiftPage({
     .order("opened_at");
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user?.id ?? "").maybeSingle();
   const isManager = !!me && ["OWNER", "ADMIN", "ADMIN_UMUM"].includes(me.role);
+  // SO parsial wajib: status shift yang sedang berjalan (fungsi database yang sama dengan penjaga tutup) dan pengaturan (Owner/Admin).
+  const statusSo = open ? await muatStatusSoWajib(supabase, open.id) : null;
+  const pengaturanSo = isManager ? await muatPengaturanSoWajib(supabase) : null;
 
   const openBranch = one(open?.branches as Rel<{ name: string }>);
 
@@ -96,7 +100,31 @@ export default async function ShiftPage({
       {error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}><i className="ti ti-alert-circle" /> {error}</div>}
       {success === "open" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Shift dibuka. Kasir siap transaksi.</div>}
       {success === "close" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Shift ditutup & direkonsiliasi.</div>}
+      {success === "so-on" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> SO parsial wajib DINYALAKAN untuk shift yang dibuka mulai sekarang.</div>}
+      {success === "so-off" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> SO parsial wajib DIMATIKAN.</div>}
+      {(tutupDiblokir(statusSo) || error === KALIMAT_SO_WAJIB) && (
+        <div className="p2ban" data-so-wajib style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700 }}><i className="ti ti-clipboard-list" /> {KALIMAT_SO_WAJIB}</span>
+          <Link href={TAUTAN_BUAT_SO} className="btn-acc" style={{ textDecoration: "none" }}><i className="ti ti-plus" /> Buat SO parsial</Link>
+        </div>
+      )}
       {success === "force" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Shift ditutup paksa oleh manajer.</div>}
+
+      {pengaturanSo && (
+        <div className="crm-sec" data-so-wajib-pengaturan>
+          <SecHeader num="00" title="SO PARSIAL WAJIB SAAT TUTUP SHIFT PETSHOP" desc={pengaturanSo.aktif
+            ? `AKTIF untuk shift yang dibuka sejak ${pengaturanSo.berlakuMulai ? fmtDt(pengaturanSo.berlakuMulai) : "—"}${pengaturanSo.diubahOlehNama ? ` · diubah ${pengaturanSo.diubahOlehNama}` : ""}`
+            : "MATI. Saat dinyalakan: shift petshop yang punya penjualan hanya bisa ditutup bila hari itu ada SO parsial di gudang cabangnya (Owner/Admin tetap bisa menutup dengan alasan)."} />
+          <form action={aturSoParsialWajib} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 220, maxWidth: 360 }}>
+              <label className="flab">Alasan perubahan * (tercatat)</label>
+              <input className="fi" name="alasan" minLength={3} maxLength={500} required />
+            </div>
+            <input type="hidden" name="aksi" value={pengaturanSo.aktif ? "matikan" : "nyalakan"} />
+            <button type="submit" className="btn-acc"><i className={`ti ${pengaturanSo.aktif ? "ti-toggle-left" : "ti-toggle-right"}`} /> {pengaturanSo.aktif ? "Matikan" : "Nyalakan sekarang"}</button>
+          </form>
+        </div>
+      )}
 
       <div className="crm-sec">
         {open ? (
@@ -114,7 +142,13 @@ export default async function ShiftPage({
                 <label className="flab">Uang kas dihitung (tutup shift)</label>
                 <NumberInput className="fi" name="closing_balance" type="number" min={0} step="any" placeholder="Hitung fisik uang di laci" required />
               </div>
-              <button type="submit" className="btn-acc"><i className="ti ti-lock" /> Selesai Shift</button>
+              {perluAlasan(statusSo) && (
+                <div style={{ flex: 1, maxWidth: 320 }}>
+                  <label className="flab">Alasan tutup tanpa SO parsial hari ini * (tercatat)</label>
+                  <textarea className="fi" name="alasan_so" rows={2} minLength={10} maxLength={500} required style={{ width: "100%" }} />
+                </div>
+              )}
+              <button type="submit" className="btn-acc" disabled={tutupDiblokir(statusSo)}><i className="ti ti-lock" /> Selesai Shift</button>
             </TransactionForm>
             <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 7 }}>Selisih (kas dihitung − kas seharusnya) dicatat otomatis untuk rekonsiliasi keuangan.</div>
           </>
