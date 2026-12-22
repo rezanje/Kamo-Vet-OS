@@ -90,7 +90,7 @@ MUTANTS = [
     ('M2 retur-permintaan dihapus dari daftar', "'retur-permintaan','terima-permintaan'", "'retur-permintaanX','terima-permintaan'"),
     ('M3 jendela waktu tidak pernah cocok', 'and m.created_at>=inv.created_at', 'and false'),
     ('M4 jendela waktu > bukan >=', 'and m.created_at>=inv.created_at', 'and m.created_at>inv.created_at'),
-    ('M5 arah mutasi dibalik (qty>0)', 'm.qty<0\n  and m.created_at', 'm.qty>0\n  and m.created_at'),
+    ('M5 arah mutasi dibalik (qty>0)', 'm.item_id=li.item_id and m.qty<0', 'm.item_id=li.item_id and m.qty>0'),
     ('M6 gudang faktur tidak dibatasi', 'm.warehouse_id=proof.warehouse_id and m.item_id=li.item_id and m.qty<0', 'm.item_id=li.item_id and m.qty<0'),
     ('M7 barang tidak dibatasi', 'm.warehouse_id=proof.warehouse_id and m.item_id=li.item_id and m.qty<0', 'm.warehouse_id=proof.warehouse_id and m.qty<0'),
     ('M8 penjaga hanya bila terjual > 0 dibuang (guard mati)', 'if v_sold>0 and exists(select 1 from public.stock_moves m', 'if false and exists(select 1 from public.stock_moves m'),
@@ -110,7 +110,9 @@ def mutate(db, i, title, a, b):
         return {'mutant': title, 'killed': None, 'crash': err[-300:]}
     rc, res, err = run_suite(db, name)
     fails = [r['name'] for r in res if r['status'] == 'FAIL']
-    return {'mutant': title, 'killed': bool(fails) or rc != 0, 'fails': fails, 'rc': rc, 'err': err if rc else ''}
+    if rc != 0 and not fails:  # galat harness saja bukan bukti mutan mati
+        return {'mutant': title, 'killed': None, 'crash': err[-300:]}
+    return {'mutant': title, 'killed': bool(fails), 'fails': fails, 'rc': rc}
 
 
 def main():
@@ -118,6 +120,7 @@ def main():
     ap.add_argument('--pg-bin', required=True)
     ap.add_argument('--baseline', action='store_true')
     ap.add_argument('--mutants', action='store_true')
+    ap.add_argument('--neighbour', action='store_true', help='suite lama purchase_invoice_line_correction.sql (fifo+average) pada klon dengan dan tanpa kandidat')
     ap.add_argument('--json')
     args = ap.parse_args()
     report = {'started': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
@@ -136,6 +139,21 @@ def main():
             report['rc'] = rc
             report['results'] = res
             report['stderr'] = err
+        elif args.neighbour:
+            import re
+            old = (ROOT / 'supabase/tests/purchase_invoice_line_correction.sql').read_text()
+            old = re.sub(r"(?m)^update profiles (.*);$", r"alter table profiles disable trigger guard_profile_privileges;\nupdate profiles \1;\nalter table profiles enable trigger guard_profile_privileges;", old)
+            report['mode'] = 'neighbour'
+            report['runs'] = []
+            for label, with_cand in (('tanpa-kandidat', False), ('dengan-kandidat', True)):
+                for mode in ('fifo', 'average'):
+                    nm = f"nb_{label.replace('-', '_')}_{mode}"
+                    clone(db, nm)
+                    if with_cand:
+                        rc, _, err = apply_cand(db, nm)
+                        assert rc == 0, err
+                    rc, out, err = psql(db, old.replace('__MODE__', mode), nm)
+                    report['runs'].append({'label': label, 'mode': mode, 'rc': rc, 'err': err[-400:]})
         elif args.mutants:
             clone(db, 'ctl')
             apply_cand(db, 'ctl')
@@ -176,6 +194,8 @@ def main():
         print(r['status'], r['name'], r['detail'][:160])
     if args.baseline:
         sys.exit(0)
+    if args.neighbour:
+        sys.exit(0 if all(r['rc'] == 0 for r in report['runs'] if r['label'] == 'dengan-kandidat') else 1)
     if args.mutants:
         bad = [m for m in report['mutants'] if not m.get('killed')]
         sys.exit(1 if bad or report['control']['fail'] else 0)

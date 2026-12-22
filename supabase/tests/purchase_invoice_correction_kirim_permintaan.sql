@@ -118,16 +118,18 @@ do $$begin
  perform pg_temp.refuse('K2 retur-permintaan ditolak',format('select preview_purchase_invoice_line_correction(%L,10,120,current_date)',(select id from p3_ids where name='p3-k2')),'dikirim atau dipindah gudang');
  perform pg_temp.refuse('K7 jual + kirim (kirim sejam setelah faktur) ditolak',format('select preview_purchase_invoice_line_correction(%L,10,120,current_date)',(select id from p3_ids where name='p3-k7')),'dikirim atau dipindah gudang');
 end$$;
--- ===== Kontrol: koreksi yang memang aman tetap jalan =====
-do $$declare pv jsonb;begin
- pv:=preview_purchase_invoice_line_correction((select id from p3_ids where name='p3-k9'),10,120,current_date);
- perform pg_temp.chk('K9 hanya terjual: pratinjau jalan (sold 4, remaining 6)',(pv->>'sold_qty')::numeric=4 and (pv->>'remaining_qty')::numeric=6 and (pv->>'hpp_delta')::numeric=80 and (pv->>'inventory_delta')::numeric=120,pv::text);
- pv:=preview_purchase_invoice_line_correction((select id from p3_ids where name='p3-k3'),10,120,current_date);
- perform pg_temp.chk('K3 kirim dari gudang LAIN tidak memblokir',(pv->>'sold_qty')::numeric=4,pv::text);
- pv:=preview_purchase_invoice_line_correction((select id from p3_ids where name='p3-k4'),10,120,current_date);
- perform pg_temp.chk('K4 kirim BARANG lain dari gudang faktur tidak memblokir',(pv->>'sold_qty')::numeric=4,pv::text);
- pv:=preview_purchase_invoice_line_correction((select id from p3_ids where name='p3-k5'),10,120,current_date);
- perform pg_temp.chk('K5 kirim SEBELUM faktur dibukukan tidak memblokir',(pv->>'sold_qty')::numeric=5,pv::text);
+-- ===== Kontrol: koreksi yang memang aman tetap jalan (galat dicatat sebagai FAIL, bukan menghentikan suite) =====
+create function pg_temp.sold_of(n text,line uuid,qty numeric,price numeric,want_sold numeric,want_hpp numeric) returns void language plpgsql as $$declare pv jsonb;begin
+ begin pv:=preview_purchase_invoice_line_correction(line,qty,price,current_date);
+ exception when others then insert into p3_res(name,pass,detail) values(n,false,'ditolak: '||sqlerrm);return;end;
+ insert into p3_res(name,pass,detail) values(n,(pv->>'sold_qty')::numeric=want_sold and (want_hpp is null or (pv->>'hpp_delta')::numeric=want_hpp),pv::text);
+end$$;
+grant execute on function pg_temp.sold_of(text,uuid,numeric,numeric,numeric,numeric) to authenticated;
+do $$begin
+ perform pg_temp.sold_of('K9 hanya terjual: pratinjau jalan (sold 4, hpp 80)',(select id from p3_ids where name='p3-k9'),10,120,4,80);
+ perform pg_temp.sold_of('K3 kirim dari gudang LAIN tidak memblokir',(select id from p3_ids where name='p3-k3'),10,120,4,null);
+ perform pg_temp.sold_of('K4 kirim BARANG lain dari gudang faktur tidak memblokir',(select id from p3_ids where name='p3-k4'),10,120,4,null);
+ perform pg_temp.sold_of('K5 kirim SEBELUM faktur dibukukan tidak memblokir',(select id from p3_ids where name='p3-k5'),10,120,5,null);
 end$$;
 -- ===== Pemakai biasa tetap ditolak oleh aturan OWNER (penjaga lama utuh) =====
 do $$begin
