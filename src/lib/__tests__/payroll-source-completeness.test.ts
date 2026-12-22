@@ -92,3 +92,29 @@ it("H03: employee-scope turnover credits a two-performer service like commission
     expect(result.componentBreakdown).toEqual([expect.objectContaining({ basis: 60_000, amount: 6_000 })]);
   } finally { komisi.baris = []; komisi.barisHitung = []; }
 });
+
+it("insentif dokter periode ini masuk slip sebagai satu baris tunjangan dan menambah total", async () => {
+  const { client } = fixture();
+  const insentif = new Map([["employee", { employeeId: "employee", nama: "Fictional", kategori: "X" as const, persen: 0.105, omset: 2_000_000, total: 210_000 }]]);
+  const [result] = await kumpulkanDataGaji(client, "2026-10", new Map(), insentif);
+  expect(result.rincian.tunjangan).toBe(500 + 210_000);
+  expect(result.rincian.total).toBe(1500 + 210_000);
+  expect(result.insentifDokter).toBe(210_000);
+  expect(result.componentBreakdown.at(-1)).toEqual(expect.objectContaining({
+    name: "Insentif dokter (kategori X · 10,5% omset)", type: "tunjangan", amount: 210_000, source: "insentif_dokter",
+  }));
+});
+
+it("tanpa insentif dokter slip tidak mendapat baris insentif", async () => {
+  const [result] = await kumpulkanDataGaji(fixture().client, "2026-10", new Map(), new Map());
+  expect(result.insentifDokter).toBe(0);
+  expect(result.componentBreakdown.some(c => c.source === "insentif_dokter")).toBe(false);
+});
+
+it("default aman di slip: insentif minus tidak memotong total gaji", async () => {
+  const insentif = new Map([["employee", { employeeId: "employee", nama: "Fictional", kategori: "A" as const, persen: 0, omset: null, total: -20_000 }]]);
+  const [result] = await kumpulkanDataGaji(fixture().client, "2026-10", new Map(), insentif);
+  expect(result.rincian.total).toBe(1500);
+  expect(result.insentifDokter).toBe(0);
+  expect(result.insentifMinus).toBe(-20_000);
+});

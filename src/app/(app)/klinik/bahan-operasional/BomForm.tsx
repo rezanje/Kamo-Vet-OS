@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { NumberInput } from "@/components/NumberInput";
+import { SearchableItemPicker } from "@/components/SearchableItemPicker";
 import { jagaEnterForm } from "@/lib/enter-tidak-simpan";
 import { fmtJumlah, type BomBarang, type BomGudang } from "@/lib/bahan-operasional-medis";
 import { catatBom } from "./actions";
@@ -27,6 +28,11 @@ export function BomForm({ gudang, barang, stok, hariIni, mundurHari, owner }: {
   const ubah = () => { kunci.current = kunciBaru(); setHasil(null); };
   const tanggalMin = (() => { const d = new Date(hariIni + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - mundurHari); return d.toISOString().slice(0, 10); })();
 
+  // Kotak cari barang: cari menurut nama/kode; stok di gudang terpilih tampil di tiap opsi, stok 0 tidak bisa dipilih.
+  const opsiBarang = useMemo(() => barang.map(x => {
+    const sisa = stok[gudangId]?.[x.id] ?? 0;
+    return { id: x.id, code: x.code ?? "", name: x.nama, disabled: sisa <= 0, note: sisa > 0 ? `Stok ${fmtJumlah(sisa)} ${x.satuan}` : "stok 0, tidak bisa dicatat" };
+  }), [barang, stok, gudangId]);
   const set = (id: number, patch: Partial<Baris>) => { ubah(); setBaris(rows => rows.map(r => r.id === id ? { ...r, ...patch } : r)); };
   const simpan = () => mulai(async () => {
     const res = await catatBom({ request_key: kunci.current, warehouse_id: gudangId, tanggal, catatan, rows: baris.map(({ item_id, qty, unit }) => ({ item_id, qty, unit })) });
@@ -64,10 +70,8 @@ export function BomForm({ gudang, barang, stok, hariIni, mundurHari, owner }: {
             return (
               <tr key={r.id}>
                 <td>
-                  <select className="fi" aria-label="Barang" value={r.item_id} onChange={e => set(r.id, { item_id: e.target.value, unit: "" })} style={{ width: "100%" }}>
-                    <option value="">Pilih barang…</option>
-                    {barang.map(x => <option key={x.id} value={x.id}>{x.nama}</option>)}
-                  </select>
+                  <SearchableItemPicker dropdown clearable enterPicksFirst items={opsiBarang} value={r.item_id} ariaLabel="Barang" placeholder="Cari kode / nama barang"
+                    onChange={id => set(r.id, { item_id: id, unit: "" })} onClear={() => set(r.id, { qty: "" })} />
                 </td>
                 <td><NumberInput className="fi" aria-label="Jumlah" type="number" inputMode="decimal" min="0" step="0.0001" value={r.qty} placeholder="0" onChange={e => set(r.id, { qty: e.target.value })} style={{ width: "100%" }} /></td>
                 <td>
@@ -77,7 +81,7 @@ export function BomForm({ gudang, barang, stok, hariIni, mundurHari, owner }: {
                   </select>
                 </td>
                 <td style={{ textAlign: "right", fontSize: 11.5 }}>{sisa === null ? "—" : `${fmtJumlah(sisa)} ${b?.satuan ?? ""}`}</td>
-                <td><button type="button" className="btn-def" aria-label="Hapus baris" disabled={baris.length === 1} onClick={() => { ubah(); setBaris(rows => rows.filter(x => x.id !== r.id)); }} style={{ padding: "2px 8px" }}>×</button></td>
+                <td><button type="button" className="btn-def" aria-label="Hapus baris" title={baris.length === 1 ? "Kosongkan baris" : "Hapus baris"} onClick={() => { ubah(); setBaris(rows => rows.length === 1 ? [{ id: nomor.current++, item_id: "", qty: "", unit: "" }] : rows.filter(x => x.id !== r.id)); }} style={{ padding: "2px 8px" }}>×</button></td>
               </tr>
             );
           })}

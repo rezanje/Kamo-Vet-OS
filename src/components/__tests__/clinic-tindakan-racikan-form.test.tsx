@@ -78,18 +78,23 @@ async function pickFrom(label: string, query: string) {
 }
 const cell = (name: string) => [...host.querySelectorAll("td")].find(td => td.querySelector("[data-cart-item]")?.textContent === name);
 
-it("standalone checkpoint clearly refuses a multi-recipe batch without submitting or losing cart", async () => {
+it("standalone OBAT KHUSUS submits several racikan in ONE save (no one-recipe limit)", async () => {
+  vi.mocked(addInpatientBillables).mockResolvedValue({ saved: true, href: "/klinik/rawat-inap/inpatient#obat-khusus" } as never);
   await render("standalone"); await openTab();
-  for (let i=0;i<2;i++) {
+  for (let i=0;i<3;i++) {
     await click('button[aria-label="Pilih Obat Racik Sirup"]');
     await pickFrom("Komposisi racikan", "Puyer");
     await click('button[aria-label="Tambah Obat Racik Sirup ke keranjang"]');
   }
   vi.clearAllMocks();
+  vi.mocked(addInpatientBillables).mockResolvedValue({ saved: true, href: "/klinik/rawat-inap/inpatient#obat-khusus" } as never);
   await act(async()=>host.querySelector('form')!.requestSubmit());
-  expect(addInpatientBillables).not.toHaveBeenCalled();
-  expect(cart()).toHaveLength(2);
-  expect(host.textContent).toContain("Simpan satu racikan per penambahan");
+  expect(addInpatientBillables).toHaveBeenCalledOnce();
+  const sent = JSON.parse(String(vi.mocked(addInpatientBillables).mock.calls[0][0].get("resep")));
+  expect(sent.filter((row: { jenis: string }) => row.jenis === "racikan")).toHaveLength(3);
+  expect(host.textContent).not.toContain("Simpan satu racikan per penambahan");
+  expect(host.textContent).toContain("Beberapa racikan boleh disimpan sekaligus");
+  expect(host.textContent).not.toContain("Satu racikan per penyimpanan");
 });
 
 it.each(["exam", "inpatient", "standalone"])("%s shows one picker listing procedures and compounds side by side", async kind => {
