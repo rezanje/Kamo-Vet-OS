@@ -8,6 +8,7 @@ import { hppReportError } from "@/lib/hpp-reports-download";
 import { paginateReport } from "@/lib/hpp-reports";
 import { denganTampil } from "@/lib/report-gate";
 import { hariIniWIB } from "@/lib/tanggal";
+import { PERAN_HPP_BAWAAN } from "@/lib/hpp-akses";
 
 const tanggalPanjang = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString("id-ID", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
 const money = (value: number | null) => value === null ? "Belum lengkap" : `Rp ${value.toLocaleString("id-ID",{ minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -22,7 +23,7 @@ function cellText(value: ReportCell, column: ReportColumn): string {
   return value;
 }
 
-type OpsiFilter = { branches: InventoryReport["scope"]["branches"]; warehouses: InventoryReport["warehouses"]; method: InventoryReport["method"] | null };
+type OpsiFilter = { role: string; branches: InventoryReport["scope"]["branches"]; warehouses: InventoryReport["warehouses"]; method: InventoryReport["method"] | null };
 
 /**
  * A1 (meeting 12 Nov 2026): isian filter saja — cek akses yang sama dengan
@@ -32,7 +33,7 @@ type OpsiFilter = { branches: InventoryReport["scope"]["branches"]; warehouses: 
 async function bacaOpsiFilter(kind: ReportKind, params: ReportParams): Promise<OpsiFilter> {
   const client = await createClient();
   const scope = await reportScope(client, REPORT_PATHS[kind], normalizeReportFilters(params).cabang);
-  if (kind !== "inventory") return { branches: scope.branches, warehouses: [], method: null };
+  if (kind !== "inventory") return { role: scope.role, branches: scope.branches, warehouses: [], method: null };
   const [method, warehouses] = await Promise.all([
     inventoryMethod(client),
     scope.branchIds.length ? readReportRows<OpsiFilter["warehouses"][number]>(async (from, to) => {
@@ -41,7 +42,7 @@ async function bacaOpsiFilter(kind: ReportKind, params: ReportParams): Promise<O
       return { data: r.data as OpsiFilter["warehouses"] | null, error: r.error, count: r.count };
     }) : Promise.resolve([] as OpsiFilter["warehouses"]),
   ]);
-  return { branches: scope.branches, warehouses, method };
+  return { role: scope.role, branches: scope.branches, warehouses, method };
 }
 
 export async function HppReportPage({ kind, params, siap }: {
@@ -128,7 +129,7 @@ export async function HppReportPage({ kind, params, siap }: {
     </>}
     ringkasan={report ? <KartuAngka items={cards} /> : undefined}
   >
-    {kind === "inventory" && <p className="crm-sec" style={{ fontSize: 12 }}>Isi <b>Per tanggal</b> untuk melihat nilai stok pada tanggal lampau (taksiran dari kartu stok). · <Link href="/laporan/nilai-persediaan/historis">Valuasi rata-rata bergerak vs buku besar →</Link></p>}
+    {kind === "inventory" && <p className="crm-sec" style={{ fontSize: 12 }}>Isi <b>Per tanggal</b> untuk melihat nilai stok pada tanggal lampau (taksiran dari kartu stok).{PERAN_HPP_BAWAAN.includes(report?.scope.role ?? opsi?.role ?? "") && <> · <Link href="/laporan/nilai-persediaan/historis">Valuasi rata-rata bergerak vs buku besar →</Link></>}</p>}
     {message ? <div className="p2ban" style={{ color: "#b91c1c" }}>{message}</div> : table && report ? <div className="crm-sec">
       <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
         <span style={{ fontSize: 11, color: "var(--td)" }}>Dibaca {reportWIB(report.readAt)} WIB</span>

@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Row = Record<string, unknown>;
 export function clientFixture(options: { role?: string; active?: boolean; modules?: Row[]; tables?: Record<string, Row[]>; errorTable?: string; deniedBranch?: string; anonymous?: boolean;
   averageMode?: boolean; methodError?: { code: string; message: string };
-  serverCap?: number; missingCountTable?: string; beforeRead?: (table: string, occurrence: number, tables: Record<string, Row[]>) => void } = {}) {
+  serverCap?: number; missingCountTable?: string;
+  /** Jawaban tiruan RPC bernama (mis. hpp_nilai_persediaan_allowed); `throws` = klien melempar. Nama lain tetap berperilaku seperti semula. */
+  rpcResults?: Record<string, { data: unknown; error: unknown } | { throws: true }>; beforeRead?: (table: string, occurrence: number, tables: Record<string, Row[]>) => void } = {}) {
   const records: { table: string; method: string; args: unknown[] }[] = [];
   const tables: Record<string, Row[]> = {
     profiles: [{ id: "u", role: options.role ?? "OWNER", is_active: options.active ?? true }], role_modules: options.modules ?? [],
@@ -31,6 +33,7 @@ export function clientFixture(options: { role?: string; active?: boolean; module
   }
   const nested = (row: Row, key: string): unknown => key.split(".").reduce<unknown>((value, part) => (value as Row | null)?.[part], row);
   const reads = new Map<string,number>();
+  const rpcCalls: string[] = [];
   const client = {
     auth: { getUser: async () => ({ data: { user: options.anonymous ? null : { id: "u" } }, error: null }) },
     from: (table: string) => {
@@ -81,6 +84,9 @@ export function clientFixture(options: { role?: string; active?: boolean; module
       return query;
     },
     rpc: (name: string, args: { b: string; p_invoice_item_ids?: string[] }) => {
+      rpcCalls.push(name);
+      const tiruan = options.rpcResults?.[name];
+      if (tiruan) { if ("throws" in tiruan) throw new Error("rpc down"); return Promise.resolve(tiruan); }
       if (name === "inventory_is_average") return Promise.resolve({ data: options.averageMode ?? false, error: options.methodError ?? null });
       if (name === "user_can_access_branch") return Promise.resolve({ data: args.b !== options.deniedBranch, error: null });
       // Database tiruan ini belum punya fungsi baca laporan struk kasir: pembaca menjatuhkan diri ke jalur tabel (seperti database sebelum migrasi).
@@ -96,5 +102,5 @@ export function clientFixture(options: { role?: string; active?: boolean; module
       return client.from(name).select("*", { count: "exact" }).in("invoice_item_id", args.p_invoice_item_ids ?? []);
     },
   } as unknown as SupabaseClient;
-  return { client, records };
+  return { client, records, rpcCalls };
 }

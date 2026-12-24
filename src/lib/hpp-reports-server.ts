@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bolehBukaPath } from "./akses";
+import { bolehLihatHppDiJalur } from "./hpp-akses";
 import { aturanEfektif, bacaTambahanAkses } from "./akses-akun";
 import { batasTanggalWIB } from "./laporan-transaksi";
 import { hariIniWIB } from "./tanggal";
@@ -89,7 +90,10 @@ export async function reportScope(client: SupabaseClient, path: string, branch: 
   // E3 (meeting 12 Nov 2026): akses khusus akun + sub-menu ikut dibaca bersamaan; hak buka = akses efektif akun.
   const tambahanP = bacaTambahanAkses(client);
   const { data: profile, error: profileError } = await client.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle();
-  if (profileError || !profile || profile.is_active !== true || !["OWNER","FINANCE"].includes(profile.role)) throw new ReportAccessError("Laporan HPP hanya tersedia untuk akun OWNER dan FINANCE yang aktif", 403);
+  if (profileError || !profile || profile.is_active !== true) throw new ReportAccessError("Laporan HPP hanya tersedia untuk akun OWNER dan FINANCE yang aktif", 403);
+  // OWNER/FINANCE: aturan lama persis (tanpa panggilan database tambahan). Peran lain: hanya jalur yang punya izin khusus Akses Grup (nilai persediaan)
+  // DAN izin itu dicentang Owner (saklar bawaan MATI, dijawab database). Galat/fungsi belum ada = tidak (gagal tertutup). Batas modul/sub-menu peran tetap berlaku di bawah.
+  if (!await bolehLihatHppDiJalur(client, profile.role, path)) throw new ReportAccessError("Laporan HPP hanya tersedia untuk OWNER dan FINANCE, atau peran yang dibuka Owner di Pengaturan › Akses Grup", 403);
   const rules = await tableRows<{ role: string; module_id: string }>(client, "role_modules", "role,module_id", query => query.order("module_id"), "role",["role","module_id"]);
   if (!bolehBukaPath(profile.role, path, aturanEfektif(profile.role, { rules, ...(await tambahanP) }))) throw new ReportAccessError("Akses modul laporan tidak diizinkan", 403);
   const branches = await tableRows<Branch>(client, "branches", "id,name");

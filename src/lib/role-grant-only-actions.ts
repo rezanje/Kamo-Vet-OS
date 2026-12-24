@@ -39,6 +39,8 @@ export const GRANT_ONLY_ACTIONS: readonly string[] = [
   // OKR (Andri, 1 Des 2026): lihat dan kelola OKR. Owner/Admin/Admin Umum (+Finance untuk lihat) selalu boleh di database (okr_boleh); peran lain hanya bila dicentang di sini (migrasi 20261223100000_okr_modul.sql).
   "okr.lihat",
   "okr.kelola",
+  // Laporan Nilai Persediaan FIFO (HPP) untuk peran selain Owner/Finance (Andri, 23 Des 2026: "aksesnya harus sesuai ROLE"). Bawaan MATI; Owner/Finance selalu boleh (migrasi 20261227200000_laporan_nilai_persediaan_izin.sql).
+  "laporan.lihat_nilai_persediaan",
 ];
 
 export const isGrantOnlyAction = (id: string): boolean => GRANT_ONLY_ACTIONS.includes(id);
@@ -51,6 +53,7 @@ export const GRANT_ONLY_LEGACY_ROLES: Readonly<Record<string, readonly string[]>
   "kasir.diskon_manual": ["ADMIN", "ADMIN_UMUM"],
   "okr.lihat": ["ADMIN", "ADMIN_UMUM", "FINANCE"],
   "okr.kelola": ["ADMIN", "ADMIN_UMUM"],
+  "laporan.lihat_nilai_persediaan": ["FINANCE"],
 };
 
 /** Peran legacy dianggap punya tindakan ini? Tindakan biasa: ya. Izin khusus: hanya bila peran ada di daftar pengecualian. */

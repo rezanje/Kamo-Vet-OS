@@ -1,6 +1,7 @@
 import {TILES,type Tile} from './nav';
 import {bolehBukaPath,type AturanTersimpan} from './akses';
 import {REQUESTED_REPORTS} from './report-catalog-requirements';
+import {PERAN_HPP_BAWAAN} from './hpp-akses';
 
 export type CatalogReport = Tile & {key:string;groups:string[];coverage:string[];notes:string[];gaps:string[];status:'available'|'restricted'|'missing'};
 export const REPORT_GROUPS=['Penjualan & operasional','Keuangan','Pembelian','Persediaan','Aset tetap','Marketing & pelanggan','Klinik','HRIS','Pajak'];
@@ -15,7 +16,8 @@ function category(tile:Tile):string {
   if(path==='/laporan/pembelian')return 'Pembelian';
   return 'Penjualan & operasional';
 }
-export function buildReportCatalog(role:string,rules:AturanTersimpan):CatalogReport[] {
+/** `hppPersediaanBoleh` = izin khusus Akses Grup `laporan.lihat_nilai_persediaan` (jawaban database; salah/tidak diketahui = false). Hanya membuka kartu Nilai Persediaan FIFO. */
+export function buildReportCatalog(role:string,rules:AturanTersimpan,hppPersediaanBoleh=false):CatalogReport[] {
   const rows=new Map<string,CatalogReport>();
   function add(tile:Tile,group:string) {
     const key=tile.href??`missing:${tile.label}`;
@@ -32,11 +34,14 @@ export function buildReportCatalog(role:string,rules:AturanTersimpan):CatalogRep
     if(request.gap&&!row.gaps.includes(request.gap))row.gaps.push(request.gap);
   }
   // Keep the established narrower HPP entry-point visibility.
-  if(['OWNER','FINANCE'].includes(role)){
-    add({label:'Nilai Persediaan FIFO',href:'/laporan/nilai-persediaan',icon:'ti-package',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
+  const nilaiPersediaan=()=>add({label:'Nilai Persediaan FIFO',href:'/laporan/nilai-persediaan',icon:'ti-package',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
+  if(PERAN_HPP_BAWAAN.includes(role)){
+    nilaiPersediaan();
     add({label:'HPP & Margin Racikan',href:'/laporan/margin-racikan',icon:'ti-flask',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
     add({label:'Hasil Stok Opname',href:'/laporan/hasil-opname',icon:'ti-clipboard-check',bg:'#f0fdf4',fg:'#15803d'},'Persediaan');
   }
+  // Peran lain: HANYA kartu Nilai Persediaan FIFO, dan hanya bila Owner mencentang izinnya. HPP & Margin Racikan dan Hasil Stok Opname tetap OWNER/FINANCE (database juga menolak selain itu).
+  else if(hppPersediaanBoleh)nilaiPersediaan();
   const dataGaji=(href?:string)=>href==='/laporan/gaji/insentif-dokter'&&!['OWNER','FINANCE'].includes(role);
   return [...rows.values()].map(row=>row.href&&(dataGaji(row.href)||!bolehBukaPath(role,row.href,rules))?{...row,href:undefined,status:'restricted'}:row);
 }
