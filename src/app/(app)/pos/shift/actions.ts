@@ -8,6 +8,7 @@ import { hariIniWIB } from "@/lib/tanggal";
 import { cekPeriode } from "@/lib/jurnal-guard";
 // A1 (meeting 12 Nov 2026): kembali ke Shift Kasir dengan riwayat yang sudah ditampilkan (tampil=1).
 import { denganTampil } from "@/lib/report-gate";
+import { siapkanAlasanSoWajib } from "@/lib/so-parsial-wajib";
 
 export async function openShift(formData: FormData) {
   const supabase = await createClient();
@@ -50,6 +51,10 @@ export async function closeShift(formData: FormData) {
   const pesanPeriode = await cekPeriode(supabase, hariIniWIB());
   if (pesanPeriode) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent(pesanPeriode)}`));
 
+  // SO parsial wajib: Owner/Admin yang menutup tanpa SO hari itu mencatat alasan dulu; yang lain ditolak database (SO_PARSIAL_WAJIB) dan pesannya dipetakan oleh tutupShift.
+  const galatAlasan = await siapkanAlasanSoWajib(supabase, shift!.id, formData.get("alasan_so"));
+  if (galatAlasan) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent(galatAlasan)}`));
+
   const hasil = await tutupShift(supabase, { shift: shift!, closing });
   if (!hasil.ok) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent(hasil.error)}`));
 
@@ -87,4 +92,16 @@ export async function forceCloseShift(formData: FormData) {
   if (error) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent(pesanPenjagaLaci(error.message))}`));
 
   redirect(denganTampil(`/pos/shift?success=force`));
+}
+
+// Owner/Admin/Admin Umum: nyalakan atau matikan aturan "SO parsial wajib saat tutup shift petshop". Database yang memeriksa peran, alasan, dan mencatat perubahan.
+// Menyalakan = berlaku untuk shift yang dibuka mulai SEKARANG (shift yang sudah terbuka bebas).
+export async function aturSoParsialWajib(formData: FormData) {
+  const supabase = await createClient();
+  const nyalakan = String(formData.get("aksi") ?? "") === "nyalakan";
+  const alasan = String(formData.get("alasan") ?? "").trim();
+  if (alasan.length < 3) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent("Tulis alasan mengubah aturan SO parsial wajib (minimal 3 huruf).")}`));
+  const { error } = await supabase.rpc("atur_so_parsial_wajib", { p_berlaku_mulai: nyalakan ? new Date().toISOString() : null, p_alasan: alasan });
+  if (error) redirect(denganTampil(`/pos/shift?error=${encodeURIComponent(pesanPenjagaLaci(error.message))}`));
+  redirect(denganTampil(`/pos/shift?success=${nyalakan ? "so-on" : "so-off"}`));
 }
