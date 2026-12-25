@@ -82,11 +82,12 @@ export async function pasangKomponen(formData: FormData) {
   if (ratePercentOverride !== null && (!Number.isFinite(ratePercentOverride) || ratePercentOverride <= 0 || ratePercentOverride > 100)) gagalPasang("Persentase khusus harus lebih dari 0 sampai 100");
 
   const { data: component, error: componentError } = await supabase.from("salary_components")
-    .select("calculation_basis, is_active").eq("id", componentId).maybeSingle();
+    .select("calculation_basis, is_active, aturan").eq("id", componentId).maybeSingle();
   if (componentError) gagalPasang("Komponen belum dapat diverifikasi");
   if (!component) throw new Error("Komponen belum dapat diverifikasi");
   if (!component.is_active) gagalPasang("Komponen tidak aktif");
   if (component.calculation_basis === "net_turnover" && nominal !== null) gagalPasang("Komponen omzet memakai persentase, bukan nominal");
+  if (nominal !== null && component.aturan?.cara === "shift") gagalPasang("Komponen ini memakai nominal per shift. Untuk tarif berbeda, buat komponen sendiri di Atur Slip Gaji");
   if (component.calculation_basis === "fixed" && ratePercentOverride !== null) gagalPasang("Komponen tetap memakai nominal, bukan persentase");
 
   // H02: replacing a value that comes from the employee's template is an explicit,
@@ -157,10 +158,11 @@ export async function pasangKomponenTemplate(formData: FormData) {
   if (nominal !== null && (!Number.isFinite(nominal) || nominal < 0)) gagal("Nominal template tidak valid");
   if (ratePercent !== null && (!Number.isFinite(ratePercent) || ratePercent <= 0 || ratePercent > 100)) gagal("Persentase template harus lebih dari 0 sampai 100");
   const { data: component, error: componentError } = await supabase.from("salary_components")
-    .select("calculation_basis, is_active").eq("id", componentId).maybeSingle();
+    .select("calculation_basis, is_active, aturan").eq("id", componentId).maybeSingle();
   if (componentError || !component) gagal("Komponen belum dapat diverifikasi");
   if (!component!.is_active) gagal("Komponen tidak aktif");
   if (component!.calculation_basis === "net_turnover" && nominal !== null) gagal("Komponen omzet memakai persentase, bukan nominal");
+  if (nominal !== null && component!.aturan?.cara === "shift") gagal("Komponen ini memakai nominal per shift. Untuk tarif berbeda, buat komponen sendiri di Atur Slip Gaji");
   if (component!.calculation_basis === "fixed" && ratePercent !== null) gagal("Komponen tetap memakai nominal, bukan persentase");
   const { error } = await supabase.from("payslip_template_components")
     .upsert({ template_id: templateId, component_id: componentId, nominal, rate_percent: ratePercent }, { onConflict: "template_id,component_id" });

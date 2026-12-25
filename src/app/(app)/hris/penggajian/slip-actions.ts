@@ -323,7 +323,9 @@ export async function imporIsian(fd: FormData): Promise<Hasil> {
     const slip = new Map(((data ?? []) as { id: string; employee_id: string; component_breakdown: BarisRincian[] | null }[]).map((x) => [x.id, x]));
     for (const b of rows) {
       const p = slip.get(b.slip) ?? tolak("Berkas ini bukan dari periode yang sedang dibuka");
-      if (!["gaji_pokok", "lembur", "pph21"].includes(b.kunci) && !p.component_breakdown?.some((x) => x.kunci === b.kunci)) tolak("Ada komponen di berkas yang tidak ada di slip karyawan");
+      const baris = p.component_breakdown?.find((x) => x.kunci === b.kunci);
+      if (b.pengali !== b.pengaliLama && baris?.keterangan !== undefined) tolak(`Pengali "${baris.name}" dihitung dari absensi. Ubah kolom Nominal saja`);
+      if (!["gaji_pokok", "lembur", "pph21"].includes(b.kunci) && !baris) tolak("Ada komponen di berkas yang tidak ada di slip karyawan");
     }
     const { data: lama } = cek(await s.from("payroll_overrides").select("employee_id, kunci, pengali, nominal, catatan").eq("periode", per).limit(20_000));
     const isianLama = new Map(((lama ?? []) as (Isian & { employee_id: string })[]).map((o) => [`${o.employee_id}|${o.kunci}`, o]));
@@ -363,7 +365,13 @@ export async function simpanKomponenSlip(i: KomponenIsian): Promise<Hasil> {
     if (i.tipe === "kehadiran" && jenis === "potongan") tolak("Tipe kehadiran hanya untuk pendapatan");
     let aturan;
     try { aturan = parseAturanKomponen(i.tipe, i.aturan); } catch (e) { return tolak(e instanceof Error ? e.message : "Aturan komponen belum lengkap"); }
-    const row = { nama: teks(i.nama, "Nama", 80), tipe: jenis, tipe_komponen: i.tipe, nominal: i.tipe === "output_berjenjang" ? 0 : uang(i.nominal), kena_pajak: i.kenaPajak === true, aturan, calculation_basis: "fixed" };
+    const shift = aturan.shift?.map((x) => x.id) ?? [];
+    if (shift.length) {
+      const { data } = cek(await s.from("work_shifts").select("id").in("id", shift).eq("is_libur", false));
+      if (data?.length !== shift.length) tolak("Ada shift yang sudah tidak tersedia. Hapus barisnya lalu pilih lagi");
+    }
+    if (aturan.cara === "penuh" && !(uang(i.nominal) > 0)) tolak("Nominal hadir penuh harus lebih dari 0");
+    const row = { nama: teks(i.nama, "Nama", 80), tipe: jenis, tipe_komponen: i.tipe, nominal: i.tipe === "output_berjenjang" || shift.length ? 0 : uang(i.nominal), kena_pajak: i.kenaPajak === true, aturan, calculation_basis: "fixed" };
     if (i.id) {
       const { data } = cek(await s.from("salary_components").update(row).eq("id", id(i.id)).eq("calculation_basis", "fixed").select("id"));
       if (!data?.length) tolak("Komponen omzet hanya bisa diubah di menu Komponen Gaji");

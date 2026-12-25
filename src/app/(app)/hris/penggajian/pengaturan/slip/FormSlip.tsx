@@ -2,13 +2,15 @@
 import { BackLink } from "@/components/BackLink";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { LABEL_TIPE, TIPE_KOMPONEN, type TipeKomponen } from "@/lib/penggajian/komponen";
+import { LABEL_TIPE, TIPE_KOMPONEN, type AturanKomponen, type TipeKomponen } from "@/lib/penggajian/komponen";
 import { rentangSlip } from "@/lib/penggajian/tanggal";
 import { simpanSlip, type SlipIsian } from "../../slip-actions";
 import { Angka, Grup, Isi, Kosong, Radio, rp, tgl, useAksi } from "../../ui";
 import { ModalKomponen } from "./ModalKomponen";
+import type { ShiftPilihan } from "./TarifPerShift";
 
 export type KomponenPilihan = { id: string; nama: string; jenis: "tunjangan" | "potongan"; tipe: TipeKomponen; nominal: number; kena_pajak: boolean; aturan: unknown; is_active: boolean; calculation_basis: "fixed" | "net_turnover"; rate_percent: number };
+const caraHadir = (k: KomponenPilihan) => k.tipe === "kehadiran" ? (k.aturan as AturanKomponen | null)?.cara : undefined, perShift = (k: KomponenPilihan) => caraHadir(k) === "shift";
 type Orang = { id: string; nama: string; jabatan: string | null; slipLain: string | null };
 // Dihitung sistem di setiap slip gaji bulanan; tidak bisa dilepas.
 const SISTEM = {
@@ -16,7 +18,7 @@ const SISTEM = {
   potongan: [["Tidak Hadir", "Dari absensi dan Aturan gaji"], ["Terlambat", "Dari absensi dan Aturan gaji"], ["Kasbon", "Dari pengajuan yang disetujui"], ["BPJS", "Bila diaktifkan di tab BPJS"], ["PPh 21/26", "Bila diaktifkan di tab Pajak"]],
 } as const;
 
-export function FormSlip({ awal, komponen, karyawan, cabang }: { awal: SlipIsian; komponen: KomponenPilihan[]; karyawan: Orang[]; cabang: { id: string; name: string }[] }) {
+export function FormSlip({ awal, komponen, karyawan, cabang, shift }: { shift: ShiftPilihan[]; awal: SlipIsian; komponen: KomponenPilihan[]; karyawan: Orang[]; cabang: { id: string; name: string }[] }) {
   const [f, setF] = useState(awal), u = (x: Partial<SlipIsian>) => setF((l) => ({ ...l, ...x }));
   const { jalan, sibuk, toast } = useAksi(), router = useRouter(), [modal, setModal] = useState<{ jenis: "tunjangan" | "potongan"; ubah: KomponenPilihan | null } | null>(null), [cari, setCari] = useState("");
   const tetap = f.periodeTipe === "tetap", contoh = rentangSlip("2026-06", f.tanggalMulai >= 1 && f.tanggalMulai <= 28 ? f.tanggalMulai : 1);
@@ -49,7 +51,7 @@ export function FormSlip({ awal, komponen, karyawan, cabang }: { awal: SlipIsian
         <div style={{ maxHeight: 320, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(250px,1fr))", columnGap: 18 }}>{orang.map((o) => <label className="gh-item" key={o.id}><input type="checkbox" checked={f.karyawan.includes(o.id)} onChange={() => u({ karyawan: f.karyawan.includes(o.id) ? f.karyawan.filter((x) => x !== o.id) : [...f.karyawan, o.id] })} /><span className="nama">{o.nama}<small>{o.jabatan ?? "—"}{o.slipLain && ` · sekarang di ${o.slipLain}`}</small></span></label>)}</div>
         {!orang.length && <Kosong>Tidak ada karyawan yang cocok.</Kosong>}</section>}
       <div className="gh-sebaris" style={{ marginTop: 16, justifyContent: "flex-end" }}><BackLink className="gh-btn" href="/hris/penggajian/pengaturan">Batal</BackLink><button className="gh-btn utama" disabled={sibuk || !f.nama.trim()}>{sibuk ? "Menyimpan…" : "Simpan"}</button></div>
-      {modal && <ModalKomponen jenis={modal.jenis} awal={modal.ubah} cabang={cabang} tetap={tetap} tutup={() => setModal(null)} jalan={jalan} sibuk={sibuk} beres={(id) => { if (!modal.ubah) u({ komponen: [...f.komponen, { id, nominal: null, rate: null }] }); setModal(null); }} />}
+      {modal && <ModalKomponen shift={shift} jenis={modal.jenis} awal={modal.ubah} cabang={cabang} tetap={tetap} tutup={() => setModal(null)} jalan={jalan} sibuk={sibuk} beres={(id) => { if (!modal.ubah) u({ komponen: [...f.komponen, { id, nominal: null, rate: null }] }); setModal(null); }} />}
       {toast}
     </form>
   );
@@ -68,8 +70,8 @@ function Kartu({ jenis, tetap, daftar, dipilih, pilih, nilai, buka }: { jenis: "
         {sistem.length > 0 && <><h3 className="gh-judul" style={{ margin: "12px 0 2px" }}>BAWAAN SISTEM ({sistem.length})</h3>{sistem.map(([n, k]) => <div className="gh-item" key={n}><i className="ti ti-lock kunci" title="Selalu dihitung sistem" /><span className="nama">{n}<small>{k}</small></span><span className="gh-pill">Otomatis</span></div>)}</>}
         {grup.filter(([, d]) => d.length).map(([label, d]) => <div key={label}><h3 className="gh-judul" style={{ margin: "12px 0 2px" }}>{label.toUpperCase()} ({d.length})</h3>{d.map((k) => { const p = dipilih.get(k.id), omzet = k.calculation_basis === "net_turnover"; return (
           <div className="gh-item" key={k.id}><input type="checkbox" aria-label={`Pakai ${k.nama}`} checked={!!p} onChange={() => pilih(k.id)} />
-            <span className="nama">{k.nama}<small>{omzet ? `${k.rate_percent}% omzet` : k.tipe === "manual" ? "Diketik di slip" : k.tipe === "output_berjenjang" ? "Tarif berjenjang" : rp(k.nominal)}{k.kena_pajak && " · kena pajak"}{!k.is_active && " · nonaktif"}</small></span>
-            {p && (omzet ? <Angka kecil label={`Persentase ${k.nama} di slip ini`} placeholder={String(k.rate_percent)} lebar={80} nilai={p.rate} ubah={(rate) => nilai(k.id, { rate })} /> : (k.tipe === "tetap" || k.tipe === "output" || k.tipe === "kehadiran") && <Angka kecil label={`Nominal ${k.nama} di slip ini`} placeholder={Number(k.nominal).toLocaleString("id-ID")} lebar={110} nilai={p.nominal} ubah={(nominal) => nilai(k.id, { nominal })} />)}
+            <span className="nama">{k.nama}<small>{omzet ? `${k.rate_percent}% omzet` : k.tipe === "manual" ? "Diketik di slip" : k.tipe === "output_berjenjang" ? "Tarif berjenjang" : perShift(k) ? "Nominal per shift" : `${rp(k.nominal)}${caraHadir(k) === "penuh" ? " bila hadir penuh" : ""}`}{k.kena_pajak && " · kena pajak"}{!k.is_active && " · nonaktif"}</small></span>
+            {p && (omzet ? <Angka kecil label={`Persentase ${k.nama} di slip ini`} placeholder={String(k.rate_percent)} lebar={80} nilai={p.rate} ubah={(rate) => nilai(k.id, { rate })} /> : (k.tipe === "tetap" || k.tipe === "output" || (k.tipe === "kehadiran" && !perShift(k))) && <Angka kecil label={`Nominal ${k.nama} di slip ini`} placeholder={Number(k.nominal).toLocaleString("id-ID")} lebar={110} nilai={p.nominal} ubah={(nominal) => nilai(k.id, { nominal })} />)}
             {!omzet && <button type="button" className="gh-ikon" aria-label={`Detail ${k.nama}`} onClick={() => buka(k)}><i className="ti ti-chevron-right" /></button>}</div>); })}</div>)}
         {!sistem.length && !kustom.length && <Kosong>Tidak ada komponen.</Kosong>}
       </div>

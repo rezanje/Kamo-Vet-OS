@@ -54,6 +54,25 @@ Dua gambar dari video tutorial resmi ("Fitur Opsi Mulai Tunjangan Cuti" ±0:41, 
 
 FAQ yang dibaca: [cara mengaktifkan pajak](https://gajihub.com/detail-faq/cara-mengaktifkan-pajak/), [alur PPh 21](https://gajihub.com/detail-faq/bagaimana-alur-pph-21-yang-lengkap/), [pajak karyawan di payroll](https://gajihub.com/detail-faq/bagaimana-cara-menampilkan-pajak-karyawan-di-payroll/), [UPMK karyawan resign](https://gajihub.com/detail-faq/apakah-di-gajihub-mengakomodir-uang-penghargaan-masa-kerja-upmk-pada-karyawan-yang-resign/). Penjelasan tertulis untuk Tunjangan Cuti tidak ditemukan di halaman FAQ yang dibaca.
 
+## Uang duduk per shift dan hadir penuh
+
+Dari rekaman rapat (`docs/meeting-2026-12-25/TODO.md`, A11 dan A12). Tanpa migrasi baru: disimpan di `salary_components.aturan`.
+Komponen Berdasarkan Kehadiran sekarang punya pilihan "Dibayar berdasarkan": per hari hadir (perilaku lama), per shift, atau hadir penuh.
+
+| Cara | Aturan | Tanda |
+|---|---|---|
+| Per shift | nominal tetap per shift **terjadwal**, cukup absen masuk; lama jam absen tidak berpengaruh | D (rekaman) |
+| Per shift | shift tak terdaftar, tanpa jadwal, atau cabang lain = tidak dibayar; tanggalnya diperingatkan di slip (tidak menahan pembayaran) bila tidak dibayar komponen per shift mana pun | D, peringatan = tambahan KAMO |
+| Per shift | tarif per jam berbeda antar dokter = komponen terpisah; nominal khusus per karyawan/template ditolak | D |
+| Per shift | koreksi absen tidak mencatat cabang, jadi dipakai cabang milik shift; shift "semua cabang" + saringan lokasi = tidak dibayar | A |
+| Hadir penuh | dibayar sekali bila semua hari kerja di jadwal ada absen masuk dan tidak telat (batas telat ikut Aturan gaji) | D |
+| Hadir penuh | cuti, izin, sakit yang disetujui dihitung **tidak hadir**; masuk/berhenti di tengah periode = tidak dibayar | **K** |
+
+HR hanya bisa mengganti nominalnya di slip, bukan pengalinya. Absensi KAMO satu catatan per hari: dua shift terpisah di hari yang sama tidak bisa dibayar dua-duanya, perlu shift full.
+Belum terlihat apakah GajiHub punya pilihan khusus hadir penuh; di rekaman hanya disebut sebagai contoh.
+
+Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data UJI (buat komponen, generate, betulkan jadwal, ubah tarif, ekspor-impor).
+
 ## Aturan yang diperiksa
 
 | Aturan | Sumber | Status |
@@ -76,6 +95,7 @@ FAQ yang dibaca: [cara mengaktifkan pajak](https://gajihub.com/detail-faq/cara-m
 - Hasil akhir tes penuh: 1.297 berkas / 13.284 tes lulus, 16 dilewati (bawaan repo), 0 gagal; typecheck, lint berkas payroll, dan build produksi lokal lulus; tes SQL lulus; 82 pemeriksaan browser lulus (satu, daftar lampiran, sempat gagal karena skrip tes membaca layar terlalu cepat dan lulus setelah skripnya menunggu).
 
 - Setelah referensi tutorial (tab Tunjangan Cuti): 10 pemeriksaan browser lulus, termasuk kena pajak Ya/Tidak sampai ke isi slip. Tes penuh: 13.282 lulus, 3 gagal karena batas waktu 5 detik saat mesin penuh; ketiganya lulus saat dijalankan ulang. Typecheck dan lint lulus; build produksi tidak diulang untuk perubahan ini.
+- Setelah uang duduk per shift & hadir penuh: tes penuh 13.295 lulus, 16 dilewati, 1 gagal (tes kecepatan promo, lulus saat diulang sendiri); 23 pemeriksaan browser, tes SQL, typecheck, lint, dan build produksi lokal lulus.
 
 ## Batasan yang diketahui
 

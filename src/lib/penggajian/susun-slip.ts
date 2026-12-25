@@ -4,7 +4,7 @@ import { hitungGaji, type InputGaji, type RincianGaji } from "../payroll";
 import type { KomponenEfektif } from "../payslip-template";
 import { bulatkan, hitungBpjs, type HasilBpjs } from "./bpjs";
 import { pembulatanUntuk, type OrangCakupan, type PayrollConfigTersimpan } from "./config";
-import { berbasisOutput, hitungKehadiran, tarifJenjang, type AturanKomponen, type TipeKomponen } from "./komponen";
+import { berbasisOutput, hitungHadirPenuh, hitungKehadiran, hitungPerShift, tarifJenjang, type AturanKomponen, type TipeKomponen } from "./komponen";
 import { hitungLembur, type RincianLembur } from "./lembur";
 import { hitungPph, type HasilPph, type StatusPtkp } from "./pajak";
 import type { HasilProrata } from "./prorata";
@@ -18,6 +18,11 @@ export type BarisRincian = {
   kunci?: string; tipeKomponen?: TipeKomponen;
   /** Nilai hasil hitungan sistem sebelum diubah HR. */
   otomatis?: number; pengali?: number | null; tarif?: number | null; diubah?: boolean; kenaPajak?: boolean; tetap?: boolean; catatan?: string | null; manualId?: string;
+  /** Kehadiran per shift / hadir penuh: penjelasan pengganti "pengali × tarif", karena jumlahnya tidak bisa diketik HR. */
+  keterangan?: string;
+  perShift?: boolean;
+  /** Tanggal hadir yang tidak dapat nominal dari komponen per shift ini. */
+  tanpaTarif?: string[];
 };
 export type Isian = { kunci: string; pengali: number | null; nominal: number | null; catatan: string | null };
 export type BarisManual = { id: string; tipe: "tunjangan" | "potongan"; nama: string; nominal: number; kena_pajak: boolean; catatan: string | null };
@@ -34,29 +39,35 @@ export const kunciKomponen = (id: string) => `komp:${id}`;
 
 type KomponenOmzet = KomponenEfektif & { turnover: { basis: number; amount: number } | null };
 type Absen = { tanggal: string; jamMasuk: string | null; jamPulang: string | null; branchId: string | null };
-type Jadwal = { tanggal: string; isLibur: boolean; jamMasuk: string | null; jamPulang: string | null };
+type Jadwal = { tanggal: string; isLibur: boolean; jamMasuk: string | null; jamPulang: string | null; shiftId?: string | null; shiftNama?: string | null; shiftBranchId?: string | null };
 
 export function hitungKomponenSlip(i: {
   komponen: KomponenOmzet[]; manual: BarisManual[]; isian: ReadonlyMap<string, Isian>; gajiPokok: number;
   jadwal: Jadwal[]; absen: Absen[]; akhir: string; cutoffHari: number | null;
+  /** Menit telat mulai dihitung (Aturan gaji) dan apakah bekerja sepanjang periode; hanya untuk syarat hadir penuh. */
+  telatMulai?: number; utuh?: boolean;
 }): BarisRincian[] {
   const jadwal = new Map(i.jadwal.map((h) => [h.tanggal, h]));
   // Cutoff N = hanya N hari terakhir menjelang akhir periode yang dihitung untuk komponen kehadiran.
   const mulai = i.cutoffHari ? geser(i.akhir, 1 - i.cutoffHari) : "";
   const absen = i.absen.filter((a) => a.tanggal >= mulai).map((a) => {
     const j = jadwal.get(a.tanggal);
-    return { ...a, shiftMasuk: j?.jamMasuk ?? null, shiftPulang: j?.jamPulang ?? null, libur: j?.isLibur };
+    // Koreksi absen tidak mencatat cabang; bila shift-nya milik satu cabang, cabang itu yang dipakai.
+    return { ...a, branchId: a.branchId ?? j?.shiftBranchId ?? null, shiftId: j?.shiftId ?? null, shiftNama: j?.shiftNama ?? null, shiftMasuk: j?.jamMasuk ?? null, shiftPulang: j?.jamPulang ?? null, libur: j?.isLibur };
   });
-  const hariKerja = i.jadwal.filter((h) => !h.isLibur && h.tanggal >= mulai).length;
+  const dihitung = i.jadwal.filter((h) => h.tanggal >= mulai), hariKerja = dihitung.filter((h) => !h.isLibur).length;
 
   const out = i.komponen.map((e): BarisRincian => {
     const c = e.master, tipe = (c.tipe_komponen ?? "tetap") as TipeKomponen, aturan = (c.aturan ?? {}) as AturanKomponen;
     const isian = i.isian.get(kunciKomponen(e.componentId));
-    let otomatis = e.turnover?.amount ?? e.nominal, pengali: number | null = null, tarif: number | null = null;
+    let otomatis = e.turnover?.amount ?? e.nominal, pengali: number | null = null, tarif: number | null = null, khusus: { nilai: number; keterangan: string; tanpaTarif?: string[] } | null = null;
     if (berbasisOutput(tipe)) {
       pengali = Number(isian?.pengali ?? 0);
       tarif = tipe === "output_berjenjang" ? tarifJenjang(aturan.jenjang ?? [], pengali) : e.nominal;
       otomatis = Math.round(pengali * tarif);
+    } else if (tipe === "kehadiran" && (aturan.cara === "shift" || aturan.cara === "penuh")) {
+      khusus = aturan.cara === "shift" ? hitungPerShift(aturan, absen) : hitungHadirPenuh(dihitung, absen, { nominal: e.nominal, telatMulai: i.telatMulai ?? 1, utuh: i.utuh ?? true });
+      otomatis = khusus.nilai;
     } else if (tipe === "kehadiran") {
       const h = hitungKehadiran(aturan, absen, { nominal: e.nominal, gajiPokok: i.gajiPokok, hariKerja, diketik: isian?.pengali == null ? null : Number(isian.pengali) });
       pengali = h.jumlah; tarif = e.nominal; otomatis = h.nilai;
@@ -66,8 +77,9 @@ export function hitungKomponenSlip(i: {
     return {
       name: c.nama, type: tipeBaris, basis: e.turnover?.basis ?? null, ratePercent: e.turnover ? e.ratePercent : null, amount,
       source: e.turnover ? c.sales_source : null, scope: e.turnover ? c.sales_scope : null, origin: e.asal,
-      kunci: kunciKomponen(e.componentId), tipeKomponen: tipe, otomatis, pengali, tarif, diubah: isian?.nominal != null || (tipe === "kehadiran" && isian?.pengali != null),
+      kunci: kunciKomponen(e.componentId), tipeKomponen: tipe, otomatis, pengali, tarif, diubah: isian?.nominal != null || (tipe === "kehadiran" && !khusus && isian?.pengali != null),
       kenaPajak: c.kena_pajak ?? tipeBaris === "tunjangan", tetap: tipe === "tetap" && !e.turnover && tipeBaris === "tunjangan", catatan: isian?.catatan ?? null,
+      ...(khusus ? { keterangan: khusus.keterangan, ...(aturan.cara === "shift" ? { perShift: true } : {}), ...(khusus.tanpaTarif?.length ? { tanpaTarif: khusus.tanpaTarif } : {}) } : {}),
     };
   });
   for (const m of i.manual) out.push({ name: m.nama, type: m.tipe, basis: null, ratePercent: null, amount: Number(m.nominal), source: SUMBER.manual, scope: null, kenaPajak: m.kena_pajak, catatan: m.catatan, manualId: m.id });
@@ -85,6 +97,13 @@ export function susunSlip(i: {
   const tunjanganTetap = baris.filter((b) => b.tetap).reduce((s, b) => s + b.amount, 0);
   if (i.prorata?.berubah) rh.prorata = i.prorata;
   if (isianNominal("gaji_pokok") !== null) rh.gajiPokokAsli = i.gajiPenuh;
+
+  // Hadir tapi tidak kebagian nominal dari komponen per shift mana pun: biasanya jadwal atau cabangnya salah isi.
+  const perShift = baris.filter((b) => b.perShift);
+  if (perShift.length) {
+    const lolos = (perShift[0].tanpaTarif ?? []).filter((t) => perShift.every((b) => b.tanpaTarif?.includes(t)));
+    if (lolos.length) peringatan.push({ blokir: false, teks: `Hadir tanggal ${lolos.map((t) => t.split("-").reverse().join("/")).join(", ")} tidak dapat bayaran per shift. Cek jadwal shift dan cabangnya` });
+  }
 
   // Lembur
   let upahLembur: number | undefined, jamLembur = i.input.jamLembur;

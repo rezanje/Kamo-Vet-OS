@@ -30,9 +30,9 @@ function komponen(b: BarisRincian, i: number): BarisTampil {
   if (b.source === SUMBER.pembulatan) return { ...dasar, tag: "Pembulatan" };
   if (!b.kunci) return { ...dasar, tag: "Otomatis" };
   const tipe = b.tipeKomponen ?? "tetap", omzet = b.basis !== null;
-  const ubahPengali = tipe !== "tetap" && tipe !== "manual";
+  const ubahPengali = tipe !== "tetap" && tipe !== "manual" && b.keterangan === undefined;
   return { ...dasar, sistem: false, tag: omzet ? "Berdasarkan Omzet" : LABEL_TIPE[tipe], kunci: b.kunci, ubahNominal: true, ubahPengali, pengali: b.pengali ?? null, tarif: b.tarif ?? null,
-    keterangan: omzet ? `${n2(Number(b.ratePercent))}% × omzet Rp ${n2(b.basis!)}` : ubahPengali ? `${n2(b.pengali ?? 0)} × Rp ${n2(b.tarif ?? 0)}` : null };
+    keterangan: omzet ? `${n2(Number(b.ratePercent))}% × omzet Rp ${n2(b.basis!)}` : b.keterangan ?? (ubahPengali ? `${n2(b.pengali ?? 0)} × Rp ${n2(b.tarif ?? 0)}` : null) };
 }
 
 export function tampilkanSlip(p: PayrollBaris): SlipTampil {

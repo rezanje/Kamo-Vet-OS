@@ -12,12 +12,12 @@ Isi data asli di aplikasi tidak dibuka, jadi yang bergantung ke situ ditandai "p
 
 | Bagian | ✅ | 🟡 | 🟠 | ⬜ |
 |---|---|---|---|---|
-| A. Gaji | 2 | 6 | 4 | 2 |
+| A. Gaji | 2 | 8 | 3 | 1 |
 | B. Absen & tampilan HR | 1 | 0 | 1 | 2 |
 | C. WhatsApp | 2 | 0 | 1 | 2 |
 | D. AI agent | 0 | 0 | 1 | 7 |
 | E. Server & biaya | 2 | 0 | 0 | 4 |
-| **Total 37** | **7** | **6** | **7** | **17** |
+| **Total 37** | **7** | **8** | **6** | **16** |
 
 ---
 
@@ -35,10 +35,10 @@ Isi data asli di aplikasi tidak dibuka, jadi yang bergantung ke situ ditandai "p
 | A8 | Insentif dokter otomatis masuk slip | ✅ | Live 22 Des. Belum dicocokkan dengan hitungan manual Finance | Finance |
 | A9 | Insentif kepala toko: % omzet dengan syarat | 🟠 | Komponen % omzet sudah ada. Syaratnya belum jelas, jadi belum bisa dibilang cocok | Aturan tertulis dari HR |
 | A10 | Insentif grooming per ekor, beda kucing/anjing dan berat. Diatur di menu insentif terpisah, lalu dipilih di slip | 🟠 | Komisi nominal per layanan sudah ada dan otomatis masuk gaji. Belum ada: menu insentif yang dipilih dari slip. Beda berat hanya bisa bila layanannya dipisah per berat | Daftar tarif dari HR |
-| A11 | **Uang duduk dokter** nominal tetap per shift dan cabang. Shift tak terdaftar, jadwal salah, atau lokasi beda = tidak dapat | ⬜ | Versi uji baru bisa membedakan cabang, **belum bisa membedakan shift**. Ini kekurangan terbesar di bagian gaji | Daftar shift + tarif per dokter |
-| A12 | Uang kerajinan: hadir penuh tanpa telat = Rp100 ribu otomatis | 🟠 | Di versi uji kemungkinan bisa lewat rumus, tapi belum dites dan belum mudah diatur HR. Perlu pilihan khusus | – |
+| A11 | **Uang duduk dokter** nominal tetap per shift dan cabang. Shift tak terdaftar, jadwal salah, atau lokasi beda = tidak dapat | 🟡 | Sudah dibuat di versi uji: nominal per shift dan cabang. Hadir yang tidak dibayar diperingatkan di slip | Daftar shift + tarif per dokter |
+| A12 | Uang kerajinan: hadir penuh tanpa telat = Rp100 ribu otomatis | 🟡 | Sudah dibuat di versi uji (pilihan "Hadir penuh"). Sementara cuti, izin, dan sakit dihitung tidak hadir | Konfirmasi HR soal cuti/sakit |
 | A13 | Impor Excel: gaji per karyawan, jatah cuti, tanggal masuk | 🟠 | Format Excel-nya sudah ada (`docs/2026-12-22-slip-gaji/Template-Data-Gaji-KAMO.xlsx`). Impor karyawan yang live belum memuat gaji | Data dari HR |
-| A14 | Reza coba GajiHub langsung untuk menyamakan | ⬜ | Di rapat dijanjikan akses login. Pakai slip percobaan sendiri, jangan ubah yang asli | Login dari HR |
+| A14 | Reza coba GajiHub langsung untuk menyamakan | ⬜ | Tidak wajib lagi: screenshot dan rekaman sudah cukup. Berguna untuk mencocokkan tampilan pajak | Login dari HR |
 
 ## B. Absen & tampilan HR
 
@@ -89,14 +89,14 @@ Temuan tambahan (tidak dibahas di rapat): struk WA dari akun kasir belum bisa te
 
 ## Urutan yang disarankan
 
-1. **Beresin gaji dulu**: A11 uang duduk per shift, A12 uang kerajinan, lalu rilis paket A1–A6. Sambil jalan, minta data A9, A10, A11, A13 ke HR.
+1. **Beresin gaji dulu**: rilis paket A1–A6, A11, A12. Sambil jalan, minta data A9, A10, A11, A13 ke HR.
 2. **Keluhan harian karyawan**: B3 urutan absen, B4 tulisan dan menu, B2 sisa titik cabang.
 3. **WhatsApp**: C5 skema, naikkan pengaman, baru C4 dan C3.
 4. **Januari**: D1 kuesioner, D2 penawaran, E3 keputusan server, E4 pindahkan WA. E5 paling akhir.
 
 ## Yang perlu diminta ke tim KAMO
 
-- [ ] Login GajiHub untuk percobaan
+- [ ] Uang kerajinan: cuti, izin, atau sakit masih dapat atau tidak
 - [ ] Excel data gaji, tanggal masuk, dan jatah cuti
 - [ ] Daftar shift dokter per cabang + tarif uang duduk (termasuk dokter yang tarifnya beda)
 - [ ] Tarif insentif grooming (kucing, anjing per berat) dan syarat insentif kepala toko

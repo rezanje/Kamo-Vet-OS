@@ -111,7 +111,7 @@ export async function kumpulkanDataGaji(
     isianData, manualData, perubahanData, slipLainData,
   ] = await Promise.all([
     readEmployeeRows(ids, "Jadwal penggajian", batch => supabase.from("employee_schedules")
-      .select("id, employee_id, tanggal, work_shifts(is_libur, jam_masuk, jam_pulang)", { count: "exact" })
+      .select("id, employee_id, tanggal, shift_id, work_shifts(nama, branch_id, is_libur, jam_masuk, jam_pulang)", { count: "exact" })
       .in("employee_id", batch).gte("tanggal", awal).lte("tanggal", akhir)),
     readEmployeeRows(ids, "Absensi penggajian", batch => supabase.from("attendance")
       .select("id, employee_id, tanggal, jam_masuk, jam_pulang, branch_id", { count: "exact" })
@@ -152,7 +152,7 @@ export async function kumpulkanDataGaji(
       .in("employee_id", batch).eq("payroll_runs.periode", periode)) : Promise.resolve([]),
   ]);
 
-  type Shift = { is_libur: boolean; jam_masuk: string | null; jam_pulang?: string | null };
+  type Shift = { nama?: string; branch_id?: string | null; is_libur: boolean; jam_masuk: string | null; jam_pulang?: string | null };
   type ShiftRel = Shift | Shift[] | null;
   const satu = <T,>(r: T | T[] | null): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 
@@ -177,13 +177,13 @@ export async function kumpulkanDataGaji(
     return [k.id, { ...r, berhenti, bekerja, aturanProrata, dalam: (t: string) => t >= r.awal && t <= r.akhir }];
   }));
 
-  const jadwalPer = new Map<string, (HariJadwal & { jamPulang: string | null })[]>();
-  for (const j of jadwalData as unknown as { employee_id: string; tanggal: string; work_shifts: ShiftRel }[]) {
+  const jadwalPer = new Map<string, (HariJadwal & { jamPulang: string | null; shiftId: string | null; shiftNama: string | null; shiftBranchId: string | null })[]>();
+  for (const j of jadwalData as unknown as { employee_id: string; tanggal: string; shift_id?: string; work_shifts: ShiftRel }[]) {
     if (!rentangPer.get(j.employee_id)!.dalam(j.tanggal)) continue;
     const s = satu(j.work_shifts);
     if (!s) throw new Error("Shift jadwal penggajian belum dapat diverifikasi. Coba muat ulang.");
     const arr = jadwalPer.get(j.employee_id) ?? [];
-    arr.push({ tanggal: j.tanggal, isLibur: !!s?.is_libur, jamMasuk: s?.jam_masuk ?? null, jamPulang: s?.jam_pulang ?? null });
+    arr.push({ tanggal: j.tanggal, isLibur: !!s?.is_libur, jamMasuk: s?.jam_masuk ?? null, jamPulang: s?.jam_pulang ?? null, shiftId: j.shift_id ?? null, shiftNama: s.nama ?? null, shiftBranchId: s.branch_id ?? null });
     jadwalPer.set(j.employee_id, arr);
   }
 
@@ -302,7 +302,8 @@ export async function kumpulkanDataGaji(
     const gajiPokok = gajiDiketik !== null ? Number(gajiDiketik) : prorata?.nilai ?? gajiPenuh;
     const komponen = hitungKomponenSlip({
       komponen: komponenKaryawan(k.id), manual: manualPer.get(k.id) ?? [], isian, gajiPokok, jadwal, absen, akhir: rentang.akhir,
-      cutoffHari: slip?.cutoff_hari ?? null,
+      cutoffHari: slip?.cutoff_hari ?? null, telatMulai: aturan.telat_mulai_menit,
+      utuh: !(k.tgl_masuk && k.tgl_masuk > rentang.awal) && !(rentang.berhenti && rentang.berhenti < rentang.akhir),
     });
     // Insentif dokter (laporan Insentif Dokter, periode yang sama) = satu baris tunjangan di slip.
     const insentif = komponenInsentifDokter(insentifDokterPer.get(k.id));
