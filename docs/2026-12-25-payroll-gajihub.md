@@ -20,15 +20,39 @@ Tanda: **D** = diamati di referensi, **A** = asumsi tafsir, **K** = butuh keputu
 | Tambah/ubah slip + komponen | template sederhana | D: tetap/tidak tetap, tanggal mulai, cutoff absensi, dua kartu komponen, modal komponen | Jangka selain 1 bulanan ditolak: absensi, lembur, dan jurnal KAMO bulanan (K). A: tanggal mulai n = n bulan lalu s/d n−1; cutoff = N hari terakhir periode |
 | Komponen | nominal tetap, % omzet | D: Tetap, Kehadiran, Output Tetap, Output Berjenjang, Manual | A: berjenjang = satu tarif untuk seluruh output; "full shift" = tidak telat & tidak pulang cepat |
 | THR | tidak ada | D: profil, masa kerja minimal, pengali, progresif, pro rata | A: masa kerja diukur pada akhir periode slip |
-| Tunjangan Cuti | tidak ada | isian buatan sendiri | A/K: bentuk aktif di GajiHub tidak pernah terlihat |
+| Tunjangan Cuti | tidak ada | D (tutorial publik): mulai, besar × basis, kena pajak, kategori pajak | lihat "Tambahan referensi" di bawah |
 | Lembur | satu tarif per jam | D: pengaturan per hari/jabatan, pengakuan durasi, Pemerintah, Custom, formula | A: Pemerintah 1–4 dipetakan ke tangga PP 35/2021. T: Pemerintah 5–6, Pagi/Siang/Malam, "Jumlah Tetap per Kriteria" nonaktif |
 | Pro Rata | tidak ada | D: profil, promosi, masuk/keluar, hari kerja/kalender/manual | A: tunjangan tidak diprorata; kenaikan gaji dicatat eksplisit |
-| Pajak | tidak ada | PPh 21 TER, dipotong dari karyawan | A/K: bentuk aktif tidak terlihat. PPh atas THR dipotong di slip bulanan bulan yang sama |
+| Pajak | tidak ada | PPh 21 TER, dipotong dari karyawan | A/K: bentuk aktif belum terlihat (lihat "Tambahan referensi"). PPh atas THR dipotong di slip bulanan bulan yang sama |
 | BPJS | tidak ada | D: Kesehatan/Ketenagakerjaan, basis, UMP, pembulatan, pengali per karyawan | Tarif dan batas upah adalah isian awal yang bisa diubah; UMP diisi pengguna |
 | Rekening Perusahaan | Kas & Bank | D: kartu rekening | satu sumber dengan Kas & Bank |
 | Pembulatan | tidak ada | D: periode, satuan, jenis | selisih tampil sebagai baris slip |
-| Pesangon | tidak ada | UP/UPMK/UPH/PKWT + simulasi | A/K: bentuk aktif tidak terlihat. Hanya simulasi, tidak dibayar otomatis |
+| Pesangon | tidak ada | UP/UPMK/UPH/PKWT + simulasi | D: tiga saklar UP/UPMK/UPH saat Ya. A: cara hitung dan masuk slip. Hanya simulasi, tidak dibayar otomatis |
 | Rekap & Pembayaran | halaman lama | dipertahankan, pindah ke `/hris/penggajian/rekap` | tunai dan transfer bisa dari rekening berbeda |
+
+## Tambahan referensi: tutorial publik GajiHub
+
+Dua gambar dari video tutorial resmi ("Fitur Opsi Mulai Tunjangan Cuti" ±0:41, "Fitur Pesangon untuk Karyawan yang Diberhentikan" ±0:46), ditambah FAQ publik gajihub.com. **Ini demo, bukan konfigurasi akun.** Di akun aktual Tunjangan Cuti masih Tidak. Nilai demo (1 kali, Gaji Pokok + Tunjangan Tetap, kena pajak Ya) tidak dijadikan bawaan karena alasan itu. Video tidak ditonton; hanya dua gambar yang diterima.
+
+| Bagian | Terlihat di referensi | KAMO sekarang | Status |
+|---|---|---|---|
+| Cuti: aktif Ya/Tidak | ada | sama | cocok |
+| Cuti: mulai "Sesuai Tanggal Bergabung" | ada, terpilih | ada; masa kerja dihitung dari tanggal bergabung | tampilan cocok, arti = A |
+| Cuti: mulai "Tanggal Sama untuk Semua" | ada, isinya tidak dibuka | tampil tapi terkunci | T |
+| Cuti: besar × basis | ada | sama | cocok; pilihan basis selain yang terlihat = A |
+| Cuti: kena pajak Ya/Tidak | ada | ditambahkan, memengaruhi penghasilan bruto | cocok; dampak hitungan = A |
+| Cuti: kategori pajak | satu pilihan terlihat (Honorarium dan Imbalan Lainnya Sejenis) | tampil tapi terkunci, tidak memengaruhi hitungan | T: daftar pilihan dan dampaknya |
+| Cuti: masa kerja minimal | tidak terlihat | ada (bawaan 12 bulan) | tambahan KAMO, K |
+| Cuti: kapan dibayar, sekali setahun | tidak terlihat | lewat slip tidak tetap; pembayaran dobel belum ditahan sistem | T/K |
+| Pesangon: UP, UPMK, UPH | saklar Ya/Tidak; saat Ya tidak ada isian tambahan yang tampak di gambar | sama | cocok |
+| Pesangon: Kompensasi PKWT | tidak ada di gambar tutorial, ada di catatan akun | dipertahankan | tutorial mungkin versi lain/terpotong |
+| Pesangon: penjelasan ikon "?" UPH | ikon ada, isinya tidak terlihat | kalimat buatan sendiri | A |
+| Pesangon: rumus, pengali alasan berhenti, masuk slip | tidak terlihat. FAQ hanya menyebut UPMK diakomodasi untuk karyawan resign | simulasi saja | T |
+| Pajak: metode | FAQ: Gross, Gross up, Nett | hanya Gross | **gap**; arti tiap metode tidak dijelaskan di FAQ |
+| Pajak: NPWP pemotong; NPWP & status wajib pajak karyawan | disebut FAQ | belum ada NPWP; status PTKP ada | **gap** |
+| Pajak: tampilan aktif | belum dibagikan (contoh memuat identitas) | rancangan sendiri | T |
+
+FAQ yang dibaca: [cara mengaktifkan pajak](https://gajihub.com/detail-faq/cara-mengaktifkan-pajak/), [alur PPh 21](https://gajihub.com/detail-faq/bagaimana-alur-pph-21-yang-lengkap/), [pajak karyawan di payroll](https://gajihub.com/detail-faq/bagaimana-cara-menampilkan-pajak-karyawan-di-payroll/), [UPMK karyawan resign](https://gajihub.com/detail-faq/apakah-di-gajihub-mengakomodir-uang-penghargaan-masa-kerja-upmk-pada-karyawan-yang-resign/). Penjelasan tertulis untuk Tunjangan Cuti tidak ditemukan di halaman FAQ yang dibaca.
 
 ## Aturan yang diperiksa
 
@@ -51,6 +75,8 @@ Tanda: **D** = diamati di referensi, **A** = asumsi tafsir, **K** = butuh keputu
 - Pembayaran November UJI: total debit = total kredit (Rp29.764.653), tunai + transfer = total gaji bersih.
 - Hasil akhir tes penuh: 1.297 berkas / 13.284 tes lulus, 16 dilewati (bawaan repo), 0 gagal; typecheck, lint berkas payroll, dan build produksi lokal lulus; tes SQL lulus; 82 pemeriksaan browser lulus (satu, daftar lampiran, sempat gagal karena skrip tes membaca layar terlalu cepat dan lulus setelah skripnya menunggu).
 
+- Setelah referensi tutorial (tab Tunjangan Cuti): 10 pemeriksaan browser lulus, termasuk kena pajak Ya/Tidak sampai ke isi slip. Tes penuh: 13.282 lulus, 3 gagal karena batas waktu 5 detik saat mesin penuh; ketiganya lulus saat dijalankan ulang. Typecheck dan lint lulus; build produksi tidak diulang untuk perubahan ini.
+
 ## Batasan yang diketahui
 
 1. Hari kerja yang belum lewat dihitung tidak hadir bila generate dilakukan sebelum bulan selesai. Ini perilaku lama, sengaja tidak diubah.
@@ -62,7 +88,7 @@ Tanda: **D** = diamati di referensi, **A** = asumsi tafsir, **K** = butuh keputu
 ## Keputusan tim sebelum rilis
 
 1. Akun utang PPh 21 dan utang BPJS khusus (sekarang hanya ada 312010 Utang Pajak Lainnya).
-2. Isi aktif Tunjangan Cuti, Pajak, dan Pesangon: cocokkan dengan GajiHub.
+2. Butir T/K di "Tambahan referensi": arti Mulai Tunjangan Cuti, isi tab Pajak aktif, alur pembayaran pesangon.
 3. Tarif/batas BPJS, UMP, dan PTKP tiap karyawan.
 4. Pemeriksaan aturan oleh orang pajak/legal, termasuk UU 27/2026.
 

@@ -5,6 +5,10 @@ const k = { id: "11111111-1111-4111-8111-111111111111", jabatan: "Groomer", depa
 const aturan = (x: Partial<AturanLembur> = {}): AturanLembur => ({ id: "a", nama: "UJI", tipe: "custom", jenisHari: "semua", hari: [1], basis: "gp_173", nominal: 0, formula: "", minMenit: 0, cakupan: [{ jenis: "semua", nilai: [] }], perJam: 1, intervalMenit: null, tingkat: [{ jam: null, jenis: "pengali", nilai: 1 }], ...x });
 
 describe("Atur Slip Gaji: validasi", () => {
+  it("tunjangan cuti: kena pajak wajib Ya/Tidak dan tersimpan", () => {
+    expect(parseConfig("tunjangan_cuti", { ...CONFIG_AWAL.tunjangan_cuti, kenaPajak: false }).kenaPajak).toBe(false);
+    expect(() => parseConfig("tunjangan_cuti", { ...CONFIG_AWAL.tunjangan_cuti, kenaPajak: undefined })).toThrow("kena pajak");
+  });
   it.each(KUNCI_CONFIG)("isian awal tab %s sah dan tidak berubah setelah disimpan", (kunci) => expect(parseConfig(kunci, CONFIG_AWAL[kunci])).toEqual(CONFIG_AWAL[kunci]));
   it("semua saklar awal mati", () => {
     for (const c of [CONFIG_AWAL.lembur, CONFIG_AWAL.prorata, CONFIG_AWAL.pajak, CONFIG_AWAL.pembulatan, CONFIG_AWAL.tunjangan_cuti]) expect(c.aktif).toBe(false);

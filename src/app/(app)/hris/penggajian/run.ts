@@ -49,7 +49,7 @@ export async function buatIsiRun(s: Klien, templateId: string, tanggal: string) 
       const dasar = { masuk: k.tgl_masuk, tanggal, gajiPokok: Number(gaji.get(k.id) ?? 0), tunjanganTetap };
       const h = t.isi_otomatis === "thr" ? hitungThr({ config: config.thr!, karyawan: { id: k.id, jabatan: k.jabatan, departemen: k.departemen }, ...dasar }) : hitungTunjanganCuti({ config: config.tunjangan_cuti!, ...dasar });
       if (h.nilai <= 0) { dilewati.push(`${k.nama} (${dasar.gajiPokok || !k.tgl_masuk ? h.keterangan : "gaji pokok kosong"})`); continue; }
-      baris.push({ id: t.isi_otomatis, nama: t.isi_otomatis === "thr" ? "Tunjangan Hari Raya" : "Tunjangan Cuti", tipe: "tunjangan", nominal: h.nilai, otomatis: h.nilai, kenaPajak: true, asal: "auto", keterangan: h.keterangan });
+      baris.push({ id: t.isi_otomatis, nama: t.isi_otomatis === "thr" ? "Tunjangan Hari Raya" : "Tunjangan Cuti", tipe: "tunjangan", nominal: h.nilai, otomatis: h.nilai, kenaPajak: t.isi_otomatis === "thr" || config.tunjangan_cuti!.kenaPajak, asal: "auto", keterangan: h.keterangan });
     }
     try { baris.push(...komponenEfektif(isiRun, sendiri.filter((r) => idRun.has(r.component_id))).map(barisKomponenRun)); }
     catch (e) { throw new PesanGaji((e as Error).message); }

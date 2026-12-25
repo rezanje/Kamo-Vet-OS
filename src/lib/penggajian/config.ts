@@ -13,7 +13,7 @@ export type ProfilThr = {
   tingkat: { minTahun: number; pengali: number }[]; prorata: "hari" | "bulan"; cakupan: Cakupan;
 };
 export type ConfigThr = { minBulan: number; profil: ProfilThr[] };
-export type ConfigCuti = { aktif: boolean; minBulan: number; pengali: number; basis: BasisUpah };
+export type ConfigCuti = { aktif: boolean; minBulan: number; pengali: number; basis: BasisUpah; kenaPajak: boolean };
 export type TipeLembur = "custom" | "pemerintah_1" | "pemerintah_2" | "pemerintah_3" | "pemerintah_4";
 export type AturanLembur = {
   id: string; nama: string; tipe: TipeLembur; jenisHari: "kerja" | "libur" | "semua"; hari: number[];
@@ -71,7 +71,7 @@ const per = <T,>(f: (k: KunciBpjs) => T) => Object.fromEntries(KOMPONEN_BPJS.map
  */
 export const CONFIG_AWAL: PayrollConfig = {
   thr: { minBulan: 1, profil: [{ id: "default", nama: "Pengaturan Default", pengali: 1, basis: "gaji_pokok_tetap", progresif: false, tingkat: [], prorata: "bulan", cakupan: SEMUA }] },
-  tunjangan_cuti: { aktif: false, minBulan: 12, pengali: 1, basis: "gaji_pokok" },
+  tunjangan_cuti: { aktif: false, minBulan: 12, pengali: 1, basis: "gaji_pokok", kenaPajak: true },
   lembur: { aktif: false, gajiPokok: "penuh", minMenit: 0, pengakuan: [], aturan: [] },
   prorata: { aktif: false, profil: [{ id: "default", nama: "Pengaturan Default", cakupan: SEMUA, promosi: "proporsional", masukKeluar: "proporsional", tanggalBerhentiDihitung: true, basis: "hari_kerja", hariManual: 25, kurangiDayOff: false, mingguKerja: 6 }] },
   pajak: { aktif: false, akunUtang: "312006" },
@@ -156,7 +156,7 @@ const PARSER: { [K in KunciConfig]: (o: Obj) => PayrollConfig[K] } = {
     return { minBulan: bulat(o.minBulan, "Masa kerja minimal THR (bulan)", 0, 12), profil };
   },
   tunjangan_cuti: (o) => ({ aktif: ya(o.aktif, "Tunjangan cuti"), minBulan: bulat(o.minBulan, "Masa kerja minimal (bulan)", 0, 120),
-    pengali: angka(o.pengali, "Besar tunjangan cuti", 0.01, 24), basis: pilih(o.basis, BASIS, "Basis tunjangan cuti") }),
+    pengali: angka(o.pengali, "Besar tunjangan cuti", 0.01, 24), basis: pilih(o.basis, BASIS, "Basis tunjangan cuti"), kenaPajak: ya(o.kenaPajak, "Tunjangan cuti kena pajak") }),
   lembur: (o) => {
     const pengakuan = arr(o.pengakuan, "Pengakuan durasi").map((t) => {
       const y = obj(t, "Pengakuan durasi");

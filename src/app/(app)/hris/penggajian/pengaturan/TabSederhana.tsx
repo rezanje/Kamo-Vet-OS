@@ -3,7 +3,7 @@ import { useState } from "react";
 import { SATUAN_BULAT, type ConfigCuti, type ConfigPajak, type ConfigPembulatan, type ConfigPesangon } from "@/lib/penggajian/config";
 import { hitungPesangon } from "@/lib/penggajian/pesangon";
 import { bulatkan } from "@/lib/penggajian/bpjs";
-import { Angka, Grup, Isi, rp, Segmen, Tanya, YA_TIDAK } from "../ui";
+import { Angka, Grup, Isi, Radio, rp, Segmen, Tanya, YA_TIDAK } from "../ui";
 import { PilihAkun, useConfig, type Akun, type Orang } from "./bersama";
 import { BASIS_UPAH } from "./TabThr";
 
@@ -12,9 +12,12 @@ export function TabCuti({ awal }: { awal: ConfigCuti | null }) {
   return <>
     <Grup label="Aktifkan tunjangan cuti untuk karyawan?"><Segmen label="Tunjangan cuti" nilai={c.aktif} opsi={YA_TIDAK} ubah={(aktif) => ubah({ aktif })} /></Grup>
     {c.aktif && <>
-      <div className="gh-pesan c"><i className="ti ti-info-circle" /> <span>Isian di bawah dibuat khusus untuk KAMO karena opsi aktif di GajiHub belum bisa dilihat. Tunjangan dibayar lewat Tambah Slip Tidak Tetap dengan slip berisi otomatis Tunjangan Cuti.</span></div>
-      <Isi label="Masa kerja minimal"><div className="gh-sebaris"><Angka label="Masa kerja minimal" nilai={c.minBulan} lebar={110} ubah={(n) => ubah({ minBulan: n ?? 0 })} /> Bulan</div></Isi>
-      <Grup label="Besar tunjangan cuti"><div className="gh-sebaris"><Angka label="Pengali" nilai={c.pengali} lebar={110} ubah={(n) => ubah({ pengali: n ?? 0 })} /> × <select className="gh-in" aria-label="Basis" style={{ width: 270 }} value={c.basis} onChange={(e) => ubah({ basis: e.target.value as ConfigCuti["basis"] })}>{BASIS_UPAH.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div></Grup>
+      <Grup label="Mulai tunjangan cuti" bantu="Arti dan isian lanjutan “Tanggal Sama” di GajiHub belum terverifikasi, jadi belum bisa dipilih."><Radio label="Mulai tunjangan cuti" nilai="bergabung" opsi={[["bergabung", "Sesuai Tanggal Bergabung Karyawan"], ["sama", "Tanggal Sama untuk Semua Karyawan (belum terverifikasi)", undefined, true]]} ubah={() => {}} /></Grup>
+      <Isi label="Masa kerja minimal" bantu="Isian tambahan KAMO, tidak terlihat di GajiHub. Dihitung dari tanggal bergabung sampai akhir periode slip."><div className="gh-sebaris"><Angka label="Masa kerja minimal" nilai={c.minBulan} lebar={110} ubah={(n) => ubah({ minBulan: n ?? 0 })} /> Bulan</div></Isi>
+      <Grup label="Berapa besar tunjangan cuti untuk tiap karyawan?"><div className="gh-sebaris"><Angka label="Pengali" nilai={c.pengali} lebar={110} ubah={(n) => ubah({ pengali: n ?? 0 })} /> kali <select className="gh-in" aria-label="Basis" style={{ width: 270 }} value={c.basis} onChange={(e) => ubah({ basis: e.target.value as ConfigCuti["basis"] })}>{BASIS_UPAH.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div></Grup>
+      <Grup label="Apakah tunjangan cuti kena pajak?"><Segmen label="Tunjangan cuti kena pajak" nilai={c.kenaPajak} opsi={YA_TIDAK} ubah={(kenaPajak) => ubah({ kenaPajak })} /></Grup>
+      {c.kenaPajak && <Isi label="Apa kategori pajak tunjangan cuti?" bantu="Baru satu pilihan yang terlihat di referensi. Belum memengaruhi hitungan: tunjangan ditambahkan ke penghasilan bruto bulan itu."><select className="gh-in" style={{ maxWidth: 380 }} disabled><option>Honorarium dan Imbalan Lainnya Sejenis</option></select></Isi>}
+      <div className="gh-pesan c"><i className="ti ti-info-circle" /> <span>Tunjangan dibayar lewat Tambah Slip Tidak Tetap dengan slip berisi otomatis Tunjangan Cuti. Sistem belum menahan pembayaran kedua di tahun yang sama, jadi cek dulu sebelum membuat slip baru.</span></div>
     </>}{kaki}</>;
 }
 export function TabPajak({ awal, akun, tanpaPtkp }: { awal: ConfigPajak | null; akun: Akun[]; tanpaPtkp: string[] }) {
@@ -23,7 +26,7 @@ export function TabPajak({ awal, akun, tanpaPtkp }: { awal: ConfigPajak | null; 
     <div className="gh-isi" role="group" aria-label="Aktifkan pajak PPh 21/26"><span className="gh-label">Aktifkan pajak PPh 21/26? <Tanya teks="Jika pajak PPh diaktifkan, maka pada slip gaji akan secara otomatis dihitungkan komponen pajaknya." /></span><Segmen label="PPh 21/26" nilai={c.aktif} opsi={YA_TIDAK} ubah={(aktif) => ubah({ aktif })} /></div>
     {c.aktif && <>
       <Isi label="Akun utang PPh 21" wajib bantu="PPh yang dipotong dicatat sebagai utang sampai disetor."><PilihAkun label="Akun utang PPh 21" nilai={c.akunUtang} akun={akun.filter((a) => a.code.startsWith("3"))} ubah={(akunUtang) => ubah({ akunUtang })} /></Isi>
-      <div className="gh-pesan c"><i className="ti ti-info-circle" /> <div>Cara hitung yang dipakai<ul><li>Januari–November: tarif efektif bulanan (TER) PP 58/2023 dari penghasilan bruto dan status PTKP.</li><li>Desember atau bulan berhenti: harus dihitung ulang setahun. Nominalnya diisi manual di slip, dan gaji tidak bisa dibayar sebelum diisi.</li><li>Pajak dipotong dari gaji karyawan. Pajak yang ditanggung perusahaan belum didukung.</li></ul></div></div>
+      <div className="gh-pesan c"><i className="ti ti-info-circle" /> <div>Cara hitung yang dipakai<ul><li>Januari–November: tarif efektif bulanan (TER) PP 58/2023 dari penghasilan bruto dan status PTKP.</li><li>Desember atau bulan berhenti: harus dihitung ulang setahun. Nominalnya diisi manual di slip, dan gaji tidak bisa dibayar sebelum diisi.</li><li>Metode Gross: pajak dipotong dari gaji karyawan. Metode Gross Up dan Nett yang ada di GajiHub belum didukung.</li></ul></div></div>
       {tanpaPtkp.length > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>{tanpaPtkp.length} karyawan belum punya status PTKP: {tanpaPtkp.slice(0, 8).join(", ")}{tanpaPtkp.length > 8 && ", dan lainnya"}. Isi lewat tombol “Bank &amp; pajak” di rincian slip.</span></div>}
     </>}{kaki}</>;
 }

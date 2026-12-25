@@ -82,7 +82,7 @@ describe("THR & tunjangan cuti", () => {
   });
   it("progresif memakai tingkat tertinggi yang tercapai", () => { const t = { progresif: true, tingkat: [{ minTahun: 3, pengali: 1.5 }, { minTahun: 5, pengali: 2 }] }; expect(h("2022-03-15", t)).toBe(5_400_000); expect(h("2021-03-15", t)).toBe(7_200_000); expect(h("2024-03-15", t)).toBe(3_600_000); });
   it("tunjangan cuti mati = nol", () => {
-    const i = { masuk: "2024-01-01", tanggal: "2026-01-01", gajiPokok: 2_000_000, tunjanganTetap: 0 }, cuti = { aktif: true, minBulan: 12, pengali: 0.5, basis: "gaji_pokok" as const };
+    const i = { masuk: "2024-01-01", tanggal: "2026-01-01", gajiPokok: 2_000_000, tunjanganTetap: 0 }, cuti = { aktif: true, minBulan: 12, pengali: 0.5, basis: "gaji_pokok" as const, kenaPajak: true };
     expect(hitungTunjanganCuti({ config: cuti, ...i }).nilai).toBe(1_000_000); expect(hitungTunjanganCuti({ config: { ...cuti, aktif: false }, ...i }).nilai).toBe(0);
   });
 });
