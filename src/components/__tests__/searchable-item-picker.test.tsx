@@ -62,3 +62,43 @@ it('exposes additional results beyond the first fifty without requiring a new se
  expect(more).toBeDefined();await act(async()=>more!.click());
  expect(document.querySelectorAll('[role=option]')).toHaveLength(100);
 });
+
+const ketikCari = async (input: HTMLInputElement, text: string) => act(async () => { input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); });
+const tekanEnter = async (input: HTMLInputElement) => { const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }); await act(async () => { input.dispatchEvent(ev); }); return ev; };
+
+it("opt-in clearable: X muncul hanya bila ada pilihan, memanggil onChange('') dan onClear; tanpa opt-in tidak ada X", async () => {
+  let selected = "item-3", cleared = 0;
+  const render = (clearable: boolean) => act(async () => root.render(<SearchableItemPicker items={items} value={selected} clearable={clearable} onChange={(id) => { selected = id; }} onClear={() => { cleared++; }} />));
+  await render(false);
+  expect(host.querySelector("button[aria-label^='Hapus pilihan']")).toBeNull();
+  await render(true);
+  await act(async () => host.querySelector<HTMLButtonElement>("button[aria-label='Hapus pilihan Barang']")!.click());
+  expect(selected).toBe(""); expect(cleared).toBe(1);
+  selected = ""; await render(true);
+  expect(host.querySelector<HTMLInputElement>("input")!.value).toBe("");
+  expect(host.querySelector("button[aria-label^='Hapus pilihan']")).toBeNull();
+});
+
+it("item disabled: tampil dengan catatan, tidak bisa dipilih lewat klik maupun Enter", async () => {
+  let selected = "";
+  const list = [{ id: "a", code: "A-1", name: "Habis", note: "stok 0", disabled: true }, { id: "b", code: "B-1", name: "Ada", note: "Stok 5" }];
+  await act(async () => root.render(<SearchableItemPicker items={list} value={selected} enterPicksFirst onChange={(id) => { selected = id; }} />));
+  const input = host.querySelector<HTMLInputElement>("input")!;
+  await act(async () => { input.focus(); });
+  const [habis, ada] = [...document.querySelectorAll<HTMLElement>("[role=option]")];
+  expect(habis.getAttribute("aria-disabled")).toBe("true"); expect(habis.textContent).toContain("stok 0"); expect(ada.getAttribute("aria-disabled")).toBeNull();
+  await act(async () => habis.click());
+  expect(selected).toBe("");
+  await ketikCari(input, "-1"); // kedua item cocok; Enter memilih yang pertama BISA dipilih
+  await tekanEnter(input);
+  expect(selected).toBe("b");
+});
+
+it("tanpa enterPicksFirst, Enter tanpa baris tersorot tidak memilih (perilaku lama)", async () => {
+  let selected = "";
+  await act(async () => root.render(<SearchableItemPicker items={items} value={selected} onChange={(id) => { selected = id; }} />));
+  const input = host.querySelector<HTMLInputElement>("input")!;
+  await ketikCari(input, "SKU-12");
+  const ev = await tekanEnter(input);
+  expect(ev.defaultPrevented).toBe(true); expect(selected).toBe("");
+});

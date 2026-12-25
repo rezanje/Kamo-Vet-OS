@@ -4,6 +4,7 @@ import {
   cocokkanDokter, hitungInsentifDokter, TAMPIL_INSENTIF,
   type HasilInsentif, type TampilInsentif,
 } from "@/lib/insentif-dokter";
+import { ringkasInsentifUntukGaji, type InsentifGaji } from "@/lib/insentif-dokter-gaji";
 import { ambilOpsiFilterPenjual, ambilTenagaPenjual } from "../../penjual/data";
 
 // Insentif Dokter memakai lapisan data laporan Penjualan per Tenaga Penjual apa adanya (baris, atribusi Dokter, netto,
@@ -56,4 +57,18 @@ export async function bacaInsentif(sp: ParamInsentif, siap: boolean): Promise<Da
     karyawan, dokterId: dokterId || undefined,
   });
   return { ...dasar, hasil, pesanError: "" };
+}
+
+/**
+ * Insentif dokter untuk penggajian: rentang satu periode gaji, SEMUA cabang, semua dokter berkategori — hitungan yang
+ * sama dengan laporan ini. Sumber yang gagal dibaca dilempar sebagai galat (penggajian tidak boleh menganggapnya nol).
+ * Penggajian hanya dijalankan OWNER, jadi seluruh cabang terbaca.
+ */
+export async function insentifDokterUntukGaji(dari: string, sampai: string): Promise<Map<string, InsentifGaji>> {
+  const opsi = await ambilOpsiFilterPenjual();
+  if (opsi.pesanError) throw new Error(`Insentif dokter belum dapat dihitung: ${opsi.pesanError}`);
+  const karyawan = [...opsi.namaKaryawan.entries()].map(([id, nama]) => ({ id, nama }));
+  const data = await ambilTenagaPenjual({ dari, sampai });
+  if (data.pesanError) throw new Error(`Insentif dokter belum dapat dihitung: ${data.pesanError}`);
+  return ringkasInsentifUntukGaji(hitungInsentifDokter({ atribusi: atribusiPenjual(data.rows), karyawan }));
 }

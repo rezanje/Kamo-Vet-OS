@@ -33,6 +33,7 @@ import { chipLoyalti } from "@/lib/grooming-loyalti";
 import { InpatientPaymentPage } from "./InpatientPaymentPage";
 import { LunasiRombonganForm } from "./LunasiRombonganForm";
 import { PelunasanTagihanForm } from "./PelunasanTagihanForm";
+import { KoreksiBayarKartu, type KeadaanKoreksiBayar } from "./koreksi-tindakan/KoreksiBayarKartu";
 import { TanggalEfektifBanner } from "./batal-penerimaan/TanggalEfektifBanner";
 import { sisaTagihan } from "@/lib/pelunasan-klinik";
 import { getPajakSettings } from "@/lib/pajak";
@@ -215,6 +216,8 @@ export default async function PembayaranPage({
     .select("id, deskripsi, qty, harga, jenis, item_id, diskon_persen, compound_recipe_id, prescription_item_id, satuan, service_performers, salesperson_id, salesperson_name, package_item_id, package_qty, package:items!invoice_items_package_item_id_fkey(name)", { count: "exact" })
     .eq("invoice_id", invoice.id).order("created_at").order("id").range(from, to), "Rincian tagihan tersimpan", { maxRows: null })
     .catch(() => { throw unverifiedBilling(); })) : null;
+  // Koreksi tindakan setelah bayar: dibaca bersamaan dengan pembacaan tagihan lain (tidak menambah putaran berurutan); gagal baca = tidak tampil.
+  const koreksiBayarP = invoice && !inpat ? mulai(Promise.resolve(supabase.rpc("clinic_invoice_receipt_state", { p_invoice_id: invoice.id })).catch(() => ({ data: null }))) : null;
   const paymentRowsP = invoice ? mulai(supabase.from("invoice_payments").select("id, amount, metode, transferred_from, reversal_of").eq("invoice_id", invoice.id)) : null;
   const refundDataP = invoice && invoice.paid_status === "Lunas" && !invoice.correction_pending ? mulai(loadClinicRefundData(supabase, invoice.id)) : null;
   // J02: peran pembaca + riwayat koreksi metode ikut berangkat bersama bacaan invoice
@@ -373,6 +376,7 @@ export default async function PembayaranPage({
 
   const lunas = invoice?.paid_status === "Lunas";
   // Pemberitahuan tanggal efektif (Owner memilih tanggal saat Batalkan penerimaan): diselesaikan di sini supaya halaman tetap satu render; gagal baca = tidak tampil.
+  const koreksiBayar = ((await koreksiBayarP)?.data ?? null) as KeadaanKoreksiBayar | null;
   const bannerTanggalEfektif = invoice && !lunas ? await TanggalEfektifBanner({ visitId: visit.id, tagihan: [{ id: invoice.id, no: invoice.invoice_no ?? null }] }) : null;
   // Pelunasan DP/Belum Lunas rawat jalan oleh kasir klinik: invoice sama, laci shift sendiri.
   const sisaPelunasan = invoice ? sisaTagihan(Number(invoice.total), paidAmount) : 0;
@@ -507,6 +511,7 @@ export default async function PembayaranPage({
         </div>
       )}
       {!error && success === "bayar" && invoice && invoice.paid_status !== "Lunas" && <div className="p2ban" role="status">Invoice tersimpan. Status {invoice.paid_status}; pembayaran belum lunas. Lanjutkan pelunasan melalui tagihan yang sama.</div>}
+      {invoice && <KoreksiBayarKartu visitId={visit.id} invoiceId={invoice.id} state={koreksiBayar} mode="banner" />}
       {invoice?.paid_status === "Lunas" && visit.status !== "Selesai" && <div className="p2ban" role="alert">Pembayaran sudah tercatat, tetapi status kunjungan belum selesai. Jangan menerima pembayaran ulang; periksa penyelesaian kunjungan.</div>}
       {!error && success === "edit" && (
         <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
@@ -823,6 +828,9 @@ export default async function PembayaranPage({
               <Link href={`/klinik/pembayaran/${visit.id}/batal-penerimaan?invoice_id=${invoice.id}`} className="btn-def"><i className="ti ti-receipt-off" /> Batalkan penerimaan</Link>
             </div>
           )}
+
+          {/* Koreksi tindakan setelah bayar: ganti/buang baris tagihan yang sudah dibayar dalam satu transaksi (Owner / peran berizin). */}
+          {invoice && <KoreksiBayarKartu visitId={visit.id} invoiceId={invoice.id} state={koreksiBayar} mode="tombol" />}
 
           {/* B2 Batalkan tagihan (void murni, tanpa pengganti): tagihan Belum Lunas/DP; Lunas harus Batalkan penerimaan dulu. */}
           {bolehBatalTagihan && invoice && (

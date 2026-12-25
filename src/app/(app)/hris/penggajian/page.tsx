@@ -9,6 +9,7 @@ import { bolehKelolaPayroll } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
+import { jumlahInsentifDariRincian } from "@/lib/insentif-dokter-gaji";
 import { hitungPenggajian, sahkanPenggajian, simpanKoreksi } from "./actions";
 
 const rp = (n: number) => "Rp " + Math.round(Number(n)).toLocaleString("id-ID");
@@ -22,12 +23,13 @@ type Slip = {
   jam_lembur: number; upah_lembur: number; potongan_telat: number; potongan_bolos: number;
   cicilan_kasbon: number; reimburse: number; komisi: number; penyesuaian: number; catatan: string | null;
   status: string; employees: Rel<{ nama: string; jabatan: string | null }>;
+  component_breakdown: { source: string | null; amount: number }[] | null;
 };
 
 export default async function PenggajianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periode?: string; success?: string; error?: string }>;
+  searchParams: Promise<{ periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string; komisi_dokter_dilewati?: string; insentif_minus?: string }>;
 }) {
   const sp = await searchParams;
   const supabase = await createClient();
@@ -49,7 +51,7 @@ export default async function PenggajianPage({
 
   const [{ data: slipData }, { data: riwayatData }, rekening, { aturan, tersimpan: aturanTersimpan }, peringatanKomisi] = await Promise.all([
     supabase.from("payrolls")
-      .select("employee_id, gaji_pokok, tunjangan, total, hari_kerja, hari_hadir, hari_bolos, menit_telat, jam_lembur, upah_lembur, potongan_telat, potongan_bolos, cicilan_kasbon, reimburse, komisi, penyesuaian, catatan, status, employees(nama, jabatan)")
+      .select("employee_id, gaji_pokok, tunjangan, total, hari_kerja, hari_hadir, hari_bolos, menit_telat, jam_lembur, upah_lembur, potongan_telat, potongan_bolos, cicilan_kasbon, reimburse, komisi, penyesuaian, catatan, status, component_breakdown, employees(nama, jabatan)")
       .eq("periode", periode),
     supabase.from("payrolls").select("periode, total, status").order("periode", { ascending: false }),
     loadRekeningAktif(supabase),
@@ -94,6 +96,24 @@ export default async function PenggajianPage({
           <i className="ti ti-calculator" /> Perhitungan selesai. Periksa rinciannya, koreksi bila perlu, baru disahkan.
         </div>
       )}
+      {sp.success === "hitung" && sp.insentif_tanpa_slip && (
+        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+          <i className="ti ti-alert-triangle" /> Insentif dokter berikut tidak masuk slip karena karyawannya tidak berstatus Aktif:{" "}
+          {sp.insentif_tanpa_slip}. Aktifkan karyawannya lalu hitung ulang, atau bayarkan lewat koreksi/di luar penggajian.
+        </div>
+      )}
+      {sp.success === "hitung" && sp.komisi_dokter_dilewati && (
+        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+          <i className="ti ti-alert-triangle" /> Komisi Penjual dokter berikut tidak dibayar karena dokter sudah menerima insentif dokter
+          (supaya tidak dobel): {sp.komisi_dokter_dilewati}. Bila memang berhak keduanya, tambahkan lewat kolom Koreksi.
+        </div>
+      )}
+      {sp.success === "hitung" && sp.insentif_minus && (
+        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+          <i className="ti ti-alert-triangle" /> Insentif dokter bulan ini minus (retur lebih besar dari penjualan) dan dibayar Rp 0,
+          tidak memotong gaji: {sp.insentif_minus}.
+        </div>
+      )}
       {sp.success === "koreksi" && (
         <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
           <i className="ti ti-circle-check" /> Koreksi tersimpan.
@@ -123,7 +143,7 @@ export default async function PenggajianPage({
       <div className="crm-sec">
         <SecHeader
           num="01" title={`PENGGAJIAN ${periode}`}
-          desc="Angka ditarik dari jadwal shift, absensi, cuti, lembur disetujui, komponen gaji, kasbon, dan reimburse."
+          desc="Angka ditarik dari jadwal shift, absensi, cuti, lembur disetujui, komponen gaji, komisi, insentif dokter, kasbon, dan reimburse."
           action={
             <form method="get" style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <input className="fi" type="month" name="periode" defaultValue={periode} style={{ fontSize: 11, height: 30, width: 140 }} />
@@ -137,6 +157,7 @@ export default async function PenggajianPage({
           <Kartu label="Gaji pokok" nilai={rp(jml((s) => s.gaji_pokok))} />
           <Kartu label="Tunjangan + lembur" nilai={rp(jml((s) => s.tunjangan) + jml((s) => s.upah_lembur))} warna="#15803d" />
           <Kartu label="Komisi penjualan" nilai={rp(jml((s) => s.komisi))} warna="#15803d" />
+          <Kartu label="Insentif dokter (dalam tunjangan)" nilai={rp(jml((s) => jumlahInsentifDariRincian(s.component_breakdown)))} warna="#15803d" />
           <Kartu label="Potongan" nilai={rp(jml((s) => s.potongan_telat) + jml((s) => s.potongan_bolos))} warna="#b91c1c" />
           <Kartu label="Cicilan kasbon" nilai={rp(jml((s) => s.cicilan_kasbon))} warna="#b91c1c" />
           <Kartu label="Dibayarkan" nilai={rp(totalNetto)} tebal />
@@ -218,7 +239,12 @@ export default async function PenggajianPage({
                         </td>
                         <td style={{ fontSize: 10.5 }}>{Number(s.jam_lembur) > 0 ? `${Number(s.jam_lembur)} jam` : "—"}</td>
                         <td style={{ textAlign: "right", fontSize: 11 }}>{rp(s.gaji_pokok)}</td>
-                        <td style={{ textAlign: "right", fontSize: 11 }}>{Number(s.tunjangan) ? rp(s.tunjangan) : "—"}</td>
+                        <td style={{ textAlign: "right", fontSize: 11 }}>
+                          {Number(s.tunjangan) ? rp(s.tunjangan) : "—"}
+                          {jumlahInsentifDariRincian(s.component_breakdown) !== 0 && (
+                            <div style={{ fontSize: 9.5, color: "#15803d" }}>insentif dokter {rp(jumlahInsentifDariRincian(s.component_breakdown))}</div>
+                          )}
+                        </td>
                         <td style={{ textAlign: "right", fontSize: 11 }}>{Number(s.upah_lembur) ? rp(s.upah_lembur) : "—"}</td>
                         <td style={{ textAlign: "right", fontSize: 11 }}>{Number(s.reimburse) ? rp(s.reimburse) : "—"}</td>
                         <td style={{ textAlign: "right", fontSize: 11, color: Number(s.komisi) ? "#15803d" : undefined }}>
