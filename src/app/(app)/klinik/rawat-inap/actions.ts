@@ -12,6 +12,8 @@ import { parseClinicRecordError, toClinicCompoundRecipeInput } from "@/lib/klini
 import { loadUnitOptions, pickUnit, type ItemUnit } from "@/lib/satuan";
 import { catatWaktu, mulai } from "@/lib/u07-waktu";
 import { kirimWA } from "@/lib/wa-provider";
+import { cekBolehKirim } from "@/lib/wa-gerbang";
+import { jejakProvider } from "@/lib/wa-engine";
 import { hariIniWIB, waktuInputWIB } from "@/lib/tanggal";
 import { inpatientStaffInput } from '@/lib/clinical-staff';
 import { isMissingRpc, parseStayType, readStayTypesChecked } from "@/lib/inpatient-stay";
@@ -389,26 +391,49 @@ export async function changeCondition(formData: FormData) {
 }
 
 // Kirim WA duka (template khusus) setelah dokter review — trigger terpisah dari WA engine rutin.
+// Dijaga (audit WA 16 Des 2026): saklar wa_engine_settings.rip_enabled (bawaan MATI), gerbang STOP, dicatat di riwayat WA,
+// dan kunci anti-ganda rip:<id rawat inap> (satu WA duka per pasien, tidak bisa terkirim dua kali).
 export async function sendRipWa(formData: FormData) {
   const supabase = await createClient();
   const recordId = String(formData.get("recordId") ?? "");
   const back = `/klinik/rawat-inap/${recordId}`;
+  const gagal = (pesan: string): never => redirect(`${back}?error=${encodeURIComponent(pesan)}`);
 
   const { data: rec } = await supabase
     .from("inpatient_records")
-    .select("condition_status, visits(branch_id, pets(name), customers(name, phone), branches(name))")
+    .select("condition_status, visits(branch_id, customer_id, pets(name), customers(name, phone), branches(name))")
     .eq("id", recordId).maybeSingle();
-  if (!rec || rec.condition_status !== "rip") redirect(`${back}?error=${encodeURIComponent("WA duka hanya untuk status RIP")}`);
+  if (!rec || rec.condition_status !== "rip") gagal("WA duka hanya untuk status RIP");
 
   type Rel<T> = T | T[] | null;
   const one = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
-  const visit = one(rec!.visits as Rel<{ branch_id: string | null; pets: Rel<{ name: string }>; customers: Rel<{ name: string; phone: string }>; branches: Rel<{ name: string }> }>);
+  const visit = one(rec!.visits as Rel<{ branch_id: string | null; customer_id: string | null; pets: Rel<{ name: string }>; customers: Rel<{ name: string; phone: string }>; branches: Rel<{ name: string }> }>);
   const pet = one(visit?.pets ?? null);
   const cust = one(visit?.customers ?? null);
   const branch = one(visit?.branches ?? null);
-  if (!cust?.phone) redirect(`${back}?error=${encodeURIComponent("Nomor HP pemilik tidak ada")}`);
+  if (!cust?.phone) gagal("Nomor HP pemilik tidak ada");
+  if (!visit?.branch_id) gagal("Cabang kunjungan tidak diketahui; WA duka tidak dikirim");
 
-  const result = await kirimWA(cust!.phone, ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null), { db: supabase, branchId: visit?.branch_id ?? null });
+  const { data: setelan, error: setelanError } = await supabase.from("wa_engine_settings").select("rip_enabled").eq("id", true).maybeSingle();
+  if (setelanError) gagal("Pengaturan WA belum bisa dibaca. WA duka belum dikirim.");
+  if (!setelan?.rip_enabled) gagal("WA duka belum diaktifkan (Pengaturan → WA Engine). Hubungi pemilik secara langsung.");
+  const gerbang = await cekBolehKirim(supabase, { customerId: visit!.customer_id, phone: cust!.phone, jalur: "duka" });
+  if (!gerbang.boleh) gagal(gerbang.alasan);
+
+  const idempotencyKey = `rip:${recordId}`;
+  const message = ripWaMessage(pet?.name ?? "anabul Anda", cust!.name, branch?.name ?? null);
+  const { data: log } = await supabase.from("whatsapp_message_log").insert({
+    customer_id: visit!.customer_id, branch_id: visit!.branch_id, trigger_key: "rip_condolence", idempotency_key: idempotencyKey, phone: cust!.phone, message,
+  }).select("id").maybeSingle();
+  if (!log) gagal("WA duka untuk pasien ini sudah pernah diproses atau gagal dicatat. Periksa riwayat WA; tidak dikirim ulang otomatis.");
+
+  const result = await kirimWA(cust!.phone, message, { idempotencyKey, db: supabase, branchId: visit!.branch_id });
+  const jejak = jejakProvider(result);
+  const { error: tandaiError } = await supabase.rpc("wa_log_tandai", {
+    p_log: log!.id, p_status: result.ok ? "sent" : "failed", p_error: result.ok ? null : result.reason ?? "Gagal kirim",
+    p_provider: jejak.provider, p_message_id: jejak.provider_message_id, p_session: jejak.sender_session_id,
+  });
+  if (tandaiError) gagal(result.ok ? "WA duka diterima penyedia, tetapi status belum tersimpan. Periksa riwayat; jangan kirim ulang." : "WA duka gagal terkirim dan status belum tersimpan. Periksa riwayat.");
   redirect(result.ok ? `${back}?success=wa` : `${back}?error=${encodeURIComponent("WA gagal terkirim: " + (result.reason ?? ""))}`);
 }
 
