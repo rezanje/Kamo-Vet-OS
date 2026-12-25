@@ -4,7 +4,7 @@
 // angka yang sama persis.
 
 import { bacaGajiPokok } from "./employee-salary";
-import { hitungGaji, type HariJadwal, type InputGaji, type RincianGaji } from "./payroll";
+import type { HariJadwal, InputGaji, RincianGaji } from "./payroll";
 import { getAturanGaji } from "./payroll-aturan";
 import { komisiPeriode } from "./komisi-data";
 import { tanggalTertutupCuti, type CutiDisetujui } from "./cuti";
@@ -12,6 +12,10 @@ import { assertServiceAttributionReady } from "./commission-readiness";
 import { readCompleteList } from "./checked-list";
 import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover";
 import { insentifMinusDinolkan, komisiUntukSlip, komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
+import { bacaPayrollConfig } from "./penggajian/config";
+import { hariBekerja, hitungProrata, profilProrata } from "./penggajian/prorata";
+import { hitungKomponenSlip, susunSlip, type BarisManual, type BarisRincian, type Isian, type ProfilGaji, type RincianHitung } from "./penggajian/susun-slip";
+import { rentangSlip } from "./penggajian/tanggal";
 import { komponenEfektif, type BarisKaryawan, type BarisTemplate, type KomponenMaster } from "./payslip-template";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,9 +26,8 @@ export type BarisGaji = {
   nama: string;
   jabatan: string | null;
   rincian: RincianGaji;
-  componentBreakdown: { name: string; type: "tunjangan" | "potongan"; basis: number | null; ratePercent: number | null; amount: number; source: string | null; scope: string | null;
-    /** H02: template = from the employee's payslip template; pengecualian = explicit override; individu = extra. */
-    origin?: "template" | "pengecualian" | "individu" }[];
+  componentBreakdown: BarisRincian[];
+  rincianHitung: RincianHitung;
   /** Insentif dokter periode ini (0 bila bukan dokter berkategori); sudah termasuk di rincian.tunjangan. */
   insentifDokter: number;
   /** Komisi Penjual dokter berkategori insentif yang TIDAK dibayar (default tidak dobel). */
@@ -35,6 +38,9 @@ export type BarisGaji = {
   cicilanKasbon: { id?: string; jumlah: number }[];
   reimburseIds: string[];
 };
+
+type KaryawanDir = { id: string; nama: string; jabatan: string | null; branch_id: string | null; departemen?: string | null; tgl_masuk?: string | null };
+const KOLOM_KARYAWAN = "id, nama, jabatan, branch_id, departemen, tgl_masuk";
 
 export const akhirBulan = (periode: string): string => {
   const [thn, bln] = periode.split("-").map(Number);
@@ -57,19 +63,40 @@ export async function kumpulkanDataGaji(
   penyesuaianPer: Map<string, number> = new Map(),
   /** Hasil insentifDokterUntukGaji untuk periode yang sama; layar penggajian selalu mengisinya. */
   insentifDokterPer: ReadonlyMap<string, InsentifGaji> = new Map(),
+  /** Batasi ke karyawan tertentu (menghitung ulang satu slip setelah isiannya diubah). */
+  hanya?: ReadonlySet<string>,
 ): Promise<BarisGaji[]> {
-  const awal = `${periode}-01`;
   const akhir = akhirBulan(periode);
 
-  const [aturan, karyawanDir, komisi] = await Promise.all([
+  const [aturan, karyawanAktif, komisi] = await Promise.all([
     getAturanGaji(supabase),
-    readCompleteList<{ id: string; nama: string; jabatan: string | null; branch_id: string | null }>((from, to) => supabase
-      .from("employees").select("id, nama, jabatan, branch_id", { count: "exact" })
+    readCompleteList<KaryawanDir>((from, to) => supabase
+      .from("employees").select(KOLOM_KARYAWAN, { count: "exact" })
       .eq("status", "Aktif").order("id").range(from, to), "Karyawan penggajian", { maxRows: null }),
     komisiPeriode(supabase, periode),
   ]);
   assertServiceAttributionReady(komisi.baris ?? []);
+  const [config, profilData, templateData] = await Promise.all([
+    bacaPayrollConfig(supabase),
+    readCompleteList<ProfilGaji & { id: string }>((from, to) => supabase.from("employee_payroll_profiles")
+      .select("id:employee_id, employee_id, ptkp, wp_luar_negeri, ikut_kesehatan, ikut_ketenagakerjaan, ikut_pensiun, bpjs_ump_provinsi, bpjs_basis_lain, tgl_berhenti", { count: "exact" })
+      .order("employee_id").range(from, to), "Data payroll karyawan", { maxRows: null }),
+    readCompleteList<{ id: string; nama: string; tanggal_mulai: number; cutoff_hari: number | null }>((from, to) => supabase.from("payslip_templates")
+      .select("id, nama, tanggal_mulai, cutoff_hari", { count: "exact" }).order("id").range(from, to), "Slip gaji", { maxRows: null }),
+  ]);
   const komisiPer = new Map(komisi.hasil.map((h) => [h.employeeId, h.komisi]));
+  const profilPer = new Map(profilData.map((p) => [p.employee_id, p]));
+  const templateMeta = new Map(templateData.map((t) => [t.id, t]));
+  // Periode slip boleh mulai bulan lalu (mis. 26 s/d 25): sumber dibaca dari tanggal paling awal, lalu disaring per karyawan.
+  const awal = templateData.reduce((min, t) => { const a = rentangSlip(periode, t.tanggal_mulai).awal; return a < min ? a : min; }, `${periode}-01`);
+  // Berhenti di tengah periode: karyawan sudah Nonaktif tetapi gaji pro ratanya masih harus dibayar (hanya bila Pro Rata aktif).
+  const berhentiIds = config.prorata?.aktif
+    ? profilData.filter((p) => p.tgl_berhenti && p.tgl_berhenti >= awal && p.tgl_berhenti <= akhir).map((p) => p.employee_id) : [];
+  const karyawanBerhenti = berhentiIds.length
+    ? await readEmployeeRows(berhentiIds, "Karyawan berhenti", batch => supabase.from("employees")
+      .select(KOLOM_KARYAWAN, { count: "exact" }).in("id", batch)) as KaryawanDir[] : [];
+  const dirPer = new Map([...karyawanAktif, ...karyawanBerhenti].map((k) => [k.id, k]));
+  const karyawanDir = [...dirPer.values()].filter((k) => !hanya || hanya.has(k.id));
   if (karyawanDir.length === 0) return [];
   const gajiPer = await bacaGajiPokok(supabase, karyawanDir.map((k) => k.id));
   const karyawan = karyawanDir.map((k) => ({ ...k, gaji_pokok: gajiPer.get(k.id) ?? 0 }));
@@ -77,22 +104,23 @@ export async function kumpulkanDataGaji(
 
   const ids = karyawan.map((k) => k.id);
 
-  const KOMPONEN = "nama, tipe, nominal, is_active, calculation_basis, sales_source, sales_scope, rate_percent";
+  const KOMPONEN = "nama, tipe, nominal, is_active, calculation_basis, sales_source, sales_scope, rate_percent, tipe_komponen, kena_pajak, aturan";
   const [
     jadwalData, absenData, cutiData,
     lemburData, kompData, kasbonData, reimData, templateLinkData,
+    isianData, manualData, perubahanData, slipLainData,
   ] = await Promise.all([
     readEmployeeRows(ids, "Jadwal penggajian", batch => supabase.from("employee_schedules")
-      .select("id, employee_id, tanggal, work_shifts(is_libur, jam_masuk)", { count: "exact" })
+      .select("id, employee_id, tanggal, work_shifts(is_libur, jam_masuk, jam_pulang)", { count: "exact" })
       .in("employee_id", batch).gte("tanggal", awal).lte("tanggal", akhir)),
     readEmployeeRows(ids, "Absensi penggajian", batch => supabase.from("attendance")
-      .select("id, employee_id, tanggal, jam_masuk", { count: "exact" })
+      .select("id, employee_id, tanggal, jam_masuk, jam_pulang, branch_id", { count: "exact" })
       .in("employee_id", batch).gte("tanggal", awal).lte("tanggal", akhir)),
     readEmployeeRows(ids, "Cuti penggajian", batch => supabase.from("leave_requests")
       .select("id, employee_id, jenis, tanggal_mulai, tanggal_selesai, tanggal_alfa, status", { count: "exact" })
       .in("employee_id", batch).eq("status", "Disetujui")),
     readEmployeeRows(ids, "Lembur penggajian", batch => supabase.from("overtime_requests")
-      .select("id, employee_id, jam", { count: "exact" })
+      .select("id, employee_id, tanggal, jam", { count: "exact" })
       .in("employee_id", batch).eq("status", "Disetujui").gte("tanggal", awal).lte("tanggal", akhir)),
     readEmployeeRows(ids, "Komponen penggajian", batch => supabase.from("employee_salary_components")
       .select(`id, employee_id, component_id, nominal, rate_percent_override, salary_components(${KOMPONEN})`, { count: "exact" })
@@ -108,24 +136,62 @@ export async function kumpulkanDataGaji(
     readEmployeeRows(ids, "Template slip penggajian", batch => supabase.from("employee_payslip_templates")
       .select("id, employee_id, template_id", { count: "exact" })
       .in("employee_id", batch)),
+    // Isian HR di slip periode ini; tidak hilang saat dihitung ulang.
+    readEmployeeRows(ids, "Isian slip", batch => supabase.from("payroll_overrides")
+      .select("id, employee_id, kunci, pengali, nominal, catatan", { count: "exact" })
+      .in("employee_id", batch).eq("periode", periode)),
+    readEmployeeRows(ids, "Komponen manual slip", batch => supabase.from("payroll_manual_lines")
+      .select("id, employee_id, tipe, nama, nominal, kena_pajak, catatan", { count: "exact" })
+      .in("employee_id", batch).eq("periode", periode)),
+    config.prorata?.aktif ? readEmployeeRows(ids, "Perubahan gaji", batch => supabase.from("payroll_salary_changes")
+      .select("id, employee_id, berlaku, gaji_lama", { count: "exact" })
+      .in("employee_id", batch).gte("berlaku", awal).lte("berlaku", akhir)) : Promise.resolve([]),
+    // THR/bonus di bulan yang sama digabung ke bruto PPh 21 bulan itu.
+    config.pajak?.aktif ? readEmployeeRows(ids, "Slip tidak tetap", batch => supabase.from("payroll_run_slips")
+      .select("id, employee_id, bruto_pajak, payroll_runs!inner(periode)", { count: "exact" })
+      .in("employee_id", batch).eq("payroll_runs.periode", periode)) : Promise.resolve([]),
   ]);
 
-  type ShiftRel = { is_libur: boolean; jam_masuk: string | null } | { is_libur: boolean; jam_masuk: string | null }[] | null;
+  type Shift = { is_libur: boolean; jam_masuk: string | null; jam_pulang?: string | null };
+  type ShiftRel = Shift | Shift[] | null;
   const satu = <T,>(r: T | T[] | null): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 
-  const jadwalPer = new Map<string, HariJadwal[]>();
+  // H02: slip (template) karyawan menentukan rentang tanggal periodenya.
+  const templatePer = new Map((templateLinkData as unknown as { employee_id: string; template_id: string }[])
+    .map((row) => [row.employee_id, row.template_id]));
+  const kelompokPer = <T extends { employee_id: string }>(rows: unknown) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows as T[]) { const a = m.get(r.employee_id); if (a) a.push(r); else m.set(r.employee_id, [r]); }
+    return m;
+  };
+  const isianPer = kelompokPer<Isian & { employee_id: string }>(isianData);
+  const manualPer = kelompokPer<BarisManual & { employee_id: string }>(manualData);
+  const perubahanPer = kelompokPer<{ employee_id: string; berlaku: string; gaji_lama: number }>(perubahanData);
+  const slipLainPer = kelompokPer<{ employee_id: string; bruto_pajak: number }>(slipLainData);
+  const rentangPer = new Map(karyawan.map((k) => {
+    const r = rentangSlip(periode, templateMeta.get(templatePer.get(k.id) ?? "")?.tanggal_mulai ?? 1);
+    const berhenti = profilPer.get(k.id)?.tgl_berhenti ?? null;
+    // Hanya hari yang masih/ sudah bekerja yang dihitung hadir atau bolos (saat Pro Rata aktif).
+    const aturanProrata = config.prorata?.aktif ? profilProrata(config.prorata, { id: k.id, jabatan: k.jabatan, departemen: k.departemen ?? null }) : null;
+    const bekerja = aturanProrata ? hariBekerja(aturanProrata, r.awal, r.akhir, k.tgl_masuk ?? null, berhenti) : () => true;
+    return [k.id, { ...r, berhenti, bekerja, aturanProrata, dalam: (t: string) => t >= r.awal && t <= r.akhir }];
+  }));
+
+  const jadwalPer = new Map<string, (HariJadwal & { jamPulang: string | null })[]>();
   for (const j of jadwalData as unknown as { employee_id: string; tanggal: string; work_shifts: ShiftRel }[]) {
+    if (!rentangPer.get(j.employee_id)!.dalam(j.tanggal)) continue;
     const s = satu(j.work_shifts);
     if (!s) throw new Error("Shift jadwal penggajian belum dapat diverifikasi. Coba muat ulang.");
     const arr = jadwalPer.get(j.employee_id) ?? [];
-    arr.push({ tanggal: j.tanggal, isLibur: !!s?.is_libur, jamMasuk: s?.jam_masuk ?? null });
+    arr.push({ tanggal: j.tanggal, isLibur: !!s?.is_libur, jamMasuk: s?.jam_masuk ?? null, jamPulang: s?.jam_pulang ?? null });
     jadwalPer.set(j.employee_id, arr);
   }
 
-  const absenPer = new Map<string, { tanggal: string; jamMasuk: string | null }[]>();
-  for (const a of absenData as unknown as { employee_id: string; tanggal: string; jam_masuk: string | null }[]) {
+  const absenPer = new Map<string, { tanggal: string; jamMasuk: string | null; jamPulang: string | null; branchId: string | null }[]>();
+  for (const a of absenData as unknown as { employee_id: string; tanggal: string; jam_masuk: string | null; jam_pulang?: string | null; branch_id?: string | null }[]) {
+    if (!rentangPer.get(a.employee_id)!.dalam(a.tanggal)) continue;
     const arr = absenPer.get(a.employee_id) ?? [];
-    arr.push({ tanggal: a.tanggal, jamMasuk: a.jam_masuk });
+    arr.push({ tanggal: a.tanggal, jamMasuk: a.jam_masuk, jamPulang: a.jam_pulang ?? null, branchId: a.branch_id ?? null });
     absenPer.set(a.employee_id, arr);
   }
 
@@ -137,14 +203,13 @@ export async function kumpulkanDataGaji(
     cutiPer.set(c.employee_id, arr);
   }
 
-  const lemburPer = new Map<string, number>();
-  for (const l of lemburData as unknown as { employee_id: string; jam: number }[]) {
-    lemburPer.set(l.employee_id, (lemburPer.get(l.employee_id) ?? 0) + Number(l.jam));
+  const lemburPer = new Map<string, { tanggal: string; jam: number }[]>();
+  for (const l of lemburData as unknown as { employee_id: string; tanggal: string; jam: number }[]) {
+    if (!rentangPer.get(l.employee_id)!.dalam(l.tanggal)) continue;
+    lemburPer.set(l.employee_id, [...(lemburPer.get(l.employee_id) ?? []), { tanggal: l.tanggal, jam: Number(l.jam) }]);
   }
 
   // H02: template rows for the templates linked to these employees.
-  const templatePer = new Map((templateLinkData as unknown as { employee_id: string; template_id: string }[])
-    .map((row) => [row.employee_id, row.template_id]));
   const templateIds = [...new Set(templatePer.values())];
   const templateRows: { template_id: string; component_id: string; nominal: number | null; rate_percent: number | null; salary_components: KomponenMaster | KomponenMaster[] | null }[] = [];
   for (let start = 0; start < templateIds.length; start += 100) {
@@ -172,13 +237,10 @@ export async function kumpulkanDataGaji(
     karyawanKomp.set(k.employee_id, arr);
   }
 
-  const kompPer = new Map<string, { tipe: "tunjangan" | "potongan"; nominal: number }[]>();
-  const breakdownPer = new Map<string, BarisGaji["componentBreakdown"]>();
   const branchPer = new Map(karyawan.map(k => [k.id, k.branch_id]));
-  for (const { id: employeeId } of karyawan) {
+  const komponenKaryawan = (employeeId: string) => {
     const templateId = templatePer.get(employeeId);
-    const efektif = komponenEfektif(templateId ? templateKomp.get(templateId) ?? [] : [], karyawanKomp.get(employeeId) ?? []);
-    for (const e of efektif) {
+    return komponenEfektif(templateId ? templateKomp.get(templateId) ?? [] : [], karyawanKomp.get(employeeId) ?? []).map((e) => {
       const c = e.master;
       // Monetary values apply only to fixed components; turnover components use their rate.
       const turnover = c.calculation_basis === "net_turnover"
@@ -189,25 +251,9 @@ export async function kumpulkanDataGaji(
           ratePercent: e.ratePercent,
         }, employeeId, branchPer.get(employeeId) ?? null)
         : null;
-      const nominal = turnover?.amount ?? e.nominal;
-      const arr = kompPer.get(employeeId) ?? [];
-      arr.push({ tipe: c.tipe as "tunjangan" | "potongan", nominal });
-      kompPer.set(employeeId, arr);
-      const breakdown = breakdownPer.get(employeeId) ?? [];
-      breakdown.push({ name: c.nama, type: c.tipe as "tunjangan" | "potongan",
-        basis: turnover?.basis ?? null, ratePercent: turnover ? e.ratePercent : null,
-        amount: nominal, source: turnover ? c.sales_source : null, scope: turnover ? c.sales_scope : null, origin: e.asal });
-      breakdownPer.set(employeeId, breakdown);
-    }
-  }
-
-  // Insentif dokter (laporan Insentif Dokter, periode yang sama) = satu baris tunjangan di slip.
-  for (const { id: employeeId } of karyawan) {
-    const baris = komponenInsentifDokter(insentifDokterPer.get(employeeId));
-    if (!baris) continue;
-    kompPer.set(employeeId, [...(kompPer.get(employeeId) ?? []), { tipe: "tunjangan", nominal: baris.amount }]);
-    breakdownPer.set(employeeId, [...(breakdownPer.get(employeeId) ?? []), baris]);
-  }
+      return { ...e, turnover };
+    });
+  };
 
   // SEMUA kasbon berjalan per karyawan, bukan satu. Dulu memakai `set` di dalam
   // loop sehingga hanya kasbon terakhir yang terbaca — utang lainnya diam-diam
@@ -238,26 +284,55 @@ export async function kumpulkanDataGaji(
   return karyawan.map((k) => {
     const kasbon = kasbonPer.get(k.id) ?? [];
     const reim = reimPer.get(k.id) ?? { ids: [], total: 0 };
-    const input: InputGaji = {
-      gajiPokok: Number(k.gaji_pokok),
-      jadwal: jadwalPer.get(k.id) ?? [],
-      absen: absenPer.get(k.id) ?? [],
+    const rentang = rentangPer.get(k.id)!;
+    const slip = templateMeta.get(templatePer.get(k.id) ?? "");
+    const profil = profilPer.get(k.id);
+    const jadwalAsli = jadwalPer.get(k.id) ?? [];
+    const jadwal = jadwalAsli.filter((h) => rentang.bekerja(h.tanggal));
+    const absen = absenPer.get(k.id) ?? [];
+    const libur = new Map(jadwalAsli.map((h) => [h.tanggal, h.isLibur]));
+    const isian = new Map((isianPer.get(k.id) ?? []).map((x) => [x.kunci, x]));
+
+    // Gaji pokok yang diketik HR di slip = angka akhir (tidak dipro rata lagi); basis BPJS/lembur tetap gaji master.
+    const gajiPenuh = Number(k.gaji_pokok), gajiDiketik = isian.get("gaji_pokok")?.nominal ?? null;
+    const prorata = rentang.aturanProrata && gajiDiketik === null
+      ? hitungProrata({ config: rentang.aturanProrata, gajiPokok: gajiPenuh, awal: rentang.awal, akhir: rentang.akhir, masuk: k.tgl_masuk ?? null, berhenti: rentang.berhenti,
+        perubahan: (perubahanPer.get(k.id) ?? []).map((p) => ({ berlaku: p.berlaku, gajiLama: Number(p.gaji_lama) })), libur })
+      : null;
+    const gajiPokok = gajiDiketik !== null ? Number(gajiDiketik) : prorata?.nilai ?? gajiPenuh;
+    const komponen = hitungKomponenSlip({
+      komponen: komponenKaryawan(k.id), manual: manualPer.get(k.id) ?? [], isian, gajiPokok, jadwal, absen, akhir: rentang.akhir,
+      cutoffHari: slip?.cutoff_hari ?? null,
+    });
+    // Insentif dokter (laporan Insentif Dokter, periode yang sama) = satu baris tunjangan di slip.
+    const insentif = komponenInsentifDokter(insentifDokterPer.get(k.id));
+    if (insentif) komponen.push(insentif);
+
+    const input: Omit<InputGaji, "komponen"> = {
+      gajiPokok,
+      jadwal,
+      absen,
       tanggalCuti: cutiPer.get(k.id) ?? [],
-      jamLembur: lemburPer.get(k.id) ?? 0,
-      komponen: kompPer.get(k.id) ?? [],
+      jamLembur: (lemburPer.get(k.id) ?? []).reduce((a, l) => a + l.jam, 0),
       reimburse: reim.total,
       komisi: komisiUntukSlip(komisiPer.get(k.id) ?? 0, insentifDokterPer.get(k.id)).dibayar,
       kasbon,
       penyesuaian: penyesuaianPer.get(k.id) ?? 0,
       aturan,
     };
-    const rincian = hitungGaji(input);
+    const { rincian, baris, rincianHitung } = susunSlip({
+      input, komponen, config, karyawan: { id: k.id, jabatan: k.jabatan, departemen: k.departemen ?? null }, profil, isian,
+      gajiPenuh, prorata, lembur: lemburPer.get(k.id) ?? [], libur, periode, akhir: rentang.akhir, berhenti: rentang.berhenti,
+      brutoSlipLain: (slipLainPer.get(k.id) ?? []).reduce((a, x) => a + Number(x.bruto_pajak), 0),
+    });
     return {
       employeeId: k.id,
       nama: k.nama,
       jabatan: k.jabatan,
       rincian,
-      componentBreakdown: breakdownPer.get(k.id) ?? [],
+      componentBreakdown: baris,
+      // Slip & rentangnya dicatat di slip, supaya pengelompokan periode lama tidak berubah saat karyawan pindah slip.
+      rincianHitung: { ...rincianHitung, slip: { id: slip?.id ?? null, nama: slip?.nama ?? null, awal: rentang.awal, akhir: rentang.akhir } },
       insentifDokter: komponenInsentifDokter(insentifDokterPer.get(k.id))?.amount ?? 0,
       komisiDilewati: komisiUntukSlip(komisiPer.get(k.id) ?? 0, insentifDokterPer.get(k.id)).dilewati,
       insentifMinus: insentifMinusDinolkan(insentifDokterPer.get(k.id)),

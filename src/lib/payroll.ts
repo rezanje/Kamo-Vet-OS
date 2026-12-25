@@ -33,6 +33,8 @@ export type InputGaji = {
   kasbon: KasbonBerjalan[];
   penyesuaian: number;          // koreksi manual pemilik (boleh negatif)
   aturan: AturanGaji;
+  /** Upah lembur dari tab Lembur (rupiah). Kosong = jam × tarif per jam di Aturan gaji (perilaku lama). */
+  upahLembur?: number;
 };
 
 export type RincianGaji = {
@@ -87,7 +89,7 @@ export function hitungGaji(i: InputGaji): RincianGaji {
   const tunjangan = i.komponen.filter((k) => k.tipe === "tunjangan").reduce((a, k) => a + Number(k.nominal), 0);
   const potonganTetap = i.komponen.filter((k) => k.tipe === "potongan").reduce((a, k) => a + Number(k.nominal), 0);
 
-  const upahLembur = Math.round(Number(i.jamLembur) * i.aturan.lembur_per_jam);
+  const upahLembur = i.upahLembur ?? Math.round(Number(i.jamLembur) * i.aturan.lembur_per_jam);
   const potBolos = Math.round(bolos * i.aturan.bolos_per_hari);
   const komisi = Math.round(Number(i.komisi) || 0);
 
@@ -139,11 +141,35 @@ export function jurnalPenggajian(
   akunPiutangKaryawan: string,
   netto: number,
   cicilanKasbon: number,
+  /** Uang yang ditahan/ditanggung perusahaan: `beban` kosong = potongan karyawan (bagian dari beban gaji). */
+  iuran: { akunUtang: string; jumlah: number; beban?: string }[] = [],
+  akunBeban: string = AKUN_BEBAN_GAJI,
 ): { code: string; debit: number; credit: number }[] {
   const bersih = Math.round(Number(netto) || 0);
   const cicilan = Math.round(Number(cicilanKasbon) || 0);
-  const lines = [{ code: AKUN_BEBAN_GAJI, debit: bersih + cicilan, credit: 0 }];
+  // Potongan PPh 21/BPJS karyawan tetap beban gaji, tetapi uangnya terutang ke negara/BPJS, bukan keluar ke karyawan.
+  // Iuran yang ditanggung perusahaan punya akun bebannya sendiri. Akun yang sama digabung jadi satu baris.
+  const debit = new Map([[akunBeban, bersih + cicilan]]);
+  const utang = new Map<string, number>();
+  for (const x of iuran) {
+    const n = Math.round(Number(x.jumlah) || 0);
+    if (n <= 0) continue;
+    const beban = x.beban ?? akunBeban;
+    debit.set(beban, (debit.get(beban) ?? 0) + n);
+    utang.set(x.akunUtang, (utang.get(x.akunUtang) ?? 0) + n);
+  }
+  const lines = [...debit].map(([code, jumlah]) => ({ code, debit: jumlah, credit: 0 }));
   if (cicilan > 0) lines.push({ code: akunPiutangKaryawan, debit: 0, credit: cicilan });
+  for (const [code, jumlah] of utang) lines.push({ code, debit: 0, credit: jumlah });
   lines.push({ code: kasCode, debit: 0, credit: bersih });
   return lines;
+}
+
+/** Pecah slip: sebagian uang keluar dari rekening kas (tunai), sisanya tetap dari rekening transfer. */
+export function pecahKas<T extends { code: string; debit: number; credit: number }>(lines: T[], kasCode: string, tunaiCode: string, tunai: number): { code: string; debit: number; credit: number }[] {
+  const n = Math.round(Number(tunai) || 0);
+  if (n <= 0 || tunaiCode === kasCode) return lines;
+  const i = lines.findLastIndex((l) => l.code === kasCode && l.credit >= n);
+  if (i < 0) throw new Error("Bagian tunai melebihi gaji yang dibayarkan");
+  return [...lines.slice(0, i), { ...lines[i], credit: lines[i].credit - n }, ...lines.slice(i + 1), { code: tunaiCode, debit: 0, credit: n }];
 }

@@ -1,0 +1,33 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { bolehKelolaPayroll } from "@/lib/master-guard";
+import { periodeSah } from "@/lib/penggajian/tanggal";
+import { createClient } from "@/lib/supabase/server";
+import { AksiKelompok } from "../AksiKelompok";
+import { muatSlipBulanan } from "../data";
+import { KelompokSlip } from "../KelompokSlip";
+import { TanpaAkses } from "../TanpaAkses";
+
+const tgl = (t: string) => new Date(`${t}T00:00:00Z`).toLocaleDateString("id-ID", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+const rp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+
+export default async function KelompokPage({ searchParams }: { searchParams: Promise<{ periode?: string; grup?: string }> }) {
+  const { periode, grup } = await searchParams;
+  if (!await bolehKelolaPayroll()) return <TanpaAkses />;
+  if (!periodeSah(periode)) redirect("/hris/penggajian");
+  const rows = (await muatSlipBulanan(await createClient(), periode)).filter((r) => r.grup === grup);
+  if (!rows.length) redirect(`/hris/penggajian?periode=${periode}`);
+  const h = rows[0].hitung.slip, terkunci = rows.every((r) => r.dibayar), total = rows.reduce((a, r) => a + r.slip.total, 0), tahan = rows.filter((r) => r.hitung.peringatan?.some((p) => p.blokir)).length;
+  return (
+    <>
+      <div className="gh-top">
+        <Link href={`/hris/penggajian?periode=${periode}`} className="gh-btn kecil" aria-label="Kembali ke Payroll"><i className="ti ti-arrow-left" /></Link>
+        <div><h1>{h?.nama ?? "Gaji Bulanan (tanpa slip khusus)"}</h1><p>{h && `${tgl(h.awal)} – ${tgl(h.akhir)} · `}{rows.length} karyawan · {rp(total)} · {terkunci ? "Sudah Bayar" : "Siap Bayar"}</p></div>
+        <div className="gh-kanan"><AksiKelompok periode={periode} grup={grup} terkunci={terkunci} pajak={rows.some((r) => r.hitung.pph)} />
+          {!terkunci && <Link className="gh-btn hijau" href={`/hris/penggajian/rekap?periode=${periode}`}><i className="ti ti-cash" /> Lanjut ke pembayaran</Link>}</div>
+      </div>
+      {tahan > 0 && <div className="gh-pesan m"><i className="ti ti-alert-triangle" /> <span>{tahan} slip perlu diperiksa sebelum gaji bulan ini bisa dibayar.</span></div>}
+      <KelompokSlip rows={rows} periode={periode} khusus={false} terkunci={terkunci} />
+    </>
+  );
+}

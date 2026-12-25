@@ -10,6 +10,10 @@ export type KomponenMaster = {
   sales_source: string;
   sales_scope: string;
   rate_percent: number;
+  /** Payroll ala GajiHub (20261227100000); kosong = tetap. */
+  tipe_komponen?: string | null;
+  kena_pajak?: boolean | null;
+  aturan?: unknown;
 };
 
 export type BarisTemplate = { component_id: string; nominal: number | null; rate_percent: number | null; master: KomponenMaster };

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Payroll ala GajiHub: hak akses, kunci slip final, dan penjaga data (migrasi 20261227100000_payroll_gajihub.sql).
+
+Native throwaway PostgreSQL only (full migration chain, data berlabel UJI). Never accepts a database URL, no network.
+
+  python3 -I scripts/test-payroll-gajihub-postgres.py [--pg-bin DIR]
+"""
+import argparse, importlib.util, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from native_postgres import NativePostgres  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("cuti", ROOT / "scripts/test-cuti-jatah-postgres.py")
+cuti = importlib.util.module_from_spec(spec); spec.loader.exec_module(cuti)
+GAGAL = []
+U = lambda n: f"d8000000-0000-4000-8000-{n:012d}"
+OWNER, FINANCE, ADMIN, STAFF, ONLINE = (U(i) for i in range(1, 6))
+E1, E2, CAB = U(11), U(12), U(21)
+TETAP, THR = U(31), U(32)
+q = cuti.q
+
+
+class Semua:
+    """Seluruh migrasi, dengan toleransi koreksi data hosted yang sama seperti tes cuti."""
+    def __init__(self, db): self.db = db
+    def sql(self, s):
+        if s.startswith("begin;\n-- Kategori pengeluaran rinci"): s = cuti.SEED + s
+        if any(t in s for t in cuti.DATA_FIX):
+            try: return self.db.sql(s)
+            except RuntimeError: return ""
+        return self.db.sql(s)
+
+
+def cek(nama, ok, detail=""):
+    print("PASS" if ok else "FAIL", nama, "" if ok else str(detail)[:300], flush=True)
+    if not ok: GAGAL.append(nama)
+
+
+def siapkan(h):
+    peran = [(OWNER, "OWNER"), (FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")]
+    h.sql("insert into auth.users(id,raw_user_meta_data) values " + ",".join(f"({q(u)},'{{\"full_name\":\"UJI {r}\"}}'::jsonb)" for u, r in peran) + ";")
+    h.sql("".join(f"update public.profiles set role={q(r)},is_active=true where id={q(u)};" for u, r in peran))
+    h.sql(f"insert into public.branches(id,code,name,type,is_active) values ({q(CAB)},'UJI','UJI Cabang','KLINIK',true);")
+    h.sql(f"insert into public.employees(id,nama,branch_id,status,profile_id) values ({q(E1)},'UJI Satu',{q(CAB)},'Aktif',{q(STAFF)}),({q(E2)},'UJI Dua',{q(CAB)},'Aktif',null);")
+    h.sql(f"insert into public.payslip_templates(id,kode,nama,periode_tipe) values ({q(TETAP)},'uji-tetap','UJI Tetap','tetap'),({q(THR)},'uji-thr','UJI THR','tidak_tetap');")
+    h.sql(f"insert into public.payrolls(periode,employee_id,status) values ('2026-06',{q(E1)},'final'),('2026-07',{q(E1)},'draft');")
+
+
+def uji(h):
+    isi = {
+        "payroll_config": "(kunci,nilai) values ('thr','{\"a\":1}')",
+        "employee_payroll_profiles": f"(employee_id,ptkp,bank_rekening) values ({q(E1)},'K/1','000')",
+        "payroll_salary_changes": f"(employee_id,berlaku,gaji_lama) values ({q(E1)},'2026-07-10',1000)",
+        "payroll_overrides": f"(periode,employee_id,kunci,nominal) values ('2026-07',{q(E1)},'lembur',5)",
+        "payroll_manual_lines": f"(periode,employee_id,tipe,nama,nominal) values ('2026-07',{q(E1)},'tunjangan','UJI',5)",
+        "payroll_runs": f"(id,template_id,nama,awal,akhir,periode) values ({q(U(41))},{q(THR)},'UJI THR','2026-07-01','2026-07-31','2026-07')",
+        "payroll_run_slips": f"(id,run_id,employee_id,total) values ({q(U(42))},{q(U(41))},{q(E1)},100)",
+        "payroll_attachments": f"(run_slip_id,path,nama,ukuran) values ({q(U(42))},'uji/a.pdf','a.pdf',10)",
+    }
+    for t, nilai in isi.items():
+        for u, r in ((FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")):
+            cek(f"{t}: {r} tidak bisa menulis", h.err(f"insert into public.{t}{nilai};", u))
+        cek(f"{t}: OWNER bisa menulis", not (e := h.err(f"insert into public.{t}{nilai};", OWNER)), e)
+        baca = {r: h.val(f"select count(*) from public.{t}", u) for u, r in ((OWNER, "OWNER"), (FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE"))}
+        cek(f"{t}: hanya OWNER & FINANCE membaca (karyawan pun tidak lihat barisnya sendiri di sini)", baca == dict(OWNER="1", FINANCE="1", ADMIN="0", STAFF="0", ADMIN_ONLINE="0"), baca)
+        e = None
+        try: h.val(f"select count(*) from public.{t}", OWNER, role="anon")
+        except RuntimeError as x: e = str(x)
+        cek(f"{t}: tanpa login ditolak", bool(e))
+
+    h.val("update public.payroll_config set nilai='{\"a\":2}' where kunci='thr'", OWNER)
+    cek("riwayat pengaturan mencatat nilai lama & baru", h.val("select (nilai_lama->>'a')||(nilai_baru->>'a') from public.payroll_config_history where nilai_lama is not null", OWNER) == "12")
+    cek("riwayat pengaturan tidak bisa dihapus OWNER", h.err("delete from public.payroll_config_history;", OWNER))
+
+    for t, v in (("payroll_overrides", "(periode,employee_id,kunci,nominal) values ('2026-06',{e},'lembur',5)"), ("payroll_manual_lines", "(periode,employee_id,tipe,nama,nominal) values ('2026-06',{e},'tunjangan','UJI',5)")):
+        e = h.err(f"insert into public.{t}{v.format(e=q(E1))};", OWNER); cek(f"{t}: slip bulanan final terkunci", e and "PAYROLL_FINAL" in e, e)
+        e = h.err(f"update public.{t} set periode='2026-06';", OWNER); cek(f"{t}: tidak bisa dipindah ke periode final", e and "PAYROLL_FINAL" in e, e)
+    e = h.err(f"insert into public.employee_payslip_templates(employee_id,template_id) values ({q(E1)},{q(THR)});", OWNER)
+    cek("slip tidak tetap tidak bisa jadi slip bulanan karyawan", e and "PAYROLL_SLIP_TIDAK_TETAP" in e, e)
+    cek("slip tetap bisa dipasang", not (e := h.err(f"insert into public.employee_payslip_templates(employee_id,template_id) values ({q(E1)},{q(TETAP)});", OWNER)), e)
+    e = h.err(f"update public.payslip_templates set periode_tipe='tidak_tetap' where id={q(TETAP)};", OWNER)
+    cek("slip yang dipakai karyawan tidak bisa diubah jadi tidak tetap", e and "PAYROLL_SLIP_DIPAKAI" in e, e)
+    cek("satu slip per karyawan per run", h.err(f"insert into public.payroll_run_slips(run_id,employee_id) values ({q(U(41))},{q(E1)});", OWNER))
+    cek("run periode kembar ditolak", h.err(f"insert into public.payroll_runs(template_id,nama,awal,akhir,periode) values ({q(THR)},'UJI','2026-07-01','2026-07-31','2026-07');", OWNER))
+    cek("akhir sebelum awal ditolak", h.err(f"insert into public.payroll_runs(template_id,nama,awal,akhir,periode) values ({q(THR)},'UJI','2026-08-02','2026-08-01','2026-08');", OWNER))
+    cek("template yang dipakai run tidak bisa dihapus", h.err(f"delete from public.payslip_templates where id={q(THR)};", OWNER))
+
+    h.val(f"update public.payroll_runs set status='final' where id={q(U(41))}", OWNER)
+    for nama, s in (("ubah isi", f"update public.payroll_run_slips set total=1 where id={q(U(42))};"), ("hapus isi", f"delete from public.payroll_run_slips where id={q(U(42))};"),
+                    ("tambah isi", f"insert into public.payroll_run_slips(run_id,employee_id) values ({q(U(41))},{q(E2)});"), ("buka kunci", f"update public.payroll_runs set status='draft' where id={q(U(41))};"), ("hapus slip", f"delete from public.payroll_runs where id={q(U(41))};")):
+        e = h.err(s, OWNER); cek(f"slip tidak tetap final: {nama} ditolak", e and "PAYROLL_FINAL" in e, e)
+
+    h.sql("alter table storage.objects enable row level security; grant select,insert,delete on storage.objects to authenticated;")
+    ins = "insert into storage.objects(bucket_id,name) values('payroll-lampiran','uji/{}.pdf');"
+    cek("lampiran: OWNER bisa unggah", not (e := h.err(ins.format("o"), OWNER)), e)
+    for u, r in ((FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF")): cek(f"lampiran: {r} tidak bisa unggah", h.err(ins.format(r), u))
+    cek("lampiran: hanya OWNER & FINANCE bisa buka", [h.val("select count(*) from storage.objects where bucket_id='payroll-lampiran'", u) for u in (OWNER, FINANCE, ADMIN, STAFF)] == ["1", "1", "0", "0"])
+    cek("bucket lampiran privat", h.sql("select public from storage.buckets where id='payroll-lampiran'") == "f")
+    jejak = h.sql("select string_agg(distinct row_entity,',' order by row_entity) from public.activity_log where row_entity like 'payroll\\_%' or row_entity='employee_payroll_profiles'")
+    cek("semua perubahan masuk Log Aktivitas", jejak == "employee_payroll_profiles,payroll_attachments,payroll_manual_lines,payroll_overrides,payroll_run_slips,payroll_runs,payroll_salary_changes", jejak)
+    cek("Log Aktivitas payroll tanpa nominal & hanya untuk OWNER", h.sql("select count(*) from public.activity_log where row_entity in ('payroll_overrides','employee_payroll_profiles','payroll_run_slips') and (before_state<>'{}' or after_state<>'{}' or 'ADMIN'=any(reader_roles))") == "0")
+
+
+def main():
+    p = argparse.ArgumentParser(); p.add_argument("--pg-bin", default="/usr/lib/postgresql/16/bin"); a = p.parse_args()
+    with NativePostgres(a.pg_bin) as db:
+        cuti.fixture.DisposablePostgres.bootstrap(Semua(db))
+        h = cuti.H(db); siapkan(h); uji(h)
+    print(f"{'GAGAL: ' + ', '.join(GAGAL) if GAGAL else 'SEMUA LULUS'}")
+    sys.exit(1 if GAGAL else 0)
+
+
+main()

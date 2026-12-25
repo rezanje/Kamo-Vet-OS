@@ -37,7 +37,9 @@ export async function simpanKomponen(formData: FormData) {
 
   const row = { nama, tipe, nominal: calculationBasis === "fixed" ? nominal : 0,
     calculation_basis: calculationBasis, sales_source: salesSource, sales_scope: salesScope,
-    rate_percent: calculationBasis === "net_turnover" ? ratePercent : 0 };
+    rate_percent: calculationBasis === "net_turnover" ? ratePercent : 0,
+    // Komponen omzet selalu bertipe Tetap; tipe lain (kehadiran/output) diatur di Atur Slip Gaji.
+    ...(calculationBasis === "net_turnover" ? { tipe_komponen: "tetap", aturan: {} } : {}) };
   const { error } = id
     ? await supabase.from("salary_components").update(row).eq("id", id)
     : await supabase.from("salary_components").insert(row);

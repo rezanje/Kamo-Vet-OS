@@ -99,7 +99,7 @@ export default async function RincianKaryawanPage({ params, searchParams }: {
   const componentMap = new Map(components.map(c => [c.id, c]));
   // H02: template slip + riwayat pengecualian (OWNER/FINANCE saja; RLS mengembalikan kosong untuk peran lain).
   const [templatesResult, linkResult, historyResult] = aturGaji ? await Promise.all([
-    supabase.from("payslip_templates").select("id, kode, nama").order("nama"),
+    supabase.from("payslip_templates").select("id, kode, nama").eq("periode_tipe", "tetap").order("nama"),
     supabase.from("employee_payslip_templates").select("template_id").eq("employee_id", id).maybeSingle(),
     supabase.from("payslip_override_history").select("id, action, template_id, component_id, old_value, new_value, reason, changed_at")
       .eq("employee_id", id).order("changed_at", { ascending: false }).limit(20),

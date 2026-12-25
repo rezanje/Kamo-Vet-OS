@@ -1,0 +1,68 @@
+"use client";
+import { useState } from "react";
+import type { AturanLembur, ConfigLembur, TipeLembur } from "@/lib/penggajian/config";
+import { VARIABEL_LEMBUR } from "@/lib/penggajian/formula";
+import { TANGGA_PEMERINTAH } from "@/lib/penggajian/lembur";
+import { Angka, Grup, Isi, Kosong, Radio, Segmen, Tanya, YA_TIDAK } from "../ui";
+import { EditorCakupan, useConfig, type Orang } from "./bersama";
+
+export const HARI = [[1, "Senin"], [2, "Selasa"], [3, "Rabu"], [4, "Kamis"], [5, "Jumat"], [6, "Sabtu"], [0, "Minggu"]] as const;
+const MENIT = [0, 15, 30, 45, 60, 90, 120];
+const baru = (): AturanLembur => ({ id: crypto.randomUUID(), nama: "", tipe: "custom", jenisHari: "semua", hari: [0, 1, 2, 3, 4, 5, 6], basis: "gp_tetap_173", nominal: 0, formula: "", minMenit: 0, cakupan: [{ jenis: "semua", nilai: [] }], perJam: 1, intervalMenit: null, tingkat: [{ jam: null, jenis: "pengali", nilai: 1 }] });
+const labelTipe = (t: TipeLembur) => (t === "custom" ? "Custom" : `Pemerintah ${t.at(-1)}`);
+
+export function TabLembur({ awal, orang }: { awal: ConfigLembur | null; orang: Orang[] }) {
+  const { c, ubah, simpan, sibuk, kaki, toast } = useConfig("lembur", awal), [edit, setEdit] = useState<AturanLembur | null>(null), [daftar, setDaftar] = useState(true);
+  if (edit) {
+    const ada = c.aturan.some((a) => a.id === edit.id);
+    return <><FormLembur a={edit} set={setEdit} orang={orang} ada={ada} sibuk={sibuk} batal={() => setEdit(null)} simpan={() => { const aturan = ada ? c.aturan.map((a) => (a.id === edit.id ? edit : a)) : [...c.aturan, edit]; simpan({ ...c, aturan }); }} tersimpan={c.aturan.some((a) => JSON.stringify(a) === JSON.stringify(edit))} />{toast}</>;
+  }
+  const pindah = (i: number, n: number) => { const a = [...c.aturan]; [a[i], a[i + n]] = [a[i + n], a[i]]; ubah({ aturan: a }); };
+  return <>
+    <Grup label="Aktifkan uang lembur untuk karyawan?" bantu={c.aktif && !c.aturan.length ? "Tambah minimal satu pengaturan lembur sebelum menyimpan." : c.aktif ? undefined : "Tidak = lembur tetap dihitung jam × tarif per jam di Aturan gaji, seperti sekarang."}><Segmen label="Uang lembur" nilai={c.aktif} opsi={YA_TIDAK} ubah={(aktif) => ubah({ aktif })} /></Grup>
+    {c.aktif && <>
+      <Grup label="Berdasarkan gaji pokok pada penyesuaian gaji terakhir"><Radio label="Basis gaji pokok" nilai={c.gajiPokok} ubah={(gajiPokok) => ubah({ gajiPokok })} opsi={[["prorata", "Gaji pokok diambil dari nilai yang sudah disesuaikan di masing-masing periode."], ["penuh", "Gaji pokok diambil dari nilai penyesuaian gaji terakhir."]]} /></Grup>
+      <Isi label="Batas minimal durasi terhitung lembur" bantu="Lembur sehari yang lebih pendek dari ini tidak dibayar."><select className="gh-in" style={{ width: 190 }} value={c.minMenit} onChange={(e) => ubah({ minMenit: Number(e.target.value) })}>{[...new Set([...MENIT, c.minMenit])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m ? `${m} Menit` : "Tanpa batas"}</option>)}</select></Isi>
+      <Grup label="Aturan pengakuan durasi lembur per hari (opsional)" bantu="Dari & sampai keduanya termasuk. Durasi yang tidak masuk rentang mana pun diakui apa adanya.">
+        {c.pengakuan.map((t, i) => { const g = (x: Partial<typeof t>) => ubah({ pengakuan: c.pengakuan.map((y, j) => (j === i ? { ...y, ...x } : y)) }); return <div key={i} className="gh-sebaris" style={{ marginBottom: 8, fontSize: 13 }}>Dari <Angka kecil label="Dari menit" lebar={80} nilai={t.dariMenit} ubah={(n) => g({ dariMenit: n ?? 0 })} /> sampai <Angka kecil label="Sampai menit" lebar={80} nilai={t.sampaiMenit} ubah={(n) => g({ sampaiMenit: n ?? 0 })} /> menit, diakui <Angka kecil label="Diakui menit" lebar={80} nilai={t.diakuiMenit} ubah={(n) => g({ diakuiMenit: n ?? 0 })} /> menit
+          <button type="button" className="gh-ikon" aria-label="Hapus rentang" onClick={() => ubah({ pengakuan: c.pengakuan.filter((_, j) => j !== i) })}><i className="ti ti-trash" /></button></div>; })}
+        <button type="button" className="gh-btn kecil" onClick={() => { const d = (c.pengakuan.at(-1)?.sampaiMenit ?? 0) + 1; ubah({ pengakuan: [...c.pengakuan, { dariMenit: d, sampaiMenit: d + 59, diakuiMenit: d + 59 }] }); }}><i className="ti ti-plus" /> Tambah baris</button></Grup>
+    </>}
+    <button type="button" style={{ border: 0, background: "none", color: "#0891b2", padding: 0, cursor: "pointer", fontSize: 13 }} aria-expanded={daftar} onClick={() => setDaftar(!daftar)}>{daftar ? "Sembunyikan" : "Klik di sini untuk melihat"} pengaturan lembur yang diterapkan</button>
+    {daftar && <section className="gh-kartu" style={{ marginTop: 12 }}><div className="gh-top" style={{ marginBottom: 6 }}><p className="gh-sub" style={{ margin: 0 }}>Untuk tiap hari lembur dipakai pengaturan pertama yang cocok, dari atas ke bawah.</p><div className="gh-kanan"><button type="button" className="gh-btn utama kecil" onClick={() => setEdit(baru())}><i className="ti ti-plus" /> Tambah Pengaturan Lembur</button></div></div>
+      {c.aturan.map((a, i) => <div className="gh-item" key={a.id}><b>{i + 1}</b><span className="nama">{a.nama}<small>{labelTipe(a.tipe)} · {a.jenisHari === "semua" ? "semua hari" : a.jenisHari === "kerja" ? "hari kerja" : "hari libur"} · {a.cakupan.map((x) => (x.jenis === "semua" ? "Semua karyawan" : `${x.nilai.length} ${x.jenis}`)).join(", ")}</small></span>
+        <button type="button" className="gh-ikon" aria-label={`Naikkan ${a.nama}`} disabled={!i} onClick={() => pindah(i, -1)}><i className="ti ti-arrow-up" /></button><button type="button" className="gh-ikon" aria-label={`Turunkan ${a.nama}`} disabled={i === c.aturan.length - 1} onClick={() => pindah(i, 1)}><i className="ti ti-arrow-down" /></button>
+        <button type="button" className="gh-ikon" aria-label={`Ubah ${a.nama}`} onClick={() => setEdit(a)}><i className="ti ti-pencil" /></button><button type="button" className="gh-ikon" aria-label={`Hapus ${a.nama}`} onClick={() => { if (confirm(`Hapus pengaturan ${a.nama}? Tekan Simpan setelahnya.`)) ubah({ aturan: c.aturan.filter((x) => x.id !== a.id) }); }}><i className="ti ti-trash" /></button></div>)}
+      {!c.aturan.length && <Kosong>Belum ada pengaturan lembur.</Kosong>}</section>}
+    {kaki}
+  </>;
+}
+
+function FormLembur({ a, set, orang, ada, sibuk, batal, simpan, tersimpan }: { a: AturanLembur; set: (a: AturanLembur) => void; orang: Orang[]; ada: boolean; sibuk: boolean; batal: () => void; simpan: () => void; tersimpan: boolean }) {
+  const u = (x: Partial<AturanLembur>) => set({ ...a, ...x }), custom = a.tipe === "custom", [seret, setSeret] = useState<number | null>(null);
+  // Baris terakhir selalu "seterusnya", supaya tidak ada jam lembur yang tidak punya rate.
+  const tulis = (t: AturanLembur["tingkat"]) => u({ tingkat: t.map((x, i) => ({ ...x, jam: i === t.length - 1 ? null : x.jam ?? 1 })) });
+  const geser = (dari: number, k: number) => { if (k < 0 || k >= a.tingkat.length || dari === k) return; const t = [...a.tingkat]; t.splice(k, 0, ...t.splice(dari, 1)); tulis(t); };
+  return <section className="gh-kartu" style={{ maxWidth: 780 }}>
+    <h2 style={{ fontSize: 20, fontWeight: 500, marginBottom: 18 }}>{ada ? "Ubah" : "Tambah"} Pengaturan Lembur</h2>
+    <Isi label="Nama Lembur" wajib><input className="gh-in" maxLength={80} placeholder="Nama Lembur" value={a.nama} onChange={(e) => u({ nama: e.target.value })} /></Isi>
+    <Isi label="Tipe Lembur" bantu={a.tipe === "custom" ? undefined : `${TANGGA_PEMERINTAH[a.tipe].label}. Mengikuti PP 35/2021 Pasal 31.`}><select className="gh-in" value={a.tipe} onChange={(e) => u({ tipe: e.target.value as TipeLembur, perJam: 1, intervalMenit: null })}><option value="custom">Custom</option>{Object.entries(TANGGA_PEMERINTAH).map(([k, t], i) => <option key={k} value={k}>Pemerintah {i + 1}: {t.label}</option>)}<option disabled>Pemerintah 5 (belum terverifikasi)</option><option disabled>Pemerintah 6 (belum terverifikasi)</option></select></Isi>
+    <div className="gh-isi" role="group" aria-label="Perhitungan"><span className="gh-label">Perhitungan<em> *</em> <Tanya teks="Satuan jam untuk rate rupiah: rate berlaku tiap N jam." /></span><div className="gh-sebaris">Per <Angka label="Per jam" lebar={100} mati={!custom} nilai={a.perJam} ubah={(n) => u({ perJam: n ?? 0 })} /> Jam</div></div>
+    <div className="gh-isi" role="group" aria-label="Waktu"><span className="gh-label">Waktu<em> *</em> <Tanya teks="Pengajuan lembur KAMO hanya mencatat jumlah jam, bukan jam mulai, jadi pagi/siang/malam belum bisa dibedakan." /></span><div className="gh-sebaris" style={{ gap: 18, fontSize: 13 }}>{["24 Jam", "Pagi", "Siang", "Malam"].map((w, i) => <label key={w} className="gh-sebaris" style={{ color: i ? "#94a3b8" : undefined }}><input type="checkbox" checked={!i} disabled readOnly /> {w}</label>)}</div></div>
+    {custom && <Isi label="Durasi Interval" bantu="Durasi dibulatkan ke bawah ke kelipatan ini. Contoh 30 menit: 1 jam 50 menit dibayar 1 jam 30 menit."><select className="gh-in" style={{ width: 240 }} value={a.intervalMenit ?? ""} onChange={(e) => u({ intervalMenit: e.target.value ? Number(e.target.value) : null })}><option value="">Tanpa pembulatan</option>{[15, 30, 60, 120].map((m) => <option key={m} value={m}>{m} Menit</option>)}</select></Isi>}
+    <Grup label="Upah" wajib><Radio label="Upah" nilai={a.basis} ubah={(basis) => u({ basis })} opsi={[["gp_tetap_173", "(Gaji Pokok + Tunjangan Tetap) / 173"], ["formula", "Custom Formula"], ["gp_173", "Gaji Pokok / 173"], ["nominal", "Jumlah Tetap"], ["nominal_harian", "Jumlah Tetap Harian"]]} /><label className="gh-radio mati"><input type="radio" disabled /><span>Jumlah Tetap per Kriteria (belum terverifikasi)</span></label></Grup>
+    {a.basis === "formula" && <Isi label="Formula upah sejam" bantu={`Variabel: ${VARIABEL_LEMBUR.join(", ")}. Contoh: (GAJI_POKOK + TUNJANGAN_TETAP) / 173`}><input className="gh-in" maxLength={300} value={a.formula} onChange={(e) => u({ formula: e.target.value })} /></Isi>}
+    {(a.basis === "nominal" || a.basis === "nominal_harian") && <Isi label={a.basis === "nominal" ? "Upah per jam" : "Upah per hari lembur"} bantu={a.basis === "nominal" ? "Masih dikalikan tingkat rate." : "Dibayar sekali per hari, berapa pun jamnya."}><Angka lebar={200} nilai={a.nominal || null} ubah={(n) => u({ nominal: n ?? 0 })} /></Isi>}
+    {custom && a.basis !== "nominal_harian" && <Grup label="Tingkat Rate" bantu="Susun rate dari tingkat pertama ke tingkat berikutnya. Geser baris untuk mengubah urutan jenjang.">
+      {a.tingkat.map((t, i) => { const g = (x: Partial<typeof t>) => tulis(a.tingkat.map((y, j) => (j === i ? { ...y, ...x } : y))), akhir = i === a.tingkat.length - 1; return <div key={i} className="gh-sebaris" style={{ marginBottom: 8, fontSize: 13 }} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (seret !== null) geser(seret, i); setSeret(null); }}>
+        <span draggable onDragStart={() => setSeret(i)} style={{ cursor: "grab" }} aria-hidden><i className="ti ti-grip-vertical" /></span><b style={{ width: 66 }}>Tingkat {i + 1}</b>{akhir ? <span style={{ width: 128 }}>Jam seterusnya</span> : <><Angka kecil label="Jumlah jam" lebar={80} nilai={t.jam} ubah={(n) => g({ jam: n ?? 0 })} /> jam</>}
+        <select className="gh-in kecil" aria-label="Jenis rate" style={{ width: 150 }} value={t.jenis} onChange={(e) => g({ jenis: e.target.value as typeof t.jenis })}><option value="pengali">× upah sejam</option><option value="nominal">Rp per {a.perJam} jam</option></select><Angka kecil label="Nilai rate" lebar={110} nilai={t.nilai} ubah={(n) => g({ nilai: n ?? 0 })} />
+        <button type="button" className="gh-ikon" aria-label="Naikkan tingkat" disabled={!i} onClick={() => geser(i, i - 1)}><i className="ti ti-arrow-up" /></button><button type="button" className="gh-ikon" aria-label="Turunkan tingkat" disabled={akhir} onClick={() => geser(i, i + 1)}><i className="ti ti-arrow-down" /></button><button type="button" className="gh-ikon" aria-label="Hapus tingkat" disabled={a.tingkat.length === 1} onClick={() => tulis(a.tingkat.filter((_, j) => j !== i))}><i className="ti ti-trash" /></button></div>; })}
+      <button type="button" className="gh-btn kecil" onClick={() => tulis([...a.tingkat, { jam: null, jenis: "pengali", nilai: a.tingkat.at(-1)?.nilai ?? 1 }])}><i className="ti ti-plus" /> Tambah Tingkat</button></Grup>}
+    <Grup label="Berlaku Untuk Hari">{HARI.map(([n, l]) => <label key={n} className="gh-sebaris" style={{ padding: "4px 0", fontSize: 13 }}><input type="checkbox" checked={a.hari.includes(n)} onChange={() => u({ hari: a.hari.includes(n) ? a.hari.filter((h) => h !== n) : [...a.hari, n].sort() })} /> {l}</label>)}</Grup>
+    {custom && <Grup label="Jenis hari menurut jadwal"><Segmen label="Jenis hari" nilai={a.jenisHari} opsi={[["semua", "Semua"], ["kerja", "Hari kerja"], ["libur", "Hari libur"]] as const} ubah={(jenisHari) => u({ jenisHari })} /></Grup>}
+    <Isi label="Durasi minimal agar lembur dihitung (menit)" bantu="Lembur harian tipe ini tidak dihitung jika kurang dari durasi minimal. Isi 0 agar semua durasi tetap dihitung."><div className="gh-sebaris"><Angka label="Durasi minimal" lebar={110} nilai={a.minMenit} ubah={(n) => u({ minMenit: n ?? 0 })} /> Menit</div></Isi>
+    <EditorCakupan nilai={a.cakupan} orang={orang} ubah={(cakupan) => u({ cakupan })} />
+    <div className="gh-sebaris" style={{ justifyContent: "flex-end" }}><button type="button" className="gh-btn" onClick={batal}>{tersimpan ? "Kembali ke daftar" : "Batal"}</button><button type="button" className="gh-btn utama" disabled={sibuk || tersimpan} onClick={simpan}>{sibuk ? "Menyimpan…" : tersimpan ? "Tersimpan" : ada ? "Simpan" : "Tambah"}</button></div>
+  </section>;
+}
