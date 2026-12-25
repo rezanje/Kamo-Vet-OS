@@ -7,7 +7,7 @@ import { FILTER_STATUS, HALAMAN_PIPELINE, LABEL_HUBUNGI_NONAKTIF, PER_HALAMAN, a
 import { muat, muatStatus, pesanAkses } from "@/lib/followup-pipeline-server";
 import { infoHalaman } from "@/lib/pagination";
 import { createClient } from "@/lib/supabase/server";
-import { buatKasusAksi, tugaskanAksi } from "./actions";
+import { buatKasusAksi, tugaskanAksi, tutupKasusAksi } from "./actions";
 
 type Sp = Record<string, string | string[] | undefined>;
 type Konfigurasi = { segmen: { kode: string; nama: string }[]; cabang: { cabang_id: string; nama: string; aktif: boolean }[]; petugas: { user_id: string; nama: string; aktif: boolean; cabang: string[] }[] };
@@ -22,6 +22,8 @@ function Hitung({ judul, nilai, catatan }: { judul: string; nilai: number; catat
   );
 }
 
+// Dua tab: "Perlu dikerjakan" (belum disentuh, atau sudah menunggu terlalu lama / janji lewat) dan "Sedang menunggu" (sudah dihubungi, menunggu balasan atau kedatangan; kembali otomatis).
+// Aturannya ada di database (fu_menunggu); halaman hanya meminta saringan 'perlu' / 'menunggu' dan menampilkan jumlahnya.
 // Daftar kerja: siapa yang perlu dihubungi hari ini. Petugas (kepala toko / admin cabang) hanya melihat pelanggan cabangnya; Owner/Admin Umum melihat semua cabang pilot.
 // Nomor di tabel selalu tersamar; nomor lengkap hanya di kartu (dicatat di audit) untuk petugas yang ditugaskan, Owner, atau Admin Umum.
 export default async function PipelineFollowUpPage({ searchParams }: { searchParams: Promise<Sp> }) {
@@ -40,6 +42,13 @@ export default async function PipelineFollowUpPage({ searchParams }: { searchPar
   const konf = manajer || status.boleh_ringkasan ? await muat<Konfigurasi>(supabase, "followup_konfigurasi") : null;
   const k = konf?.ok ? konf.data : null;
   const pc = d.ok ? d.data.penghitung : {};
+  // Database lama (sebelum daftar bersih) belum punya penghitung perlu/menunggu: jatuh kembali ke jumlah status lama, tanpa NaN.
+  const jumlahTerbuka = (pc.terdeteksi ?? 0) + (pc.ditugaskan ?? 0) + (pc.dihubungi ?? 0) + (pc.tertarik_janji ?? 0);
+  const perlu = pc.perlu ?? jumlahTerbuka;
+  const menunggu = pc.menunggu ?? 0;
+  const tab = (status: string) => `${HALAMAN_PIPELINE}${queryKerja({ ...f, status, hal: 1 })}`;
+  const tabs = [{ id: "perlu", label: "Perlu dikerjakan", n: perlu }, { id: "menunggu", label: "Sedang menunggu", n: menunggu }];
+  const bolehTutup = status.level === "owner" || status.level === "admin_umum";
   const pageInfo = infoHalaman(f.hal, d.ok ? d.data.total : 0, PER_HALAMAN);
 
   return (
@@ -54,13 +63,19 @@ export default async function PipelineFollowUpPage({ searchParams }: { searchPar
       {d.ok && (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-            <Hitung judul="Perlu dikerjakan" nilai={(pc.terdeteksi ?? 0) + (pc.ditugaskan ?? 0) + (pc.dihubungi ?? 0) + (pc.tertarik_janji ?? 0)} />
+            <Hitung judul="Perlu dikerjakan" nilai={perlu} />
+            <Hitung judul="Sedang menunggu" nilai={menunggu} catatan="sudah dihubungi" />
             <Hitung judul="Jatuh tempo hari ini" nilai={pc.hari_ini ?? 0} />
             <Hitung judul="Tugas saya" nilai={pc.milik_saya ?? 0} />
-            <Hitung judul="Sudah dihubungi" nilai={pc.dihubungi ?? 0} />
-            <Hitung judul="Tertarik / janji" nilai={pc.tertarik_janji ?? 0} />
             <Hitung judul="Datang" nilai={(pc.datang ?? 0) + (pc.ulang ?? 0)} catatan="dalam 14 hari" />
           </div>
+          <nav aria-label="Daftar kerja" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            {tabs.map((x) => (
+              <Link key={x.id} href={tab(x.id)} prefetch={false} className="back-btn" aria-current={f.status === x.id ? "page" : undefined}
+                style={f.status === x.id ? { background: "#eff6ff", color: "#2563eb", borderColor: "#bfdbfe", fontWeight: 700 } : undefined}>{x.label} <span>{x.n.toLocaleString("id-ID")}</span></Link>
+            ))}
+          </nav>
+          {f.status === "menunggu" && <div className="p2ban" role="note" style={{ marginBottom: 10, fontSize: 11.5 }}><i className="ti ti-clock" /> Pelanggan di sini sudah dihubungi dan sedang ditunggu balasannya atau kedatangannya. Mereka kembali otomatis ke Perlu dikerjakan setelah jeda kontak berlalu atau hari janji lewat, atau langsung bila ada catatan baru. Sudah selesai? Centang lalu Tutup kasus.</div>}
           {/* Saringan = formulir GET: Enter hanya memuat ulang daftar, tidak menulis apa pun. */}
           <form method="get" className="crm-sec" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end", marginBottom: 12 }}>
             {k && <label style={{ fontSize: 12 }}>Cabang<select name="cabang" defaultValue={f.cabang} style={{ display: "block" }}><option value="">Semua cabang</option>{k.cabang.map((c) => <option key={c.cabang_id} value={c.cabang_id}>{c.nama}</option>)}</select></label>}
@@ -70,7 +85,7 @@ export default async function PipelineFollowUpPage({ searchParams }: { searchPar
             {manajer && <label style={{ fontSize: 12 }}>Kelompok<select name="kontrol" defaultValue={f.kontrol} style={{ display: "block" }}><option value="tanpa">Kerja (tanpa pembanding)</option><option value="saja">Pembanding saja</option><option value="semua">Semua</option></select></label>}
             <button type="submit" className="back-btn"><i className="ti ti-filter" /> Terapkan</button>
           </form>
-          <DaftarPanel baris={d.data.baris} bolehTugaskan={manajer || status.level === "admin_pusat"} petugas={(k?.petugas ?? []).filter((p) => p.aktif)} tugaskan={tugaskanAksi} />
+          <DaftarPanel baris={d.data.baris} bolehTugaskan={manajer || status.level === "admin_pusat"} petugas={(k?.petugas ?? []).filter((p) => p.aktif)} tugaskan={tugaskanAksi} bolehTutup={bolehTutup} tutup={tutupKasusAksi} />
           <div style={{ marginTop: 10 }}>
             <ListPagination path={HALAMAN_PIPELINE} query={Object.fromEntries(new URLSearchParams(queryKerja(f, {}).replace(/^\?/, "")).entries())} total={d.data.total} pageInfo={pageInfo} />
           </div>
