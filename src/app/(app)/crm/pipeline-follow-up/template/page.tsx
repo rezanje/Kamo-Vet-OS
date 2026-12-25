@@ -1,4 +1,5 @@
 import { Galat, Judul, PipelineTab } from "@/components/followup-pipeline/PipelineTab";
+import { DrafV3Panel } from "@/components/followup-pipeline/DrafV3Panel";
 import { TemplateEditor, type TemplateBaris } from "@/components/followup-pipeline/TemplateEditor";
 import { HALAMAN_PIPELINE } from "@/lib/followup-pipeline";
 import { muat, muatStatus } from "@/lib/followup-pipeline-server";
@@ -18,6 +19,7 @@ export default async function TemplatePage() {
       <PipelineTab aktif="template" manajer={st.data.boleh_kelola} ringkasan={st.data.boleh_ringkasan} owner={st.data.level === "owner"} />
       {!k.ok && <Galat pesan={k.pesan} />}
       {k.ok && <TemplateEditor templates={k.data.template} cabang={k.data.cabang} boleh={st.data.boleh_edit_naskah} simpan={templateSimpanAksi} pratinjau={templatePratinjauAksi} riwayat={templateRiwayatAksi} />}
+      <DrafV3Panel />
     </>
   );
 }
