@@ -1,4 +1,3 @@
-import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
@@ -6,6 +5,7 @@ import { bolehKelolaMaster } from "@/lib/master-guard";
 import { groomingDoctorRequired, isGroomingOutlet } from "@/lib/grooming-requirements";
 import { simpanAturanGroomingCabang, simpanLokasiCabang } from "./actions";
 import { IdentitasCabangForm } from "./IdentitasCabangForm";
+import { LokasiCabangForm } from "./LokasiCabangForm";
 import { LOGO_BUCKET, jalurLogoSah } from "@/lib/cabang-identitas";
 
 // REAL data. branches = readable by all authenticated; warehouses = RLS-filtered
@@ -104,54 +104,13 @@ export default async function CabangPage({
             lalu disambung lewat atribut form= tidak ikut terkirim ke server action. */}
         <div>
           {cabang.map((b) => (
-            <form
-              key={b.id} action={simpanLokasiCabang}
-              style={{
-                display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap",
-                padding: "8px 0", borderBottom: ".5px solid var(--bd)",
-              }}
-            >
-              <input type="hidden" name="id" value={b.id} />
-              <div style={{ minWidth: 210, flex: "1 1 210px" }}>
-                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{b.name}</div>
-                <div style={{ fontSize: 9.5, color: "var(--td)", fontFamily: "monospace" }}>{b.code}</div>
-              </div>
-              <div>
-                <label className="flab">Lintang (lat)</label>
-                <NumberInput className="fi" name="lat" type="number" step="any" defaultValue={b.lat ?? ""}
-                  placeholder="-6.5971" disabled={!bolehKelola}
-                  style={{ fontSize: 10.5, padding: "4px 6px", height: 28, width: 120 }} />
-              </div>
-              <div>
-                <label className="flab">Bujur (lng)</label>
-                <NumberInput className="fi" name="lng" type="number" step="any" defaultValue={b.lng ?? ""}
-                  placeholder="106.7991" disabled={!bolehKelola}
-                  style={{ fontSize: 10.5, padding: "4px 6px", height: 28, width: 120 }} />
-              </div>
-              <div>
-                <label className="flab">Radius (m)</label>
-                {/* step harus 1: dengan step=10 & min=1, angka bulat seperti 300 dianggap tidak valid
-                    dan browser MEMBLOKIR submit tanpa pesan apa pun. */}
-                <NumberInput className="fi" name="radius_m" type="number" min={1} step={1} defaultValue={b.radius_m}
-                  disabled={!bolehKelola}
-                  style={{ fontSize: 10.5, padding: "4px 6px", height: 28, width: 90 }} />
-              </div>
-              <div style={{ paddingBottom: 4 }}>
-                <span className={`bge ${b.lat !== null ? "g" : "x"}`}>
-                  {b.lat !== null ? "Terkunci lokasi" : "Bebas"}
-                </span>
-              </div>
-              {bolehKelola && (
-                <button type="submit" className="btn-def" style={{ padding: "4px 10px", fontSize: 10.5 }}>
-                  Simpan
-                </button>
-              )}
-            </form>
+            <LokasiCabangForm key={b.id} cabang={b} bolehKelola={bolehKelola} action={simpanLokasiCabang} />
           ))}
         </div>
         <div style={{ fontSize: 10, color: "var(--td)", marginTop: 8 }}>
-          Cara ambil titik: buka Google Maps di lokasi cabang, tekan lama di titiknya, angka
-          yang muncul (mis. <code>-6.5971, 106.7991</code>) disalin ke kolom lintang &amp; bujur.
+          Cara isi titik: tekan <b>Pilih di peta</b> lalu ketuk titik klinik, atau tekan{" "}
+          <b>Pakai lokasi saya sekarang</b> saat sedang berada di cabang. Bisa juga salin angka dari
+          Google Maps (mis. <code>-6.5971, 106.7991</code>) ke kolom lintang &amp; bujur.
         </div>
       </div>
 
