@@ -10,7 +10,7 @@ export type KomponenMaster = {
   sales_source: string;
   sales_scope: string;
   rate_percent: number;
-  /** Payroll ala GajiHub (20261227100000); kosong = tetap. */
+  /** Payroll ala GajiHub (20261227300000); kosong = tetap. */
   tipe_komponen?: string | null;
   kena_pajak?: boolean | null;
   aturan?: unknown;

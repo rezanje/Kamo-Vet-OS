@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Payroll ala GajiHub: hak akses, kunci slip final, dan penjaga data (migrasi 20261227100000_payroll_gajihub.sql).
+"""Payroll ala GajiHub: hak akses, kunci slip final, dan penjaga data (migrasi 20261227300000_payroll_gajihub.sql).
 
 Native throwaway PostgreSQL only (full migration chain, data berlabel UJI). Never accepts a database URL, no network.
 

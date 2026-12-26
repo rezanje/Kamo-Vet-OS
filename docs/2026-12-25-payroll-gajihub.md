@@ -96,6 +96,7 @@ Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data U
 
 - Setelah referensi tutorial (tab Tunjangan Cuti): 10 pemeriksaan browser lulus, termasuk kena pajak Ya/Tidak sampai ke isi slip. Tes penuh: 13.282 lulus, 3 gagal karena batas waktu 5 detik saat mesin penuh; ketiganya lulus saat dijalankan ulang. Typecheck dan lint lulus; build produksi tidak diulang untuk perubahan ini.
 - Setelah uang duduk per shift & hadir penuh: tes penuh 13.295 lulus, 16 dilewati, 1 gagal (tes kecepatan promo, lulus saat diulang sendiri); 23 pemeriksaan browser, tes SQL, typecheck, lint, dan build produksi lokal lulus.
+- 27 Des, setelah digabung dengan `main` 7e32271: tes penuh 13.316 lulus, 0 gagal, 16 dilewati; typecheck dan tes SQL (rantai migrasi penuh) lulus. Nomor migrasi diganti ke `20261227300000` karena nomor lama dipakai PR #728.
 
 ## Batasan yang diketahui
 
@@ -114,6 +115,6 @@ Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data U
 
 ## Urutan rilis (setelah disetujui)
 
-1. Terapkan `20261227100000_payroll_gajihub.sql` lebih dulu; aplikasi baru membaca kolom dan tabel dari migrasi itu.
+1. Terapkan `20261227300000_payroll_gajihub.sql` lebih dulu; aplikasi baru membaca kolom dan tabel dari migrasi itu.
 2. Baru gabungkan aplikasi pada jadwal rilis 13.00/21.00 WIB.
 3. Generate satu bulan yang sudah dibayar di lingkungan salinan dan bandingkan totalnya sebelum mengaktifkan saklar mana pun.
