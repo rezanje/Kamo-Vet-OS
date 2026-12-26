@@ -366,8 +366,8 @@ export async function bekalPotonganKlinik(
   ]);
 
   const rel = cust?.data?.customer_categories as
-    | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }
-    | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }[] | null | undefined;
+    | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }
+    | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }[] | null | undefined;
   const kat = Array.isArray(rel) ? rel[0] : rel;
 
   const [aturanDiskon, infoMap] = kat?.is_active
@@ -387,7 +387,7 @@ export async function bekalPotonganKlinik(
     golonganPersen: kat?.is_active ? Number(kat.diskon_persen) : 0,
     hariIni,
     poinSaldo: Number(cust?.data?.points) || 0,
-    rupiahPerPoin: kat?.is_active ? Number(kat.rupiah_per_poin) : null,
+    rupiahPerPoin: kat?.is_active && kat.rupiah_per_poin != null ? Number(kat.rupiah_per_poin) : null,
     customerId,
     categoryId: (cust?.data?.category_id as string | null) ?? null,
     branchId,

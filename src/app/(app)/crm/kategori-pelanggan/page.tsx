@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { simpanKategoriPelanggan, toggleKategoriPelanggan } from "./actions";
 import { LEVEL_PELANGGAN, labelLevel, pesanPindahLevel } from "@/lib/golongan-level";
 
-type Kat = { id: string; nama: string; diskon_persen: number; rupiah_per_poin: number; is_active: boolean; tier_otomatis: string | null; khusus: boolean | null };
+type Kat = { id: string; nama: string; diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean; tier_otomatis: string | null; khusus: boolean | null };
 const KOLOM = "id, nama, diskon_persen, rupiah_per_poin, is_active";
 
 export default async function KategoriPelangganPage({
@@ -32,7 +32,7 @@ export default async function KategoriPelangganPage({
   ]);
 
   const kategori = (data ?? []).map((k) => ({
-    ...k, diskon_persen: Number(k.diskon_persen), rupiah_per_poin: Number(k.rupiah_per_poin),
+    ...k, diskon_persen: Number(k.diskon_persen), rupiah_per_poin: k.rupiah_per_poin == null ? null : Number(k.rupiah_per_poin),
   })) as Kat[];
   const editing = edit ? kategori.find((k) => k.id === edit) ?? null : null;
 
@@ -75,9 +75,9 @@ export default async function KategoriPelangganPage({
             <div style={{ width: 170 }}>
               <label className="flab">Rp per 1 poin</label>
               <NumberInput className="fi" name="rupiah_per_poin" type="number" min={1} step="any"
-                defaultValue={editing?.rupiah_per_poin ?? 1000} required />
+                defaultValue={editing?.rupiah_per_poin ?? ""} placeholder="ikut umum" />
               <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 3 }}>
-                Makin kecil, makin royal. 1000 = tiap Rp1.000 dapat 1 poin.
+                Kosongkan = ikut persen poin umum. Kalau diisi, berlaku di petshop & klinik; 200 = tiap Rp200 dapat 1 poin.
               </div>
             </div>
             {levelAktif && (
@@ -124,7 +124,7 @@ export default async function KategoriPelangganPage({
                   <td style={{ fontSize: 11.5, fontWeight: 600 }}>{k.nama}</td>
                   <td style={{ fontSize: 11.5 }}>{k.diskon_persen > 0 ? `${k.diskon_persen}%` : <span style={{ color: "var(--td)" }}>—</span>}</td>
                   <td style={{ fontSize: 10.5, color: "var(--tm)" }}>
-                    Rp {k.rupiah_per_poin.toLocaleString("id-ID")} = 1 poin
+                    {k.rupiah_per_poin == null ? "Ikut umum" : `Rp ${k.rupiah_per_poin.toLocaleString("id-ID")} = 1 poin`}
                   </td>
                   {levelAktif && (
                     <td style={{ fontSize: 10.5 }}>

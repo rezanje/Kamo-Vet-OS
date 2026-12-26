@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { jalankanPerawatanLoyalty } from "@/lib/loyalty-server";
+import { POIN_PERSEN_MAKS } from "@/lib/poin-aturan";
 import { angkaIsian } from "@/lib/form-angka";
 
 export async function updateTierSettings(formData: FormData) {
@@ -15,7 +16,7 @@ export async function updateTierSettings(formData: FormData) {
   }
 
   // Semua angka wajib diketik: kolom kosong tidak boleh jadi 0 / angka bawaan diam-diam.
-  const kolom = ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days"];
+  const kolom = ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days", "poin_petshop_persen", "poin_klinik_persen"];
   const isian = new Map(kolom.map((k) => [k, angkaIsian(formData, k)]));
   if ([...isian.values()].some((v) => v === null || v < 0)) {
     redirect(`/pengaturan/tier?error=${encodeURIComponent("Semua angka wajib diisi (tidak boleh negatif)")}`);
@@ -24,6 +25,11 @@ export async function updateTierSettings(formData: FormData) {
   const bronze_min = num("bronze_min"), silver_min = num("silver_min"), gold_min = num("gold_min"), platinum_min = num("platinum_min");
   if (!(bronze_min < silver_min && silver_min < gold_min && gold_min < platinum_min)) {
     redirect(`/pengaturan/tier?error=${encodeURIComponent("Threshold harus naik: Bronze < Silver < Gold < Platinum")}`);
+  }
+
+  const poin_petshop_persen = num("poin_petshop_persen"), poin_klinik_persen = num("poin_klinik_persen");
+  if (Math.max(poin_petshop_persen, poin_klinik_persen) > POIN_PERSEN_MAKS) {
+    redirect(`/pengaturan/tier?error=${encodeURIComponent(`Poin paling besar ${POIN_PERSEN_MAKS}% dari nilai transaksi`)}`);
   }
 
   const pointsExpiryEnabled = formData.get("points_expiry_enabled") === "on";
@@ -40,6 +46,7 @@ export async function updateTierSettings(formData: FormData) {
     points_expiry_months: pointsExpiryMonths,
     tier_downgrade_enabled: downgradeEnabled,
     tier_downgrade_days: downgradeDays,
+    poin_petshop_persen, poin_klinik_persen,
   }, { onConflict: "id" }).select("id");
   if (error || !Array.isArray(data) || data.length !== 1) {
     redirect("/pengaturan/tier?error=" + encodeURIComponent("Gagal menyimpan aturan loyalty"));

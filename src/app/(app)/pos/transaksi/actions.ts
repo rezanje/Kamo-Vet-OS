@@ -1,5 +1,6 @@
 "use server";
 
+import { bacaRupiahPerPoinUmum, pilihRupiahPerPoin } from "@/lib/poin-aturan";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PESAN_PELANGGAN_DISEMBUNYIKAN, pelangganDisembunyikan } from "@/lib/pelanggan-server";
@@ -261,14 +262,16 @@ export async function checkoutSale(formData: FormData) {
   let rupiahPerPoin: number | null = null;
   let categoryId: string | null = null;
   if (customerId) {
-    const { data: cust } = await supabase
-      .from("customers")
-      .select("category_id, customer_categories(diskon_persen, rupiah_per_poin, is_active)")
-      .eq("id", customerId)
-      .maybeSingle();
+    const [{ data: cust }, umum] = await Promise.all([
+      supabase.from("customers")
+        .select("category_id, customer_categories(diskon_persen, rupiah_per_poin, is_active)")
+        .eq("id", customerId)
+        .maybeSingle(),
+      bacaRupiahPerPoinUmum(supabase, "petshop"),
+    ]);
     const rel = cust?.customer_categories as
-      | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }
-      | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }[]
+      | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }
+      | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }[]
       | null
       | undefined;
     const kat = Array.isArray(rel) ? rel[0] : rel;
@@ -283,8 +286,8 @@ export async function checkoutSale(formData: FormData) {
         aggregateServiceLines(rows.filter((l) => l !== barisLyl).map((l) => ({ ...l, item_id: l.item_id ?? "" }))),
         aturan, Number(kat.diskon_persen), infoBarang,
       );
-      rupiahPerPoin = Number(kat.rupiah_per_poin);
     }
+    rupiahPerPoin = pilihRupiahPerPoin(kat, umum);
   }
 
   // Kode terikat voucher: syarat & rumus voucher itu apa adanya, dihitung dari nilai

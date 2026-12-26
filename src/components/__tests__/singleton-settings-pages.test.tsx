@@ -59,7 +59,7 @@ it("tax settings: never-saved banner and an empty required PPN rate instead of 1
 it("loyalty settings: never-saved banner and empty required thresholds instead of hardcoded ones", async () => {
   const html = renderToStaticMarkup(await TierPage({ searchParams: sp }));
   expect(html).toContain("Aturan loyalty belum pernah disimpan");
-  for (const name of ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days"]) {
+  for (const name of ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days", "poin_petshop_persen", "poin_klinik_persen"]) {
     expect(field(html, name)).toMatch(/value=""/);
     expect(field(html, name)).toContain("required");
   }

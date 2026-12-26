@@ -91,7 +91,7 @@ export async function muatPelangganKasir(supabase: Db, id: string): Promise<Cust
     kategori: gol?.nama ?? c.kategori,
     // Golongan nonaktif tidak memberi diskon — sama aturannya dengan server.
     diskonPersen: gol?.is_active ? Number(gol.diskon_persen) : 0,
-    rupiahPerPoin: gol?.is_active ? Number(gol.rupiah_per_poin) : undefined,
+    rupiahPerPoin: gol?.is_active && gol.rupiah_per_poin != null ? Number(gol.rupiah_per_poin) : undefined,
     golonganId: gol?.is_active ? c.category_id : null,
     trx, belanja,
     ulasan: one(c.customer_review_statuses) ?? null,

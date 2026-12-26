@@ -2,6 +2,7 @@ import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { POIN_PERSEN_BAWAAN, POIN_PERSEN_MAKS } from "@/lib/poin-aturan";
 import { updateTierSettings, tutupPoinTahunan, jalankanPerawatanLoyaltyAction } from "./actions";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -13,13 +14,13 @@ export default async function TierSettingsPage({ searchParams }: { searchParams:
   const { data: me } = await supabase.from("profiles").select("role").eq("id", user?.id ?? "").maybeSingle();
   if (!me || !["OWNER", "ADMIN", "ADMIN_UMUM"].includes(me.role)) redirect("/pengaturan");
 
-  const { data: cfg, error: cfgError } = await supabase.from("tier_settings").select("bronze_min, silver_min, gold_min, platinum_min, points_expiry_enabled, points_expiry_months, tier_downgrade_enabled, tier_downgrade_days").eq("id", 1).maybeSingle();
+  const { data: cfg, error: cfgError } = await supabase.from("tier_settings").select("bronze_min, silver_min, gold_min, platinum_min, points_expiry_enabled, points_expiry_months, tier_downgrade_enabled, tier_downgrade_days, poin_petshop_persen, poin_klinik_persen").eq("id", 1).maybeSingle();
   if (cfgError) throw new Error("Aturan loyalty belum dapat diverifikasi. Muat ulang halaman.");
   // tier_settings bisa dibaca semua akun login: baris kosong = memang belum pernah disimpan.
   const tersimpan = !!cfg;
   // Angka di bawah hanya untuk "Saat ini" — sama dengan cadangan yang dipakai database
   // selama baris belum ada. Tidak pernah dijadikan isian form.
-  const c = cfg ?? { bronze_min: 1000000, silver_min: 5000000, gold_min: 15000000, platinum_min: 50000000, points_expiry_enabled: false, points_expiry_months: 12, tier_downgrade_enabled: false, tier_downgrade_days: 180 };
+  const c = cfg ?? { bronze_min: 1000000, silver_min: 5000000, gold_min: 15000000, platinum_min: 50000000, points_expiry_enabled: false, points_expiry_months: 12, tier_downgrade_enabled: false, tier_downgrade_days: 180, poin_petshop_persen: POIN_PERSEN_BAWAAN, poin_klinik_persen: POIN_PERSEN_BAWAAN };
 
   // Angka poin beredar dipakai supaya penutupan tidak ditekan buta.
   const { data: poinRows } = await supabase.from("customers").select("points").gt("points", 0);
@@ -40,7 +41,7 @@ export default async function TierSettingsPage({ searchParams }: { searchParams:
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
         <Link href="/pengaturan" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
         <span style={{ color: "var(--td)" }}>·</span>
-        <span style={{ fontSize: 13, fontWeight: 500 }}>Threshold Tier Pelanggan</span>
+        <span style={{ fontSize: 13, fontWeight: 500 }}>Konfigurasi Loyalty</span>
       </div>
 
       {error && <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", marginBottom: 12 }}><i className="ti ti-alert-circle" /> {error}</div>}
@@ -61,6 +62,17 @@ export default async function TierSettingsPage({ searchParams }: { searchParams:
             <label className="flab">{r.name} — minimum (Rp)</label>
             <NumberInput className="fi" name={r.k} type="number" min={0} defaultValue={tersimpan ? r.v : ""} required />
             <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 2 }}>Saat ini: {rp(r.v)}{tersimpan ? "" : " (bawaan sistem, belum disimpan)"}</div>
+          </div>
+        ))}
+        <div style={{ fontSize: 12.5, fontWeight: 700, margin: "12px 0 4px" }}>Poin yang didapat pelanggan</div>
+        <div style={{ fontSize: 11, color: "var(--td)", marginBottom: 8 }}>
+          Persen dari nilai transaksi, 1 poin = potongan Rp1. Contoh 0,5% = belanja Rp100.000 dapat 500 poin. Isi 0 untuk tidak memberi poin.
+          Berlaku untuk transaksi berikutnya; saldo poin yang sudah ada tidak berubah. Golongan yang punya aturan poin sendiri memakai aturannya.
+        </div>
+        {([["Petshop", "poin_petshop_persen", c.poin_petshop_persen], ["Klinik", "poin_klinik_persen", c.poin_klinik_persen]] as const).map(([nama, k, v]) => (
+          <div className="fg" key={k}>
+            <label className="flab" htmlFor={k}>Poin {nama} (%)</label>
+            <NumberInput className="fi" id={k} name={k} type="number" min={0} max={POIN_PERSEN_MAKS} step="0.01" defaultValue={tersimpan ? Number(v) : ""} required />
           </div>
         ))}
         <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>Aturan expiry & downgrade</div>

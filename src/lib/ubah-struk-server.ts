@@ -1,3 +1,4 @@
+import { bacaRupiahPerPoinUmum, pilihRupiahPerPoin } from "@/lib/poin-aturan";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCompleteList } from "@/lib/checked-list";
 import { jalurOwnerBelumDibayar, type BarangKatalog, type BarisLama, type KomponenLama, type StrukLama } from "@/lib/ubah-struk";
@@ -34,6 +35,7 @@ const ITEM_COLS = "id, item_id, nama, qty, harga, satuan, faktor, target_species
 
 /** Struk lama dibaca dari database (sumber kebenaran untuk promo/pelaksana/komponen yang dibawa). */
 export async function loadStrukUbah(supabase: Client, saleId: string): Promise<StrukUbah | null> {
+  const umumP = bacaRupiahPerPoinUmum(supabase, "petshop");
   const { data, error } = await supabase.from("sales")
     .select(`id, revision, no_struk, branch_id, channel, shift_id, voided_at, payments_finalized_at, created_at, customer_id, poin_digunakan, subtotal, discount, diskon_kategori, total, merchant_fee_total, voucher_code, campaign_code,
       customers(name, customer_categories(rupiah_per_poin, is_active)),
@@ -43,10 +45,11 @@ export async function loadStrukUbah(supabase: Client, saleId: string): Promise<S
   if (error) throw new Error("Struk belum dapat dibaca. Muat ulang halaman.");
   if (!data) return null;
   const row = data as Record<string, unknown> & {
-    customers: Rel<{ name: string; customer_categories: Rel<{ rupiah_per_poin: number; is_active: boolean }> }>;
+    customers: Rel<{ name: string; customer_categories: Rel<{ rupiah_per_poin: number | null; is_active: boolean }> }>;
     sale_payments: { method: string; amount: number; fee_percent: number; fee_amount: number }[] | null;
     sale_items: (BarisLama & { sale_item_group_components: KomponenLama[] | null })[] | null;
   };
+  const umum = await umumP;
   const cust = one(row.customers);
   const kat = one(cust?.customer_categories);
   const items = (row.sale_items ?? [])
@@ -66,7 +69,7 @@ export async function loadStrukUbah(supabase: Client, saleId: string): Promise<S
     poin_digunakan: Number(row.poin_digunakan) || 0, subtotal: Number(row.subtotal), discount: Number(row.discount),
     diskon_kategori: Number(row.diskon_kategori) || 0, total: Number(row.total), merchant_fee_total: Number(row.merchant_fee_total) || 0,
     payments: (row.sale_payments ?? []).map(p => ({ method: p.method, amount: Number(p.amount), fee_percent: Number(p.fee_percent) || 0, fee_amount: Number(p.fee_amount) || 0 })),
-    rupiahPerPoin: kat?.is_active ? Number(kat.rupiah_per_poin) : null, customerName: cust?.name ?? null,
+    rupiahPerPoin: pilihRupiahPerPoin(kat, umum), customerName: cust?.name ?? null,
     voucher_code: (row.voucher_code as string | null) ?? null, campaign_code: (row.campaign_code as string | null) ?? null,
     items,
   };
