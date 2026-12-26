@@ -60,7 +60,7 @@ export type HargaPerCabang = Record<string, Record<string, number>>; // branchId
 const TANPA_PELANGGAN: Cust[] = [];
 const NO_SH_DEFS: SyaratHasilDef[] = [];
 
-export function PosClient({ items, customers = TANPA_PELANGGAN, branches, serviceStaffByBranch = {}, groomingDoctorByBranch = {}, groomingAppliesByBranch = {}, hargaPerCabang = {}, promoPerCabang = {}, syaratHasilPerCabang, promoPickerPerCabang, aturanDiskon = {}, infoBarang = {}, kodeKampanye: kodeKampanyeUmum = [], voucherKampanye: voucherKampanyeUmum = [], hariIni = "", hppWarning = null, hppSignature = null, batasMundurPerCabang = {}, tanggalAwal = "", alasanAwal = "", bolehDiskon = true, bolehBawahModal = false }: {
+export function PosClient({ items, customers = TANPA_PELANGGAN, branches, serviceStaffByBranch = {}, groomingDoctorByBranch = {}, groomingAppliesByBranch = {}, hargaPerCabang = {}, promoPerCabang = {}, syaratHasilPerCabang, promoPickerPerCabang, aturanDiskon = {}, infoBarang = {}, kodeKampanye: kodeKampanyeUmum = [], voucherKampanye: voucherKampanyeUmum = [], hariIni = "", hppWarning = null, hppSignature = null, batasMundurPerCabang = {}, tanggalAwal = "", alasanAwal = "", bolehDiskon = true, bolehBawahModal = false, rupiahPerPoinUmum }: {
   items: Item[];
   /** Pelanggan yang sudah diketahui (opsional). Daftar lengkap tidak lagi dikirim — dicari di server. */
   customers?: Cust[]; branches: Branch[]; serviceStaffByBranch?: Record<string, ServiceStaff[]>; groomingDoctorByBranch?: Record<string, boolean>; groomingAppliesByBranch?: Record<string, boolean>; hargaPerCabang?: HargaPerCabang;
@@ -78,6 +78,8 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
   voucherKampanye?: VoucherRow[];
   hariIni?: string;
   aturanDiskon?: Record<string, AturanDiskon[]>;
+  /** Persen poin petshop (Konfigurasi loyalty) untuk pelanggan tanpa aturan golongan. */
+  rupiahPerPoinUmum?: number;
   infoBarang?: Record<string, BarangDiskon>;
   /** Diskon manual hanya Owner/Admin (izin Akses Grup, dibaca server). */
   bolehDiskon?: boolean;
@@ -321,7 +323,7 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
   const chipKartu = cust?.id && kartuLoyalti?.id === cust.id ? chipLoyalti(kartuLoyalti.s) : null;
   const total = posNetTotal(subtotal, promoDiscount, diskonKategori, discount, voucherVal);
   const kembali = Math.max(0, bayar - total);
-  const poin = cust ? poinDidapat(total, cust.golongan?.rupiah_per_poin) : 0;
+  const poin = cust ? poinDidapat(total, cust.golongan?.rupiah_per_poin ?? rupiahPerPoinUmum) : 0;
   const kurang = metode === "Tunai" && bayar < total;
   let paymentValid = true;
   let feeTotal = 0;

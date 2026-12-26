@@ -1,5 +1,6 @@
 "use server";
 
+import { bacaRupiahPerPoinUmum, pilihRupiahPerPoin } from "@/lib/poin-aturan";
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -469,16 +470,18 @@ export async function checkoutKasir(formData: FormData) {
   let diskonKategori = 0;
   let rupiahPerPoin: number | null = null;
   if (customerId) {
-    const { data: cust } = await supabase
-      .from("customers")
-      .select("points, total_spending, category_id, customer_categories(diskon_persen, rupiah_per_poin, is_active)")
-      .eq("id", customerId).single();
+    const [{ data: cust }, umum] = await Promise.all([
+      supabase.from("customers")
+        .select("points, total_spending, category_id, customer_categories(diskon_persen, rupiah_per_poin, is_active)")
+        .eq("id", customerId).single(),
+      bacaRupiahPerPoinUmum(supabase, "petshop"),
+    ]);
     custPoints = cust?.points ?? 0;
     poinDigunakan = Math.min(poinReq, custPoints);
 
     const rel = cust?.customer_categories as
-      | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }
-      | { diskon_persen: number; rupiah_per_poin: number; is_active: boolean }[]
+      | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }
+      | { diskon_persen: number; rupiah_per_poin: number | null; is_active: boolean }[]
       | null | undefined;
     const kat = Array.isArray(rel) ? rel[0] : rel;
     if (kat?.is_active) {
@@ -493,8 +496,8 @@ export async function checkoutKasir(formData: FormData) {
         aggregateServiceLines(rows.filter((r) => r !== barisLyl)).map((l) => ({ item_id: l.item_id, qty: l.qty, harga: l.harga })),
         aturan, Number(kat.diskon_persen), infoBarang,
       );
-      rupiahPerPoin = Number(kat.rupiah_per_poin);
     }
+    rupiahPerPoin = pilihRupiahPerPoin(kat, umum);
   } else if (poinReq > 0) {
     redirect(`${failureUrl}${encodeURIComponent("Pilih pelanggan dulu untuk pakai poin")}`);
   }
@@ -570,8 +573,7 @@ export async function checkoutKasir(formData: FormData) {
       alasanSimpan = rows.map((_, index) => (ownerBawahModal[index] && bawah.has(index) ? bawahModal.alasan[index] : null));
     }
   }
-  // Poin ikut golongan pelanggan (migrasi 0078); golongan tanpa pengaturan
-  // sendiri tetap Rp1.000 = 1 poin seperti sebelumnya.
+  // Poin ikut golongan pelanggan; golongan tanpa aturan sendiri ikut persen petshop.
   const poinEarned = customerId && !mundur ? poinDidapat(total, rupiahPerPoin) : 0; // tanggal mundur: tanpa poin
 
   // Formatnya dibaca dari master penomoran; bawaannya POS-YYYYMMDD-NNNN.

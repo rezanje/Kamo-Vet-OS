@@ -4,6 +4,7 @@
 //
 // Dipisah ke sini karena dipakai dua jalur: bayar per hewan dan bayar rombongan.
 
+import { bacaRupiahPerPoinUmum, pilihRupiahPerPoin } from "./poin-aturan";
 import { poinDidapat } from "./harga-golongan";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,18 +21,20 @@ export async function bacaPoinPelanggan(
   customerId: string | null,
 ): Promise<PoinPelanggan> {
   if (!customerId) return { saldo: 0, rupiahPerPoin: null };
-  const { data } = await supabase
-    .from("customers")
-    .select("points, customer_categories(rupiah_per_poin, is_active)")
-    .eq("id", customerId).maybeSingle();
+  const [{ data }, umum] = await Promise.all([
+    supabase.from("customers")
+      .select("points, customer_categories(rupiah_per_poin, is_active)")
+      .eq("id", customerId).maybeSingle(),
+    bacaRupiahPerPoinUmum(supabase, "klinik"),
+  ]);
 
   const rel = data?.customer_categories as
-    | { rupiah_per_poin: number; is_active: boolean }
-    | { rupiah_per_poin: number; is_active: boolean }[] | null | undefined;
+    | { rupiah_per_poin: number | null; is_active: boolean }
+    | { rupiah_per_poin: number | null; is_active: boolean }[] | null | undefined;
   const kat = Array.isArray(rel) ? rel[0] : rel;
   return {
     saldo: Number(data?.points) || 0,
-    rupiahPerPoin: kat?.is_active ? Number(kat.rupiah_per_poin) : null,
+    rupiahPerPoin: pilihRupiahPerPoin(kat, umum),
   };
 }
 

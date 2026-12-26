@@ -12,14 +12,16 @@ export async function simpanKategoriPelanggan(formData: FormData) {
   const id = String(formData.get("id") ?? "").trim();
   const nama = String(formData.get("nama") ?? "").trim().slice(0, 60);
   const persen = Number(formData.get("diskon_persen"));
-  const rupiahPerPoin = Number(formData.get("rupiah_per_poin"));
+  // Kosong = ikut persen poin umum (Konfigurasi loyalty).
+  const rupiahMentah = String(formData.get("rupiah_per_poin") ?? "").trim();
+  const rupiahPerPoin = rupiahMentah ? Number(rupiahMentah) : null;
 
   if (!nama) redirect(`${BACK}?error=${encodeURIComponent("Nama golongan wajib diisi")}`);
   if (!Number.isFinite(persen) || persen < 0 || persen > 100) {
     redirect(`${BACK}?error=${encodeURIComponent("Diskon harus antara 0 dan 100 persen")}`);
   }
   // Nol/negatif akan bikin pembagian poin meledak — ditahan di sini dan di DB.
-  if (!Number.isInteger(rupiahPerPoin) || rupiahPerPoin < 1) {
+  if (rupiahPerPoin !== null && (!Number.isInteger(rupiahPerPoin) || rupiahPerPoin < 1)) {
     redirect(`${BACK}?error=${encodeURIComponent("Rp per 1 poin harus bilangan bulat minimal 1")}`);
   }
 
