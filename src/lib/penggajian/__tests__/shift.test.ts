@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG_AWAL } from "../config";
 import { hitungHadirPenuh, hitungPerShift, parseAturanKomponen, type HariHadir } from "../komponen";
-import { hitungKomponenSlip, susunSlip } from "../susun-slip";
+import { hitungKomponenSlip, susunSlip, tanggalDibayarPerShift } from "../susun-slip";
 import { tampilkanSlip, type PayrollBaris } from "../tampilan";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -39,6 +39,11 @@ describe("hadir penuh", () => {
     // Batas telat mengikuti Aturan gaji.
     expect(hitungHadirPenuh(jadwal, telat, { ...ctx, telatMulai: 5 }).nilai).toBe(100_000); expect(hitungHadirPenuh(jadwal, semua, { ...ctx, telatMulai: 0 }).nilai).toBe(100_000);
   });
+  it("hari yang belum lewat tidak dihitung bolos", () => {
+    expect(hitungHadirPenuh(jadwal, semua.slice(0, 1), { ...ctx, hariIni: "2026-11-03" })).toEqual({ nilai: 100_000, keterangan: "Hadir penuh 1 hari, tanpa telat (2 hari belum lewat)" });
+    expect(hitungHadirPenuh(jadwal, [], { ...ctx, hariIni: "2026-11-02" })).toEqual({ nilai: 0, keterangan: "Belum dihitung: hari kerjanya belum lewat" });
+    expect(hitungHadirPenuh(jadwal, [], { ...ctx, hariIni: "2026-11-03" }).keterangan).toBe("Tidak dibayar: 1 hari tidak hadir");
+  });
   it("jadwal kosong atau tidak bekerja sebulan = nol", () => { expect(hitungHadirPenuh([], semua, ctx)).toEqual({ nilai: 0, keterangan: "Tidak dibayar: jadwal belum diisi" }); expect(hitungHadirPenuh(jadwal, semua, { ...ctx, utuh: false }).nilai).toBe(0); });
 });
 
@@ -74,5 +79,19 @@ describe("di slip", () => {
     const k = [komp("h", "UJI Kerajinan", parseAturanKomponen("kehadiran", { cara: "penuh" }), 100_000)], jadwal = [j("2026-11-02"), j("2026-11-03")], absen = [a("2026-11-02"), { ...a("2026-11-03"), jamMasuk: "08:03" }];
     expect(jalan({ komponen: k, jadwal, absen })[0].amount).toBe(0); expect(jalan({ komponen: k, jadwal, absen, telatMulai: 5 })[0].amount).toBe(100_000); expect(jalan({ komponen: k, jadwal, absen, telatMulai: 5, utuh: false })[0].amount).toBe(0);
     expect(susun(jalan({ komponen: k, jadwal, absen })).rincianHitung.peringatan).toBeUndefined();
+  });
+  it("shift per kehadiran yang tidak dihadiri tidak kena potongan bolos lagi; shift lain dan komponen potongan tetap", () => {
+    const master = (a: unknown, tipe = "tunjangan") => ({ master: { tipe, tipe_komponen: "kehadiran", aturan: a } });
+    const jadwal = [j("2026-11-02"), j("2026-11-03"), j("2026-11-04", MIDDLE), j("2026-11-05", S1, { shiftBranchId: LAIN }), j("2026-11-06", S1, { isLibur: true })];
+    expect(tanggalDibayarPerShift([master(aturan)], jadwal)).toEqual(["2026-11-02", "2026-11-03"]);
+    expect(tanggalDibayarPerShift([master(aturan, "potongan"), master(parseAturanKomponen("kehadiran", { cara: "penuh" }))], jadwal)).toEqual([]);
+    const hitung = (bolos: number) => susunSlip({ input: { gajiPokok: 1_000_000, jadwal, absen: [a("2026-11-02")], tanggalCuti: [], tanggalPerShift: tanggalDibayarPerShift([master(aturan)], jadwal), jamLembur: 0, reimburse: 0, komisi: 0, kasbon: [], penyesuaian: 0,
+      aturan: { telat_mulai_menit: 1, telat_blok_menit: 5, telat_nominal_per_blok: 0, telat_maks: 0, bolos_per_hari: bolos, lembur_per_jam: 0 } }, komponen: [], config: {}, karyawan: { id: "u", jabatan: null, departemen: null }, profil: undefined, isian: new Map(), gajiPenuh: 1_000_000, prorata: null, lembur: [], libur: new Map(), periode: "2026-11", akhir: "2026-11-30", berhenti: null, brutoSlipLain: 0 });
+    // Tidak hadir 3, 4, 5 Nov: hanya tanggal 3 yang dibayar per shift, jadi dua hari lainnya tetap dipotong.
+    const { rincian: g, rincianHitung } = hitung(100_000);
+    expect(g).toMatchObject({ hariBolos: 3, hariBolosPerShift: 1, potonganBolos: 200_000, total: 800_000 }); expect(rincianHitung.bolosPerShift).toBe(1);
+    const t = tampilkanSlip({ id: "s", employee_id: "u", status: "draft", gaji_pokok: g.gajiPokok, total: g.total, upah_lembur: 0, jam_lembur: 0, komisi: 0, reimburse: 0, penyesuaian: 0, potongan_telat: 0, potongan_bolos: g.potonganBolos, menit_telat: 0, hari_bolos: g.hariBolos, hari_kerja: 4, hari_hadir: 1, cicilan_kasbon: 0, dibayar_tunai: 0, catatan: null, component_breakdown: [], rincian_hitung: rincianHitung });
+    expect(t.potongan).toMatchObject([{ id: "bolos", nominal: 200_000, keterangan: "2 hari" }]);
+    expect(hitung(0).rincianHitung.bolosPerShift).toBeUndefined();
   });
 });

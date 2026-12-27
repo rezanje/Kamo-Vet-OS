@@ -7,6 +7,7 @@ import { geserPeriode } from "@/lib/penggajian/tanggal";
 import { hitungPenggajian } from "./actions";
 import type { Grup } from "./data";
 import { Import } from "./Import";
+import { JalurBulan } from "./JalurBulan";
 import { buatRun } from "./slip-actions";
 import { Isi, Kosong, Menu, Modal, rp, tgl, useAksi } from "./ui";
 
@@ -44,15 +45,13 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
   const kepala = (k: Urut, children: string, kanan?: boolean) => (
     <th className={kanan ? "ka" : undefined} aria-sort={urut?.k === k ? (urut.naik ? "ascending" : "descending") : "none"}><button type="button" onClick={() => setUrut((u) => ({ k, naik: u?.k === k ? !u.naik : true }))}>{children} <i className={`ti ${urut?.k === k ? (urut.naik ? "ti-sort-ascending" : "ti-sort-descending") : "ti-arrows-sort"}`} /></button></th>
   );
-  // Jalur enam bulan berakhir di bulan terpilih atau bulan ini, mana yang lebih dekat.
-  const akhir = periode <= iniBulan && periode > geserPeriode(iniBulan, -6) ? iniBulan : periode;
   const ekspor = (jenis: string, format: string) => `/hris/penggajian/unduh?periode=${periode}&jenis=${jenis}&format=${format}`;
 
   return (
     <>
       <div className="gh-top"><h1>Payroll</h1>
         <div className="gh-kanan">
-          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih rekening lalu sahkan. Setelah itu slip terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></ol></div></Menu>
+          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih kelompok atau karyawan, pilih rekening, lalu bayar. Slip yang dibayar terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></ol></div></Menu>
           <button type="button" className="gh-btn utama" onClick={() => setDialog("slip")}><i className="ti ti-plus" /> Tambah Slip Tidak Tetap</button>
           <button type="button" className="gh-btn" onClick={() => setDialog("import")} disabled={!sudahDibuat || terkunci} title={terkunci ? "Slip bulan ini sudah dibayar" : sudahDibuat ? undefined : "Generate Payroll dulu"}><i className="ti ti-upload" /> Import</button>
           <Menu label="Ekspor" ikon="ti-download">
@@ -71,7 +70,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
           </div>}
         </div>
         <div className="gh-kanan">
-          <form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
+          <form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} yang belum dibayar dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
             <input type="hidden" name="periode" value={periode} /><input type="hidden" name="layar" value="dashboard" />
             <SubmitButton className="gh-btn garis" icon="ti-bolt" pendingText="Memperbarui slip…" disabled={terkunci}>Generate Payroll</SubmitButton>
           </form>
@@ -81,11 +80,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
         </div>
       </div>
 
-      <nav className="gh-bulan" aria-label="Pilih bulan">
-        <Link className="panah" href={ke(geserPeriode(periode, -6))} aria-label="Mundur 6 bulan"><i className="ti ti-player-track-prev" /></Link>
-        <div className="jalur">{Array.from({ length: 6 }, (_, i) => geserPeriode(akhir, i - 5)).map((p) => <Link key={p} href={ke(p)} aria-current={p === periode ? "date" : undefined} className={p > iniBulan ? "nanti" : undefined}><b>{namaBulan(p)}</b>{p.slice(0, 4)}</Link>)}</div>
-        <Link className="panah" href={ke(geserPeriode(periode, 6))} aria-label="Maju 6 bulan"><i className="ti ti-player-track-next" /></Link>
-      </nav>
+      <JalurBulan periode={periode} iniBulan={iniBulan} dasar="/hris/penggajian" />
       <div className="gh-top"><div className="gh-kanan">
         <Link className="gh-btn" href={ke(iniBulan)}>Bulan Ini</Link>
         <select className="gh-in" style={{ width: 140 }} aria-label="Bulan" value={periode.slice(5)} onChange={(e) => router.push(ke(`${periode.slice(0, 4)}-${e.target.value}`))}>{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((m) => <option key={m} value={m}>{namaBulan(`2026-${m}`)}</option>)}</select>

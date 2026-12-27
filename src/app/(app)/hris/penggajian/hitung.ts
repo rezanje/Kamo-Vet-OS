@@ -54,7 +54,7 @@ export async function hitungUlang(supabase: Klien, periode: string, ids?: readon
   const semua = (data ?? []) as { employee_id: string; penyesuaian: number; status: string }[];
   const rows = ids ? semua.filter((r) => ids.includes(r.employee_id)) : semua;
   if (!rows.length) throw new PesanGaji("Slip belum dibuat. Tekan Generate Payroll dulu");
-  if (rows.some((r) => r.status === "final")) throw new PesanGaji("Slip periode ini sudah dibayar dan terkunci");
+  if (rows.some((r) => r.status === "final")) throw new PesanGaji("Slip ini sudah dibayar dan terkunci");
   const { data: epoch, error: epochError } = await supabase.rpc("get_wholesale_payroll_epoch", { p_periode: periode });
   if (epochError || epoch === null) throw new PesanGaji("Sumber komisi belum dapat diverifikasi. Coba lagi");
   const { baris } = await kumpulkanGaji(supabase, periode, new Map(rows.map((r) => [r.employee_id, Number(r.penyesuaian)])), new Set(rows.map((r) => r.employee_id)));

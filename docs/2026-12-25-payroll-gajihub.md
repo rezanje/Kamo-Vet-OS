@@ -100,7 +100,7 @@ Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data U
 
 ## Batasan yang diketahui
 
-1. Hari kerja yang belum lewat dihitung tidak hadir bila generate dilakukan sebelum bulan selesai. Ini perilaku lama, sengaja tidak diubah.
+1. Hari kerja yang belum lewat (termasuk hari ini) belum dinilai hadir atau tidak; Rekap mengingatkan generate ulang setelah periode selesai.
 2. Di layar HP, menu samping KAMO memakan separuh lebar (berlaku di seluruh aplikasi); halaman payroll nyaman bila menu ditutup.
 3. Hari libur nasional hanya dikenali dari jadwal kerja.
 4. PPh hanya metode potong dari karyawan; pajak ditanggung perusahaan belum ada.
@@ -121,3 +121,13 @@ Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data U
 
 ## Peringatan gaji pokok kosong (27 Des 2026)
 Slip dengan gaji pokok Rp 0 diberi label di daftar slip, diberitahukan di halaman kelompok, dan namanya tampil di Rekap & Pembayaran. Pengesahan ditolak server sampai OWNER mencentang persetujuannya. Tidak ada angka yang berubah dan tidak ada tambahan database. Dokter yang hanya dibayar per shift tetap bisa disahkan lewat centang itu.
+
+## Penyempurnaan bagian A (27 Des 2026)
+Lanjutan perbandingan dengan GajiHub. Butuh migrasi `20261228210000_bayar_slip_per_karyawan.sql` **sebelum** aplikasinya dirilis, dan setelah `20261227300000`.
+
+- **Dokter per shift**: hari terjadwal yang shift-nya ada di komponen pendapatan "per shift" tidak kena potongan bolos lagi bila tidak hadir (shift itu memang sudah tidak dibayar). Jumlah hari tidak hadir tetap tercatat. Shift di luar daftar tarif tetap dipotong.
+- **Hari belum lewat**: tidak dihitung bolos dan tidak menggugurkan hadir penuh.
+- **Bayar per kelompok/karyawan**: dipilih di Rekap & Pembayaran atau dari halaman kelompok. `bayar_slip_gaji` menulis cicilan kasbon, reimburse, jurnal, dan kunci slip dalam satu transaksi, serta menolak bila isi slip berubah. Dibayar sekaligus = `source_ref` periode seperti dulu; bertahap = `periode:uuid`, dicatat di `payrolls.jurnal_ref`.
+- Generate dan Koreksi hanya menyentuh slip yang belum dibayar; slip final tidak bisa kembali jadi draft (penjaga database).
+- Tanggal jurnal tetap akhir bulan periode, juga untuk pembayaran bertahap.
+- Tampilan: latar putih, Rekap senada, pilihan Periode berupa dropdown, kalimat THR mengikuti GajiHub, label tipe di tiap komponen.

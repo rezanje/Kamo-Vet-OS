@@ -52,6 +52,12 @@ describe("hitungGaji", () => {
     expect(r.potonganBolos).toBe(750_000);
   });
 
+  it("hari ini dan sesudahnya belum dihitung bolos; absen hari ini tetap dihitung hadir", () => {
+    const r = hitungGaji({ ...dasar, absen: [{ tanggal: "2026-08-05", jamMasuk: "07:55" }], hariIni: "2026-08-05" });
+    expect(r).toMatchObject({ hariKerja: 5, hariHadir: 1, hariBolos: 2, hariBelumLewat: 2, potonganBolos: 300_000 });
+    expect(hitungGaji({ ...dasar, absen: [], hariIni: "2026-08-08" })).toMatchObject({ hariBolos: 5, hariBelumLewat: 0 });
+  });
+
   it("cuti disetujui bukan bolos", () => {
     const r = hitungGaji({ ...dasar, absen: [], tanggalCuti: jadwal.slice(0, 5).map((h) => h.tanggal) });
     expect(r.hariBolos).toBe(0);
