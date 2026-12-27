@@ -33,6 +33,8 @@ export type InputGaji = {
   kasbon: KasbonBerjalan[];
   penyesuaian: number;          // koreksi manual pemilik (boleh negatif)
   aturan: AturanGaji;
+  /** Hari terjadwal yang bayarannya per shift: tidak masuk = shift itu tidak dibayar, jadi tidak kena potongan bolos lagi. */
+  tanggalPerShift?: string[];
   /** Upah lembur dari tab Lembur (rupiah). Kosong = jam × tarif per jam di Aturan gaji (perilaku lama). */
   upahLembur?: number;
 };
@@ -54,6 +56,8 @@ export type RincianGaji = {
   hariKerja: number;
   hariHadir: number;
   hariBolos: number;
+  /** Bagian dari hariBolos yang tidak dipotong karena shift-nya memang dibayar per kehadiran. */
+  hariBolosPerShift: number;
   menitTelat: number;
   jamLembur: number;
 };
@@ -61,6 +65,7 @@ export type RincianGaji = {
 export function hitungGaji(i: InputGaji): RincianGaji {
   const absenPer = new Map(i.absen.map((a) => [a.tanggal, a]));
   const cuti = new Set(i.tanggalCuti);
+  const perShift = new Set(i.tanggalPerShift);
 
   // Hari kerja = hari yang DIJADWALKAN masuk. Hari libur terjadwal tidak dihitung
   // sama sekali, jadi tidak mungkin jadi bolos.
@@ -70,6 +75,7 @@ export function hitungGaji(i: InputGaji): RincianGaji {
   let potTelat = 0;
   let hadir = 0;
   let bolos = 0;
+  let bolosPerShift = 0;
 
   for (const h of hariKerja) {
     const a = absenPer.get(h.tanggal);
@@ -83,14 +89,16 @@ export function hitungGaji(i: InputGaji): RincianGaji {
       continue;
     }
     // Tidak absen: bolos, kecuali hari itu memang cuti/izin yang sudah disetujui.
-    if (!cuti.has(h.tanggal)) bolos += 1;
+    if (cuti.has(h.tanggal)) continue;
+    bolos += 1;
+    if (perShift.has(h.tanggal)) bolosPerShift += 1;
   }
 
   const tunjangan = i.komponen.filter((k) => k.tipe === "tunjangan").reduce((a, k) => a + Number(k.nominal), 0);
   const potonganTetap = i.komponen.filter((k) => k.tipe === "potongan").reduce((a, k) => a + Number(k.nominal), 0);
 
   const upahLembur = i.upahLembur ?? Math.round(Number(i.jamLembur) * i.aturan.lembur_per_jam);
-  const potBolos = Math.round(bolos * i.aturan.bolos_per_hari);
+  const potBolos = Math.round((bolos - bolosPerShift) * i.aturan.bolos_per_hari);
   const komisi = Math.round(Number(i.komisi) || 0);
 
   // Gaji sebelum cicilan = batas atas yang bisa dipotong untuk utang.
@@ -123,6 +131,7 @@ export function hitungGaji(i: InputGaji): RincianGaji {
     hariKerja: hariKerja.length,
     hariHadir: hadir,
     hariBolos: bolos,
+    hariBolosPerShift: bolosPerShift,
     menitTelat: menitTelatTotal,
     jamLembur: Number(i.jamLembur),
   };

@@ -92,6 +92,7 @@ export default async function AturanGajiPage({
             <div>
               <label className="flab">Potongan bolos per hari</label>
               <NumberInput className="fi" name="bolos_per_hari" type="number" min={0} step="any" defaultValue={tersimpan ? a.bolos_per_hari : ""} required />
+              <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 3 }}>Tidak berlaku untuk shift yang dibayar per kehadiran, misalnya uang duduk dokter.</div>
             </div>
             <div>
               <label className="flab">Upah lembur per jam</label>

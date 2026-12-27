@@ -45,7 +45,7 @@ export function tampilkanSlip(p: PayrollBaris): SlipTampil {
   if (Number(p.komisi)) pendapatan.push({ ...polos, id: "komisi", nama: "Komisi Penjualan", nominal: Number(p.komisi), tag: "Otomatis" });
   if (Number(p.reimburse)) pendapatan.push({ ...polos, id: "reimburse", nama: "Reimburse", nominal: Number(p.reimburse), tag: "Otomatis" });
   if (Number(p.potongan_telat)) potongan.push({ ...polos, id: "telat", nama: "Keterlambatan", nominal: Number(p.potongan_telat), tag: "Kehadiran", keterangan: `${p.menit_telat} menit` });
-  if (Number(p.potongan_bolos)) potongan.push({ ...polos, id: "bolos", nama: "Tidak Hadir", nominal: Number(p.potongan_bolos), tag: "Kehadiran", keterangan: `${p.hari_bolos} hari` });
+  if (Number(p.potongan_bolos)) potongan.push({ ...polos, id: "bolos", nama: "Tidak Hadir", nominal: Number(p.potongan_bolos), tag: "Kehadiran", keterangan: `${p.hari_bolos - (rh.bolosPerShift ?? 0)} hari` });
   if (Number(p.cicilan_kasbon)) potongan.push({ ...polos, id: "kasbon", nama: "Cicilan Kasbon", nominal: Number(p.cicilan_kasbon), tag: "Kasbon" });
   const koreksi = Number(p.penyesuaian);
   if (koreksi) (koreksi > 0 ? pendapatan : potongan).push({ ...polos, id: "penyesuaian", nama: "Koreksi Manual", nominal: Math.abs(koreksi), tag: "Koreksi", keterangan: p.catatan });

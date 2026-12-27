@@ -94,6 +94,8 @@ textarea.gh-in { resize: vertical; }
 .gh-saring { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: 400px; max-width: 90vw; background: #fff; border-radius: 12px; border: 1px solid var(--gh-gar); box-shadow: 0 14px 40px rgba(15,23,42,.18); padding: 16px 16px 4px; }
 .gh-tabel th button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; padding: 0; }
 .gh-tanya { color: #64748b; font-size: 15px; cursor: help; vertical-align: -2px; }
+.gh-bayar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.gh-bayar .flab { font-size: 12.5px; font-weight: 600; color: #334155; margin-bottom: 5px; } .gh-bayar .fi { min-height: 38px; font-size: 13px; border-radius: 8px; border-color: #d5dbe3; max-width: 100%; }
 
 /* Modal */
 .gh-latar { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1200; display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px; overflow-y: auto; }

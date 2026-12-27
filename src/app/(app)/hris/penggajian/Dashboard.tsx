@@ -7,6 +7,7 @@ import { geserPeriode } from "@/lib/penggajian/tanggal";
 import { hitungPenggajian } from "./actions";
 import type { Grup } from "./data";
 import { Import } from "./Import";
+import { JalurBulan } from "./JalurBulan";
 import { buatRun } from "./slip-actions";
 import { Isi, Kosong, Menu, Modal, rp, tgl, useAksi } from "./ui";
 
@@ -44,8 +45,6 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
   const kepala = (k: Urut, children: string, kanan?: boolean) => (
     <th className={kanan ? "ka" : undefined} aria-sort={urut?.k === k ? (urut.naik ? "ascending" : "descending") : "none"}><button type="button" onClick={() => setUrut((u) => ({ k, naik: u?.k === k ? !u.naik : true }))}>{children} <i className={`ti ${urut?.k === k ? (urut.naik ? "ti-sort-ascending" : "ti-sort-descending") : "ti-arrows-sort"}`} /></button></th>
   );
-  // Jalur enam bulan berakhir di bulan terpilih atau bulan ini, mana yang lebih dekat.
-  const akhir = periode <= iniBulan && periode > geserPeriode(iniBulan, -6) ? iniBulan : periode;
   const ekspor = (jenis: string, format: string) => `/hris/penggajian/unduh?periode=${periode}&jenis=${jenis}&format=${format}`;
 
   return (
@@ -81,11 +80,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
         </div>
       </div>
 
-      <nav className="gh-bulan" aria-label="Pilih bulan">
-        <Link className="panah" href={ke(geserPeriode(periode, -6))} aria-label="Mundur 6 bulan"><i className="ti ti-player-track-prev" /></Link>
-        <div className="jalur">{Array.from({ length: 6 }, (_, i) => geserPeriode(akhir, i - 5)).map((p) => <Link key={p} href={ke(p)} aria-current={p === periode ? "date" : undefined} className={p > iniBulan ? "nanti" : undefined}><b>{namaBulan(p)}</b>{p.slice(0, 4)}</Link>)}</div>
-        <Link className="panah" href={ke(geserPeriode(periode, 6))} aria-label="Maju 6 bulan"><i className="ti ti-player-track-next" /></Link>
-      </nav>
+      <JalurBulan periode={periode} iniBulan={iniBulan} dasar="/hris/penggajian" />
       <div className="gh-top"><div className="gh-kanan">
         <Link className="gh-btn" href={ke(iniBulan)}>Bulan Ini</Link>
         <select className="gh-in" style={{ width: 140 }} aria-label="Bulan" value={periode.slice(5)} onChange={(e) => router.push(ke(`${periode.slice(0, 4)}-${e.target.value}`))}>{Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((m) => <option key={m} value={m}>{namaBulan(`2026-${m}`)}</option>)}</select>

@@ -2,20 +2,24 @@ import { NumberInput } from "@/components/NumberInput";
 import { TransactionForm } from "@/components/LocalTransactionDraft";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { SecHeader } from "@/components/SecHeader";
 import { SubmitButton } from "@/components/SubmitButton";
 import { PilihRekening, loadRekeningAktif } from "@/components/PilihRekening";
 import { bolehKelolaPayroll } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
-import { gajiPokokKosong } from "@/lib/penggajian/susun-slip";
+import { gajiPokokKosong, type RincianHitung } from "@/lib/penggajian/susun-slip";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
 import { jumlahInsentifDariRincian } from "@/lib/insentif-dokter-gaji";
 import { hitungPenggajian, sahkanPenggajian, simpanKoreksi } from "../actions";
+import { JalurBulan } from "../JalurBulan";
+import { TanpaAkses } from "../TanpaAkses";
 
 const rp = (n: number) => "Rp " + Math.round(Number(n)).toLocaleString("id-ID");
+const uang = (n: number) => (Number(n) ? rp(n) : "—");
 
 type Rel<T> = T | T[] | null;
+const namaPeriode = (p: string) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString("id-ID", { timeZone: "UTC", month: "long", year: "numeric" });
+
 const one = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 
 type Slip = {
@@ -26,6 +30,7 @@ type Slip = {
   potongan: number; dibayar_tunai: number;
   status: string; employees: Rel<{ nama: string; jabatan: string | null }>;
   component_breakdown: { source: string | null; amount: number }[] | null;
+  rincian_hitung: RincianHitung | null;
 };
 
 export default async function PenggajianPage({
@@ -38,22 +43,14 @@ export default async function PenggajianPage({
   const {data:{user}} = await supabase.auth.getUser();
   const bolehKelola = await bolehKelolaPayroll();
 
-  if (!bolehKelola) {
-    return (
-      <div className="crm-sec" style={{ marginBottom: 0 }}>
-        <Link href="/hris" className="back-btn"><i className="ti ti-arrow-left" /> Kembali ke HRIS</Link>
-        <div style={{ marginTop: 16, color: "var(--td)", fontSize: 13 }}>
-          Penggajian hanya dapat diakses pemilik usaha selama masa pilot.
-        </div>
-      </div>
-    );
-  }
+  if (!bolehKelola) return <TanpaAkses />;
 
-  const periode = /^\d{4}-\d{2}$/.test(sp.periode ?? "") ? sp.periode! : hariIniWIB().slice(0, 7);
+  const iniBulan = hariIniWIB().slice(0, 7);
+  const periode = /^\d{4}-\d{2}$/.test(sp.periode ?? "") ? sp.periode! : iniBulan;
 
   const [{ data: slipData }, { data: riwayatData }, rekening, { aturan, tersimpan: aturanTersimpan }, peringatanKomisi] = await Promise.all([
     supabase.from("payrolls")
-      .select("employee_id, gaji_pokok, tunjangan, total, hari_kerja, hari_hadir, hari_bolos, menit_telat, jam_lembur, upah_lembur, potongan_telat, potongan_bolos, cicilan_kasbon, reimburse, komisi, penyesuaian, catatan, status, component_breakdown, potongan, dibayar_tunai, employees(nama, jabatan)")
+      .select("employee_id, gaji_pokok, tunjangan, total, hari_kerja, hari_hadir, hari_bolos, menit_telat, jam_lembur, upah_lembur, potongan_telat, potongan_bolos, cicilan_kasbon, reimburse, komisi, penyesuaian, catatan, status, component_breakdown, rincian_hitung, potongan, dibayar_tunai, employees(nama, jabatan)")
       .eq("periode", periode),
     supabase.from("payrolls").select("periode, total, status").order("periode", { ascending: false }),
     loadRekeningAktif(supabase),
@@ -84,269 +81,201 @@ export default async function PenggajianPage({
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
-        <Link href={`/hris/penggajian?periode=${periode}`} className="back-btn"><i className="ti ti-arrow-left" /> Kembali ke Payroll</Link>
-        <span style={{ color: "var(--td)" }}>·</span>
-        <span style={{ fontSize: 13, fontWeight: 500 }}>Rekap &amp; Pembayaran</span>
-        {slip.length > 0 && <span className={`bge ${final ? "g" : "o"}`}>{final ? "Sudah disahkan" : "Draft"}</span>}
+      <div className="gh-top">
+        <Link href={`/hris/penggajian?periode=${periode}`} className="gh-btn kecil" aria-label="Kembali ke Payroll"><i className="ti ti-arrow-left" /></Link>
+        <div><h1>Rekap &amp; Pembayaran</h1><p>{namaPeriode(periode)} · {slip.length} karyawan</p></div>
+        {slip.length > 0 && <span className={`gh-pill ${final ? "g" : "o"}`}>{final ? "Sudah Bayar" : "Siap Bayar"}</span>}
+        <div className="gh-kanan">
+          {slip.length > 0 && <Link href={`/hris/penggajian/slip?periode=${periode}`} className="gh-btn"><i className="ti ti-printer" /> Cetak slip</Link>}
+          <form action={hitungPenggajian}>
+            <input type="hidden" name="periode" value={periode} />
+            <SubmitButton className="gh-btn garis" icon="ti-bolt" pendingText="Menghitung…" disabled={final}>{slip.length > 0 ? "Generate ulang" : "Generate Payroll"}</SubmitButton>
+          </form>
+        </div>
       </div>
 
       {sp.error && (
-        <div className="p2ban" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c" }}>
-          <i className="ti ti-alert-circle" /> {sp.error}
+        <div className="gh-pesan m" role="alert">
+          <i className="ti ti-alert-circle" /> <span>{sp.error}</span>
         </div>
       )}
       {sp.success === "hitung" && (
-        <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
-          <i className="ti ti-calculator" /> Perhitungan selesai. Periksa rinciannya, koreksi bila perlu, baru disahkan.
+        <div className="gh-pesan g" role="status">
+          <i className="ti ti-calculator" /> <span>Perhitungan selesai. Periksa rinciannya, koreksi bila perlu, baru disahkan.</span>
         </div>
       )}
       {sp.success === "hitung" && sp.insentif_tanpa_slip && (
-        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-          <i className="ti ti-alert-triangle" /> Insentif dokter berikut tidak masuk slip karena karyawannya tidak berstatus Aktif:{" "}
-          {sp.insentif_tanpa_slip}. Aktifkan karyawannya lalu hitung ulang, atau bayarkan lewat koreksi/di luar penggajian.
+        <div className="gh-pesan">
+          <i className="ti ti-alert-triangle" /> <span>Insentif dokter berikut tidak masuk slip karena karyawannya tidak berstatus Aktif:{" "}
+          {sp.insentif_tanpa_slip}. Aktifkan karyawannya lalu hitung ulang, atau bayarkan lewat koreksi/di luar penggajian.</span>
         </div>
       )}
       {sp.success === "hitung" && sp.komisi_dokter_dilewati && (
-        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-          <i className="ti ti-alert-triangle" /> Komisi Penjual dokter berikut tidak dibayar karena dokter sudah menerima insentif dokter
-          (supaya tidak dobel): {sp.komisi_dokter_dilewati}. Bila memang berhak keduanya, tambahkan lewat kolom Koreksi.
+        <div className="gh-pesan">
+          <i className="ti ti-alert-triangle" /> <span>Komisi Penjual dokter berikut tidak dibayar karena dokter sudah menerima insentif dokter
+          (supaya tidak dobel): {sp.komisi_dokter_dilewati}. Bila memang berhak keduanya, tambahkan lewat kolom Koreksi.</span>
         </div>
       )}
       {sp.success === "hitung" && sp.insentif_minus && (
-        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-          <i className="ti ti-alert-triangle" /> Insentif dokter bulan ini minus (retur lebih besar dari penjualan) dan dibayar Rp 0,
-          tidak memotong gaji: {sp.insentif_minus}.
+        <div className="gh-pesan">
+          <i className="ti ti-alert-triangle" /> <span>Insentif dokter bulan ini minus (retur lebih besar dari penjualan) dan dibayar Rp 0,
+          tidak memotong gaji: {sp.insentif_minus}.</span>
         </div>
       )}
       {sp.success === "koreksi" && (
-        <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
-          <i className="ti ti-circle-check" /> Koreksi tersimpan.
+        <div className="gh-pesan g" role="status">
+          <i className="ti ti-circle-check" /> <span>Koreksi tersimpan.</span>
         </div>
       )}
       {sp.success === "sah" && (
-        <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}>
-          <i className="ti ti-lock" /> Penggajian disahkan &amp; masuk pembukuan. Slip siap dicetak.
+        <div className="gh-pesan g" role="status">
+          <i className="ti ti-lock" /> <span>Penggajian disahkan &amp; masuk pembukuan. Slip siap dicetak.</span>
         </div>
       )}
       {peringatanKomisi.length > 0 && (
-        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-          <i className="ti ti-alert-triangle" /> Aturan komisi yang tidak membayar apa pun — periksa di{" "}
+        <div className="gh-pesan">
+          <i className="ti ti-alert-triangle" /> <span>Aturan komisi yang tidak membayar apa pun — periksa di{" "}
           <Link href="/penjualan/komisi" style={{ textDecoration: "underline" }}>Komisi Penjual</Link> sebelum menghitung gaji:
-          <ul style={{ margin: "4px 0 0 18px" }}>{peringatanKomisi.map((w) => <li key={w}>{w}</li>)}</ul>
+          <ul>{peringatanKomisi.map((w) => <li key={w}>{w}</li>)}</ul></span>
         </div>
       )}
       {aturanKosong && (
-        <div className="p2ban" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-          <i className="ti ti-alert-triangle" /> {aturanTersimpan
+        <div className="gh-pesan">
+          <i className="ti ti-alert-triangle" /> <span>{aturanTersimpan
             ? "Aturan gaji masih nol semua — telat, bolos, dan lembur tidak akan berpengaruh."
-            : "Aturan gaji belum pernah disimpan — tombol Hitung akan ditolak sampai OWNER menyimpannya."}{" "}
-          Isi dulu di <Link href="/pengaturan/gaji" style={{ textDecoration: "underline" }}>Pengaturan → Aturan gaji</Link>.
+            : "Aturan gaji belum pernah disimpan — Generate Payroll akan ditolak sampai OWNER menyimpannya."}{" "}
+          Isi dulu di <Link href="/pengaturan/gaji" style={{ textDecoration: "underline" }}>Pengaturan → Aturan gaji</Link>.</span>
         </div>
       )}
 
-      <div className="crm-sec">
-        <SecHeader
-          num="01" title={`PENGGAJIAN ${periode}`}
-          desc="Angka ditarik dari jadwal shift, absensi, cuti, lembur disetujui, komponen gaji, komisi, insentif dokter, kasbon, dan reimburse."
-          action={
-            <form method="get" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <input className="fi" type="month" name="periode" defaultValue={periode} style={{ fontSize: 11, height: 30, width: 140 }} />
-              <button type="submit" className="btn-def" style={{ height: 30, fontSize: 11 }}>Tampilkan</button>
-            </form>
-          }
-        />
+      <JalurBulan periode={periode} iniBulan={iniBulan} dasar="/hris/penggajian/rekap" />
 
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-          <Kartu label="Karyawan" nilai={String(slip.length)} />
-          <Kartu label="Gaji pokok" nilai={rp(jml((s) => s.gaji_pokok))} />
-          <Kartu label="Tunjangan + lembur" nilai={rp(jml((s) => s.tunjangan) + jml((s) => s.upah_lembur))} warna="#15803d" />
-          <Kartu label="Komisi penjualan" nilai={rp(jml((s) => s.komisi))} warna="#15803d" />
-          <Kartu label="Insentif dokter (dalam tunjangan)" nilai={rp(jml((s) => jumlahInsentifDariRincian(s.component_breakdown)))} warna="#15803d" />
-          <Kartu label="Potongan" nilai={rp(jml((s) => s.potongan) - jml((s) => s.cicilan_kasbon))} warna="#b91c1c" />
-          <Kartu label="Cicilan kasbon" nilai={rp(jml((s) => s.cicilan_kasbon))} warna="#b91c1c" />
-          <Kartu label="Dibayarkan" nilai={rp(totalNetto)} tebal />
-        </div>
-
-        {gajiKosong.length > 0 && (
-          <div className="p2ban" role="alert" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
-            <i className="ti ti-alert-triangle" /> <b>{gajiKosong.length} karyawan gaji pokoknya masih Rp 0:</b>{" "}
-            {gajiKosong.slice(0, 10).join(", ")}{gajiKosong.length > 10 ? `, dan ${gajiKosong.length - 10} lainnya` : ""}.
-            {" "}Isi dulu di data karyawan lalu Hitung ulang. Slip yang sudah disahkan tidak bisa diubah.
-          </div>
-        )}
-
-        {bolehKelola && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <form action={hitungPenggajian}>
-              <input type="hidden" name="periode" value={periode} />
-              <SubmitButton className="btn-acc" icon="ti-calculator" pendingText="Menghitung…" style={{ background: "var(--posb)" }} disabled={final}>
-                {slip.length > 0 ? "Hitung ulang" : "Hitung"}
-              </SubmitButton>
-            </form>
-
-            {slip.length > 0 && !final && (
-              <TransactionForm userId={user?.id ?? ""} scope={`payroll-authorize:${periode}`} action={sahkanPenggajian} style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
-                <input type="hidden" name="periode" value={periode} />
-                <PilihRekening rekening={rekening} label={totalTunai > 0 ? `Transfer ${rp(totalNetto - totalTunai)} dari` : "Gaji dibayar dari"} width={170} />
-                {totalTunai > 0 && <PilihRekening rekening={rekening} name="tunai_account_id" label={`Tunai ${rp(totalTunai)} dari`} width={170} />}
-                {gajiKosong.length > 0 && (
-                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, maxWidth: 220 }}>
-                    <input type="checkbox" name="setuju_gaji_kosong" value="1" required /> Tetap sahkan walau {gajiKosong.length} gaji pokok masih Rp 0
-                  </label>
-                )}
-                <SubmitButton className="btn-acc" icon="ti-lock" pendingText="Mengesahkan…" style={{ background: "#16a34a" }}>
-                  Sahkan &amp; bukukan
-                </SubmitButton>
-              </TransactionForm>
-            )}
-
-            {slip.length > 0 && (
-              <Link href={`/hris/penggajian/slip?periode=${periode}`} className="btn-def">
-                <i className="ti ti-printer" /> Cetak slip
-              </Link>
-            )}
-          </div>
-        )}
+      <div className="gh-tiga">
+        <div className="k"><i className="ti ti-calendar" /><div><span>Periode</span><b>{namaPeriode(periode)}</b></div></div>
+        <div className="u"><i className="ti ti-users" /><div><span>Total Karyawan</span><b>{slip.length}</b></div></div>
+        <div className="h"><i className="ti ti-cash" /><div><span>Total Dibayarkan</span><b>{rp(totalNetto)}</b></div></div>
       </div>
-
       {slip.length > 0 && (
-        <div className="crm-sec">
-          <SecHeader
-            num="02" title="RINCIAN PER KARYAWAN"
-            desc={final
-              ? "Sudah disahkan — angka terkunci."
-              : "Kolom koreksi untuk penyesuaian manual (boleh minus). Tekan Simpan koreksi setelah mengubah."}
-          />
+        <div className="gh-ringkas">
+          <div><span>Gaji pokok</span><b>{rp(jml((s) => s.gaji_pokok))}</b></div>
+          <div><span>Tunjangan + lembur</span><b>{rp(jml((s) => s.tunjangan) + jml((s) => s.upah_lembur))}</b></div>
+          <div><span>Komisi penjualan</span><b>{rp(jml((s) => s.komisi))}</b></div>
+          <div><span>Insentif dokter (dalam tunjangan)</span><b>{rp(jml((s) => jumlahInsentifDariRincian(s.component_breakdown)))}</b></div>
+          <div><span>Potongan</span><b>{rp(jml((s) => s.potongan) - jml((s) => s.cicilan_kasbon))}</b></div>
+          <div><span>Cicilan kasbon</span><b>{rp(jml((s) => s.cicilan_kasbon))}</b></div>
+        </div>
+      )}
+
+      {gajiKosong.length > 0 && (
+        <div className="gh-pesan" role="alert">
+          <i className="ti ti-alert-triangle" /> <span><b>{gajiKosong.length} karyawan gaji pokoknya masih Rp 0:</b>{" "}
+          {gajiKosong.slice(0, 10).join(", ")}{gajiKosong.length > 10 ? `, dan ${gajiKosong.length - 10} lainnya` : ""}.
+          {" "}Isi dulu di data karyawan lalu Generate ulang. Slip yang sudah disahkan tidak bisa diubah.</span>
+        </div>
+      )}
+
+      {slip.length > 0 && !final && (
+        <section className="gh-kartu">
+          <h2>Pembayaran</h2>
+          <p className="gh-sub">Pilih rekening lalu sahkan. Semua slip bulan ini langsung masuk pembukuan dan terkunci.</p>
+          <TransactionForm userId={user?.id ?? ""} scope={`payroll-authorize:${periode}`} action={sahkanPenggajian} className="gh-bayar">
+            <input type="hidden" name="periode" value={periode} />
+            <PilihRekening rekening={rekening} label={totalTunai > 0 ? `Transfer ${rp(totalNetto - totalTunai)} dari` : "Gaji dibayar dari"} width={260} />
+            {totalTunai > 0 && <PilihRekening rekening={rekening} name="tunai_account_id" label={`Tunai ${rp(totalTunai)} dari`} width={260} />}
+            {gajiKosong.length > 0 && (
+              <label className="gh-sebaris" style={{ fontSize: 13, maxWidth: 300, flexWrap: "nowrap" }}>
+                <input type="checkbox" name="setuju_gaji_kosong" value="1" required /> Tetap sahkan walau {gajiKosong.length} gaji pokok masih Rp 0
+              </label>
+            )}
+            <SubmitButton className="gh-btn hijau" icon="ti-lock" pendingText="Mengesahkan…">Sahkan &amp; bukukan</SubmitButton>
+          </TransactionForm>
+        </section>
+      )}
+
+      <section className="gh-kartu">
+        <h2>Rincian per Karyawan</h2>
+        <p className="gh-sub">{final
+          ? "Sudah disahkan, angka terkunci."
+          : "Isi Koreksi untuk penyesuaian manual (boleh minus), lalu tekan Simpan koreksi."}</p>
+        {slip.length === 0 ? <div className="gh-kosong"><i className="ti ti-inbox" />Belum ada slip di {namaPeriode(periode)}. Tekan Generate Payroll untuk membuatnya.</div> : (
           <TransactionForm userId={user?.id ?? ""} scope={`payroll-correction:${periode}`} action={simpanKoreksi}>
             <input type="hidden" name="periode" value={periode} />
-            <div style={{ overflowX: "auto" }}>
-              <table className="tbl" style={{ minWidth: 1100 }}>
+            <div className="gh-gulir">
+              <table className="gh-tabel" style={{ minWidth: 1180 }}>
                 <thead>
                   <tr>
-                    <th style={{ minWidth: 150 }}>Karyawan</th>
-                    <th style={{ width: 90 }}>Hadir</th>
-                    <th style={{ width: 80 }}>Telat</th>
-                    <th style={{ width: 70 }}>Lembur</th>
-                    <th style={{ textAlign: "right" }}>Gaji pokok</th>
-                    <th style={{ textAlign: "right" }}>Tunjangan</th>
-                    <th style={{ textAlign: "right" }}>Lembur</th>
-                    <th style={{ textAlign: "right" }}>Reimburse</th>
-                    <th style={{ textAlign: "right" }}>Komisi</th>
-                    <th style={{ textAlign: "right" }}>Potongan</th>
-                    <th style={{ textAlign: "right" }}>Kasbon</th>
-                    <th style={{ width: 120 }}>Koreksi</th>
-                    <th style={{ textAlign: "right", width: 120 }}>Diterima</th>
+                    <th>Karyawan</th><th>Kehadiran</th><th className="ka">Gaji pokok</th><th className="ka">Tunjangan</th><th className="ka">Lembur</th><th className="ka">Reimburse</th>
+                    <th className="ka">Komisi</th><th className="ka">Potongan</th><th className="ka">Kasbon</th><th>Koreksi</th><th className="ka">Diterima</th>
                   </tr>
                 </thead>
                 <tbody>
                   {slip.map((s) => {
-                    const emp = one(s.employees);
-                    const potongan = Number(s.potongan) - Number(s.cicilan_kasbon);
+                    const emp = one(s.employees), nama = emp?.nama ?? "Karyawan";
+                    const potongan = Number(s.potongan) - Number(s.cicilan_kasbon), insentif = jumlahInsentifDariRincian(s.component_breakdown), tanpaPotong = s.rincian_hitung?.bolosPerShift ?? 0;
                     return (
                       <tr key={s.employee_id}>
-                        <td style={{ fontSize: 11.5, fontWeight: 600 }}>
-                          {emp?.nama ?? "—"}
-                          {emp?.jabatan && <div style={{ fontSize: 9.5, color: "var(--td)", fontWeight: 400 }}>{emp.jabatan}</div>}
+                        <td><b>{emp?.nama ?? "—"}</b>{emp?.jabatan && <small>{emp.jabatan}</small>}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {s.hari_hadir}/{s.hari_kerja} hari
+                          {s.hari_bolos > 0 && <small>{s.hari_bolos} tidak hadir{tanpaPotong > 0 && (tanpaPotong === s.hari_bolos ? ", tanpa potongan" : `, ${tanpaPotong} tanpa potongan`)}</small>}
+                          {s.menit_telat > 0 && <small>Telat {s.menit_telat} menit</small>}
                         </td>
-                        <td style={{ fontSize: 10.5 }}>
-                          {s.hari_hadir}/{s.hari_kerja} hr
-                          {s.hari_bolos > 0 && <div style={{ color: "#b91c1c", fontSize: 9.5 }}>{s.hari_bolos} bolos</div>}
-                        </td>
-                        <td style={{ fontSize: 10.5, color: s.menit_telat > 0 ? "#b91c1c" : "var(--td)" }}>
-                          {s.menit_telat > 0 ? `${s.menit_telat} mnt` : "—"}
-                        </td>
-                        <td style={{ fontSize: 10.5 }}>{Number(s.jam_lembur) > 0 ? `${Number(s.jam_lembur)} jam` : "—"}</td>
-                        <td style={{ textAlign: "right", fontSize: 11 }}>{rp(s.gaji_pokok)}</td>
-                        <td style={{ textAlign: "right", fontSize: 11 }}>
-                          {Number(s.tunjangan) ? rp(s.tunjangan) : "—"}
-                          {jumlahInsentifDariRincian(s.component_breakdown) !== 0 && (
-                            <div style={{ fontSize: 9.5, color: "#15803d" }}>insentif dokter {rp(jumlahInsentifDariRincian(s.component_breakdown))}</div>
-                          )}
-                        </td>
-                        <td style={{ textAlign: "right", fontSize: 11 }}>{Number(s.upah_lembur) ? rp(s.upah_lembur) : "—"}</td>
-                        <td style={{ textAlign: "right", fontSize: 11 }}>{Number(s.reimburse) ? rp(s.reimburse) : "—"}</td>
-                        <td style={{ textAlign: "right", fontSize: 11, color: Number(s.komisi) ? "#15803d" : undefined }}>
-                          {Number(s.komisi) ? rp(s.komisi) : "—"}
-                        </td>
-                        <td style={{ textAlign: "right", fontSize: 11, color: potongan ? "#b91c1c" : undefined }}>
-                          {potongan ? `- ${rp(potongan)}` : "—"}
-                        </td>
-                        <td style={{ textAlign: "right", fontSize: 11, color: Number(s.cicilan_kasbon) ? "#b91c1c" : undefined }}>
-                          {Number(s.cicilan_kasbon) ? `- ${rp(s.cicilan_kasbon)}` : "—"}
-                        </td>
+                        <td className="ka">{uang(s.gaji_pokok)}</td>
+                        <td className="ka">{uang(s.tunjangan)}{insentif !== 0 && <small>insentif dokter {rp(insentif)}</small>}</td>
+                        <td className="ka">{uang(s.upah_lembur)}{Number(s.jam_lembur) > 0 && <small>{Number(s.jam_lembur).toLocaleString("id-ID")} jam</small>}</td>
+                        <td className="ka">{uang(s.reimburse)}</td>
+                        <td className="ka">{uang(s.komisi)}</td>
+                        <td className="ka">{uang(potongan)}</td>
+                        <td className="ka">{uang(s.cicilan_kasbon)}</td>
                         <td>
-                          {final || !bolehKelola ? (
-                            <span style={{ fontSize: 11 }}>{Number(s.penyesuaian) ? rp(s.penyesuaian) : "—"}</span>
-                          ) : (
+                          {final ? <>{uang(s.penyesuaian)}{s.catatan && <small>{s.catatan}</small>}</> : (
                             <>
-                              <NumberInput className="fi" name={`adj_${s.employee_id}`} type="number" step="any"
-                                defaultValue={Number(s.penyesuaian) || ""} placeholder="0"
-                                style={{ width: 110, height: 26, fontSize: 10.5 }} />
-                              <input className="fi" name={`note_${s.employee_id}`} defaultValue={s.catatan ?? ""}
-                                placeholder="alasan" style={{ width: 110, height: 24, fontSize: 10, marginTop: 3 }} />
+                              <NumberInput className="gh-in kecil" name={`adj_${s.employee_id}`} type="number" step="any" aria-label={`Koreksi ${nama}`}
+                                defaultValue={Number(s.penyesuaian) || ""} placeholder="0" style={{ width: 130 }} />
+                              <input className="gh-in kecil" name={`note_${s.employee_id}`} defaultValue={s.catatan ?? ""} aria-label={`Alasan koreksi ${nama}`}
+                                placeholder="Alasan" style={{ width: 130, marginTop: 4, display: "block" }} />
                             </>
                           )}
                         </td>
-                        <td style={{ textAlign: "right", fontSize: 12, fontWeight: 700 }}>{rp(s.total)}</td>
+                        <td className="ka"><b>{rp(s.total)}</b></td>
                       </tr>
                     );
                   })}
                 </tbody>
-                <tfoot>
-                  <tr>
-                    <td colSpan={12} style={{ textAlign: "right", fontSize: 11, fontWeight: 600 }}>Total dibayarkan</td>
-                    <td style={{ textAlign: "right", fontSize: 13, fontWeight: 800 }}>{rp(totalNetto)}</td>
-                  </tr>
-                </tfoot>
+                <tfoot><tr><td colSpan={10} className="ka">Total dibayarkan</td><td className="ka"><b>{rp(totalNetto)}</b></td></tr></tfoot>
               </table>
             </div>
-            {bolehKelola && !final && (
+            {!final && (
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
-                <SubmitButton className="btn-def" icon="ti-device-floppy" pendingText="Menyimpan…">
-                  Simpan koreksi
-                </SubmitButton>
+                <SubmitButton className="gh-btn utama" icon="ti-device-floppy" pendingText="Menyimpan…">Simpan koreksi</SubmitButton>
               </div>
             )}
           </TransactionForm>
-        </div>
-      )}
+        )}
+      </section>
 
-      <div className="crm-sec" style={{ marginBottom: 0 }}>
-        <SecHeader num="03" title="RIWAYAT PERIODE" desc="Penggajian yang pernah diproses." />
-        <div style={{ overflowX: "auto" }}>
-          <table className="tbl" style={{ minWidth: 460 }}>
-            <thead>
-              <tr><th>Periode</th><th style={{ width: 110 }}>Karyawan</th><th style={{ textAlign: "right" }}>Total</th><th style={{ width: 110 }}>Status</th><th style={{ width: 70 }} /></tr>
-            </thead>
-            <tbody>
-              {[...riwayat.entries()].map(([p, v]) => (
-                <tr key={p}>
-                  <td style={{ fontSize: 11.5, fontWeight: 600 }}>{p}</td>
-                  <td style={{ fontSize: 11 }}>{v.orang} orang</td>
-                  <td style={{ textAlign: "right", fontSize: 11 }}>{rp(v.total)}</td>
-                  <td><span className={`bge ${v.final ? "g" : "o"}`}>{v.final ? "Disahkan" : "Draft"}</span></td>
-                  <td><Link href={`/hris/penggajian/rekap?periode=${p}`} className="back-btn" style={{ fontSize: 11 }}>Buka</Link></td>
-                </tr>
-              ))}
-              {riwayat.size === 0 && (
-                <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--td)", padding: "18px 0", fontSize: 11 }}>
-                  Belum ada penggajian yang diproses.
-                </td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <section className="gh-kartu" style={{ marginBottom: 0 }}>
+        <h2>Riwayat Periode</h2>
+        <p className="gh-sub">Penggajian yang pernah diproses.</p>
+        {riwayat.size === 0 ? <div className="gh-kosong"><i className="ti ti-history" />Belum ada penggajian yang diproses.</div> : (
+          <div className="gh-gulir">
+            <table className="gh-tabel" style={{ minWidth: 460 }}>
+              <thead><tr><th>Periode</th><th>Karyawan</th><th className="ka">Total</th><th>Status</th><th /></tr></thead>
+              <tbody>
+                {[...riwayat.entries()].map(([p, v]) => (
+                  <tr key={p}>
+                    <td><b>{namaPeriode(p)}</b></td>
+                    <td>{v.orang} orang</td>
+                    <td className="ka">{rp(v.total)}</td>
+                    <td><span className={`gh-pill ${v.final ? "g" : "o"}`}>{v.final ? "Sudah Bayar" : "Siap Bayar"}</span></td>
+                    <td className="ka"><Link href={`/hris/penggajian/rekap?periode=${p}`} className="gh-btn kecil">Buka</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
-  );
-}
-
-function Kartu({ label, nilai, warna, tebal }: { label: string; nilai: string; warna?: string; tebal?: boolean }) {
-  return (
-    <div className="crm-sec" style={{ margin: 0, minWidth: 140, flex: "0 1 auto", padding: 12 }}>
-      <div style={{ fontSize: 10, color: "var(--td)", textTransform: "uppercase", letterSpacing: ".04em" }}>{label}</div>
-      <div style={{ fontSize: 15, fontWeight: tebal ? 800 : 700, color: warna ?? "var(--sb)", marginTop: 3 }}>{nilai}</div>
-    </div>
   );
 }

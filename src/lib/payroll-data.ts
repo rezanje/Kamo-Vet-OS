@@ -14,7 +14,7 @@ import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover"
 import { insentifMinusDinolkan, komisiUntukSlip, komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
 import { bacaPayrollConfig } from "./penggajian/config";
 import { hariBekerja, hitungProrata, profilProrata } from "./penggajian/prorata";
-import { hitungKomponenSlip, susunSlip, type BarisManual, type BarisRincian, type Isian, type ProfilGaji, type RincianHitung } from "./penggajian/susun-slip";
+import { hitungKomponenSlip, susunSlip, tanggalDibayarPerShift, type BarisManual, type BarisRincian, type Isian, type ProfilGaji, type RincianHitung } from "./penggajian/susun-slip";
 import { rentangSlip } from "./penggajian/tanggal";
 import { komponenEfektif, type BarisKaryawan, type BarisTemplate, type KomponenMaster } from "./payslip-template";
 
@@ -300,8 +300,9 @@ export async function kumpulkanDataGaji(
         perubahan: (perubahanPer.get(k.id) ?? []).map((p) => ({ berlaku: p.berlaku, gajiLama: Number(p.gaji_lama) })), libur })
       : null;
     const gajiPokok = gajiDiketik !== null ? Number(gajiDiketik) : prorata?.nilai ?? gajiPenuh;
+    const master = komponenKaryawan(k.id);
     const komponen = hitungKomponenSlip({
-      komponen: komponenKaryawan(k.id), manual: manualPer.get(k.id) ?? [], isian, gajiPokok, jadwal, absen, akhir: rentang.akhir,
+      komponen: master, manual: manualPer.get(k.id) ?? [], isian, gajiPokok, jadwal, absen, akhir: rentang.akhir,
       cutoffHari: slip?.cutoff_hari ?? null, telatMulai: aturan.telat_mulai_menit,
       utuh: !(k.tgl_masuk && k.tgl_masuk > rentang.awal) && !(rentang.berhenti && rentang.berhenti < rentang.akhir),
     });
@@ -314,6 +315,7 @@ export async function kumpulkanDataGaji(
       jadwal,
       absen,
       tanggalCuti: cutiPer.get(k.id) ?? [],
+      tanggalPerShift: tanggalDibayarPerShift(master, jadwal),
       jamLembur: (lemburPer.get(k.id) ?? []).reduce((a, l) => a + l.jam, 0),
       reimburse: reim.total,
       komisi: komisiUntukSlip(komisiPer.get(k.id) ?? 0, insentifDokterPer.get(k.id)).dibayar,

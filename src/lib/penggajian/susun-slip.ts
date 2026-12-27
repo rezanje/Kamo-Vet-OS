@@ -31,6 +31,8 @@ export type RincianHitung = {
   slip?: { id: string | null; nama: string | null; awal: string; akhir: string };
   prorata?: HasilProrata; lembur?: { total: number; jam: number; rincian: RincianLembur[]; otomatis: number }; bpjs?: HasilBpjs; pph?: HasilPph & { slipLain: number; premi: number };
   gajiPokokAsli?: number; lemburOtomatis?: number; catatan?: Record<string, string>;
+  /** Hari tidak hadir yang tidak dipotong karena shift-nya dibayar per kehadiran (sudah tidak dibayar). */
+  bolosPerShift?: number;
   /** blokir = slip belum boleh dibayar sampai dibereskan. */
   peringatan?: { blokir: boolean; teks: string }[];
 };
@@ -84,6 +86,12 @@ export function hitungKomponenSlip(i: {
   });
   for (const m of i.manual) out.push({ name: m.nama, type: m.tipe, basis: null, ratePercent: null, amount: Number(m.nominal), source: SUMBER.manual, scope: null, kenaPajak: m.kena_pajak, catatan: m.catatan, manualId: m.id });
   return out;
+}
+
+/** Hari kerja yang shift-nya dibayar per kehadiran oleh komponen pendapatan "per shift". Cabang hanya dicek bila shift-nya milik satu cabang. */
+export function tanggalDibayarPerShift(komponen: { master: { tipe: string; tipe_komponen?: string | null; aturan?: unknown } }[], jadwal: Jadwal[]): string[] {
+  const aturan = komponen.filter((e) => e.master.tipe === "tunjangan" && e.master.tipe_komponen === "kehadiran").map((e) => (e.master.aturan ?? {}) as AturanKomponen).filter((a) => a.cara === "shift");
+  return jadwal.filter((h) => !h.isLibur && h.shiftId && aturan.some((a) => a.shift?.some((s) => s.id === h.shiftId) && (!a.lokasi?.length || !h.shiftBranchId || a.lokasi.includes(h.shiftBranchId)))).map((h) => h.tanggal);
 }
 
 /** Gaji pokok Rp 0 (biasanya datanya belum diisi): diperingatkan, tidak menahan, karena bisa memang disengaja. */
@@ -161,6 +169,7 @@ export function susunSlip(i: {
       rincian = hitung();
     }
   }
+  if (rincian.hariBolosPerShift && i.input.aturan.bolos_per_hari > 0) rh.bolosPerShift = rincian.hariBolosPerShift;
   const potongan = rincian.potonganTetap + rincian.potonganTelat + rincian.potonganBolos + rincian.cicilanKasbon;
   const pendapatan = rincian.gajiPokok + rincian.tunjangan + rincian.upahLembur + rincian.reimburse + rincian.komisi + rincian.penyesuaian;
   if (pendapatan < potongan && baris.some((b) => b.source === SUMBER.bpjs || b.source === SUMBER.pph)) peringatan.push({ blokir: true, teks: "Potongan melebihi pendapatan. Sesuaikan slip sebelum dibayar" });

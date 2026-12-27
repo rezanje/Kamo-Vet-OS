@@ -102,6 +102,7 @@ function Rincian({ r, k, terkunci, jalan, sibuk }: { r: KaryawanSlip; k: Konteks
         </div>
       </div>
       {h.peringatan?.map((p) => <div key={p.teks} className={`gh-pesan${p.blokir ? " m" : ""}`}><i className="ti ti-alert-triangle" /> <span>{p.teks}{p.blokir && ". Slip belum bisa dibayar sampai ini dibereskan."}</span></div>)}
+      {!!h.bolosPerShift && <div className="gh-pesan c"><i className="ti ti-info-circle" /> <span>{h.bolosPerShift} hari tidak hadir tidak kena potongan bolos, karena shift itu dibayar per kehadiran dan sudah tidak dibayar.</span></div>}
       <div className="gh-kolom">{kolom("Pendapatan", "tunjangan", r.slip.pendapatan, r.slip.totalPendapatan)}{kolom("Potongan", "potongan", r.slip.potongan, r.slip.totalPotongan)}</div>
       {!terkunci && !k.khusus && <p className="gh-bantu" style={{ margin: "10px 0" }}>Kasbon dipotong otomatis dari pengajuan yang disetujui. <Link href="/hris/pengajuan"><u>Tambah kasbon di menu Pengajuan</u></Link> supaya utangnya tercatat, lalu Generate ulang.</p>}
       {!!h.lembur?.rincian.length && (
