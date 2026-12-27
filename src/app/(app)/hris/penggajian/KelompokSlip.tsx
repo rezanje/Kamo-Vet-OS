@@ -19,9 +19,10 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
   const daftarCabang = useMemo(() => [...new Set(rows.map((r) => r.cabang).filter((x): x is string => !!x))].sort(), [rows]);
   const tampil = useMemo(() => { const q = cari.trim().toLowerCase(); return rows.filter((r) => (!q || `${r.nama} ${r.nik ?? ""} ${r.jabatan ?? ""} ${r.nomor}`.toLowerCase().includes(q)) && (!cabang || r.cabang === cabang) && (!periksa || r.hitung.peringatan?.length)); }, [rows, cari, cabang, periksa]);
   const terpilih = tampil.filter((r) => pilih.has(r.slipId)), semua = tampil.length > 0 && terpilih.length === tampil.length;
+  const belum = terpilih.filter((r) => !r.dibayar), bayar = (r: KaryawanSlip[]) => `/hris/penggajian/rekap?periode=${k.periode}&pilih=${r.map((x) => x.employeeId).join(",")}`;
   const reset = (apa: "pengali" | "nominal") => {
-    if (!confirm(apa === "pengali" ? `Kembalikan jumlah kehadiran ${terpilih.length} karyawan ke data absensi?` : `Buang nominal yang diketik di slip ${terpilih.length} karyawan dan pakai hitungan otomatis lagi? Komponen tipe Manual tidak berubah.`)) return;
-    jalan(() => aksi.resetOtomatis({ periode: k.periode, employeeIds: terpilih.map((r) => r.employeeId), apa }));
+    if (!confirm(apa === "pengali" ? `Kembalikan jumlah kehadiran ${belum.length} karyawan ke data absensi?` : `Buang nominal yang diketik di slip ${belum.length} karyawan dan pakai hitungan otomatis lagi? Komponen tipe Manual tidak berubah.`)) return;
+    jalan(() => aksi.resetOtomatis({ periode: k.periode, employeeIds: belum.map((r) => r.employeeId), apa }));
   };
   const cetak = `/hris/penggajian/slip?periode=${k.periode}${k.runId ? `&run=${k.runId}` : ""}&karyawan=${terpilih.map((r) => r.employeeId).join(",")}`;
   return (
@@ -32,7 +33,7 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
         {rows.some((r) => r.hitung.peringatan?.length) && <button type="button" className={`gh-chip`} aria-pressed={periksa} onClick={() => setPeriksa(!periksa)}>Perlu diperiksa</button>}
         {terpilih.length > 0 && <div className="gh-kanan"><span className="gh-pill c">{terpilih.length} dipilih</span>
           <a className="gh-btn kecil" href={cetak}><i className="ti ti-printer" /> Unduh slip</a>
-          {!terkunci && !k.khusus && <><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("pengali")}><i className="ti ti-refresh" /> Reset pengali otomatis</button><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("nominal")}><i className="ti ti-restore" /> Reset nominal gaji</button></>}
+          {belum.length > 0 && !k.khusus && <><Link className="gh-btn kecil hijau" href={bayar(belum)}><i className="ti ti-cash" /> Bayar {belum.length} karyawan</Link><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("pengali")}><i className="ti ti-refresh" /> Reset pengali otomatis</button><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("nominal")}><i className="ti ti-restore" /> Reset nominal gaji</button></>}
           {!terkunci && k.khusus && <button type="button" className="gh-btn kecil bahaya" disabled={sibuk} onClick={() => { if (confirm(`Keluarkan ${terpilih.length} karyawan dari slip ini?`)) jalan(() => aksi.hapusSlipKhusus(terpilih.map((r) => r.slipId)), () => setPilih(new Set())); }}><i className="ti ti-user-minus" /> Keluarkan dari slip</button>}
         </div>}
       </div>
@@ -44,15 +45,15 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
               const terbuka = buka === r.slipId, ubah = () => setBuka(terbuka ? null : r.slipId), blokir = r.hitung.peringatan?.some((p) => p.blokir);
               return (
                 <Fragment key={r.slipId}>
-                  <tr className={`gh-baris-kepala${terbuka ? " buka" : ""}`} onClick={(e) => { if (!(e.target as HTMLElement).closest("input, button")) ubah(); }}>
+                  <tr className={`gh-baris-kepala${terbuka ? " buka" : ""}`} onClick={(e) => { if (!(e.target as HTMLElement).closest("input, button, a")) ubah(); }}>
                     <td><input type="checkbox" aria-label={`Pilih ${r.nama}`} checked={pilih.has(r.slipId)} onChange={() => setPilih((p) => { const n = new Set(p); if (!n.delete(r.slipId)) n.add(r.slipId); return n; })} /></td>
                     <td><b style={{ fontWeight: 600 }}>{r.nama}</b><small>{[r.jabatan, r.cabang].filter(Boolean).join(" · ") || "—"}</small></td>
                     <td>{r.profil.bankRekening ? <>{r.profil.bankNama || "Bank"}<small>{r.profil.bankRekening}</small></> : <span className="gh-pill">Belum diisi</span>}</td>
-                    <td><span className={`gh-pill ${r.dibayar ? "g" : "o"}`}>{r.dibayar ? "Sudah Bayar" : "Siap Bayar"}</span>{!r.dibayar && blokir && <> <span className="gh-pill m">Perlu diperiksa</span></>}{!r.dibayar && r.hitung.peringatan?.some((p) => p.teks === GAJI_POKOK_KOSONG) && <> <span className="gh-pill m">Gaji kosong</span></>}</td>
+                    <td>{r.dibayar || k.khusus ? <span className={`gh-pill ${r.dibayar ? "g" : "o"}`}>{r.dibayar ? "Sudah Bayar" : "Siap Bayar"}</span> : <Link className="gh-pill o" href={bayar([r])} title={`Bayar ${r.nama}`}>Siap Bayar <i className="ti ti-chevron-right" /></Link>}{!r.dibayar && blokir && <> <span className="gh-pill m">Perlu diperiksa</span></>}{!r.dibayar && r.hitung.peringatan?.some((p) => p.teks === GAJI_POKOK_KOSONG) && <> <span className="gh-pill m">Gaji kosong</span></>}</td>
                     <td className="ka"><b>{rp(r.slip.total)}</b>{r.slip.tunai > 0 && <small>tunai {rp(r.slip.tunai)}</small>}</td>
                     <td><button type="button" className="gh-ikon" aria-expanded={terbuka} aria-label={`Rincian ${r.nama}`} onClick={ubah}><i className={`ti ${terbuka ? "ti-chevron-up" : "ti-chevron-down"}`} /></button></td>
                   </tr>
-                  {terbuka && <tr><td colSpan={6} style={{ background: "#fbfcfe" }}><Rincian r={r} k={k} terkunci={terkunci} jalan={jalan} sibuk={sibuk} /></td></tr>}
+                  {terbuka && <tr><td colSpan={6} style={{ background: "#fbfcfe" }}><Rincian r={r} k={k} terkunci={terkunci || r.dibayar} jalan={jalan} sibuk={sibuk} /></td></tr>}
                 </Fragment>
               );
             })}
@@ -102,6 +103,7 @@ function Rincian({ r, k, terkunci, jalan, sibuk }: { r: KaryawanSlip; k: Konteks
         </div>
       </div>
       {h.peringatan?.map((p) => <div key={p.teks} className={`gh-pesan${p.blokir ? " m" : ""}`}><i className="ti ti-alert-triangle" /> <span>{p.teks}{p.blokir && ". Slip belum bisa dibayar sampai ini dibereskan."}</span></div>)}
+      {!!h.hariBelumLewat && !r.dibayar && <div className="gh-pesan"><i className="ti ti-calendar-time" /> <span>{h.hariBelumLewat} hari kerja belum lewat saat slip dihitung, jadi belum dihitung hadir atau tidak hadir. Generate ulang setelah periodenya selesai.</span></div>}
       {!!h.bolosPerShift && <div className="gh-pesan c"><i className="ti ti-info-circle" /> <span>{h.bolosPerShift} hari tidak hadir tidak kena potongan bolos, karena shift itu dibayar per kehadiran dan sudah tidak dibayar.</span></div>}
       <div className="gh-kolom">{kolom("Pendapatan", "tunjangan", r.slip.pendapatan, r.slip.totalPendapatan)}{kolom("Potongan", "potongan", r.slip.potongan, r.slip.totalPotongan)}</div>
       {!terkunci && !k.khusus && <p className="gh-bantu" style={{ margin: "10px 0" }}>Kasbon dipotong otomatis dari pengajuan yang disetujui. <Link href="/hris/pengajuan"><u>Tambah kasbon di menu Pengajuan</u></Link> supaya utangnya tercatat, lalu Generate ulang.</p>}

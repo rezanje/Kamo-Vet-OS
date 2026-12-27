@@ -32,10 +32,12 @@ export function FormSlip({ awal, komponen, karyawan, cabang, shift }: { shift: S
   return (
     <form onSubmit={(e) => { e.preventDefault(); kirim(); }}>
       <section className="gh-kartu">
-        <Isi label="Label Slip Gaji" wajib><input className="gh-in" style={{ maxWidth: 520 }} required maxLength={80} placeholder="mis. Gaji Bulanan Groomer" value={f.nama} onChange={(e) => u({ nama: e.target.value })} /></Isi>
-        <Grup label="Periode" wajib><Radio label="Periode" nilai={f.periodeTipe} ubah={(periodeTipe) => u({ periodeTipe })} opsi={[["tetap", "Tetap", "Dibayar rutin setiap bulan"], ["tidak_tetap", "Tidak Tetap", "Dibayar sewaktu-waktu, misalnya THR atau bonus"]]} /></Grup>
+        <div className="gh-dua">
+        <Isi label="Label Slip Gaji" wajib><input className="gh-in" required maxLength={80} placeholder="mis. Gaji Bulanan Groomer" value={f.nama} onChange={(e) => u({ nama: e.target.value })} /></Isi>
+        <Isi label="Periode" wajib><select className="gh-in" value={f.periodeTipe} onChange={(e) => u({ periodeTipe: e.target.value as SlipIsian["periodeTipe"] })}><option value="tetap">Tetap (Gaji Bulanan)</option><option value="tidak_tetap">Tidak Tetap (THR, bonus, dan lainnya)</option></select></Isi>
+        </div>
         {tetap ? <>
-          <div className="gh-dua" style={{ maxWidth: 700 }}>
+          <div className="gh-dua">
             <Isi label="Jangka Waktu" wajib bantu="Jangka lain belum didukung: absensi, lembur, dan pembukuan gaji KAMO bulanan."><select className="gh-in" value="1_bulanan" onChange={() => {}}><option value="1_bulanan">1 Bulanan</option><option disabled>1 Mingguan</option><option disabled>2 Mingguan</option><option disabled>Per sekian hari</option></select></Isi>
             <Isi label="Tanggal Mulai Periode" wajib bantu={`Contoh slip Juni 2026: ${tgl(contoh.awal)} – ${tgl(contoh.akhir)}`}><Angka nilai={f.tanggalMulai} min={1} ubah={(n) => u({ tanggalMulai: n ?? 0 })} /></Isi>
           </div>
@@ -72,7 +74,7 @@ function Kartu({ jenis, tetap, daftar, dipilih, pilih, nilai, buka }: { jenis: "
           <div className="gh-item" key={k.id}><input type="checkbox" aria-label={`Pakai ${k.nama}`} checked={!!p} onChange={() => pilih(k.id)} />
             <span className="nama">{k.nama}<small>{omzet ? `${k.rate_percent}% omzet` : k.tipe === "manual" ? "Diketik di slip" : k.tipe === "output_berjenjang" ? "Tarif berjenjang" : perShift(k) ? "Nominal per shift" : `${rp(k.nominal)}${caraHadir(k) === "penuh" ? " bila hadir penuh" : ""}`}{k.kena_pajak && " · kena pajak"}{!k.is_active && " · nonaktif"}</small></span>
             {p && (omzet ? <Angka kecil label={`Persentase ${k.nama} di slip ini`} placeholder={String(k.rate_percent)} lebar={80} nilai={p.rate} ubah={(rate) => nilai(k.id, { rate })} /> : (k.tipe === "tetap" || k.tipe === "output" || (k.tipe === "kehadiran" && !perShift(k))) && <Angka kecil label={`Nominal ${k.nama} di slip ini`} placeholder={Number(k.nominal).toLocaleString("id-ID")} lebar={110} nilai={p.nominal} ubah={(nominal) => nilai(k.id, { nominal })} />)}
-            {!omzet && <button type="button" className="gh-ikon" aria-label={`Detail ${k.nama}`} onClick={() => buka(k)}><i className="ti ti-chevron-right" /></button>}</div>); })}</div>)}
+            <span className="gh-pill tipe" title={label}>{label}</span>{!omzet && <button type="button" className="gh-ikon" aria-label={`Detail ${k.nama}`} onClick={() => buka(k)}><i className="ti ti-chevron-right" /></button>}</div>); })}</div>)}
         {!sistem.length && !kustom.length && <Kosong>Tidak ada komponen.</Kosong>}
       </div>
       <button type="button" className="gh-tambah" onClick={() => buka(null)}><i className="ti ti-plus" /> Tambah {judul}</button>

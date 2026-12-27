@@ -39,6 +39,11 @@ describe("hadir penuh", () => {
     // Batas telat mengikuti Aturan gaji.
     expect(hitungHadirPenuh(jadwal, telat, { ...ctx, telatMulai: 5 }).nilai).toBe(100_000); expect(hitungHadirPenuh(jadwal, semua, { ...ctx, telatMulai: 0 }).nilai).toBe(100_000);
   });
+  it("hari yang belum lewat tidak dihitung bolos", () => {
+    expect(hitungHadirPenuh(jadwal, semua.slice(0, 1), { ...ctx, hariIni: "2026-11-03" })).toEqual({ nilai: 100_000, keterangan: "Hadir penuh 1 hari, tanpa telat (2 hari belum lewat)" });
+    expect(hitungHadirPenuh(jadwal, [], { ...ctx, hariIni: "2026-11-02" })).toEqual({ nilai: 0, keterangan: "Belum dihitung: hari kerjanya belum lewat" });
+    expect(hitungHadirPenuh(jadwal, [], { ...ctx, hariIni: "2026-11-03" }).keterangan).toBe("Tidak dibayar: 1 hari tidak hadir");
+  });
   it("jadwal kosong atau tidak bekerja sebulan = nol", () => { expect(hitungHadirPenuh([], semua, ctx)).toEqual({ nilai: 0, keterangan: "Tidak dibayar: jadwal belum diisi" }); expect(hitungHadirPenuh(jadwal, semua, { ...ctx, utuh: false }).nilai).toBe(0); });
 });
 

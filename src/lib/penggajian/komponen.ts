@@ -106,10 +106,11 @@ export function hitungPerShift(a: AturanKomponen, absen: HariHadir[]): { nilai: 
 }
 
 /** Dibayar sekali bila SEMUA hari kerja terjadwal ada absen masuk dan tidak ada yang telat. Cuti/izin/sakit = tidak hadir. */
-export function hitungHadirPenuh(jadwal: { tanggal: string; isLibur: boolean; jamMasuk: string | null }[], absen: HariHadir[], ctx: { nominal: number; telatMulai: number; utuh: boolean }): { nilai: number; keterangan: string } {
-  const masuk = new Map(absen.filter((h) => h.jamMasuk).map((h) => [h.tanggal, h.jamMasuk])), kerja = jadwal.filter((h) => !h.isLibur);
+export function hitungHadirPenuh(jadwal: { tanggal: string; isLibur: boolean; jamMasuk: string | null }[], absen: HariHadir[], ctx: { nominal: number; telatMulai: number; utuh: boolean; /** Hari ini dan sesudahnya belum dinilai kecuali sudah ada absennya. */ hariIni?: string }): { nilai: number; keterangan: string } {
+  const masuk = new Map(absen.filter((h) => h.jamMasuk).map((h) => [h.tanggal, h.jamMasuk])), semua = jadwal.filter((h) => !h.isLibur), kerja = semua.filter((h) => !ctx.hariIni || h.tanggal < ctx.hariIni || masuk.has(h.tanggal)), nanti = semua.length - kerja.length;
+  if (!kerja.length && nanti) return { nilai: 0, keterangan: "Belum dihitung: hari kerjanya belum lewat" };
   if (!kerja.length) return { nilai: 0, keterangan: "Tidak dibayar: jadwal belum diisi" };
   const absent = kerja.filter((h) => !masuk.has(h.tanggal)).length, telat = kerja.filter((h) => menitTelatShift(h.jamMasuk, masuk.get(h.tanggal)) >= Math.max(1, ctx.telatMulai)).length;
   const sebab = [!ctx.utuh && "tidak bekerja sebulan penuh", absent > 0 && `${absent} hari tidak hadir`, telat > 0 && `${telat} hari telat`].filter(Boolean);
-  return sebab.length ? { nilai: 0, keterangan: `Tidak dibayar: ${sebab.join(", ")}` } : { nilai: Math.round(ctx.nominal), keterangan: `Hadir penuh ${kerja.length} hari, tanpa telat` };
+  return sebab.length ? { nilai: 0, keterangan: `Tidak dibayar: ${sebab.join(", ")}` } : { nilai: Math.round(ctx.nominal), keterangan: `Hadir penuh ${kerja.length} hari, tanpa telat${nanti ? ` (${nanti} hari belum lewat)` : ""}` };
 }

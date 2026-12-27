@@ -3,16 +3,18 @@ import { TransactionForm } from "@/components/LocalTransactionDraft";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/SubmitButton";
-import { PilihRekening, loadRekeningAktif } from "@/components/PilihRekening";
+import { loadRekeningAktif } from "@/components/PilihRekening";
 import { bolehKelolaPayroll } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
 import { gajiPokokKosong, type RincianHitung } from "@/lib/penggajian/susun-slip";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
 import { jumlahInsentifDariRincian } from "@/lib/insentif-dokter-gaji";
-import { hitungPenggajian, sahkanPenggajian, simpanKoreksi } from "../actions";
+import { hitungPenggajian, simpanKoreksi } from "../actions";
 import { JalurBulan } from "../JalurBulan";
+import { NAMA_TANPA_SLIP, TANPA_SLIP } from "../data";
 import { TanpaAkses } from "../TanpaAkses";
+import { BayarGaji, type SiapBayar } from "./BayarGaji";
 
 const rp = (n: number) => "Rp " + Math.round(Number(n)).toLocaleString("id-ID");
 const uang = (n: number) => (Number(n) ? rp(n) : "—");
@@ -36,7 +38,7 @@ type Slip = {
 export default async function PenggajianPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string; komisi_dokter_dilewati?: string; insentif_minus?: string }>;
+  searchParams: Promise<{ periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string; komisi_dokter_dilewati?: string; insentif_minus?: string; pilih?: string; jumlah?: string }>;
 }) {
   const sp = await searchParams;
   const supabase = await createClient();
@@ -62,18 +64,22 @@ export default async function PenggajianPage({
     .sort((a, b) => (one(a.employees)?.nama ?? "").localeCompare(one(b.employees)?.nama ?? ""));
   const final = slip.length > 0 && slip.every((s) => s.status === "final");
 
-  const gajiKosong = final ? [] : slip.filter((s) => gajiPokokKosong(s.gaji_pokok)).map((s) => one(s.employees)?.nama ?? "Karyawan");
+  const draft = slip.filter((s) => s.status !== "final"), dibayar = slip.length - draft.length;
+  const siap: SiapBayar[] = draft.map((s) => ({ id: s.employee_id, nama: one(s.employees)?.nama ?? "Karyawan", jabatan: one(s.employees)?.jabatan ?? null, total: Number(s.total), tunai: Number(s.dibayar_tunai),
+    grup: s.rincian_hitung?.slip?.id ?? TANPA_SLIP, grupNama: s.rincian_hitung?.slip?.nama ?? NAMA_TANPA_SLIP, gajiKosong: gajiPokokKosong(s.gaji_pokok), tertahan: !!s.rincian_hitung?.peringatan?.some((p) => p.blokir) }));
+  const diminta = new Set((sp.pilih ?? "").split(",")), dipilih = siap.filter((s) => diminta.has(s.id)).map((s) => s.id);
+  const belumLewat = Math.max(0, ...draft.map((s) => s.rincian_hitung?.hariBelumLewat ?? 0));
+  const gajiKosong = draft.filter((s) => gajiPokokKosong(s.gaji_pokok)).map((s) => one(s.employees)?.nama ?? "Karyawan");
 
   const jml = (f: (s: Slip) => number) => slip.reduce((a, s) => a + Number(f(s)), 0);
   const totalNetto = jml((s) => s.total);
-  const totalTunai = jml((s) => Math.min(Number(s.dibayar_tunai), Number(s.total)));
 
-  const riwayat = new Map<string, { total: number; orang: number; final: boolean }>();
+  const riwayat = new Map<string, { total: number; orang: number; dibayar: number }>();
   for (const r of (riwayatData ?? []) as { periode: string; total: number; status: string }[]) {
-    const cur = riwayat.get(r.periode) ?? { total: 0, orang: 0, final: true };
+    const cur = riwayat.get(r.periode) ?? { total: 0, orang: 0, dibayar: 0 };
     cur.total += Number(r.total);
     cur.orang += 1;
-    cur.final = cur.final && r.status === "final";
+    if (r.status === "final") cur.dibayar += 1;
     riwayat.set(r.periode, cur);
   }
 
@@ -84,7 +90,7 @@ export default async function PenggajianPage({
       <div className="gh-top">
         <Link href={`/hris/penggajian?periode=${periode}`} className="gh-btn kecil" aria-label="Kembali ke Payroll"><i className="ti ti-arrow-left" /></Link>
         <div><h1>Rekap &amp; Pembayaran</h1><p>{namaPeriode(periode)} · {slip.length} karyawan</p></div>
-        {slip.length > 0 && <span className={`gh-pill ${final ? "g" : "o"}`}>{final ? "Sudah Bayar" : "Siap Bayar"}</span>}
+        {slip.length > 0 && <StatusBayar dibayar={dibayar} jumlah={slip.length} />}
         <div className="gh-kanan">
           {slip.length > 0 && <Link href={`/hris/penggajian/slip?periode=${periode}`} className="gh-btn"><i className="ti ti-printer" /> Cetak slip</Link>}
           <form action={hitungPenggajian}>
@@ -101,7 +107,7 @@ export default async function PenggajianPage({
       )}
       {sp.success === "hitung" && (
         <div className="gh-pesan g" role="status">
-          <i className="ti ti-calculator" /> <span>Perhitungan selesai. Periksa rinciannya, koreksi bila perlu, baru disahkan.</span>
+          <i className="ti ti-calculator" /> <span>Perhitungan selesai. Periksa rinciannya, koreksi bila perlu, baru dibayar.</span>
         </div>
       )}
       {sp.success === "hitung" && sp.insentif_tanpa_slip && (
@@ -129,7 +135,7 @@ export default async function PenggajianPage({
       )}
       {sp.success === "sah" && (
         <div className="gh-pesan g" role="status">
-          <i className="ti ti-lock" /> <span>Penggajian disahkan &amp; masuk pembukuan. Slip siap dicetak.</span>
+          <i className="ti ti-lock" /> <span>{sp.jumlah ? `Gaji ${sp.jumlah} karyawan dibayar` : "Gaji dibayar"} dan masuk pembukuan. Slipnya siap dicetak.{draft.length > 0 && ` Masih ada ${draft.length} karyawan yang belum dibayar.`}</span>
         </div>
       )}
       {peringatanKomisi.length > 0 && (
@@ -153,7 +159,7 @@ export default async function PenggajianPage({
       <div className="gh-tiga">
         <div className="k"><i className="ti ti-calendar" /><div><span>Periode</span><b>{namaPeriode(periode)}</b></div></div>
         <div className="u"><i className="ti ti-users" /><div><span>Total Karyawan</span><b>{slip.length}</b></div></div>
-        <div className="h"><i className="ti ti-cash" /><div><span>Total Dibayarkan</span><b>{rp(totalNetto)}</b></div></div>
+        <div className="h"><i className="ti ti-cash" /><div><span>Total Gaji</span><b>{rp(totalNetto)}</b></div></div>
       </div>
       {slip.length > 0 && (
         <div className="gh-ringkas">
@@ -166,46 +172,35 @@ export default async function PenggajianPage({
         </div>
       )}
 
+      {belumLewat > 0 && (
+        <div className="gh-pesan" role="alert">
+          <i className="ti ti-calendar-time" /> <span><b>Slip ini dihitung sebelum bulannya selesai.</b> Sampai {belumLewat} hari kerja belum lewat, jadi belum dihitung hadir atau tidak hadir. Generate ulang setelah periodenya selesai supaya absennya lengkap.</span>
+        </div>
+      )}
       {gajiKosong.length > 0 && (
         <div className="gh-pesan" role="alert">
           <i className="ti ti-alert-triangle" /> <span><b>{gajiKosong.length} karyawan gaji pokoknya masih Rp 0:</b>{" "}
           {gajiKosong.slice(0, 10).join(", ")}{gajiKosong.length > 10 ? `, dan ${gajiKosong.length - 10} lainnya` : ""}.
-          {" "}Isi dulu di data karyawan lalu Generate ulang. Slip yang sudah disahkan tidak bisa diubah.</span>
+          {" "}Isi dulu di data karyawan lalu Generate ulang. Slip yang sudah dibayar tidak bisa diubah.</span>
         </div>
       )}
 
-      {slip.length > 0 && !final && (
-        <section className="gh-kartu">
-          <h2>Pembayaran</h2>
-          <p className="gh-sub">Pilih rekening lalu sahkan. Semua slip bulan ini langsung masuk pembukuan dan terkunci.</p>
-          <TransactionForm userId={user?.id ?? ""} scope={`payroll-authorize:${periode}`} action={sahkanPenggajian} className="gh-bayar">
-            <input type="hidden" name="periode" value={periode} />
-            <PilihRekening rekening={rekening} label={totalTunai > 0 ? `Transfer ${rp(totalNetto - totalTunai)} dari` : "Gaji dibayar dari"} width={260} />
-            {totalTunai > 0 && <PilihRekening rekening={rekening} name="tunai_account_id" label={`Tunai ${rp(totalTunai)} dari`} width={260} />}
-            {gajiKosong.length > 0 && (
-              <label className="gh-sebaris" style={{ fontSize: 13, maxWidth: 300, flexWrap: "nowrap" }}>
-                <input type="checkbox" name="setuju_gaji_kosong" value="1" required /> Tetap sahkan walau {gajiKosong.length} gaji pokok masih Rp 0
-              </label>
-            )}
-            <SubmitButton className="gh-btn hijau" icon="ti-lock" pendingText="Mengesahkan…">Sahkan &amp; bukukan</SubmitButton>
-          </TransactionForm>
-        </section>
-      )}
+      {siap.length > 0 && <BayarGaji key={`${periode}:${siap.length}:${sp.pilih ?? ""}`} periode={periode} userId={user?.id ?? ""} rekening={rekening} slip={siap} awal={dipilih.length ? dipilih : null} />}
 
       <section className="gh-kartu">
         <h2>Rincian per Karyawan</h2>
         <p className="gh-sub">{final
-          ? "Sudah disahkan, angka terkunci."
+          ? "Semua sudah dibayar, angka terkunci."
           : "Isi Koreksi untuk penyesuaian manual (boleh minus), lalu tekan Simpan koreksi."}</p>
         {slip.length === 0 ? <div className="gh-kosong"><i className="ti ti-inbox" />Belum ada slip di {namaPeriode(periode)}. Tekan Generate Payroll untuk membuatnya.</div> : (
           <TransactionForm userId={user?.id ?? ""} scope={`payroll-correction:${periode}`} action={simpanKoreksi}>
             <input type="hidden" name="periode" value={periode} />
             <div className="gh-gulir">
-              <table className="gh-tabel" style={{ minWidth: 1180 }}>
+              <table className="gh-tabel" style={{ minWidth: 960 }}>
                 <thead>
                   <tr>
-                    <th>Karyawan</th><th>Kehadiran</th><th className="ka">Gaji pokok</th><th className="ka">Tunjangan</th><th className="ka">Lembur</th><th className="ka">Reimburse</th>
-                    <th className="ka">Komisi</th><th className="ka">Potongan</th><th className="ka">Kasbon</th><th>Koreksi</th><th className="ka">Diterima</th>
+                    <th>Karyawan</th><th>Kehadiran</th><th className="ka">Gaji pokok</th><th className="ka">Tunjangan</th><th className="ka">Lembur</th>
+                    <th className="ka">Komisi</th><th className="ka">Reimburse</th><th className="ka">Potongan</th><th>Koreksi</th><th className="ka">Diterima</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -223,26 +218,25 @@ export default async function PenggajianPage({
                         <td className="ka">{uang(s.gaji_pokok)}</td>
                         <td className="ka">{uang(s.tunjangan)}{insentif !== 0 && <small>insentif dokter {rp(insentif)}</small>}</td>
                         <td className="ka">{uang(s.upah_lembur)}{Number(s.jam_lembur) > 0 && <small>{Number(s.jam_lembur).toLocaleString("id-ID")} jam</small>}</td>
-                        <td className="ka">{uang(s.reimburse)}</td>
                         <td className="ka">{uang(s.komisi)}</td>
-                        <td className="ka">{uang(potongan)}</td>
-                        <td className="ka">{uang(s.cicilan_kasbon)}</td>
+                        <td className="ka">{uang(s.reimburse)}</td>
+                        <td className="ka">{uang(potongan + Number(s.cicilan_kasbon))}{Number(s.cicilan_kasbon) > 0 && <small>termasuk kasbon {rp(s.cicilan_kasbon)}</small>}</td>
                         <td>
-                          {final ? <>{uang(s.penyesuaian)}{s.catatan && <small>{s.catatan}</small>}</> : (
+                          {s.status === "final" ? <>{uang(s.penyesuaian)}{s.catatan && <small>{s.catatan}</small>}</> : (
                             <>
                               <NumberInput className="gh-in kecil" name={`adj_${s.employee_id}`} type="number" step="any" aria-label={`Koreksi ${nama}`}
-                                defaultValue={Number(s.penyesuaian) || ""} placeholder="0" style={{ width: 130 }} />
+                                defaultValue={Number(s.penyesuaian) || ""} placeholder="0" style={{ width: 110 }} />
                               <input className="gh-in kecil" name={`note_${s.employee_id}`} defaultValue={s.catatan ?? ""} aria-label={`Alasan koreksi ${nama}`}
-                                placeholder="Alasan" style={{ width: 130, marginTop: 4, display: "block" }} />
+                                placeholder="Alasan" style={{ width: 110, marginTop: 4, display: "block" }} />
                             </>
                           )}
                         </td>
-                        <td className="ka"><b>{rp(s.total)}</b></td>
+                        <td className="ka"><b>{rp(s.total)}</b>{s.status === "final" && <small>Sudah Bayar</small>}</td>
                       </tr>
                     );
                   })}
                 </tbody>
-                <tfoot><tr><td colSpan={10} className="ka">Total dibayarkan</td><td className="ka"><b>{rp(totalNetto)}</b></td></tr></tfoot>
+                <tfoot><tr><td colSpan={9} className="ka">Total</td><td className="ka"><b>{rp(totalNetto)}</b></td></tr></tfoot>
               </table>
             </div>
             {!final && (
@@ -267,7 +261,7 @@ export default async function PenggajianPage({
                     <td><b>{namaPeriode(p)}</b></td>
                     <td>{v.orang} orang</td>
                     <td className="ka">{rp(v.total)}</td>
-                    <td><span className={`gh-pill ${v.final ? "g" : "o"}`}>{v.final ? "Sudah Bayar" : "Siap Bayar"}</span></td>
+                    <td><StatusBayar dibayar={v.dibayar} jumlah={v.orang} /></td>
                     <td className="ka"><Link href={`/hris/penggajian/rekap?periode=${p}`} className="gh-btn kecil">Buka</Link></td>
                   </tr>
                 ))}
@@ -278,4 +272,8 @@ export default async function PenggajianPage({
       </section>
     </>
   );
+}
+
+function StatusBayar({ dibayar, jumlah }: { dibayar: number; jumlah: number }) {
+  return dibayar === jumlah ? <span className="gh-pill g">Sudah Bayar</span> : dibayar ? <span className="gh-pill c">{dibayar} dari {jumlah} dibayar</span> : <span className="gh-pill o">Siap Bayar</span>;
 }

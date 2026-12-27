@@ -120,7 +120,7 @@ export async function findDriftLain(supabase: Awaited<ReturnType<typeof createCl
     supabase.from("purchase_invoices").select("no_faktur, tanggal, total").is("opening_batch_id", null),
     supabase.from("purchase_invoice_payments").select("amount, tanggal, journal_id, purchase_invoices(no_faktur)").is("reversal_of", null),
     // Hanya slip yang SUDAH disahkan yang punya jurnal; yang masih draft memang belum.
-    supabase.from("payrolls").select("periode, total").eq("status", "final"),
+    supabase.from("payrolls").select("periode, total, jurnal_ref").eq("status", "final"),
     supabase.from("cash_entries").select("no_bukti, tanggal, jumlah").is("voided_at", null),
     supabase.from("cash_transfers").select("no_transfer, tanggal, jumlah").is("voided_at", null),
     supabase.from("sales_returns").select("no_retur, tanggal, total").is("voided_at", null),
@@ -140,14 +140,15 @@ export async function findDriftLain(supabase: Awaited<ReturnType<typeof createCl
     tambah(p.journal_id ? (refs ?? []).some(r => r.id === p.journal_id) : punya("purchase-pay", inv.no_faktur),
       { jenis: "Pembayaran Hutang", ref: inv.no_faktur, tanggal: p.tanggal, nilai: Number(p.amount), layar: "/keuangan/hutang" });
   }
-  // payrolls = satu baris per KARYAWAN; jurnalnya satu per periode → dijumlahkan dulu.
+  // payrolls = satu baris per KARYAWAN; jurnalnya satu per pembayaran (jurnal_ref; kosong = sekaligus satu periode) → dijumlahkan dulu.
   const perPeriode = new Map<string, number>();
-  for (const g of (gaji.data ?? []) as { periode: string; total: number }[]) {
-    perPeriode.set(g.periode, (perPeriode.get(g.periode) ?? 0) + Number(g.total));
+  for (const g of (gaji.data ?? []) as { periode: string; total: number; jurnal_ref: string | null }[]) {
+    const ref = g.jurnal_ref ?? g.periode;
+    perPeriode.set(ref, (perPeriode.get(ref) ?? 0) + Number(g.total));
   }
-  for (const [periode, nilai] of perPeriode) {
-    tambah(punya("payroll", periode),
-      { jenis: "Penggajian", ref: periode, tanggal: `${periode}-01`, nilai, layar: "/hris/penggajian" });
+  for (const [ref, nilai] of perPeriode) {
+    tambah(punya("payroll", ref),
+      { jenis: "Penggajian", ref, tanggal: `${ref.slice(0, 7)}-01`, nilai, layar: "/hris/penggajian" });
   }
   for (const k of (kas.data ?? []) as { no_bukti: string; tanggal: string; jumlah: number }[]) {
     tambah(punya("kas-entry", k.no_bukti),

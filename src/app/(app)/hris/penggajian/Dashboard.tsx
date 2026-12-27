@@ -51,7 +51,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
     <>
       <div className="gh-top"><h1>Payroll</h1>
         <div className="gh-kanan">
-          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih rekening lalu sahkan. Setelah itu slip terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></ol></div></Menu>
+          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih kelompok atau karyawan, pilih rekening, lalu bayar. Slip yang dibayar terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></ol></div></Menu>
           <button type="button" className="gh-btn utama" onClick={() => setDialog("slip")}><i className="ti ti-plus" /> Tambah Slip Tidak Tetap</button>
           <button type="button" className="gh-btn" onClick={() => setDialog("import")} disabled={!sudahDibuat || terkunci} title={terkunci ? "Slip bulan ini sudah dibayar" : sudahDibuat ? undefined : "Generate Payroll dulu"}><i className="ti ti-upload" /> Import</button>
           <Menu label="Ekspor" ikon="ti-download">
@@ -70,7 +70,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
           </div>}
         </div>
         <div className="gh-kanan">
-          <form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
+          <form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} yang belum dibayar dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
             <input type="hidden" name="periode" value={periode} /><input type="hidden" name="layar" value="dashboard" />
             <SubmitButton className="gh-btn garis" icon="ti-bolt" pendingText="Memperbarui slip…" disabled={terkunci}>Generate Payroll</SubmitButton>
           </form>

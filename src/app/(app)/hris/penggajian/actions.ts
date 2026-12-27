@@ -19,8 +19,8 @@ import { akunTidakBisaDipakai, iuranJurnal, jumlahSumber, kolomPayroll, kumpulka
 const kembali = (periode: string, formData: FormData) =>
   `/hris/penggajian${formData.get("layar") === "dashboard" ? "" : "/rekap"}?periode=${periode}`;
 
-async function kumpulkan(supabase: Parameters<typeof kumpulkanGaji>[0], periode: string, penyesuaian: Map<string, number>, gagal: (msg: string) => never) {
-  try { return await kumpulkanGaji(supabase, periode, penyesuaian); }
+async function kumpulkan(supabase: Parameters<typeof kumpulkanGaji>[0], periode: string, penyesuaian: Map<string, number>, gagal: (msg: string) => never, hanya?: ReadonlySet<string>) {
+  try { return await kumpulkanGaji(supabase, periode, penyesuaian, hanya); }
   catch (error) { if (error instanceof PesanGaji) return gagal(error.message); throw error; }
 }
 
@@ -41,14 +41,16 @@ export async function hitungPenggajian(formData: FormData) {
     .from("payrolls").select("employee_id, penyesuaian, status").eq("periode", periode);
   if(readError) throw new Error(readError.message);
   const rows = (lama ?? []) as { employee_id: string; penyesuaian: number; status: string }[];
-  if (rows.some((r) => r.status === "final")) gagal("Penggajian periode ini sudah disahkan — tidak bisa dihitung ulang");
+  // Slip yang sudah dibayar tidak disentuh; sisanya tetap bisa dihitung ulang.
+  const dibayar = new Set(rows.filter((r) => r.status === "final").map((r) => r.employee_id));
 
   const penyesuaian = new Map(rows.map((r) => [r.employee_id, Number(r.penyesuaian)]));
   // Fence reseller commission reads against a simultaneous B2B invoice correction.
   const { data: wholesaleEpoch, error: epochError } = await supabase.rpc("get_wholesale_payroll_epoch", { p_periode: periode });
   if (epochError || wholesaleEpoch === null) gagal(epochError?.message ?? "Sumber komisi belum dapat diverifikasi");
-  const { baris, insentifTanpaSlip: tanpaSlip } = await kumpulkan(supabase, periode, penyesuaian, gagal);
-  if (baris.length === 0) gagal("Tidak ada karyawan aktif");
+  const { baris: semua, insentifTanpaSlip: tanpaSlip } = await kumpulkan(supabase, periode, penyesuaian, gagal);
+  const baris = semua.filter((b) => !dibayar.has(b.employeeId));
+  if (baris.length === 0) gagal(dibayar.size ? "Semua slip periode ini sudah dibayar" : "Tidak ada karyawan aktif");
 
   const { error } = await supabase.from("payrolls").upsert(
     baris.map((b) => kolomPayroll(periode, Number(wholesaleEpoch), b)),
@@ -76,9 +78,9 @@ export async function simpanKoreksi(formData: FormData) {
   const { data: lama, error:readError } = await supabase
     .from("payrolls").select("employee_id, status").eq("periode", periode);
   if(readError) throw new Error(readError.message);
-  const rows = (lama ?? []) as { employee_id: string; status: string }[];
-  if (rows.length === 0) gagal("Hitung dulu penggajian periode ini");
-  if (rows.some((r) => r.status === "final")) gagal("Penggajian periode ini sudah disahkan");
+  const semua = (lama ?? []) as { employee_id: string; status: string }[], rows = semua.filter((r) => r.status !== "final");
+  if (semua.length === 0) gagal("Hitung dulu penggajian periode ini");
+  if (rows.length === 0) gagal("Semua slip periode ini sudah dibayar");
 
   const penyesuaian = new Map<string, number>();
   for (const r of rows) {
@@ -100,7 +102,7 @@ export async function simpanKoreksi(formData: FormData) {
   redirect(`${kembali(periode, formData)}&success=koreksi${transactionDraftAck(formData)}`);
 }
 
-// Sahkan: kunci slip, catat cicilan kasbon, tandai reimburse terbayar, lalu jurnal.
+// Bayar slip terpilih (per karyawan, per kelompok, atau semua): kasbon, reimburse, jurnal, dan kunci slip dalam satu transaksi database.
 export async function sahkanPenggajian(formData: FormData) {
   const periode = periodeDari(formData);
   const gagal: (msg: string) => never = (msg) => redirect(`${kembali(periode, formData)}&error=${encodeURIComponent(msg)}`);
@@ -110,22 +112,25 @@ export async function sahkanPenggajian(formData: FormData) {
   const pesanPeriode = await cekPeriode(supabase, tanggal);
   if (pesanPeriode) gagal(pesanPeriode);
 
+  const dipilih = new Set(String(formData.get("karyawan") ?? "").split(",").filter(Boolean));
+  if (!dipilih.size) gagal("Pilih minimal satu karyawan yang dibayar");
+
   const { data: slipData, error:slipError } = await supabase
     .from("payrolls").select("employee_id, gaji_pokok, total, cicilan_kasbon, reimburse, penyesuaian, status, pph21, bpjs_karyawan, bpjs_kes_perusahaan, bpjs_tk_perusahaan, dibayar_tunai, rincian_hitung, employees(nama)").eq("periode", periode);
   if(slipError) throw new Error(slipError.message);
-  const slip = (slipData ?? []) as unknown as SlipSah[];
-  if (slip.length === 0) gagal("Belum ada perhitungan untuk periode ini");
-  if (slip.some((s) => s.status === "final")) gagal("Penggajian periode ini sudah disahkan");
+  const semua = (slipData ?? []) as unknown as SlipSah[], slip = semua.filter((s) => dipilih.has(s.employee_id));
+  if (slip.length !== dipilih.size) gagal("Ada karyawan yang slipnya tidak ditemukan. Muat ulang lalu pilih lagi");
+  if (slip.some((s) => s.status === "final")) gagal("Ada slip yang sudah dibayar. Muat ulang lalu pilih lagi");
 
   const namaDari = (s: SlipSah) => (Array.isArray(s.employees) ? s.employees[0] : s.employees)?.nama ?? "Karyawan";
   const tertahan = slip.flatMap((s) => (s.rincian_hitung?.peringatan ?? []).filter((p) => p.blokir).map((p) => `${namaDari(s)}: ${p.teks}`));
   if (tertahan.length) gagal(`Slip belum bisa dibayar. ${tertahan.slice(0, 5).join("; ")}${tertahan.length > 5 ? `; dan ${tertahan.length - 5} lainnya` : ""}`);
 
   const gajiKosong = slip.filter((s) => gajiPokokKosong(s.gaji_pokok));
-  if (gajiKosong.length && formData.get("setuju_gaji_kosong") !== "1") gagal(`${gajiKosong.length} karyawan gaji pokoknya masih Rp 0 (${gajiKosong.slice(0, 5).map(namaDari).join(", ")}${gajiKosong.length > 5 ? ", dan lainnya" : ""}). Isi dulu, atau centang persetujuannya sebelum mengesahkan`);
+  if (gajiKosong.length && formData.get("setuju_gaji_kosong") !== "1") gagal(`${gajiKosong.length} karyawan gaji pokoknya masih Rp 0 (${gajiKosong.slice(0, 5).map(namaDari).join(", ")}${gajiKosong.length > 5 ? ", dan lainnya" : ""}). Isi dulu, atau centang persetujuannya sebelum membayar`);
 
   // Sumber kasbon & reimburse dibaca ulang supaya id-nya pasti yang berlaku sekarang.
-  const { baris } = await kumpulkan(supabase, periode, new Map(slip.map((s) => [s.employee_id, Number(s.penyesuaian)])), gagal);
+  const { baris } = await kumpulkan(supabase, periode, new Map(slip.map((s) => [s.employee_id, Number(s.penyesuaian)])), gagal, dipilih);
   const perKaryawan = new Map(baris.map((b) => [b.employeeId, b]));
   // PPh ikut THR/bonus bulan yang sama; bila berubah setelah dihitung, pajak yang dipotong akan salah.
   const pajakBerubah = slip.filter((s) => { const b = perKaryawan.get(s.employee_id); return b && jumlahSumber(b.componentBreakdown, SUMBER.pph) !== Number(s.pph21); });
@@ -148,68 +153,26 @@ export async function sahkanPenggajian(formData: FormData) {
   const tunaiCode = totalTunai > 0 ? await kodeAkunBayar(supabase, "Tunai", null, String(formData.get("tunai_account_id") ?? "").trim() || null) : kasCode;
   const lines = pecahKas(jurnalPenggajian(kasCode, AKUN_PIUTANG_KARYAWAN, totalNetto, totalCicilan, iuran), kasCode, tunaiCode, totalTunai);
 
-  // 1) Cicilan kasbon: satu baris per kasbon per periode (unik), lalu tandai lunas.
-  //    Satu karyawan bisa punya lebih dari satu utang berjalan — kasbon yang ia
-  //    ajukan sendiri, plus utang selisih kas dari tutup shift. Angka yang dipakai
-  //    adalah cicilan yang BENAR-BENAR tertutup gaji periode ini; kalau gajinya
-  //    tidak cukup, sisanya tetap jadi utang dan tidak boleh ditandai lunas.
-  for (const s of slip) {
-    if (Number(s.cicilan_kasbon) <= 0) continue;
-    const b = perKaryawan.get(s.employee_id);
-    for (const c of b?.cicilanKasbon ?? []) {
-      if (!c.id || c.jumlah <= 0) continue;
+  // Cicilan & reimburse yang ditulis harus sama dengan yang tercetak di slip; bila sumbernya berubah, slip dihitung ulang dulu.
+  const jumlahkan = (rows: { jumlah: number }[]) => rows.reduce((a, r) => a + Number(r.jumlah), 0);
+  const kasbon = slip.flatMap((s) => (perKaryawan.get(s.employee_id)?.cicilanKasbon ?? []).filter((c) => c.id && c.jumlah > 0));
+  const berubah = slip.filter((s) => { const b = perKaryawan.get(s.employee_id); return jumlahkan(b?.cicilanKasbon ?? []) !== Number(s.cicilan_kasbon) || (b?.rincian.reimburse ?? 0) !== Number(s.reimburse); });
+  if (berubah.length) gagal(`Kasbon atau reimburse ${berubah.slice(0, 5).map(namaDari).join(", ")} berubah sejak terakhir dihitung. Generate ulang dulu, lalu periksa lagi`);
 
-      const {error:installmentError} = await supabase.from("cash_advance_installments")
-        .upsert({ advance_id: c.id, periode, jumlah: c.jumlah }, { onConflict: "advance_id,periode" });
-      if(installmentError) throw new Error(installmentError.message);
-
-      const { data: adv, error:advanceReadError } = await supabase
-        .from("cash_advances").select("jumlah, cash_advance_installments(jumlah)").eq("id", c.id).maybeSingle();
-      if(advanceReadError||!adv) throw new Error(advanceReadError?.message??"Kasbon tidak ditemukan");
-      if (adv) {
-        const dibayar = ((adv.cash_advance_installments ?? []) as { jumlah: number }[])
-          .reduce((a, i) => a + Number(i.jumlah), 0);
-        if (dibayar >= Number(adv.jumlah)) {
-          const {error:advanceError} = await supabase.from("cash_advances").update({ status: "Lunas" }).eq("id", c.id).select("id").single();
-          if(advanceError) throw new Error(advanceError.message);
-        }
-      }
-    }
-  }
-
-  // 2) Reimburse yang ikut dibayar periode ini.
-  for (const s of slip) {
-    if (Number(s.reimburse) <= 0) continue;
-    const ids = perKaryawan.get(s.employee_id)?.reimburseIds ?? [];
-    if (ids.length === 0) continue;
-    const {error:reimbursementError} = await supabase.from("reimbursements")
-      .update({ status: "Dibayar", paid_periode: periode }).in("id", ids);
-    if(reimbursementError) throw new Error(reimbursementError.message);
-  }
-
-  // 3) Jurnal satu periode.
-  await postJournal(supabase, {
-    tanggal,
-    deskripsi: `Penggajian ${periode}`,
-    source: "payroll",
-    sourceRef: periode,
-    branchId: null,
-    lines,
+  // Dibayar sekaligus = satu jurnal per periode seperti dulu. Bertahap = satu jurnal per pembayaran.
+  const sekaligus = slip.length === semua.length, ref = sekaligus ? periode : `${periode}:${crypto.randomUUID()}`;
+  const { data: jumlah, error } = await supabase.rpc("bayar_slip_gaji", {
+    p_periode: periode, p_ref: ref, p_tanggal: tanggal, p_deskripsi: sekaligus ? `Penggajian ${periode}` : `Penggajian ${periode} (${slip.length} karyawan)`,
+    p_slip: slip.map((s) => ({ employee_id: s.employee_id, total: s.total, cicilan_kasbon: s.cicilan_kasbon, reimburse: s.reimburse, pph21: s.pph21, bpjs_karyawan: s.bpjs_karyawan, dibayar_tunai: s.dibayar_tunai })),
+    p_kasbon: kasbon.map((c) => ({ id: c.id, jumlah: c.jumlah })), p_reimburse: slip.flatMap((s) => (Number(s.reimburse) > 0 ? perKaryawan.get(s.employee_id)?.reimburseIds ?? [] : [])), p_lines: lines,
   });
-
-  if (!(await jurnalTersimpan(supabase, "payroll", periode))) {
-    gagal("Jurnal penggajian gagal tersimpan — slip belum disahkan, coba lagi");
+  if (error) {
+    const pesan = /PAYROLL_[A-Z]+: ([^\n]+)/.exec(error.message)?.[1];
+    if (pesan) gagal(pesan[0].toUpperCase() + pesan.slice(1));
+    throw new Error(error.message);
   }
-
-  await assertDraftJournal(supabase,{deskripsi:`Penggajian ${periode}`,source:"payroll",sourceRef:periode,tanggal,branchId:null,lines});
-  const { data: { user } } = await supabase.auth.getUser();
-  const {data:finalRows,error:finalError} = await supabase.from("payrolls")
-    .update({ status: "final", disahkan_at: new Date().toISOString(), disahkan_by: user?.id ?? null })
-    .eq("periode", periode).select("employee_id");
-
-  if(finalError) throw new Error(finalError.message);
-  if(!finalRows||finalRows.length!==slip.length)throw new Error("Pengesahan slip belum terkonfirmasi lengkap");
-  redirect(`${kembali(periode, formData)}&success=sah${transactionDraftAck(formData)}`);
+  if (jumlah !== slip.length) throw new Error("Pembayaran slip belum terkonfirmasi lengkap");
+  redirect(`${kembali(periode, formData)}&success=sah&jumlah=${slip.length}${transactionDraftAck(formData)}`);
 }
 
 const AKUN_BEBAN_KHUSUS = { thr: "710002", tunjangan_cuti: "710001", lain: "710003" } as const;

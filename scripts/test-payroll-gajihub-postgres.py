@@ -104,11 +104,37 @@ def uji(h):
     cek("Log Aktivitas payroll tanpa nominal & hanya untuk OWNER", h.sql("select count(*) from public.activity_log where row_entity in ('payroll_overrides','employee_payroll_profiles','payroll_run_slips') and (before_state<>'{}' or after_state<>'{}' or 'ADMIN'=any(reader_roles))") == "0")
 
 
+def uji_bayar(h):
+    """bayar_slip_gaji (20261228210000): bertahap, atomik, tidak bisa dobel."""
+    import json
+    P, K1, K2, R1 = "2026-09", U(51), U(52), U(53)
+    h.sql(f"insert into public.payrolls(periode,employee_id,status,total,cicilan_kasbon,reimburse) values ('{P}',{q(E1)},'draft',900,100,50),('{P}',{q(E2)},'draft',500,0,0);")
+    h.sql(f"insert into public.cash_advances(id,employee_id,jumlah,tenor_bulan,status) values ({q(K1)},{q(E1)},100,1,'Disetujui'),({q(K2)},{q(E2)},100,1,'Disetujui');")
+    h.sql(f"insert into public.reimbursements(id,employee_id,kategori,jumlah,status) values ({q(R1)},{q(E1)},'UJI',50,'Disetujui');")
+    def bayar(emp, total, ref, cicil=0, reim=0, kasbon=(), ids=(), kredit=None):
+        slip = [dict(employee_id=emp, total=total, cicilan_kasbon=cicil, reimburse=reim, pph21=0, bpjs_karyawan=0, dibayar_tunai=0)]
+        lines = [dict(code="710001", debit=total + cicil, credit=0), dict(code="182001", debit=0, credit=cicil), dict(code="120002", debit=0, credit=total if kredit is None else kredit)]
+        arr = "array[" + ",".join(q(i) for i in ids) + "]::uuid[]"
+        return f"select public.bayar_slip_gaji('{P}',{q(ref)},'2026-09-30','UJI',{q(json.dumps(slip))}::jsonb,{q(json.dumps([dict(id=i, jumlah=n) for i, n in kasbon]))}::jsonb,{arr},{q(json.dumps(lines))}::jsonb);"
+    satu = dict(cicil=100, reim=50, kasbon=[(K1, 100)], ids=[R1])
+    utuh = lambda: h.sql(f"select (select count(*) from public.payrolls where periode='{P}' and status='final')||'/'||(select count(*) from public.journal_entries where source='payroll' and source_ref like '{P}%')||'/'||(select count(*) from public.cash_advance_installments)||'/'||(select status from public.reimbursements where id={q(R1)})")
+    for u, r in ((FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")): cek(f"bayar gaji: {r} ditolak", h.err(bayar(E1, 900, P + ":a", **satu), u))
+    for nama, s in (("total berubah", bayar(E1, 901, P + ":a", **satu)), ("kasbon tidak dikirim", bayar(E1, 900, P + ":a", cicil=100, reim=50, ids=[R1])), ("kasbon milik orang lain", bayar(E1, 900, P + ":a", cicil=100, reim=50, kasbon=[(K2, 100)], ids=[R1])),
+                    ("reimburse tidak dikirim", bayar(E1, 900, P + ":a", cicil=100, reim=50, kasbon=[(K1, 100)])), ("jurnal tidak seimbang", bayar(E1, 900, P + ":a", kredit=899, **satu)), ("ref periode lain", bayar(E1, 900, "2026-10:a", **satu))):
+        e = h.err(s, OWNER); cek(f"bayar gaji: {nama} ditolak tanpa sisa tulisan", e and "PAYROLL_" in e and utuh() == "0/0/0/Disetujui", (e, utuh()))
+    e = h.err(bayar(E1, 900, P + ":a", **satu), OWNER)
+    cek("bayar gaji: satu karyawan dibayar, yang lain tetap draft", not e and utuh() == "1/1/1/Dibayar" and h.sql(f"select status||coalesce(jurnal_ref,'-') from public.payrolls where periode='{P}' and employee_id={q(E2)}") == "draft-", (e, utuh()))
+    cek("bayar gaji: kasbon lunas, jurnal seimbang", h.sql(f"select (select status from public.cash_advances where id={q(K1)})||sum(l.debit)||'='||sum(l.credit) from public.journal_lines l join public.journal_entries e on e.id=l.entry_id where e.source_ref='{P}:a'") == "Lunas1000=1000")
+    e = h.err(bayar(E1, 900, P + ":b", **satu), OWNER); cek("bayar gaji: tidak bisa dua kali", e and "PAYROLL_FINAL" in e, e)
+    e = h.err(f"update public.payrolls set status='draft' where periode='{P}' and employee_id={q(E1)};", OWNER); cek("slip bulanan final tidak bisa jadi draft lagi", e and "PAYROLL_FINAL" in e, e)
+    e = h.err(bayar(E2, 500, P + ":c"), OWNER); cek("bayar gaji: sisanya bisa dibayar kemudian", not e and utuh() == "2/2/1/Dibayar", (e, utuh()))
+
+
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--pg-bin", default="/usr/lib/postgresql/16/bin"); a = p.parse_args()
     with NativePostgres(a.pg_bin) as db:
         cuti.fixture.DisposablePostgres.bootstrap(Semua(db))
-        h = cuti.H(db); siapkan(h); uji(h)
+        h = cuti.H(db); siapkan(h); uji(h); uji_bayar(h)
     print(f"{'GAGAL: ' + ', '.join(GAGAL) if GAGAL else 'SEMUA LULUS'}")
     sys.exit(1 if GAGAL else 0)
 

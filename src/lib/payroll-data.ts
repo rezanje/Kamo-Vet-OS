@@ -16,6 +16,7 @@ import { bacaPayrollConfig } from "./penggajian/config";
 import { hariBekerja, hitungProrata, profilProrata } from "./penggajian/prorata";
 import { hitungKomponenSlip, susunSlip, tanggalDibayarPerShift, type BarisManual, type BarisRincian, type Isian, type ProfilGaji, type RincianHitung } from "./penggajian/susun-slip";
 import { rentangSlip } from "./penggajian/tanggal";
+import { hariIniWIB } from "./tanggal";
 import { komponenEfektif, type BarisKaryawan, type BarisTemplate, type KomponenMaster } from "./payslip-template";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -281,6 +282,7 @@ export async function kumpulkanDataGaji(
     reimPer.set(r.employee_id, cur);
   }
 
+  const hariIni = hariIniWIB();
   return karyawan.map((k) => {
     const kasbon = kasbonPer.get(k.id) ?? [];
     const reim = reimPer.get(k.id) ?? { ids: [], total: 0 };
@@ -304,7 +306,7 @@ export async function kumpulkanDataGaji(
     const komponen = hitungKomponenSlip({
       komponen: master, manual: manualPer.get(k.id) ?? [], isian, gajiPokok, jadwal, absen, akhir: rentang.akhir,
       cutoffHari: slip?.cutoff_hari ?? null, telatMulai: aturan.telat_mulai_menit,
-      utuh: !(k.tgl_masuk && k.tgl_masuk > rentang.awal) && !(rentang.berhenti && rentang.berhenti < rentang.akhir),
+      hariIni, utuh: !(k.tgl_masuk && k.tgl_masuk > rentang.awal) && !(rentang.berhenti && rentang.berhenti < rentang.akhir),
     });
     // Insentif dokter (laporan Insentif Dokter, periode yang sama) = satu baris tunjangan di slip.
     const insentif = komponenInsentifDokter(insentifDokterPer.get(k.id));
@@ -315,6 +317,7 @@ export async function kumpulkanDataGaji(
       jadwal,
       absen,
       tanggalCuti: cutiPer.get(k.id) ?? [],
+      hariIni,
       tanggalPerShift: tanggalDibayarPerShift(master, jadwal),
       jamLembur: (lemburPer.get(k.id) ?? []).reduce((a, l) => a + l.jam, 0),
       reimburse: reim.total,

@@ -13,6 +13,7 @@ export const satu = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? r[0] ?? nul
 type Orang = { nama: string; nik: string | null; jabatan: string | null; departemen: string | null; status: string; branches: Rel<{ name: string }> };
 const ORANG = "employees(nama, nik, jabatan, departemen, status, branches!employees_branch_id_fkey(name))";
 export const TANPA_SLIP = "tanpa";
+export const NAMA_TANPA_SLIP = "Gaji Bulanan (tanpa slip khusus)";
 
 export type StatusSlip = "belum" | "siap" | "dibayar";
 export type Lampiran = { id: string; nama: string; ukuran: number };
@@ -96,12 +97,11 @@ export async function muatDashboard(s: Klien, periode: string) {
       .select(`id, nama, awal, akhir, periode, status, payroll_run_slips(total, employee_id, ${ORANG})`, { count: "exact" })
       .eq("periode", periode).order("id").range(a, b), "Slip tidak tetap", { maxRows: null }),
   ]);
-  const NAMA_TANPA = "Gaji Bulanan (tanpa slip khusus)";
   const slipPer = new Map(kaitan.map((k) => [k.id, k.template_id])), perGrup = new Map<string, KaryawanSlip[]>();
   for (const r of rows) perGrup.set(r.grup, [...(perGrup.get(r.grup) ?? []), r]);
   const grup: Grup[] = [...perGrup].map(([kunci, isi]) => {
     const h = isi[0].hitung.slip, r = h ?? rentangSlip(periode, 1);
-    return { kunci, nama: h?.nama ?? NAMA_TANPA, jenis: "tetap", awal: r.awal, akhir: r.akhir, href: `/hris/penggajian/kelompok?periode=${periode}&grup=${kunci}`,
+    return { kunci, nama: h?.nama ?? NAMA_TANPA_SLIP, jenis: "tetap", awal: r.awal, akhir: r.akhir, href: `/hris/penggajian/kelompok?periode=${periode}&grup=${kunci}`,
       orang: isi.map((x) => ({ id: x.employeeId, nama: x.nama, jabatan: x.jabatan, departemen: x.departemen, cabang: x.cabang, aktif: x.aktif, total: x.slip.total, status: x.dibayar ? "dibayar" : "siap", perhatian: !!x.hitung.peringatan?.some((p) => p.blokir) })) };
   });
   // Belum di-generate: tetap ditampilkan supaya kelihatan siapa yang belum punya slip bulan ini.
@@ -109,7 +109,7 @@ export async function muatDashboard(s: Klien, periode: string) {
   const belum = terkunci ? [] : aktif.filter((k) => !punya.has(k.id));
   for (const kunci of new Set(belum.map((k) => slipPer.get(k.id) ?? TANPA_SLIP))) {
     const m = slip.find((x) => x.id === kunci);
-    grup.push({ kunci: `belum:${kunci}`, nama: m?.nama ?? NAMA_TANPA, jenis: "tetap", ...rentangSlip(periode, m?.tanggal_mulai ?? 1), href: "",
+    grup.push({ kunci: `belum:${kunci}`, nama: m?.nama ?? NAMA_TANPA_SLIP, jenis: "tetap", ...rentangSlip(periode, m?.tanggal_mulai ?? 1), href: "",
       orang: belum.filter((k) => (slipPer.get(k.id) ?? TANPA_SLIP) === kunci).map((k) => ({ id: k.id, nama: k.nama, jabatan: k.jabatan, departemen: k.departemen, cabang: satu(k.branches)?.name ?? null, aktif: true, total: 0, status: "belum", perhatian: false })) });
   }
   for (const r of runs) grup.push({ kunci: r.id, nama: r.nama, jenis: "tidak_tetap", awal: r.awal, akhir: r.akhir, href: `/hris/penggajian/khusus/${r.id}`,

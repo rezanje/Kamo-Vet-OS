@@ -33,6 +33,8 @@ export type RincianHitung = {
   gajiPokokAsli?: number; lemburOtomatis?: number; catatan?: Record<string, string>;
   /** Hari tidak hadir yang tidak dipotong karena shift-nya dibayar per kehadiran (sudah tidak dibayar). */
   bolosPerShift?: number;
+  /** Hari kerja yang belum lewat saat slip dihitung: belum dinilai hadir atau tidak. */
+  hariBelumLewat?: number;
   /** blokir = slip belum boleh dibayar sampai dibereskan. */
   peringatan?: { blokir: boolean; teks: string }[];
 };
@@ -47,7 +49,7 @@ export function hitungKomponenSlip(i: {
   komponen: KomponenOmzet[]; manual: BarisManual[]; isian: ReadonlyMap<string, Isian>; gajiPokok: number;
   jadwal: Jadwal[]; absen: Absen[]; akhir: string; cutoffHari: number | null;
   /** Menit telat mulai dihitung (Aturan gaji) dan apakah bekerja sepanjang periode; hanya untuk syarat hadir penuh. */
-  telatMulai?: number; utuh?: boolean;
+  telatMulai?: number; utuh?: boolean; hariIni?: string;
 }): BarisRincian[] {
   const jadwal = new Map(i.jadwal.map((h) => [h.tanggal, h]));
   // Cutoff N = hanya N hari terakhir menjelang akhir periode yang dihitung untuk komponen kehadiran.
@@ -68,7 +70,7 @@ export function hitungKomponenSlip(i: {
       tarif = tipe === "output_berjenjang" ? tarifJenjang(aturan.jenjang ?? [], pengali) : e.nominal;
       otomatis = Math.round(pengali * tarif);
     } else if (tipe === "kehadiran" && (aturan.cara === "shift" || aturan.cara === "penuh")) {
-      khusus = aturan.cara === "shift" ? hitungPerShift(aturan, absen) : hitungHadirPenuh(dihitung, absen, { nominal: e.nominal, telatMulai: i.telatMulai ?? 1, utuh: i.utuh ?? true });
+      khusus = aturan.cara === "shift" ? hitungPerShift(aturan, absen) : hitungHadirPenuh(dihitung, absen, { nominal: e.nominal, telatMulai: i.telatMulai ?? 1, utuh: i.utuh ?? true, hariIni: i.hariIni });
       otomatis = khusus.nilai;
     } else if (tipe === "kehadiran") {
       const h = hitungKehadiran(aturan, absen, { nominal: e.nominal, gajiPokok: i.gajiPokok, hariKerja, diketik: isian?.pengali == null ? null : Number(isian.pengali) });
@@ -169,6 +171,7 @@ export function susunSlip(i: {
       rincian = hitung();
     }
   }
+  if (rincian.hariBelumLewat) rh.hariBelumLewat = rincian.hariBelumLewat;
   if (rincian.hariBolosPerShift && i.input.aturan.bolos_per_hari > 0) rh.bolosPerShift = rincian.hariBolosPerShift;
   const potongan = rincian.potonganTetap + rincian.potonganTelat + rincian.potonganBolos + rincian.cicilanKasbon;
   const pendapatan = rincian.gajiPokok + rincian.tunjangan + rincian.upahLembur + rincian.reimburse + rincian.komisi + rincian.penyesuaian;
