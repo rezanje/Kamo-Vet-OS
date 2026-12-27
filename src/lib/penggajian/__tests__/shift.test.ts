@@ -50,12 +50,12 @@ describe("di slip", () => {
   const diLain = parseAturanKomponen("kehadiran", { cara: "shift", shift: [{ id: S1, nominal: 90_000 }], lokasi: [LAIN] });
   const jalan = (x: Partial<Parameters<typeof hitungKomponenSlip>[0]> = {}) => hitungKomponenSlip({ komponen: [komp("p", "UJI Pandu", aturan), komp("l", "UJI Lain", diLain)], manual: [], isian: new Map(), gajiPokok: 0, akhir: "2026-11-30", cutoffHari: null,
     jadwal: [j("2026-11-02"), j("2026-11-03"), j("2026-11-04", MIDDLE)], absen: [a("2026-11-02"), a("2026-11-03", LAIN), a("2026-11-04")], ...x });
-  const susun = (komponen: ReturnType<typeof jalan>) => susunSlip({ komponen, config: CONFIG_AWAL, karyawan: { id: "u", jabatan: null, departemen: null }, profil: undefined, isian: new Map(), gajiPenuh: 0, prorata: null, lembur: [], libur: new Map(), periode: "2026-11", akhir: "2026-11-30", berhenti: null, brutoSlipLain: 0,
-    input: { gajiPokok: 0, jamLembur: 0, reimburse: 0, komisi: 0, kasbon: [], penyesuaian: 0, jadwal: [], absen: [], tanggalCuti: [], aturan: { telat_mulai_menit: 1, telat_blok_menit: 5, telat_nominal_per_blok: 0, telat_maks: 0, bolos_per_hari: 0, lembur_per_jam: 0 } } });
+  const susun = (komponen: ReturnType<typeof jalan>) => susunSlip({ komponen, config: CONFIG_AWAL, karyawan: { id: "u", jabatan: null, departemen: null }, profil: undefined, isian: new Map(), gajiPenuh: 1_000_000, prorata: null, lembur: [], libur: new Map(), periode: "2026-11", akhir: "2026-11-30", berhenti: null, brutoSlipLain: 0,
+    input: { gajiPokok: 1_000_000, jamLembur: 0, reimburse: 0, komisi: 0, kasbon: [], penyesuaian: 0, jadwal: [], absen: [], tanggalCuti: [], aturan: { telat_mulai_menit: 1, telat_blok_menit: 5, telat_nominal_per_blok: 0, telat_maks: 0, bolos_per_hari: 0, lembur_per_jam: 0 } } });
 
   it("dua cabang dua tarif; hanya hari yang tidak dibayar komponen MANA PUN yang diperingatkan", () => {
     const b = jalan(), r = susun(b);
-    expect(b.map((x) => x.amount)).toEqual([120_000, 90_000]); expect(r.rincian.total).toBe(210_000);
+    expect(b.map((x) => x.amount)).toEqual([120_000, 90_000]); expect(r.rincian.total).toBe(1_210_000);
     expect(r.rincianHitung.peringatan).toEqual([{ blokir: false, teks: "Hadir tanggal 04/11/2026 tidak dapat bayaran per shift. Cek jadwal shift dan cabangnya" }]);
   });
   it("koreksi absen tanpa cabang memakai cabang milik shift", () => {

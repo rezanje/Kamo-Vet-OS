@@ -86,6 +86,10 @@ export function hitungKomponenSlip(i: {
   return out;
 }
 
+/** Gaji pokok Rp 0 (biasanya datanya belum diisi): diperingatkan, tidak menahan, karena bisa memang disengaja. */
+export const GAJI_POKOK_KOSONG = "Gaji pokok masih Rp 0. Isi dulu datanya kalau karyawan ini memang digaji";
+export const gajiPokokKosong = (gajiPokok: number) => !(Number(gajiPokok) > 0);
+
 export function susunSlip(i: {
   input: Omit<InputGaji, "komponen">; komponen: BarisRincian[]; config: PayrollConfigTersimpan; karyawan: OrangCakupan; profil: ProfilGaji | undefined;
   isian: ReadonlyMap<string, Isian>; gajiPenuh: number; prorata: HasilProrata | null; lembur: { tanggal: string; jam: number }[];
@@ -94,6 +98,7 @@ export function susunSlip(i: {
   const { config: c } = i;
   const baris = [...i.komponen], rh: RincianHitung = {}, peringatan: { blokir: boolean; teks: string }[] = [];
   const isianNominal = (k: string) => { const n = i.isian.get(k)?.nominal; return n == null ? null : Number(n); };
+  if (gajiPokokKosong(i.input.gajiPokok)) peringatan.push({ blokir: false, teks: GAJI_POKOK_KOSONG });
   const tunjanganTetap = baris.filter((b) => b.tetap).reduce((s, b) => s + b.amount, 0);
   if (i.prorata?.berubah) rh.prorata = i.prorata;
   if (isianNominal("gaji_pokok") !== null) rh.gajiPokokAsli = i.gajiPenuh;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { bolehKelolaPayroll } from "@/lib/master-guard";
+import { GAJI_POKOK_KOSONG } from "@/lib/penggajian/susun-slip";
 import { periodeSah } from "@/lib/penggajian/tanggal";
 import { createClient } from "@/lib/supabase/server";
 import { AksiKelompok } from "../AksiKelompok";
@@ -18,6 +19,7 @@ export default async function KelompokPage({ searchParams }: { searchParams: Pro
   const rows = (await muatSlipBulanan(await createClient(), periode)).filter((r) => r.grup === grup);
   if (!rows.length) redirect(`/hris/penggajian?periode=${periode}`);
   const h = rows[0].hitung.slip, terkunci = rows.every((r) => r.dibayar), total = rows.reduce((a, r) => a + r.slip.total, 0), tahan = rows.filter((r) => r.hitung.peringatan?.some((p) => p.blokir)).length;
+  const gajiKosong = terkunci ? 0 : rows.filter((r) => r.hitung.peringatan?.some((p) => p.teks === GAJI_POKOK_KOSONG)).length;
   return (
     <>
       <div className="gh-top">
@@ -27,6 +29,7 @@ export default async function KelompokPage({ searchParams }: { searchParams: Pro
           {!terkunci && <Link className="gh-btn hijau" href={`/hris/penggajian/rekap?periode=${periode}`}><i className="ti ti-cash" /> Lanjut ke pembayaran</Link>}</div>
       </div>
       {tahan > 0 && <div className="gh-pesan m"><i className="ti ti-alert-triangle" /> <span>{tahan} slip perlu diperiksa sebelum gaji bulan ini bisa dibayar.</span></div>}
+      {gajiKosong > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>{gajiKosong} karyawan gaji pokoknya masih Rp 0. Isi dulu di data karyawan, lalu Generate Payroll ulang.</span></div>}
       <KelompokSlip rows={rows} periode={periode} khusus={false} terkunci={terkunci} />
     </>
   );

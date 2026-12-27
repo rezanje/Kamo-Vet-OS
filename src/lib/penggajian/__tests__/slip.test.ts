@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hitungGaji, jurnalPenggajian, pecahKas, type InputGaji } from "../../payroll";
 import { CONFIG_AWAL, type PayrollConfigTersimpan } from "../config";
 import { barisKomponenRun, susunRun, ubahBarisRun, type BarisRun } from "../run";
-import { hitungKomponenSlip, susunSlip, type BarisRincian, type Isian } from "../susun-slip";
+import { GAJI_POKOK_KOSONG, hitungKomponenSlip, susunSlip, type BarisRincian, type Isian } from "../susun-slip";
 import { tampilkanRun, tampilkanSlip, type PayrollBaris } from "../tampilan";
 
 const input: Omit<InputGaji, "komponen"> = { gajiPokok: 4_000_000, jamLembur: 2, reimburse: 50_000, komisi: 100_000, kasbon: [], penyesuaian: 0,
@@ -24,6 +24,12 @@ describe("slip bulanan", () => {
     expect(r.rincianHitung.pph!.bruto).toBe(4_000_000 + 40_000 + 100_000 + 500_000 + r.rincianHitung.pph!.premi);
     const g = r.rincian, t = tampilkanSlip({ id: "s", employee_id: "u", status: "draft", gaji_pokok: g.gajiPokok, total: g.total, upah_lembur: g.upahLembur, jam_lembur: 2, komisi: g.komisi, reimburse: g.reimburse, penyesuaian: 0, potongan_telat: g.potonganTelat, potongan_bolos: g.potonganBolos, menit_telat: 0, hari_bolos: 0, hari_kerja: 0, hari_hadir: 0, cicilan_kasbon: 0, dibayar_tunai: 1_000_000, catatan: null, component_breakdown: r.baris, rincian_hitung: r.rincianHitung } as PayrollBaris);
     expect(t.totalPendapatan - t.totalPotongan).toBeCloseTo(t.total, 5); expect(t.tunai + t.transfer).toBe(t.total);
+  });
+  it("gaji pokok Rp 0 diperingatkan tanpa menahan dan tanpa mengubah angka; gaji terisi tidak", () => {
+    const kosong = { ...input, gajiPokok: 0 }, r = susun({}, { input: kosong, gajiPenuh: 0 });
+    expect(r.rincianHitung.peringatan).toEqual([{ blokir: false, teks: GAJI_POKOK_KOSONG }]);
+    expect(r.rincian).toEqual(hitungGaji({ ...kosong, komponen: [{ tipe: "tunjangan", nominal: 500_000 }] }));
+    expect(susun({}).rincianHitung.peringatan).toBeUndefined();
   });
   it("Desember menahan pembayaran sampai PPh diisi", () => {
     const c = { pajak: { ...CONFIG_AWAL.pajak, aktif: true } };

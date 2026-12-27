@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
 import { namaFileAman } from "@/lib/dokumen";
 import { STATUS_PTKP } from "@/lib/penggajian/pajak";
+import { GAJI_POKOK_KOSONG } from "@/lib/penggajian/susun-slip";
 import type { BarisTampil } from "@/lib/penggajian/tampilan";
 import { createClient } from "@/lib/supabase/client";
 import type { KaryawanSlip } from "./data";
@@ -47,7 +48,7 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
                     <td><input type="checkbox" aria-label={`Pilih ${r.nama}`} checked={pilih.has(r.slipId)} onChange={() => setPilih((p) => { const n = new Set(p); if (!n.delete(r.slipId)) n.add(r.slipId); return n; })} /></td>
                     <td><b style={{ fontWeight: 600 }}>{r.nama}</b><small>{[r.jabatan, r.cabang].filter(Boolean).join(" · ") || "—"}</small></td>
                     <td>{r.profil.bankRekening ? <>{r.profil.bankNama || "Bank"}<small>{r.profil.bankRekening}</small></> : <span className="gh-pill">Belum diisi</span>}</td>
-                    <td><span className={`gh-pill ${r.dibayar ? "g" : "o"}`}>{r.dibayar ? "Sudah Bayar" : "Siap Bayar"}</span>{!r.dibayar && blokir && <> <span className="gh-pill m">Perlu diperiksa</span></>}</td>
+                    <td><span className={`gh-pill ${r.dibayar ? "g" : "o"}`}>{r.dibayar ? "Sudah Bayar" : "Siap Bayar"}</span>{!r.dibayar && blokir && <> <span className="gh-pill m">Perlu diperiksa</span></>}{!r.dibayar && r.hitung.peringatan?.some((p) => p.teks === GAJI_POKOK_KOSONG) && <> <span className="gh-pill m">Gaji kosong</span></>}</td>
                     <td className="ka"><b>{rp(r.slip.total)}</b>{r.slip.tunai > 0 && <small>tunai {rp(r.slip.tunai)}</small>}</td>
                     <td><button type="button" className="gh-ikon" aria-expanded={terbuka} aria-label={`Rincian ${r.nama}`} onClick={ubah}><i className={`ti ${terbuka ? "ti-chevron-up" : "ti-chevron-down"}`} /></button></td>
                   </tr>

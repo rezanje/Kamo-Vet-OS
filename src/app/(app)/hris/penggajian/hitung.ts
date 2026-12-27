@@ -64,7 +64,7 @@ export async function hitungUlang(supabase: Klien, periode: string, ids?: readon
 }
 
 export type SlipSah = {
-  employee_id: string; total: number; cicilan_kasbon: number; reimburse: number; penyesuaian: number; status: string; pph21: number; bpjs_karyawan: number;
+  employee_id: string; gaji_pokok: number; total: number; cicilan_kasbon: number; reimburse: number; penyesuaian: number; status: string; pph21: number; bpjs_karyawan: number;
   bpjs_kes_perusahaan: number; bpjs_tk_perusahaan: number; dibayar_tunai: number; rincian_hitung: RincianHitung | null; employees: { nama: string } | { nama: string }[] | null;
 };
 /** Pajak & BPJS yang ditahan = utang, bukan uang yang dibayar ke karyawan. Teks = alasan belum bisa dibukukan. */

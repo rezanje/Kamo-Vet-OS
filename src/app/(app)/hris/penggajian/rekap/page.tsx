@@ -8,6 +8,7 @@ import { PilihRekening, loadRekeningAktif } from "@/components/PilihRekening";
 import { bolehKelolaPayroll } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
+import { gajiPokokKosong } from "@/lib/penggajian/susun-slip";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
 import { jumlahInsentifDariRincian } from "@/lib/insentif-dokter-gaji";
 import { hitungPenggajian, sahkanPenggajian, simpanKoreksi } from "../actions";
@@ -63,6 +64,8 @@ export default async function PenggajianPage({
   const slip = ((slipData ?? []) as unknown as Slip[])
     .sort((a, b) => (one(a.employees)?.nama ?? "").localeCompare(one(b.employees)?.nama ?? ""));
   const final = slip.length > 0 && slip.every((s) => s.status === "final");
+
+  const gajiKosong = final ? [] : slip.filter((s) => gajiPokokKosong(s.gaji_pokok)).map((s) => one(s.employees)?.nama ?? "Karyawan");
 
   const jml = (f: (s: Slip) => number) => slip.reduce((a, s) => a + Number(f(s)), 0);
   const totalNetto = jml((s) => s.total);
@@ -165,6 +168,14 @@ export default async function PenggajianPage({
           <Kartu label="Dibayarkan" nilai={rp(totalNetto)} tebal />
         </div>
 
+        {gajiKosong.length > 0 && (
+          <div className="p2ban" role="alert" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e" }}>
+            <i className="ti ti-alert-triangle" /> <b>{gajiKosong.length} karyawan gaji pokoknya masih Rp 0:</b>{" "}
+            {gajiKosong.slice(0, 10).join(", ")}{gajiKosong.length > 10 ? `, dan ${gajiKosong.length - 10} lainnya` : ""}.
+            {" "}Isi dulu di data karyawan lalu Hitung ulang. Slip yang sudah disahkan tidak bisa diubah.
+          </div>
+        )}
+
         {bolehKelola && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
             <form action={hitungPenggajian}>
@@ -179,6 +190,11 @@ export default async function PenggajianPage({
                 <input type="hidden" name="periode" value={periode} />
                 <PilihRekening rekening={rekening} label={totalTunai > 0 ? `Transfer ${rp(totalNetto - totalTunai)} dari` : "Gaji dibayar dari"} width={170} />
                 {totalTunai > 0 && <PilihRekening rekening={rekening} name="tunai_account_id" label={`Tunai ${rp(totalTunai)} dari`} width={170} />}
+                {gajiKosong.length > 0 && (
+                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, maxWidth: 220 }}>
+                    <input type="checkbox" name="setuju_gaji_kosong" value="1" required /> Tetap sahkan walau {gajiKosong.length} gaji pokok masih Rp 0
+                  </label>
+                )}
                 <SubmitButton className="btn-acc" icon="ti-lock" pendingText="Mengesahkan…" style={{ background: "#16a34a" }}>
                   Sahkan &amp; bukukan
                 </SubmitButton>

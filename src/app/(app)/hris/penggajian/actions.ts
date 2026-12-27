@@ -11,7 +11,7 @@ import { akhirBulan } from "@/lib/payroll-data";
 import { cekPeriode, jurnalTersimpan } from "@/lib/jurnal-guard";
 import { bacaPayrollConfig } from "@/lib/penggajian/config";
 import { tanggalSah } from "@/lib/penggajian/tanggal";
-import { SUMBER } from "@/lib/penggajian/susun-slip";
+import { gajiPokokKosong, SUMBER } from "@/lib/penggajian/susun-slip";
 import { satu } from "./data";
 import { akunTidakBisaDipakai, iuranJurnal, jumlahSumber, kolomPayroll, kumpulkanGaji, PesanGaji, type SlipSah } from "./hitung";
 
@@ -111,7 +111,7 @@ export async function sahkanPenggajian(formData: FormData) {
   if (pesanPeriode) gagal(pesanPeriode);
 
   const { data: slipData, error:slipError } = await supabase
-    .from("payrolls").select("employee_id, total, cicilan_kasbon, reimburse, penyesuaian, status, pph21, bpjs_karyawan, bpjs_kes_perusahaan, bpjs_tk_perusahaan, dibayar_tunai, rincian_hitung, employees(nama)").eq("periode", periode);
+    .from("payrolls").select("employee_id, gaji_pokok, total, cicilan_kasbon, reimburse, penyesuaian, status, pph21, bpjs_karyawan, bpjs_kes_perusahaan, bpjs_tk_perusahaan, dibayar_tunai, rincian_hitung, employees(nama)").eq("periode", periode);
   if(slipError) throw new Error(slipError.message);
   const slip = (slipData ?? []) as unknown as SlipSah[];
   if (slip.length === 0) gagal("Belum ada perhitungan untuk periode ini");
@@ -120,6 +120,9 @@ export async function sahkanPenggajian(formData: FormData) {
   const namaDari = (s: SlipSah) => (Array.isArray(s.employees) ? s.employees[0] : s.employees)?.nama ?? "Karyawan";
   const tertahan = slip.flatMap((s) => (s.rincian_hitung?.peringatan ?? []).filter((p) => p.blokir).map((p) => `${namaDari(s)}: ${p.teks}`));
   if (tertahan.length) gagal(`Slip belum bisa dibayar. ${tertahan.slice(0, 5).join("; ")}${tertahan.length > 5 ? `; dan ${tertahan.length - 5} lainnya` : ""}`);
+
+  const gajiKosong = slip.filter((s) => gajiPokokKosong(s.gaji_pokok));
+  if (gajiKosong.length && formData.get("setuju_gaji_kosong") !== "1") gagal(`${gajiKosong.length} karyawan gaji pokoknya masih Rp 0 (${gajiKosong.slice(0, 5).map(namaDari).join(", ")}${gajiKosong.length > 5 ? ", dan lainnya" : ""}). Isi dulu, atau centang persetujuannya sebelum mengesahkan`);
 
   // Sumber kasbon & reimburse dibaca ulang supaya id-nya pasti yang berlaku sekarang.
   const { baris } = await kumpulkan(supabase, periode, new Map(slip.map((s) => [s.employee_id, Number(s.penyesuaian)])), gagal);

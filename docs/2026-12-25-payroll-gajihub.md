@@ -118,3 +118,6 @@ Diuji: `src/lib/penggajian/__tests__/shift.test.ts` dan alur layar dengan data U
 1. Terapkan `20261227300000_payroll_gajihub.sql` lebih dulu; aplikasi baru membaca kolom dan tabel dari migrasi itu.
 2. Baru gabungkan aplikasi pada jadwal rilis 13.00/21.00 WIB.
 3. Generate satu bulan yang sudah dibayar di lingkungan salinan dan bandingkan totalnya sebelum mengaktifkan saklar mana pun.
+
+## Peringatan gaji pokok kosong (27 Des 2026)
+Slip dengan gaji pokok Rp 0 diberi label di daftar slip, diberitahukan di halaman kelompok, dan namanya tampil di Rekap & Pembayaran. Pengesahan ditolak server sampai OWNER mencentang persetujuannya. Tidak ada angka yang berubah dan tidak ada tambahan database. Dokter yang hanya dibayar per shift tetap bisa disahkan lewat centang itu.
