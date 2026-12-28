@@ -17,29 +17,6 @@ async function karyawanSaya() {
   return { supabase, emp: emp! };
 }
 
-// Lembur wajib diajukan & disetujui (keputusan boss) — jam pulang saja tidak
-// otomatis jadi upah lembur.
-export async function ajukanLembur(formData: FormData) {
-  const { supabase, emp } = await karyawanSaya();
-
-  const tanggal = String(formData.get("tanggal") ?? "").trim();
-  const jam = Number(formData.get("jam"));
-  const alasan = String(formData.get("alasan") ?? "").trim() || null;
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) gagal("Tanggal lembur tidak valid");
-  if (tanggal > hariIniWIB()) gagal("Lembur diajukan setelah dikerjakan, bukan untuk tanggal yang belum lewat");
-  if (!Number.isFinite(jam) || jam <= 0 || jam > 24) gagal("Jumlah jam lembur tidak wajar");
-
-  const { error } = await supabase.from("overtime_requests")
-    .insert({ employee_id: emp.id, tanggal, jam, alasan });
-  if (error) {
-    gagal(error.message.includes("overtime_requests_employee_id_tanggal_key")
-      ? "Lembur untuk tanggal itu sudah pernah diajukan"
-      : "Gagal menyimpan pengajuan lembur");
-  }
-  redirect(`${BACK}?success=lembur`);
-}
-
 export async function ajukanKasbon(formData: FormData) {
   const { supabase, emp } = await karyawanSaya();
 

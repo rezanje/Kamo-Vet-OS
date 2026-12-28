@@ -57,7 +57,7 @@ vi.mock("@/lib/jurnal-guard", () => ({ cekPeriode: vi.fn(), jurnalTersimpan: vi.
 
 import { simpanShift } from "@/app/(app)/hris/shift/actions";
 import { salinJadwalBulanLalu } from "@/app/(app)/hris/jadwal/actions";
-import { setujuiKoreksiAbsen, tolakKoreksiAbsen } from "@/app/(app)/hris/pengajuan/actions";
+import { setujuiKoreksiAbsen, setujuiLembur, tolakKoreksiAbsen, tolakLembur } from "@/app/(app)/hris/pengajuan/actions";
 
 const form = (isi: Record<string, string>) => {
   const f = new FormData();
@@ -136,5 +136,22 @@ describe("keputusan koreksi absen", () => {
   it("penolakan database (mis. menyetujui diri sendiri) ditampilkan", async () => {
     st.rpc.mockResolvedValue({ data: null, error: { message: "KOREKSI_DIRI_SENDIRI: koreksi absen milikmu sendiri diputuskan oleh atasan/OWNER." } });
     await expect(setujuiKoreksiAbsen(form({ id: "k1" }))).rejects.toThrow(encodeURIComponent("Koreksi absen milikmu sendiri"));
+  });
+});
+
+describe("keputusan lembur", () => {
+  beforeEach(() => {
+    st.rpc.mockReset().mockResolvedValue({ data: { status: "Disetujui" }, error: null });
+    st.client = { rpc: st.rpc };
+  });
+  it("setujui & tolak memanggil putuskan_lembur; jam pulang hanya untuk yang lupa absen", async () => {
+    await expect(setujuiLembur(form({ id: "l1", jam_pulang: "20:30" }))).rejects.toThrow("success=lembur");
+    expect(st.rpc).toHaveBeenCalledWith("putuskan_lembur", { p_id: "l1", p_setuju: true, p_catatan: null, p_jam_pulang: "20:30" });
+    await expect(tolakLembur(form({ id: "l1", catatan: "tidak perlu" }))).rejects.toThrow("success=lembur");
+    expect(st.rpc).toHaveBeenLastCalledWith("putuskan_lembur", { p_id: "l1", p_setuju: false, p_catatan: "tidak perlu", p_jam_pulang: null });
+  });
+  it("penolakan database ditampilkan", async () => {
+    st.rpc.mockResolvedValue({ data: null, error: { message: "LEMBUR_JAM: isi jam pulang lembur yang sebenarnya." } });
+    await expect(setujuiLembur(form({ id: "l1" }))).rejects.toThrow(encodeURIComponent("Isi jam pulang lembur yang sebenarnya."));
   });
 });

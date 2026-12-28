@@ -5,10 +5,12 @@ import { SecHeader } from "@/components/SecHeader";
 import { asalKasbon, STATUS_KASBON_DICATAT } from "@/lib/beban-selisih-karyawan";
 import { SubmitButton } from "@/components/SubmitButton";
 import { PilihRekening, loadRekeningAktif } from "@/components/PilihRekening";
-import { bolehKelolaMaster } from "@/lib/master-guard";
+import { bolehKelolaMaster, bolehLihatGaji } from "@/lib/master-guard";
 import { jadwalCicilan } from "@/lib/kasbon";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
-import { KATEGORI_KOREKSI } from "@/lib/absensi-mandiri";
+import { BUCKET_FOTO_ABSEN, KATEGORI_KOREKSI, linkGoogleMaps, teksJarak } from "@/lib/absensi-mandiri";
+import { durasiLembur, jamWib, lemburLupaPulang } from "@/lib/absen-lembur";
+import { bacaPayrollConfig } from "@/lib/penggajian/config";
 import {
   setujuiKasbon, setujuiKoreksiAbsen, setujuiLembur, setujuiReimburse,
   tolakKasbon, tolakKoreksiAbsen, tolakLembur, tolakReimburse,
@@ -20,6 +22,12 @@ const tgl = (s: string) => new Date(s + "T00:00:00").toLocaleDateString("id-ID",
 type Rel<T> = T | T[] | null;
 const one = <T,>(r: Rel<T>): T | null => (Array.isArray(r) ? (r[0] ?? null) : r);
 type Emp = { nama: string; jabatan: string | null };
+type LemburMasuk = {
+  id: string; tanggal: string; jam: number | null; alasan: string | null; status: string; employees: Rel<Emp>;
+  waktu_mulai: string | null; waktu_selesai: string | null; foto_mulai: string | null; foto_selesai: string | null;
+  lat_mulai: number | null; lng_mulai: number | null; jarak_mulai_m: number | null;
+  lat_selesai: number | null; lng_selesai: number | null; jarak_selesai_m: number | null;
+};
 
 export default async function PengajuanPage({
   searchParams,
@@ -28,12 +36,12 @@ export default async function PengajuanPage({
 }) {
   const { error, success } = await searchParams;
   const supabase = await createClient();
-  const bolehKelola = await bolehKelolaMaster();
+  const [bolehKelola, lihatGaji] = await Promise.all([bolehKelolaMaster(), bolehLihatGaji()]);
 
-  const [{ data: lemburData }, { data: kasbonData }, { data: reimData }, rekening, { aturan }, koreksiRes] = await Promise.all([
+  const [{ data: lemburData }, { data: kasbonData }, { data: reimData }, rekening, { aturan }, koreksiRes, config] = await Promise.all([
     supabase.from("overtime_requests")
-      .select("id, tanggal, jam, alasan, status, employees(nama, jabatan)")
-      .eq("status", "Menunggu").order("tanggal"),
+      .select("id, tanggal, jam, alasan, status, waktu_mulai, waktu_selesai, foto_mulai, foto_selesai, lat_mulai, lng_mulai, jarak_mulai_m, lat_selesai, lng_selesai, jarak_selesai_m, employees(nama, jabatan)")
+      .in("status", ["Menunggu", "Berjalan"]).order("tanggal"),
     supabase.from("cash_advances")
       .select("id, tanggal, jumlah, tenor_bulan, alasan, status, employees(nama, jabatan)")
       .eq("status", "Menunggu").order("tanggal"),
@@ -46,6 +54,7 @@ export default async function PengajuanPage({
     supabase.from("attendance_corrections")
       .select("id, tanggal, jam_masuk, jam_pulang, kategori, alasan, employees(nama, jabatan)")
       .eq("status", "Menunggu").order("tanggal"),
+    bacaPayrollConfig(supabase),
   ]);
   const koreksi = (koreksiRes.error ? [] : koreksiRes.data ?? []) as unknown as {
     id: string; tanggal: string; jam_masuk: string | null; jam_pulang: string | null; kategori: string; alasan: string; employees: Rel<Emp>;
@@ -62,10 +71,18 @@ export default async function PengajuanPage({
     .select("id, tanggal, jumlah, tenor_bulan, alasan, status, employees(nama, jabatan), cash_advance_installments(jumlah)")
     .in("status", ["Disetujui", STATUS_KASBON_DICATAT]).order("tanggal", { ascending: false });
 
-  const lembur = (lemburData ?? []) as unknown as { id: string; tanggal: string; jam: number; alasan: string | null; employees: Rel<Emp> }[];
+  const lembur = (lemburData ?? []) as unknown as LemburMasuk[];
   const kasbon = (kasbonData ?? []) as unknown as { id: string; tanggal: string; jumlah: number; tenor_bulan: number; alasan: string | null; employees: Rel<Emp> }[];
   const reimburse = (reimData ?? []) as unknown as { id: string; tanggal: string; kategori: string; jumlah: number; keterangan: string | null; employees: Rel<Emp> }[];
-  const total = lembur.length + kasbon.length + reimburse.length + koreksi.length;
+  const sekarangMs = new Date().getTime();
+  // Selfie lembur (bucket privat): tautan sementara 1 jam, hanya untuk yang berhak melihat.
+  const pathFoto = lembur.flatMap((l) => [l.foto_mulai, l.foto_selesai]).filter((p): p is string => !!p);
+  const urlFoto = new Map<string, string>();
+  if (pathFoto.length > 0) {
+    const { data: signed } = await supabase.storage.from(BUCKET_FOTO_ABSEN).createSignedUrls(pathFoto, 3600);
+    for (const s of signed ?? []) if (s.path && s.signedUrl) urlFoto.set(s.path, s.signedUrl);
+  }
+  const total = lembur.filter((l) => l.status === "Menunggu" || (!!l.waktu_mulai && lemburLupaPulang(l.waktu_mulai, sekarangMs))).length + kasbon.length + reimburse.length + koreksi.length;
 
   const berjalan = ((berjalanData ?? []) as unknown as {
     id: string; tanggal: string; jumlah: number; tenor_bulan: number; alasan: string | null; status: string;
@@ -101,37 +118,85 @@ export default async function PengajuanPage({
         </div>
       )}
 
-      {/* ── Lembur ─────────────────────────────────────────────── */}
+      {/* ── Koreksi absen (C1) ─────────────────────────────────── */}
+      {!koreksiRes.error && (
+        <div className="crm-sec">
+          <SecHeader
+            num="01" title="KOREKSI ABSEN"
+            desc="Lupa absen / foto gagal / lokasi gagal. Disetujui = absen tercatat dengan sumber Koreksi & nama penyetuju."
+          />
+          {koreksi.length === 0 ? (
+            <Kosong teks="Tidak ada pengajuan koreksi absen." />
+          ) : koreksi.map((k) => (
+            <form key={k.id} action={setujuiKoreksiAbsen} style={barisStyle}>
+              <div style={{ flex: "1 1 240px" }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{one(k.employees)?.nama ?? "—"}</div>
+                <div style={{ fontSize: 10.5, color: "var(--tm)" }}>
+                  {tgl(k.tanggal)} · masuk <b>{k.jam_masuk?.slice(0, 5) ?? "tetap"}</b> · pulang <b>{k.jam_pulang?.slice(0, 5) ?? "tetap"}</b>
+                  {" · "}{KATEGORI_KOREKSI[k.kategori] ?? k.kategori} · {k.alasan}
+                </div>
+              </div>
+              <input type="hidden" name="id" value={k.id} />
+              <input className="fi" name="catatan" maxLength={300} placeholder="catatan (opsional)" style={{ width: 180, height: 28, fontSize: 10.5 }} />
+              <Tombol bolehKelola={bolehKelola} tolak={tolakKoreksiAbsen} />
+            </form>
+          ))}
+        </div>
+      )}
+
+      {/* ── Lembur (absen masuk & pulang lembur) ───────────────── */}
       <div className="crm-sec">
         <SecHeader
-          num="01" title="LEMBUR"
-          desc={aturan.lembur_per_jam > 0
-            ? `Upah lembur ${rp(aturan.lembur_per_jam)}/jam sesuai Aturan Gaji.`
-            : "Upah lembur per jam belum diatur — isi dulu di Pengaturan → Aturan gaji, kalau tidak lembur bernilai nol."}
+          num="02" title="LEMBUR"
+          desc={!lihatGaji || config.lembur?.aktif
+            ? "Jam dihitung dari absen masuk & pulang lembur. Yang disetujui masuk slip gaji sesuai pengaturan lembur."
+            : aturan.lembur_per_jam > 0
+              ? `Jam dihitung dari absen masuk & pulang lembur. Upah ${rp(aturan.lembur_per_jam)}/jam sesuai Aturan Gaji.`
+              : "Upah lembur belum diatur, jadi lembur yang disetujui masih bernilai nol di slip. Atur dulu di Slip Gaji → Pengaturan → Lembur."}
         />
         {lembur.length === 0 ? (
-          <Kosong teks="Tidak ada pengajuan lembur." />
-        ) : lembur.map((l) => (
-          <form key={l.id} action={setujuiLembur} style={barisStyle}>
-            <div style={{ flex: "1 1 240px" }}>
-              <div style={{ fontSize: 11.5, fontWeight: 600 }}>{one(l.employees)?.nama ?? "—"}</div>
-              <div style={{ fontSize: 10.5, color: "var(--tm)" }}>
-                {tgl(l.tanggal)} · {Number(l.jam)} jam
-                {aturan.lembur_per_jam > 0 && <> · <b>{rp(Number(l.jam) * aturan.lembur_per_jam)}</b></>}
-                {l.alasan ? ` · ${l.alasan}` : ""}
+          <Kosong teks="Tidak ada lembur yang menunggu." />
+        ) : lembur.map((l) => {
+          const berjalan = l.status === "Berjalan";
+          const lupa = berjalan && !!l.waktu_mulai && lemburLupaPulang(l.waktu_mulai, sekarangMs);
+          return (
+            <form key={l.id} action={setujuiLembur} style={barisStyle}>
+              <div style={{ flex: "1 1 260px" }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{one(l.employees)?.nama ?? "—"}</div>
+                <div style={{ fontSize: 10.5, color: "var(--tm)" }}>
+                  {tgl(l.tanggal)}
+                  {l.waktu_mulai && <> · <b>{jamWib(l.waktu_mulai)} - {jamWib(l.waktu_selesai) ?? "?"}</b></>}
+                  {l.jam !== null && <> · <b>{durasiLembur(l.jam)}</b></>}
+                  {l.jam !== null && lihatGaji && !config.lembur?.aktif && aturan.lembur_per_jam > 0 && <> · {rp(Number(l.jam) * aturan.lembur_per_jam)}</>}
+                  {l.alasan ? ` · ${l.alasan}` : ""}
+                </div>
+                <div style={{ fontSize: 10.5, display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <Bukti label="Masuk" foto={urlFoto.get(l.foto_mulai ?? "")} lat={l.lat_mulai} lng={l.lng_mulai} jarak={l.jarak_mulai_m} />
+                  <Bukti label="Pulang" foto={urlFoto.get(l.foto_selesai ?? "")} lat={l.lat_selesai} lng={l.lng_selesai} jarak={l.jarak_selesai_m} />
+                </div>
               </div>
-            </div>
-            <input type="hidden" name="id" value={l.id} />
-            <input className="fi" name="catatan" placeholder="catatan (opsional)" style={{ width: 180, height: 28, fontSize: 10.5 }} />
-            <Tombol bolehKelola={bolehKelola} tolak={tolakLembur} />
-          </form>
-        ))}
+              {berjalan && !lupa ? <span className="bge b">Masih lembur</span> : (
+                <>
+                  <input type="hidden" name="id" value={l.id} />
+                  {lupa && bolehKelola && (
+                    <div>
+                      <label className="flab">Lupa absen pulang, isi jam pulang</label>
+                      <input className="fi" type="time" name="jam_pulang" style={{ width: 150, height: 28, fontSize: 10.5 }} />
+                    </div>
+                  )}
+                  <input className="fi" name="catatan" maxLength={300} placeholder="catatan (opsional)" style={{ width: 180, height: 28, fontSize: 10.5 }} />
+                  <Tombol bolehKelola={bolehKelola} tolak={tolakLembur} />
+                </>
+              )}
+            </form>
+          );
+        })}
       </div>
 
       {/* ── Kasbon ─────────────────────────────────────────────── */}
       <div className="crm-sec">
         <SecHeader
-          num="02" title="KASBON"
+          num="03" title="KASBON"
           desc="Disetujui = uang cair saat itu juga & tercatat sebagai piutang karyawan. Cicilan otomatis kepotong di slip gaji."
         />
         {kasbon.length === 0 ? (
@@ -162,7 +227,7 @@ export default async function PengajuanPage({
       {/* ── Reimburse ──────────────────────────────────────────── */}
       <div className="crm-sec" style={{ marginBottom: 0 }}>
         <SecHeader
-          num="03" title="REIMBURSE"
+          num="04" title="REIMBURSE"
           desc="Yang disetujui dibayarkan bersama gaji periode berjalan."
         />
         {reimburse.length === 0 ? (
@@ -183,36 +248,10 @@ export default async function PengajuanPage({
         ))}
       </div>
 
-      {/* ── Koreksi absen (C1) ─────────────────────────────────── */}
-      {!koreksiRes.error && (
-        <div className="crm-sec" style={{ marginBottom: 0, marginTop: 14 }}>
-          <SecHeader
-            num="05" title="KOREKSI ABSEN"
-            desc="Lupa absen / foto gagal / lokasi gagal. Disetujui = absen tercatat dengan sumber Koreksi & nama penyetuju."
-          />
-          {koreksi.length === 0 ? (
-            <Kosong teks="Tidak ada pengajuan koreksi absen." />
-          ) : koreksi.map((k) => (
-            <form key={k.id} action={setujuiKoreksiAbsen} style={barisStyle}>
-              <div style={{ flex: "1 1 240px" }}>
-                <div style={{ fontSize: 11.5, fontWeight: 600 }}>{one(k.employees)?.nama ?? "—"}</div>
-                <div style={{ fontSize: 10.5, color: "var(--tm)" }}>
-                  {tgl(k.tanggal)} · masuk <b>{k.jam_masuk?.slice(0, 5) ?? "tetap"}</b> · pulang <b>{k.jam_pulang?.slice(0, 5) ?? "tetap"}</b>
-                  {" · "}{KATEGORI_KOREKSI[k.kategori] ?? k.kategori} · {k.alasan}
-                </div>
-              </div>
-              <input type="hidden" name="id" value={k.id} />
-              <input className="fi" name="catatan" maxLength={300} placeholder="catatan (opsional)" style={{ width: 180, height: 28, fontSize: 10.5 }} />
-              <Tombol bolehKelola={bolehKelola} tolak={tolakKoreksiAbsen} />
-            </form>
-          ))}
-        </div>
-      )}
-
       {/* ── Utang berjalan ─────────────────────────────────────── */}
       <div className="crm-sec" style={{ marginBottom: 0, marginTop: 14 }}>
         <SecHeader
-          num="04" title="UTANG KARYAWAN BERJALAN"
+          num="05" title="UTANG KARYAWAN BERJALAN"
           desc="Kasbon & selisih kas yang belum lunas dipotong otomatis dari gaji periode berikutnya. Beban selisih stok opname hanya dicatat (tidak dipotong gaji)."
         />
         {berjalan.length === 0 ? (
@@ -274,6 +313,20 @@ const barisStyle: React.CSSProperties = {
   display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap",
   padding: "8px 0", borderBottom: ".5px solid var(--bd)",
 };
+
+function Bukti({ label, foto, lat, lng, jarak }: { label: string; foto?: string; lat: number | null; lng: number | null; jarak: number | null }) {
+  const peta = linkGoogleMaps(lat, lng);
+  if (!foto && !peta) return null;
+  const teks = teksJarak(jarak);
+  return (
+    <span>
+      {label}:{" "}
+      {foto && <a href={foto} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}><i className="ti ti-photo" /> foto</a>}
+      {foto && peta && " · "}
+      {peta && <a href={peta} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}><i className="ti ti-map-pin" /> lokasi{teks ? ` (${teks} dari cabang)` : ""}</a>}
+    </span>
+  );
+}
 
 function Kosong({ teks }: { teks: string }) {
   return <div style={{ fontSize: 11, color: "var(--td)", padding: "6px 0" }}>{teks}</div>;
