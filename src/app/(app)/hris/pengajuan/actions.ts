@@ -26,9 +26,9 @@ async function stempel(supabase: Awaited<ReturnType<typeof assertPayrollOwner>>,
   };
 }
 
-// Lembur = jam kerja, diputuskan pengelola cabang. Kasbon & reimburse = uang, khusus OWNER.
+// Kasbon & reimburse = uang, khusus OWNER.
 async function putuskan(tabel: string, status: string, formData: FormData, sukses: string) {
-  const supabase = tabel === "overtime_requests" ? await assertHrisManager(BACK) : await assertPayrollOwner(BACK);
+  const supabase = await assertPayrollOwner(BACK);
   const id = String(formData.get("id") ?? "").trim();
   if (!id) gagal("Pengajuan tidak valid");
 
@@ -39,12 +39,26 @@ async function putuskan(tabel: string, status: string, formData: FormData, sukse
   redirect(`${BACK}?success=${sukses}`);
 }
 
+// Lembur = jam kerja, diputuskan pengelola cabang lewat putuskan_lembur() (cek cabang & larangan menyetujui diri sendiri).
+// jam_pulang hanya dikirim untuk lembur yang lupa absen pulang.
+async function putuskanLembur(formData: FormData, setuju: boolean) {
+  const supabase = await assertHrisManager(BACK);
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) gagal("Pengajuan tidak valid");
+  const { error } = await supabase.rpc("putuskan_lembur", {
+    p_id: id, p_setuju: setuju, p_catatan: String(formData.get("catatan") ?? "").trim() || null,
+    p_jam_pulang: String(formData.get("jam_pulang") ?? "").trim() || null,
+  });
+  if (error) gagal(pesanAbsen(error));
+  redirect(`${BACK}?success=lembur`);
+}
+
 export async function setujuiLembur(formData: FormData) {
-  await putuskan("overtime_requests", "Disetujui", formData, "lembur");
+  await putuskanLembur(formData, true);
 }
 
 export async function tolakLembur(formData: FormData) {
-  await putuskan("overtime_requests", "Ditolak", formData, "lembur");
+  await putuskanLembur(formData, false);
 }
 
 export async function setujuiReimburse(formData: FormData) {

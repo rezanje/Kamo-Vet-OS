@@ -10,6 +10,7 @@ import {
   BUCKET_FOTO_ABSEN, MAKS_FOTO_BYTE, pathFotoAbsen, pesanAbsen, pesanSuksesAbsen, pesanUnggahFoto,
   type HasilAbsen, type JenisAbsen,
 } from "@/lib/absensi-mandiri";
+import { pathFotoLembur, pesanSuksesLembur, type HasilLembur } from "@/lib/absen-lembur";
 
 const gagalMe = (pesan: string): never => redirect(`/me?error=${encodeURIComponent(pesan)}`);
 
@@ -24,11 +25,9 @@ function bacaPosisi(formData: FormData): { lat: number; lng: number } | null {
   return Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
 }
 
-// C1: absen masuk/pulang mandiri. Jam TIDAK dikirim dari aplikasi — fungsi database memakai jam server.
-// Urutan: unggah selfie (bucket privat, folder milik karyawan sendiri) → panggil absen_mandiri().
+// Selfie diunggah ke bucket privat (folder milik karyawan sendiri) sebelum fungsi database dipanggil.
 // Absen yang ditolak (mis. di luar radius) meninggalkan fotonya di bucket sebagai jejak percobaan.
-export async function absenMandiri(formData: FormData) {
-  const jenis: JenisAbsen = String(formData.get("jenis") ?? "") === "pulang" ? "pulang" : "masuk";
+async function unggahSelfie(formData: FormData, jenis: JenisAbsen, buatPath: typeof pathFotoAbsen) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) gagalMe("Sesi login sudah berakhir. Silakan masuk lagi");
@@ -41,11 +40,19 @@ export async function absenMandiri(formData: FormData) {
   if (file.size > MAKS_FOTO_BYTE) gagalMe("Foto terlalu besar. Ambil ulang fotonya.");
   if (file.type && !/^image\/(jpeg|jpg)$/i.test(file.type)) gagalMe("Format foto tidak didukung. Ambil ulang fotonya.");
 
-  const path = pathFotoAbsen(emp!.id, hariIniWIB(), jenis, randomUUID());
-  const { error: unggahError } = await supabase.storage.from(BUCKET_FOTO_ABSEN)
+  const path = buatPath(emp!.id, hariIniWIB(), jenis, randomUUID());
+  const { error } = await supabase.storage.from(BUCKET_FOTO_ABSEN)
     .upload(path, file, { contentType: "image/jpeg", upsert: false });
-  if (unggahError) gagalMe(pesanUnggahFoto(unggahError));
+  if (error) gagalMe(pesanUnggahFoto(error));
+  return { supabase, path };
+}
 
+const bacaJenis = (formData: FormData): JenisAbsen => (String(formData.get("jenis") ?? "") === "pulang" ? "pulang" : "masuk");
+
+// C1: absen masuk/pulang mandiri. Jam TIDAK dikirim dari aplikasi — fungsi database memakai jam server.
+export async function absenMandiri(formData: FormData) {
+  const jenis = bacaJenis(formData);
+  const { supabase, path } = await unggahSelfie(formData, jenis, pathFotoAbsen);
   const posisi = bacaPosisi(formData);
   const { data, error } = await supabase.rpc("absen_mandiri", {
     p_jenis: jenis, p_lat: posisi?.lat ?? null, p_lng: posisi?.lng ?? null, p_foto: path,
@@ -54,6 +61,20 @@ export async function absenMandiri(formData: FormData) {
 
   const pesan = pesanSuksesAbsen(data as HasilAbsen);
   redirect(`/me?success=${jenis === "masuk" ? "in" : "out"}&info=${encodeURIComponent(pesan)}`);
+}
+
+// Absen masuk/pulang lembur. Lamanya dihitung database dari dua absen ini, lalu menunggu persetujuan di /hris/pengajuan.
+export async function absenLembur(formData: FormData) {
+  const jenis = bacaJenis(formData);
+  const catatan = String(formData.get("catatan") ?? "").trim() || null;
+  if (jenis === "pulang" && (catatan?.length ?? 0) < 3) gagalMe("Catatan lembur wajib diisi dulu");
+  const { supabase, path } = await unggahSelfie(formData, jenis, pathFotoLembur);
+  const posisi = bacaPosisi(formData);
+  const { data, error } = await supabase.rpc("absen_lembur", {
+    p_jenis: jenis, p_lat: posisi?.lat ?? null, p_lng: posisi?.lng ?? null, p_foto: path, p_catatan: catatan,
+  });
+  if (error) gagalMe(pesanAbsen(error));
+  redirect(`/me?success=lembur&info=${encodeURIComponent(pesanSuksesLembur(data as HasilLembur))}`);
 }
 
 // C1: pengajuan koreksi absen (lupa absen / foto gagal / lokasi gagal) → disetujui OWNER/ADMIN di /hris/pengajuan.

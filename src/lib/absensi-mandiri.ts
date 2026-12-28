@@ -36,7 +36,7 @@ export function fiturBelumTerpasang(e: GalatDb): boolean {
 export function pesanAbsen(e: GalatDb): string {
   if (fiturBelumTerpasang(e)) return PESAN_SEDANG_DIPERBARUI;
   const msg = String(e?.message ?? "");
-  const m = /\b(?:ABSEN|KOREKSI)_[A-Z_]+:\s*([^\n]+)/.exec(msg);
+  const m = /\b(?:ABSEN|KOREKSI|LEMBUR)_[A-Z_]+:\s*([^\n]+)/.exec(msg);
   if (m) {
     const kalimat = m[1].trim();
     return kalimat.charAt(0).toUpperCase() + kalimat.slice(1);
