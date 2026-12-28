@@ -324,3 +324,21 @@ article[id^="payment-"]:target, article[id^="receipt-"]:target {
 @media (max-width: 700px) {
   .fu-board { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); overflow-x: visible; }
 }
+
+/* Pengumuman fitur baru + walkthrough (PengumumanBanner, TurFitur). Sorotan tidak menangkap klik: tombol aslinya yang ditekan. */
+.p2ban.tur-banner { margin: 8px 14px 0; flex-shrink: 0; flex-wrap: wrap; background: #eff6ff; border-color: #93c5fd; color: #1e3a8a; }
+.tur-banner > i { font-size: 18px; }
+.tur-banner-isi { flex: 1 1 240px; min-width: 0; display: grid; gap: 1px; line-height: 1.4; }
+.tur-banner-aksi { display: flex; gap: 8px; }
+.tur-gelap, .tur-sorot { position: fixed; z-index: 1200; pointer-events: none; }
+.tur-gelap { inset: 0; background: rgba(15, 23, 42, .6); }
+.tur-sorot { border-radius: 9px; border: 2px solid var(--acc); box-shadow: 0 0 0 9999px rgba(15, 23, 42, .6); }
+.tur-kartu { position: fixed; z-index: 1201; width: 320px; max-width: calc(100vw - 24px); background: #fff; color: var(--tx); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; box-shadow: 0 10px 30px rgba(15, 23, 42, .35); }
+.tur-kepala { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; font-weight: 600; color: var(--tm); }
+.tur-kepala button { background: none; border: 0; cursor: pointer; font-size: 16px; color: var(--tm); padding: 4px; }
+.tur-kartu p { margin: 4px 0 0; }
+.tur-kartu .tur-catatan { font-size: 11.5px; color: #92400e; }
+.tur-aksi { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+/* Ruang gulir tambahan supaya baris paling bawah tidak terkurung di balik kartu panduan. */
+body:has(.tur-kartu) .ct { padding-bottom: 260px; }
+body:has(.tur-kartu):not(:has(.shell)) { padding-bottom: 260px; }

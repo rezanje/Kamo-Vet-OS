@@ -73,6 +73,7 @@ export const SUBMENU_ENTRIES: readonly SubmenuEntry[] = [
   e("pengaturan", "operasional-klinik", ["/pengaturan/operasional-klinik"]),
   e("pengaturan", "alert-operasional", ["/pengaturan/alert-operasional"]),
   e("pengaturan", "wa-engine", ["/pengaturan/wa-engine"]),
+  e("pengaturan", "pengumuman", ["/pengaturan/pengumuman"]),
   e("pengaturan", "impor", ["/pengaturan/impor"], "Impor data"),
   // ── Perusahaan ──
   e("perusahaan", "cabang", ["/perusahaan/cabang"]),

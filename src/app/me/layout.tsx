@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PengumumanFitur } from "@/components/PengumumanFitur";
 import { createClient } from "@/lib/supabase/server";
 
 // Shell ringan dashboard pribadi (top bar biru, bukan sidebar admin).
@@ -28,6 +30,7 @@ export default async function MeLayout({ children }: { children: React.ReactNode
           <i className="ti ti-cash-register" style={{ fontSize: 13 }} /> Ke POS Kasir
         </Link>
       </div>
+      <Suspense fallback={null}><PengumumanFitur userId={user.id} /></Suspense>
       <div style={{ flex: 1, padding: 16, overflowY: "auto", maxWidth: 900, width: "100%", margin: "0 auto" }}>{children}</div>
     </div>
   );

@@ -133,6 +133,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Operasional Klinik", icon: "ti-activity-heartbeat", ...A, nw: true, href: "/pengaturan/operasional-klinik" },
     { label: "Alert Operasional", icon: "ti-bell-ringing", ...R, nw: true, href: "/pengaturan/alert-operasional" },
     { label: "WA Engine (7 trigger)", icon: "ti-brand-whatsapp", ...B, href: "/pengaturan/wa-engine" },
+    { label: "Pengumuman Fitur", icon: "ti-speakerphone", ...A, nw: true, href: "/pengaturan/pengumuman" },
   ],
   perusahaan: [
     { label: "Cabang", icon: "ti-building-community", ...B, href: "/perusahaan/cabang" },

@@ -93,6 +93,8 @@ export default function PetaLokasi({ lat, lng, radius, bisaUbah, onPilih }: Prop
     <div
       ref={wadah}
       data-testid="peta-lokasi"
+      role="region"
+      aria-label="Peta titik cabang"
       style={{ height: 280, width: "100%", borderRadius: 6, border: ".5px solid var(--bd)", isolation: "isolate", cursor: bisaUbah ? "crosshair" : undefined }}
     />
   );
