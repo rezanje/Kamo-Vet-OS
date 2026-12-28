@@ -118,7 +118,7 @@ def uji_bayar(h):
         return f"select public.bayar_slip_gaji('{P}',{q(ref)},'2026-09-30','UJI',{q(json.dumps(slip))}::jsonb,{q(json.dumps([dict(id=i, jumlah=n) for i, n in kasbon]))}::jsonb,{arr},{q(json.dumps(lines))}::jsonb);"
     satu = dict(cicil=100, reim=50, kasbon=[(K1, 100)], ids=[R1])
     utuh = lambda: h.sql(f"select (select count(*) from public.payrolls where periode='{P}' and status='final')||'/'||(select count(*) from public.journal_entries where source='payroll' and source_ref like '{P}%')||'/'||(select count(*) from public.cash_advance_installments)||'/'||(select status from public.reimbursements where id={q(R1)})")
-    for u, r in ((FINANCE, "FINANCE"), (ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")): cek(f"bayar gaji: {r} ditolak", h.err(bayar(E1, 900, P + ":a", **satu), u))
+    for u, r in ((ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")): cek(f"bayar gaji: {r} ditolak", h.err(bayar(E1, 900, P + ":a", **satu), u))
     for nama, s in (("total berubah", bayar(E1, 901, P + ":a", **satu)), ("kasbon tidak dikirim", bayar(E1, 900, P + ":a", cicil=100, reim=50, ids=[R1])), ("kasbon milik orang lain", bayar(E1, 900, P + ":a", cicil=100, reim=50, kasbon=[(K2, 100)], ids=[R1])),
                     ("reimburse tidak dikirim", bayar(E1, 900, P + ":a", cicil=100, reim=50, kasbon=[(K1, 100)])), ("jurnal tidak seimbang", bayar(E1, 900, P + ":a", kredit=899, **satu)), ("ref periode lain", bayar(E1, 900, "2026-10:a", **satu))):
         e = h.err(s, OWNER); cek(f"bayar gaji: {nama} ditolak tanpa sisa tulisan", e and "PAYROLL_" in e and utuh() == "0/0/0/Disetujui", (e, utuh()))
@@ -127,14 +127,39 @@ def uji_bayar(h):
     cek("bayar gaji: kasbon lunas, jurnal seimbang", h.sql(f"select (select status from public.cash_advances where id={q(K1)})||sum(l.debit)||'='||sum(l.credit) from public.journal_lines l join public.journal_entries e on e.id=l.entry_id where e.source_ref='{P}:a'") == "Lunas1000=1000")
     e = h.err(bayar(E1, 900, P + ":b", **satu), OWNER); cek("bayar gaji: tidak bisa dua kali", e and "PAYROLL_FINAL" in e, e)
     e = h.err(f"update public.payrolls set status='draft' where periode='{P}' and employee_id={q(E1)};", OWNER); cek("slip bulanan final tidak bisa jadi draft lagi", e and "PAYROLL_FINAL" in e, e)
-    e = h.err(bayar(E2, 500, P + ":c"), OWNER); cek("bayar gaji: sisanya bisa dibayar kemudian", not e and utuh() == "2/2/1/Dibayar", (e, utuh()))
+    e = h.err(bayar(E2, 501, P + ":c"), FINANCE); cek("bayar gaji: FINANCE tidak bisa membayar angka lain", e and "PAYROLL_BERUBAH" in e and utuh() == "1/1/1/Dibayar", (e, utuh()))
+    e = h.err(bayar(E2, 500, P + ":c"), FINANCE); cek("bayar gaji: FINANCE bisa membayar sisanya", not e and utuh() == "2/2/1/Dibayar", (e, utuh()))
+    cek("bayar gaji: pembayarnya tercatat", h.sql(f"select disahkan_by from public.payrolls where periode='{P}' and employee_id={q(E2)}") == FINANCE)
+
+
+def uji_finance(h):
+    """20261230090000: FINANCE membayar tanpa hak tulis, menu HRIS-nya hanya Slip Gaji."""
+    R, J = U(61), U(62)
+    h.sql(f"insert into public.payrolls(periode,employee_id,status,total) values ('2026-08',{q(E1)},'draft',700); insert into public.payroll_runs(id,template_id,nama,awal,akhir,periode) values ({q(R)},(select id from public.payslip_templates where periode_tipe='tidak_tetap' limit 1),'THR UJI','2026-09-01','2026-09-30','2026-09'); insert into public.payroll_run_slips(run_id,employee_id,total) values ({q(R)},{q(E1)},300);")
+    tetap = lambda: h.sql(f"select (select total||status from public.payrolls where periode='2026-08')||'/'||(select status from public.payroll_runs where id={q(R)})||'/'||(select sum(total) from public.payroll_run_slips where run_id={q(R)})||'/'||(select count(*) from public.payroll_overrides where periode='2026-08')")
+    for nama, s in (("total slip", "update public.payrolls set total=9 where periode='2026-08';"), ("status slip", "update public.payrolls set status='final' where periode='2026-08';"), ("hapus slip", "delete from public.payrolls where periode='2026-08';"),
+                    ("isian slip", f"insert into public.payroll_overrides(periode,employee_id,kunci,nominal) values ('2026-08',{q(E1)},'gaji_pokok',9);"), ("nominal THR", f"update public.payroll_run_slips set total=9 where run_id={q(R)};"),
+                    ("status THR", f"update public.payroll_runs set status='final' where id={q(R)};"), ("gaji pokok", f"insert into public.employee_base_salaries(employee_id,gaji_pokok) values ({q(E1)},9) on conflict (employee_id) do update set gaji_pokok=9;"),
+                    ("rekening", f"insert into public.employee_payroll_profiles(employee_id,bank_rekening) values ({q(E1)},'9') on conflict (employee_id) do update set bank_rekening='9';")):
+        gaji = lambda: h.sql("select coalesce(string_agg(gaji_pokok::text,',' order by employee_id),'-') from public.employee_base_salaries") + h.sql("select coalesce(string_agg(bank_rekening,',' order by employee_id),'-') from public.employee_payroll_profiles")
+        a = (tetap(), gaji()); h.err(s, FINANCE); cek(f"FINANCE tidak bisa mengubah {nama}", (tetap(), gaji()) == a, (tetap(), a))
+    kunci = f"select public.kunci_slip_khusus({q(R)});"
+    for u, r in ((ADMIN, "ADMIN"), (STAFF, "STAFF"), (ONLINE, "ADMIN_ONLINE")): cek(f"bayar THR: {r} ditolak", h.err(kunci, u))
+    e = h.err(kunci, FINANCE); cek("bayar THR: tanpa jurnal ditolak", e and "PAYROLL_JURNAL" in e, e)
+    jurnal = lambda n: h.sql(f"delete from public.journal_lines where entry_id={q(J)}; delete from public.journal_entries where id={q(J)}; insert into public.journal_entries(id,no_jurnal,tanggal,deskripsi,source,source_ref) values ({q(J)},'JRN-UJI-61','2026-09-30','UJI','payroll','run:{R}'); insert into public.journal_lines(entry_id,account_id,debit,credit) select {q(J)},id,case when code='710002' then {n} else 0 end,case when code='710002' then 0 else {n} end from public.coa_accounts where code in ('710002','120002');")
+    jurnal(299); e = h.err(kunci, FINANCE); cek("bayar THR: jurnal beda nilai ditolak", e and "PAYROLL_JURNAL" in e, e)
+    jurnal(300); e = h.err(kunci, FINANCE); cek("bayar THR: FINANCE bisa mengunci", not e and h.sql(f"select status||disahkan_by from public.payroll_runs where id={q(R)}") == "final" + FINANCE, e)
+    e = h.err(kunci, OWNER); cek("bayar THR: tidak bisa dua kali", e and "PAYROLL_FINAL" in e, e)
+    cek("menu FINANCE: bawaan tetap + HRIS", h.sql("select string_agg(module_id::text,',' order by module_id::text collate \"C\") from public.role_modules where role='FINANCE'") == "aset-tetap,buku-besar,dashboard,hris,kas-bank,laporan,pajak")
+    cek("menu FINANCE: HRIS hanya Slip Gaji", h.sql("select module_id||allowed::text from role_settings_private.submenu_policies where role='FINANCE'") == "hris{hris.penggajian}")
+    cek("penjaga Akses Grup menyala lagi", h.err("insert into public.role_modules(role,module_id) values ('FINANCE','pos');", FINANCE) and h.sql("select count(*) from pg_trigger where tgname in ('role_settings_atomic_guard','submenu_policy_guard') and tgenabled<>'O'") == "0")
 
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--pg-bin", default="/usr/lib/postgresql/16/bin"); a = p.parse_args()
     with NativePostgres(a.pg_bin) as db:
         cuti.fixture.DisposablePostgres.bootstrap(Semua(db))
-        h = cuti.H(db); siapkan(h); uji(h); uji_bayar(h)
+        h = cuti.H(db); siapkan(h); uji(h); uji_bayar(h); uji_finance(h)
     print(f"{'GAGAL: ' + ', '.join(GAGAL) if GAGAL else 'SEMUA LULUS'}")
     sys.exit(1 if GAGAL else 0)
 

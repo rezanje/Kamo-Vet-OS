@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bolehKelolaHris, bolehKelolaPayroll, bolehLihatDataPribadi } from "../hris-access";
+import { bolehBayarPayroll, bolehKelolaHris, bolehKelolaPayroll, bolehLihatDataPribadi } from "../hris-access";
 
 describe("hak akses HRIS pilot", () => {
   it("OWNER mengelola seluruh HRIS dan payroll", () => {
@@ -18,8 +18,13 @@ describe("hak akses HRIS pilot", () => {
     expect(bolehLihatDataPribadi("DOCTOR")).toBe(true);
   });
 
-  it("FINANCE tidak mendapat akses HRIS pada pilot", () => {
+  it("FINANCE melihat dan membayar gaji, tetapi tidak mengelola HRIS maupun angkanya", () => {
     expect(bolehKelolaHris("FINANCE")).toBe(false);
     expect(bolehKelolaPayroll("FINANCE")).toBe(false);
+    expect(bolehBayarPayroll("FINANCE")).toBe(true);
+  });
+
+  it("selain OWNER dan FINANCE tidak bisa membuka atau membayar gaji", () => {
+    for (const role of ["ADMIN", "ADMIN_UMUM", "ADMIN_ONLINE", "STAFF", "DOCTOR", ""]) expect(bolehBayarPayroll(role)).toBe(false);
   });
 });

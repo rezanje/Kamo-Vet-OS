@@ -2,7 +2,7 @@
 
 import { transactionDraftAck, assertDraftJournal } from "@/lib/transaction-draft-ack";
 import { redirect } from "next/navigation";
-import { assertPayrollOwner } from "@/lib/master-guard";
+import { assertPayrollOwner, assertPembayarGaji } from "@/lib/master-guard";
 import { postJournal } from "@/lib/posting";
 import { kodeAkunBayar } from "@/lib/kas-akun";
 import { AKUN_PIUTANG_KARYAWAN } from "@/lib/kasbon";
@@ -11,16 +11,17 @@ import { akhirBulan } from "@/lib/payroll-data";
 import { cekPeriode, jurnalTersimpan } from "@/lib/jurnal-guard";
 import { bacaPayrollConfig } from "@/lib/penggajian/config";
 import { tanggalSah } from "@/lib/penggajian/tanggal";
-import { gajiPokokKosong, SUMBER } from "@/lib/penggajian/susun-slip";
+import { gajiPokokKosong } from "@/lib/penggajian/susun-slip";
+import { bacaSumberBayar, cocokkanSumber } from "@/lib/penggajian/sumber-bayar";
 import { satu } from "./data";
-import { akunTidakBisaDipakai, iuranJurnal, jumlahSumber, kolomPayroll, kumpulkanGaji, PesanGaji, type SlipSah } from "./hitung";
+import { akunTidakBisaDipakai, iuranJurnal, kolomPayroll, kumpulkanGaji, PesanGaji, type SlipSah } from "./hitung";
 
 // Layar asal ditentukan form: dashboard slip atau rekap (layar lama Hitung/Koreksi/Sahkan).
 const kembali = (periode: string, formData: FormData) =>
   `/hris/penggajian${formData.get("layar") === "dashboard" ? "" : "/rekap"}?periode=${periode}`;
 
-async function kumpulkan(supabase: Parameters<typeof kumpulkanGaji>[0], periode: string, penyesuaian: Map<string, number>, gagal: (msg: string) => never, hanya?: ReadonlySet<string>) {
-  try { return await kumpulkanGaji(supabase, periode, penyesuaian, hanya); }
+async function kumpulkan(supabase: Parameters<typeof kumpulkanGaji>[0], periode: string, penyesuaian: Map<string, number>, gagal: (msg: string) => never) {
+  try { return await kumpulkanGaji(supabase, periode, penyesuaian); }
   catch (error) { if (error instanceof PesanGaji) return gagal(error.message); throw error; }
 }
 
@@ -106,7 +107,7 @@ export async function simpanKoreksi(formData: FormData) {
 export async function sahkanPenggajian(formData: FormData) {
   const periode = periodeDari(formData);
   const gagal: (msg: string) => never = (msg) => redirect(`${kembali(periode, formData)}&error=${encodeURIComponent(msg)}`);
-  const supabase = await assertPayrollOwner(kembali(periode, formData));
+  const supabase = await assertPembayarGaji(kembali(periode, formData));
 
   const tanggal = akhirBulan(periode);
   const pesanPeriode = await cekPeriode(supabase, tanggal);
@@ -129,14 +130,12 @@ export async function sahkanPenggajian(formData: FormData) {
   const gajiKosong = slip.filter((s) => gajiPokokKosong(s.gaji_pokok));
   if (gajiKosong.length && formData.get("setuju_gaji_kosong") !== "1") gagal(`${gajiKosong.length} karyawan gaji pokoknya masih Rp 0 (${gajiKosong.slice(0, 5).map(namaDari).join(", ")}${gajiKosong.length > 5 ? ", dan lainnya" : ""}). Isi dulu, atau centang persetujuannya sebelum membayar`);
 
-  // Sumber kasbon & reimburse dibaca ulang supaya id-nya pasti yang berlaku sekarang.
-  const { baris } = await kumpulkan(supabase, periode, new Map(slip.map((s) => [s.employee_id, Number(s.penyesuaian)])), gagal, dipilih);
-  const perKaryawan = new Map(baris.map((b) => [b.employeeId, b]));
-  // PPh ikut THR/bonus bulan yang sama; bila berubah setelah dihitung, pajak yang dipotong akan salah.
-  const pajakBerubah = slip.filter((s) => { const b = perKaryawan.get(s.employee_id); return b && jumlahSumber(b.componentBreakdown, SUMBER.pph) !== Number(s.pph21); });
-  if (pajakBerubah.length) gagal(`PPh 21 ${pajakBerubah.slice(0, 5).map(namaDari).join(", ")} berubah sejak terakhir dihitung. Hitung ulang dulu, lalu periksa lagi`);
+  // Angka slip dipakai apa adanya; yang dibaca ulang hanya kasbon, reimburse, dan yang memengaruhi PPh bulan itu.
+  const config = await bacaPayrollConfig(supabase), pajakAktif = !!config.pajak?.aktif;
+  const sumber = cocokkanSumber(slip, await bacaSumberBayar(supabase, periode, slip.map((s) => s.employee_id), pajakAktif), periode, tanggal, pajakAktif);
+  const sebut = (ids: string[]) => slip.filter((s) => ids.includes(s.employee_id)).slice(0, 5).map(namaDari).join(", ");
+  if (sumber.pajakBerubah.length) gagal(`PPh 21 ${sebut(sumber.pajakBerubah)} berubah sejak terakhir dihitung. Hitung ulang dulu, lalu periksa lagi`);
 
-  const config = await bacaPayrollConfig(supabase);
   const iuran = iuranJurnal(slip, config);
   if (typeof iuran === "string") return gagal(iuran);
 
@@ -154,17 +153,14 @@ export async function sahkanPenggajian(formData: FormData) {
   const lines = pecahKas(jurnalPenggajian(kasCode, AKUN_PIUTANG_KARYAWAN, totalNetto, totalCicilan, iuran), kasCode, tunaiCode, totalTunai);
 
   // Cicilan & reimburse yang ditulis harus sama dengan yang tercetak di slip; bila sumbernya berubah, slip dihitung ulang dulu.
-  const jumlahkan = (rows: { jumlah: number }[]) => rows.reduce((a, r) => a + Number(r.jumlah), 0);
-  const kasbon = slip.flatMap((s) => (perKaryawan.get(s.employee_id)?.cicilanKasbon ?? []).filter((c) => c.id && c.jumlah > 0));
-  const berubah = slip.filter((s) => { const b = perKaryawan.get(s.employee_id); return jumlahkan(b?.cicilanKasbon ?? []) !== Number(s.cicilan_kasbon) || (b?.rincian.reimburse ?? 0) !== Number(s.reimburse); });
-  if (berubah.length) gagal(`Kasbon atau reimburse ${berubah.slice(0, 5).map(namaDari).join(", ")} berubah sejak terakhir dihitung. Generate ulang dulu, lalu periksa lagi`);
+  if (sumber.sumberBerubah.length) gagal(`Kasbon atau reimburse ${sebut(sumber.sumberBerubah)} berubah sejak terakhir dihitung. Generate ulang dulu, lalu periksa lagi`);
 
   // Dibayar sekaligus = satu jurnal per periode seperti dulu. Bertahap = satu jurnal per pembayaran.
   const sekaligus = slip.length === semua.length, ref = sekaligus ? periode : `${periode}:${crypto.randomUUID()}`;
   const { data: jumlah, error } = await supabase.rpc("bayar_slip_gaji", {
     p_periode: periode, p_ref: ref, p_tanggal: tanggal, p_deskripsi: sekaligus ? `Penggajian ${periode}` : `Penggajian ${periode} (${slip.length} karyawan)`,
     p_slip: slip.map((s) => ({ employee_id: s.employee_id, total: s.total, cicilan_kasbon: s.cicilan_kasbon, reimburse: s.reimburse, pph21: s.pph21, bpjs_karyawan: s.bpjs_karyawan, dibayar_tunai: s.dibayar_tunai })),
-    p_kasbon: kasbon.map((c) => ({ id: c.id, jumlah: c.jumlah })), p_reimburse: slip.flatMap((s) => (Number(s.reimburse) > 0 ? perKaryawan.get(s.employee_id)?.reimburseIds ?? [] : [])), p_lines: lines,
+    p_kasbon: sumber.kasbon, p_reimburse: sumber.reimburse, p_lines: lines,
   });
   if (error) {
     const pesan = /PAYROLL_[A-Z]+: ([^\n]+)/.exec(error.message)?.[1];
@@ -183,7 +179,7 @@ export async function sahkanKhusus(formData: FormData) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) redirect(`/hris/penggajian?error=${encodeURIComponent("Slip tidak valid")}`);
   const back = `/hris/penggajian/khusus/${id}`;
   const gagal: (msg: string) => never = (msg) => redirect(`${back}?error=${encodeURIComponent(msg)}`);
-  const supabase = await assertPayrollOwner(back);
+  const supabase = await assertPembayarGaji(back);
   const tanggal = String(formData.get("tanggal") ?? "");
   if (!tanggalSah(tanggal)) gagal("Tanggal bayar wajib diisi");
   const pesanPeriode = await cekPeriode(supabase, tanggal);
@@ -214,10 +210,12 @@ export async function sahkanKhusus(formData: FormData) {
   if (!(await jurnalTersimpan(supabase, "payroll", jurnal.sourceRef))) gagal("Jurnal gagal tersimpan, slip belum dikunci. Coba lagi");
   // Isi slip atau tanggal yang berubah setelah jurnal tercatat tidak boleh ikut terkunci diam-diam.
   await assertDraftJournal(supabase, jurnal);
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: final, error: finalError } = await supabase.from("payroll_runs")
-    .update({ status: "final", disahkan_at: new Date().toISOString(), disahkan_by: user?.id ?? null }).eq("id", id).eq("status", "draft").select("id");
-  if (finalError) throw new Error(finalError.message);
-  if (final?.length !== 1) throw new Error("Pembayaran slip belum terkonfirmasi. Muat ulang halaman");
+  // Dikunci lewat fungsi database: FINANCE boleh membayar, tetapi tidak punya hak mengubah isi slip.
+  const { error: finalError } = await supabase.rpc("kunci_slip_khusus", { p_run: id });
+  if (finalError) {
+    const pesan = /PAYROLL_[A-Z]+: ([^\n]+)/.exec(finalError.message)?.[1];
+    if (pesan) gagal(pesan[0].toUpperCase() + pesan.slice(1));
+    throw new Error(finalError.message);
+  }
   redirect(`${back}?success=sah`);
 }

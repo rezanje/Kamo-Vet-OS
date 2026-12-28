@@ -10,7 +10,7 @@ import type { ShiftPilihan } from "./TarifPerShift";
 
 export default async function SlipFormPage({ searchParams }: { searchParams: Promise<{ id?: string; tipe?: string }> }) {
   const { id, tipe } = await searchParams;
-  if (!await bolehKelolaPayroll()) return <TanpaAkses />;
+  if (!await bolehKelolaPayroll()) return <TanpaAkses pesan="Pengaturan slip gaji hanya bisa dibuka Owner." />;
   const s = await createClient();
   const [slip, kaitan, karyawan, komponen, isi, cabang, shift] = await Promise.all([
     bacaSlipMaster(s), bacaSlipKaryawan(s), bacaKaryawanAktif(s),

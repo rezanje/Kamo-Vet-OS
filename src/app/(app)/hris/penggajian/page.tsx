@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
-import { bolehKelolaPayroll } from "@/lib/master-guard";
+import { bolehKelolaPayroll, bolehLihatGaji } from "@/lib/master-guard";
 import { bacaAturanGaji } from "@/lib/payroll-aturan";
 import { periodeSah } from "@/lib/penggajian/tanggal";
 import { createClient } from "@/lib/supabase/server";
@@ -13,7 +13,8 @@ import { TanpaAkses } from "./TanpaAkses";
 type Sp = { periode?: string; success?: string; error?: string; insentif_tanpa_slip?: string; komisi_dokter_dilewati?: string; insentif_minus?: string };
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<Sp> }) {
   const sp = await searchParams;
-  if (!await bolehKelolaPayroll()) return <TanpaAkses />;
+  const [boleh, kelola] = await Promise.all([bolehLihatGaji(), bolehKelolaPayroll()]);
+  if (!boleh) return <TanpaAkses />;
   const iniBulan = hariIniWIB().slice(0, 7);
   if (sp.periode && !periodeSah(sp.periode)) redirect("/hris/penggajian");
   const periode = sp.periode ?? iniBulan;
@@ -29,9 +30,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       {sp.error && <div className="gh-pesan m" role="alert"><i className="ti ti-alert-circle" /> <span>{sp.error}</span></div>}
       {sp.success === "hitung" && <div className="gh-pesan g" role="status"><i className="ti ti-circle-check" /> <span>Payroll selesai di-generate. Buka tiap kelompok slip untuk memeriksa rinciannya sebelum dibayar.</span></div>}
       {sp.success === "hitung" && catatan.map((c) => <div key={c} className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>{c}</span></div>)}
-      {!tersimpan && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>Aturan potongan telat dan tidak hadir belum pernah disimpan, jadi Generate Payroll akan ditolak. Isi dulu di <Link href="/pengaturan/gaji"><u>Aturan gaji</u></Link>.</span></div>}
-      {komisi.length > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <div>Ada aturan komisi yang tidak membayar apa pun. Periksa di <Link href="/penjualan/komisi"><u>Komisi Penjual</u></Link>.<ul>{komisi.map((w) => <li key={w}>{w}</li>)}</ul></div></div>}
-      <Dashboard key={periode} periode={periode} iniBulan={iniBulan} {...d} />
+      {kelola && !tersimpan && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>Aturan potongan telat dan tidak hadir belum pernah disimpan, jadi Generate Payroll akan ditolak. Isi dulu di <Link href="/pengaturan/gaji"><u>Aturan gaji</u></Link>.</span></div>}
+      {kelola && komisi.length > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <div>Ada aturan komisi yang tidak membayar apa pun. Periksa di <Link href="/penjualan/komisi"><u>Komisi Penjual</u></Link>.<ul>{komisi.map((w) => <li key={w}>{w}</li>)}</ul></div></div>}
+      <Dashboard key={periode} periode={periode} iniBulan={iniBulan} kelola={kelola} {...d} />
     </>
   );
 }

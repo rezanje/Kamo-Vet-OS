@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import { amankanSel } from "@/lib/laporan-kategori-penjualan";
-import { bolehKelolaPayroll } from "@/lib/master-guard";
+import { bolehLihatGaji } from "@/lib/master-guard";
 import { KEPALA_IMPOR } from "@/lib/penggajian/ekspor";
 import { periodeSah } from "@/lib/penggajian/tanggal";
 import { createClient } from "@/lib/supabase/server";
@@ -32,7 +32,7 @@ const prorata = (rows: KaryawanSlip[]): Lembar => ({ nama: "Perhitungan pro rata
 const csv = (l: Lembar) => "\uFEFF" + [l.kepala, ...l.baris].map((r) => r.map((v) => (typeof v === "number" ? String(v) : `"${String(amankanSel(v)).replaceAll('"', '""')}"`)).join(",")).join("\r\n");
 
 export async function GET(request: Request) {
-  if (!await bolehKelolaPayroll()) return gagal("Hanya pemilik usaha yang bisa mengunduh data gaji", 403);
+  if (!await bolehLihatGaji()) return gagal("Hanya Owner dan Finance yang bisa mengunduh data gaji", 403);
   const q = new URL(request.url).searchParams, run = q.get("run"), periode = q.get("periode"), jenis = q.get("jenis") ?? "gaji", format = q.get("format") === "csv" ? "csv" : "xlsx";
   if (!["gaji", "pajak", "prorata"].includes(jenis)) return gagal("Jenis unduhan tidak dikenal", 400);
   const supabase = await createClient();
