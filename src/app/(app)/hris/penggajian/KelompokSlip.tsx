@@ -10,7 +10,8 @@ import type { KaryawanSlip } from "./data";
 import * as aksi from "./slip-actions";
 import { Angka, Grup, Isi, Kosong, Modal, rp, Segmen, tgl, useAksi, YA_TIDAK } from "./ui";
 
-type Konteks = { periode: string; khusus: boolean; runId?: string };
+/** `kelola` false = Finance: melihat dan membayar, tidak mengubah isi slip. */
+type Konteks = { periode: string; khusus: boolean; kelola: boolean; runId?: string };
 type Jalan = ReturnType<typeof useAksi>["jalan"];
 
 export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: KaryawanSlip[]; terkunci: boolean }) {
@@ -33,8 +34,8 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
         {rows.some((r) => r.hitung.peringatan?.length) && <button type="button" className={`gh-chip`} aria-pressed={periksa} onClick={() => setPeriksa(!periksa)}>Perlu diperiksa</button>}
         {terpilih.length > 0 && <div className="gh-kanan"><span className="gh-pill c">{terpilih.length} dipilih</span>
           <a className="gh-btn kecil" href={cetak}><i className="ti ti-printer" /> Unduh slip</a>
-          {belum.length > 0 && !k.khusus && <><Link className="gh-btn kecil hijau" href={bayar(belum)}><i className="ti ti-cash" /> Bayar {belum.length} karyawan</Link><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("pengali")}><i className="ti ti-refresh" /> Reset pengali otomatis</button><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("nominal")}><i className="ti ti-restore" /> Reset nominal gaji</button></>}
-          {!terkunci && k.khusus && <button type="button" className="gh-btn kecil bahaya" disabled={sibuk} onClick={() => { if (confirm(`Keluarkan ${terpilih.length} karyawan dari slip ini?`)) jalan(() => aksi.hapusSlipKhusus(terpilih.map((r) => r.slipId)), () => setPilih(new Set())); }}><i className="ti ti-user-minus" /> Keluarkan dari slip</button>}
+          {belum.length > 0 && !k.khusus && <><Link className="gh-btn kecil hijau" href={bayar(belum)}><i className="ti ti-cash" /> Bayar {belum.length} karyawan</Link>{k.kelola && <><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("pengali")}><i className="ti ti-refresh" /> Reset pengali otomatis</button><button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => reset("nominal")}><i className="ti ti-restore" /> Reset nominal gaji</button></>}</>}
+          {!terkunci && k.kelola && k.khusus && <button type="button" className="gh-btn kecil bahaya" disabled={sibuk} onClick={() => { if (confirm(`Keluarkan ${terpilih.length} karyawan dari slip ini?`)) jalan(() => aksi.hapusSlipKhusus(terpilih.map((r) => r.slipId)), () => setPilih(new Set())); }}><i className="ti ti-user-minus" /> Keluarkan dari slip</button>}
         </div>}
       </div>
       <div className="gh-kartu gh-gulir" style={{ padding: 0 }}>
@@ -53,7 +54,7 @@ export function KelompokSlip({ rows, terkunci, ...k }: Konteks & { rows: Karyawa
                     <td className="ka"><b>{rp(r.slip.total)}</b>{r.slip.tunai > 0 && <small>tunai {rp(r.slip.tunai)}</small>}</td>
                     <td><button type="button" className="gh-ikon" aria-expanded={terbuka} aria-label={`Rincian ${r.nama}`} onClick={ubah}><i className={`ti ${terbuka ? "ti-chevron-up" : "ti-chevron-down"}`} /></button></td>
                   </tr>
-                  {terbuka && <tr><td colSpan={6} style={{ background: "#fbfcfe" }}><Rincian r={r} k={k} terkunci={terkunci || r.dibayar} jalan={jalan} sibuk={sibuk} /></td></tr>}
+                  {terbuka && <tr><td colSpan={6} style={{ background: "#fbfcfe" }}><Rincian r={r} k={k} terkunci={terkunci || r.dibayar || !k.kelola} jalan={jalan} sibuk={sibuk} /></td></tr>}
                 </Fragment>
               );
             })}
@@ -96,8 +97,8 @@ function Rincian({ r, k, terkunci, jalan, sibuk }: { r: KaryawanSlip; k: Konteks
         <div className="gh-kanan">
           {h.prorata && <a className="gh-btn kecil" href={unduh("prorata")}><i className="ti ti-download" /> Perhitungan pro rata</a>}
           {h.pph && <a className="gh-btn kecil" href={unduh("pajak")}><i className="ti ti-download" /> Perhitungan pajak</a>}
-          <button type="button" className="gh-btn kecil" onClick={() => setDialog({ jenis: "profil" })}><i className="ti ti-id" /> Bank &amp; pajak</button>
-          <Link className="gh-btn kecil" href={`/hris/karyawan/${r.employeeId}`}><i className="ti ti-user" /> Lihat Detail Karyawan</Link>
+          {k.kelola && <button type="button" className="gh-btn kecil" onClick={() => setDialog({ jenis: "profil" })}><i className="ti ti-id" /> Bank &amp; pajak</button>}
+          {k.kelola && <Link className="gh-btn kecil" href={`/hris/karyawan/${r.employeeId}`}><i className="ti ti-user" /> Lihat Detail Karyawan</Link>}
           {!terkunci && <button type="button" className="gh-btn kecil" onClick={() => setDialog({ jenis: "pecah" })}><i className="ti ti-arrows-split" /> Pecah Slip Gaji</button>}
           <Link className="gh-btn kecil garis" href={`/hris/penggajian/slip?periode=${k.periode}&karyawan=${r.employeeId}${k.runId ? `&run=${k.runId}` : ""}`}><i className="ti ti-file-invoice" /> Lihat Slip</Link>
         </div>
@@ -117,7 +118,7 @@ function Rincian({ r, k, terkunci, jalan, sibuk }: { r: KaryawanSlip; k: Konteks
       <div className="gh-kolom">
         <div><Isi label="Catatan"><textarea className="gh-in" rows={3} maxLength={300} value={catatan} disabled={terkunci} placeholder="Catatan untuk slip ini" onChange={(e) => setCatatan(e.target.value)} /></Isi>
           {!terkunci && catatan.trim() !== (r.catatan ?? "") && <button type="button" className="gh-btn kecil" disabled={sibuk} onClick={() => jalan(() => aksi.simpanCatatan({ slipId: r.slipId, khusus: k.khusus, catatan }))}>Simpan catatan</button>}</div>
-        <Lampiran r={r} khusus={k.khusus} jalan={jalan} sibuk={sibuk} />
+        <Lampiran r={r} khusus={k.khusus} kelola={k.kelola} jalan={jalan} sibuk={sibuk} />
       </div>
       {dialog?.jenis === "ubah" && <UbahKomponen b={dialog.b} sibuk={sibuk} tutup={tutup} simpan={(u) => jalan(() => (k.khusus ? aksi.ubahBarisKhusus({ slipId: r.slipId, barisId: dialog.b.kunci!, ...u }) : aksi.ubahBaris({ periode: k.periode, employeeId: r.employeeId, kunci: dialog.b.kunci!, ...u })), tutup)} />}
       {dialog?.jenis === "tambah" && <TambahManual tipe={dialog.tipe} sibuk={sibuk} tutup={tutup} simpan={(t) => jalan(() => (k.khusus ? aksi.tambahBarisKhusus({ slipId: r.slipId, ...t }) : aksi.tambahBaris({ periode: k.periode, employeeId: r.employeeId, ...t })), tutup)} />}
@@ -186,7 +187,7 @@ function Profil({ r, sibuk, tutup, simpan }: { r: KaryawanSlip; sibuk: boolean; 
     </Modal>
   );
 }
-function Lampiran({ r, khusus, jalan, sibuk }: { r: KaryawanSlip; khusus: boolean; jalan: Jalan; sibuk: boolean }) {
+function Lampiran({ r, khusus, kelola, jalan, sibuk }: { r: KaryawanSlip; khusus: boolean; kelola: boolean; jalan: Jalan; sibuk: boolean }) {
   const [atas, setAtas] = useState(false);
   const unggah = (files: FileList | null) => {
     const f = files?.[0]; if (!f) return;
@@ -201,12 +202,12 @@ function Lampiran({ r, khusus, jalan, sibuk }: { r: KaryawanSlip; khusus: boolea
   };
   return (
     <div><span className="gh-label">Lampiran</span>
-      <label className={`gh-taruh${atas ? " atas" : ""}`} onDragOver={(e) => { e.preventDefault(); setAtas(true); }} onDragLeave={() => setAtas(false)} onDrop={(e) => { e.preventDefault(); setAtas(false); if (!sibuk) unggah(e.dataTransfer.files); }}>
+      {kelola ? <label className={`gh-taruh${atas ? " atas" : ""}`} onDragOver={(e) => { e.preventDefault(); setAtas(true); }} onDragLeave={() => setAtas(false)} onDrop={(e) => { e.preventDefault(); setAtas(false); if (!sibuk) unggah(e.dataTransfer.files); }}>
         <i className="ti ti-cloud-upload" /> Tarik berkas ke sini atau klik untuk memilih<br />Maksimal 10 MB<input type="file" hidden disabled={sibuk} onChange={(e) => { unggah(e.target.files); e.target.value = ""; }} />
-      </label>
+      </label> : !r.lampiran.length && <p className="gh-bantu">Tidak ada lampiran.</p>}
       {r.lampiran.map((l) => <div className="gh-item" key={l.id}><i className="ti ti-paperclip" /><span className="nama">{l.nama}<small>{(l.ukuran / 1024).toLocaleString("id-ID", { maximumFractionDigits: 0 })} KB</small></span>
         <button type="button" className="gh-ikon" aria-label={`Unduh ${l.nama}`} disabled={sibuk} onClick={() => jalan(() => aksi.tautanLampiran(l.id), (h) => { if (h.id) window.location.assign(h.id); })}><i className="ti ti-download" /></button>
-        <button type="button" className="gh-ikon" aria-label={`Hapus ${l.nama}`} disabled={sibuk} onClick={() => { if (confirm(`Hapus lampiran ${l.nama}?`)) jalan(() => aksi.hapusLampiran(l.id)); }}><i className="ti ti-trash" /></button></div>)}
+        {kelola && <button type="button" className="gh-ikon" aria-label={`Hapus ${l.nama}`} disabled={sibuk} onClick={() => { if (confirm(`Hapus lampiran ${l.nama}?`)) jalan(() => aksi.hapusLampiran(l.id)); }}><i className="ti ti-trash" /></button>}</div>)}
     </div>
   );
 }

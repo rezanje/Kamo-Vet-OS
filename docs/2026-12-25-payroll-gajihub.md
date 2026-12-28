@@ -9,7 +9,7 @@ Tanda: **D** = diamati di referensi, **A** = asumsi tafsir, **K** = butuh keputu
 
 - Selama pengaturan payroll baru kosong (atau semua saklar mati), hasil hitungan sama persis dengan sebelumnya (ada tesnya).
 - `payrolls` tetap buku induk bulanan; jurnal bulanan tetap `source='payroll'`, `source_ref=<periode>`. Slip tidak tetap: `source_ref='run:<uuid>'`.
-- Akses halaman: hanya OWNER. FINANCE/ADMIN mendapat layar "tanpa akses"; di database FINANCE hanya baca, ADMIN/karyawan tidak bisa membaca tabel payroll baru.
+- Akses halaman: OWNER mengelola, FINANCE melihat dan membayar (sejak `20261230090000`, lihat bagian "Akses Finance"). ADMIN mendapat layar "tanpa akses" dan tidak bisa membaca tabel payroll baru.
 
 ## Gap analysis per halaman
 
@@ -131,3 +131,18 @@ Lanjutan perbandingan dengan GajiHub. Butuh migrasi `20261228210000_bayar_slip_p
 - Generate dan Koreksi hanya menyentuh slip yang belum dibayar; slip final tidak bisa kembali jadi draft (penjaga database).
 - Tanggal jurnal tetap akhir bulan periode, juga untuk pembayaran bertahap.
 - Tampilan: latar putih, Rekap senada, pilihan Periode berupa dropdown, kalimat THR mengikuti GajiHub, label tipe di tiap komponen.
+
+## Akses Finance (28 Des 2026)
+Butuh migrasi `20261230090000_finance_bayar_payroll.sql` **sebelum** aplikasinya dirilis: tanpa itu tombol bayar THR/bonus gagal untuk semua orang.
+
+| | OWNER (termasuk HR) | FINANCE |
+|---|---|---|
+| Lihat slip, cetak, ekspor | ya | ya |
+| Bayar slip bulanan dan THR/bonus | ya | ya |
+| Generate, koreksi, import, komponen, catatan, lampiran | ya | tidak |
+| Gaji pokok, rekening/pajak karyawan, Atur Slip Gaji | ya | tidak |
+
+- Menu HRIS untuk FINANCE hanya berisi Slip Gaji. Bisa diubah Owner di Akses Grup.
+- Hak tulis tabel payroll tidak dilebarkan. FINANCE hanya bisa mengunci slip lewat `bayar_slip_gaji` dan `kunci_slip_khusus`; yang kedua menolak bila jurnalnya belum ada atau nilainya beda dari isi slip.
+- FINANCE tidak generate karena hak baca penjualannya dibatasi cabang, jadi komisi dan insentif dokter bisa kurang hitung.
+- Saat membayar, gaji tidak dihitung ulang. Yang dicocokkan ulang: kasbon, reimburse, dan (bila pajak aktif) status pajak karyawan serta THR/bonus bulan itu. Bila berubah, slip ditolak dan harus di-generate ulang.

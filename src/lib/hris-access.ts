@@ -8,6 +8,11 @@ export function bolehKelolaPayroll(role: string): boolean {
   return role === "OWNER";
 }
 
+/** Lihat slip dan bayar gaji. FINANCE membayar, tetapi tidak menghitung atau mengubah angkanya (itu bolehKelolaPayroll). */
+export function bolehBayarPayroll(role: string): boolean {
+  return role === "OWNER" || role === "FINANCE";
+}
+
 export function bolehLihatDataPribadi(role: string): boolean {
   return role === "STAFF" || role === "DOCTOR";
 }

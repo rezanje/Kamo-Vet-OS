@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { bolehKelolaPayroll } from "@/lib/master-guard";
+import { bolehKelolaPayroll, bolehLihatGaji } from "@/lib/master-guard";
 import { GAJI_POKOK_KOSONG } from "@/lib/penggajian/susun-slip";
 import { periodeSah } from "@/lib/penggajian/tanggal";
 import { createClient } from "@/lib/supabase/server";
@@ -14,7 +14,8 @@ const rp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
 
 export default async function KelompokPage({ searchParams }: { searchParams: Promise<{ periode?: string; grup?: string }> }) {
   const { periode, grup } = await searchParams;
-  if (!await bolehKelolaPayroll()) return <TanpaAkses />;
+  const [boleh, kelola] = await Promise.all([bolehLihatGaji(), bolehKelolaPayroll()]);
+  if (!boleh) return <TanpaAkses />;
   if (!periodeSah(periode)) redirect("/hris/penggajian");
   const rows = (await muatSlipBulanan(await createClient(), periode)).filter((r) => r.grup === grup);
   if (!rows.length) redirect(`/hris/penggajian?periode=${periode}`);
@@ -26,12 +27,12 @@ export default async function KelompokPage({ searchParams }: { searchParams: Pro
       <div className="gh-top">
         <Link href={`/hris/penggajian?periode=${periode}`} className="gh-btn kecil" aria-label="Kembali ke Payroll"><i className="ti ti-arrow-left" /></Link>
         <div><h1>{h?.nama ?? NAMA_TANPA_SLIP}</h1><p>{h && `${tgl(h.awal)} – ${tgl(h.akhir)} · `}{rows.length} karyawan · {rp(total)} · {terkunci ? "Sudah Bayar" : dibayar ? `${dibayar} dari ${rows.length} dibayar` : "Siap Bayar"}</p></div>
-        <div className="gh-kanan"><AksiKelompok periode={periode} grup={grup} terkunci={terkunci} pajak={rows.some((r) => r.hitung.pph)} />
+        <div className="gh-kanan"><AksiKelompok periode={periode} grup={grup} terkunci={terkunci || !kelola} pajak={rows.some((r) => r.hitung.pph)} />
           {!terkunci && <Link className="gh-btn hijau" href={`/hris/penggajian/rekap?periode=${periode}&pilih=${belum.map((r) => r.employeeId).join(",")}`}><i className="ti ti-cash" /> Bayar kelompok ini</Link>}</div>
       </div>
       {tahan > 0 && <div className="gh-pesan m"><i className="ti ti-alert-triangle" /> <span>{tahan} slip perlu diperiksa sebelum bisa dibayar.</span></div>}
-      {gajiKosong > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>{gajiKosong} karyawan gaji pokoknya masih Rp 0. Isi dulu di data karyawan, lalu Generate Payroll ulang.</span></div>}
-      <KelompokSlip rows={rows} periode={periode} khusus={false} terkunci={terkunci} />
+      {gajiKosong > 0 && <div className="gh-pesan"><i className="ti ti-alert-triangle" /> <span>{gajiKosong} karyawan gaji pokoknya masih Rp 0. {kelola ? "Isi dulu di data karyawan, lalu Generate Payroll ulang." : "Tanyakan dulu ke HR sebelum dibayar."}</span></div>}
+      <KelompokSlip rows={rows} periode={periode} khusus={false} terkunci={terkunci} kelola={kelola} />
     </>
   );
 }

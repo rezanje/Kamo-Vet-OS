@@ -3,7 +3,7 @@
 import { cache } from "react";
 import { loadRoleCapabilities } from "./role-capabilities";
 import { redirect } from "next/navigation";
-import { bolehKelolaPayroll as peranBolehKelolaPayroll } from "@/lib/hris-access";
+import { bolehBayarPayroll as peranBolehBayarPayroll, bolehKelolaPayroll as peranBolehKelolaPayroll } from "@/lib/hris-access";
 import { createClient } from "@/lib/supabase/server";
 
 const ADMIN = ["OWNER", "ADMIN", "ADMIN_UMUM"];
@@ -48,6 +48,11 @@ export async function assertPayrollOwner(back: string) {
   return assertRole(back, "data HRIS cabang ini", ["OWNER"]);
 }
 
+/** Membayar slip yang sudah dihitung: OWNER dan FINANCE. */
+export async function assertPembayarGaji(back: string) {
+  return assertRole(back, "pembayaran gaji", ["OWNER", "FINANCE"]);
+}
+
 // Dipakai server component: staf tetap boleh LIHAT daftarnya, form-nya saja disembunyikan.
 export async function bolehKelolaMaster(): Promise<boolean> {
   const { role } = await roleSaya();
@@ -59,10 +64,10 @@ export async function bolehKelolaPayroll(): Promise<boolean> {
   return peranBolehKelolaPayroll(role);
 }
 
-// Angka gaji: OWNER (kelola) dan FINANCE (baca). ADMIN tidak melihat.
+// Angka gaji: OWNER (kelola) dan FINANCE (lihat dan bayar). ADMIN tidak melihat.
 export async function bolehLihatGaji(): Promise<boolean> {
   const { role } = await roleSaya();
-  return role === "OWNER" || role === "FINANCE";
+  return peranBolehBayarPayroll(role);
 }
 
 // Kas & Bank: transaksi, bukan master data — FINANCE ikut boleh.

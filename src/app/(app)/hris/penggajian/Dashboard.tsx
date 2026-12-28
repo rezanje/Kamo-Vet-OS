@@ -17,7 +17,7 @@ const ke = (p: string) => `/hris/penggajian?periode=${p}`;
 const SARING = [["departemen", "Struktur Organisasi"], ["jabatan", "Jabatan"], ["cabang", "Lokasi Kantor"]] as const;
 type Urut = "nama" | "awal" | "orang" | "siap" | "sudah" | "total";
 
-export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slipTidakTetap }: { periode: string; iniBulan: string; grup: Grup[]; sudahDibuat: boolean; terkunci: boolean; slipTidakTetap: { id: string; nama: string }[] }) {
+export function Dashboard({ periode, iniBulan, kelola, grup, sudahDibuat, terkunci, slipTidakTetap }: { periode: string; iniBulan: string; kelola: boolean; grup: Grup[]; sudahDibuat: boolean; terkunci: boolean; slipTidakTetap: { id: string; nama: string }[] }) {
   const router = useRouter();
   const [cari, setCari] = useState(""), [saring, setSaring] = useState({ departemen: "", jabatan: "", cabang: "", aktif: "Semua" }), [bukaSaring, setBukaSaring] = useState(false);
   const [urut, setUrut] = useState<{ k: Urut; naik: boolean } | null>(null), [dialog, setDialog] = useState<"slip" | "import" | null>(null);
@@ -51,9 +51,9 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
     <>
       <div className="gh-top"><h1>Payroll</h1>
         <div className="gh-kanan">
-          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih kelompok atau karyawan, pilih rekening, lalu bayar. Slip yang dibayar terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></ol></div></Menu>
-          <button type="button" className="gh-btn utama" onClick={() => setDialog("slip")}><i className="ti ti-plus" /> Tambah Slip Tidak Tetap</button>
-          <button type="button" className="gh-btn" onClick={() => setDialog("import")} disabled={!sudahDibuat || terkunci} title={terkunci ? "Slip bulan ini sudah dibayar" : sudahDibuat ? undefined : "Generate Payroll dulu"}><i className="ti ti-upload" /> Import</button>
+          <Menu label="Panduan" ikon="ti-help-circle"><div style={{ width: 330, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.6 }}><b>Urutan kerja tiap bulan</b><ol style={{ margin: "6px 0 0 18px", listStyle: "decimal" }}>{kelola ? <><li>Atur Slip Gaji: komponen dan karyawan per slip.</li><li>Generate Payroll untuk bulan ini.</li><li>Buka kelompok slip, periksa dan isi komponen manual.</li><li>Rekap &amp; Pembayaran: pilih kelompok atau karyawan, pilih rekening, lalu bayar. Slip yang dibayar terkunci.</li><li>THR/bonus dibuat lewat Tambah Slip Tidak Tetap.</li></> : <><li>HR membuat dan memeriksa slip bulan ini.</li><li>Buka kelompok slip untuk melihat rincian tiap karyawan.</li><li>Rekap &amp; Pembayaran: pilih kelompok atau karyawan, pilih rekening, lalu bayar. Slip yang dibayar terkunci.</li><li>THR/bonus dibayar dari slipnya masing-masing.</li><li>Ada angka yang salah? Minta HR memperbaiki sebelum dibayar.</li></>}</ol></div></Menu>
+          {kelola && <><button type="button" className="gh-btn utama" onClick={() => setDialog("slip")}><i className="ti ti-plus" /> Tambah Slip Tidak Tetap</button>
+          <button type="button" className="gh-btn" onClick={() => setDialog("import")} disabled={!sudahDibuat || terkunci} title={terkunci ? "Slip bulan ini sudah dibayar" : sudahDibuat ? undefined : "Generate Payroll dulu"}><i className="ti ti-upload" /> Import</button></>}
           <Menu label="Ekspor" ikon="ti-download">
             <a href={ekspor("gaji", "xlsx")}><i className="ti ti-file-spreadsheet" /> XLSX (bisa di-import lagi)</a><a href={ekspor("gaji", "csv")}><i className="ti ti-file-text" /> CSV ringkasan</a>
           </Menu>
@@ -70,11 +70,11 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
           </div>}
         </div>
         <div className="gh-kanan">
-          <form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} yang belum dibayar dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
+          {kelola && <><form action={hitungPenggajian} onSubmit={(e) => { if (sudahDibuat && !confirm(`Hitung ulang semua slip ${namaBulan(periode)} yang belum dibayar dari absensi dan pengaturan terbaru? Isian manual tetap dipakai.`)) e.preventDefault(); }}>
             <input type="hidden" name="periode" value={periode} /><input type="hidden" name="layar" value="dashboard" />
             <SubmitButton className="gh-btn garis" icon="ti-bolt" pendingText="Memperbarui slip…" disabled={terkunci}>Generate Payroll</SubmitButton>
           </form>
-          <Link className="gh-btn garis" href="/hris/penggajian/pengaturan"><i className="ti ti-settings" /> Atur Slip Gaji</Link>
+          <Link className="gh-btn garis" href="/hris/penggajian/pengaturan"><i className="ti ti-settings" /> Atur Slip Gaji</Link></>}
           <Link className="gh-btn" href={`/hris/penggajian/rekap?periode=${periode}`}><i className="ti ti-cash" /> Rekap &amp; Pembayaran</Link>
           <input className="gh-in" style={{ width: 190 }} type="search" placeholder="Cari" aria-label="Cari slip atau karyawan" value={cari} onChange={(e) => setCari(e.target.value)} />
         </div>
@@ -109,7 +109,7 @@ export function Dashboard({ periode, iniBulan, grup, sudahDibuat, terkunci, slip
                 <td className="ka">{g.belum && !g.total ? "—" : rp(g.total)}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={7}><Kosong>{cari || aktifSaring ? "Tidak ada slip yang cocok dengan pencarian atau filter." : "Belum ada slip di bulan ini. Tekan Generate Payroll untuk membuatnya."}</Kosong></td></tr>}
+            {!rows.length && <tr><td colSpan={7}><Kosong>{cari || aktifSaring ? "Tidak ada slip yang cocok dengan pencarian atau filter." : kelola ? "Belum ada slip di bulan ini. Tekan Generate Payroll untuk membuatnya." : "Belum ada slip di bulan ini. Slip dibuat oleh HR."}</Kosong></td></tr>}
           </tbody>
         </table>
       </div>

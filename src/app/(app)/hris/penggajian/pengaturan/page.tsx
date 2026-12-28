@@ -16,7 +16,7 @@ const TAB = [["slip", "Slip Gaji"], ["thr", "THR"], ["cuti", "Tunjangan Cuti"], 
 
 export default async function PengaturanPayrollPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab: t } = await searchParams;
-  if (!await bolehKelolaPayroll()) return <TanpaAkses />;
+  if (!await bolehKelolaPayroll()) return <TanpaAkses pesan="Pengaturan slip gaji hanya bisa dibuka Owner." />;
   const tab = TAB.find(([k]) => k === t)?.[0] ?? "slip";
   const s = await createClient();
   const [config, karyawan] = await Promise.all([bacaPayrollConfig(s), bacaKaryawanAktif(s)]);

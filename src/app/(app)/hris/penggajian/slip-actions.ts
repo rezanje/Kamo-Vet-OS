@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import ExcelJS from "exceljs";
-import { assertPayrollOwner } from "@/lib/master-guard";
+import { assertPayrollOwner, assertPembayarGaji } from "@/lib/master-guard";
 import { bacaPayrollConfig, isKunciConfig, parseConfig, type ConfigBpjs } from "@/lib/penggajian/config";
 import { parseAturanKomponen, TIPE_KOMPONEN, type TipeKomponen } from "@/lib/penggajian/komponen";
 import { STATUS_PTKP } from "@/lib/penggajian/pajak";
@@ -46,8 +46,8 @@ function cek<T extends Balasan>(r: T, saatKembar = "Data ini sudah ada"): T {
   if (e.code === "23503") tolak("Data ini masih dipakai atau tidak ditemukan");
   throw new Error(e.message);
 }
-async function jalankan(f: (s: Klien) => Promise<string | { pesan: string; id: string }>): Promise<Hasil> {
-  const supabase = await assertPayrollOwner(BASE);
+async function jalankan(f: (s: Klien) => Promise<string | { pesan: string; id: string }>, masuk = assertPayrollOwner): Promise<Hasil> {
+  const supabase = await masuk(BASE);
   try {
     const h = await f(supabase);
     revalidatePath(BASE, "layout");
@@ -216,7 +216,7 @@ export async function tautanLampiran(lampiranId: string): Promise<Hasil> {
     if (!data) return tolak("Lampiran tidak ditemukan");
     const { data: url } = await s.storage.from("payroll-lampiran").createSignedUrl(data.path, 60, { download: data.nama });
     return url?.signedUrl ? { pesan: "", id: url.signedUrl } : tolak("Lampiran belum bisa dibuka");
-  });
+  }, assertPembayarGaji);
 }
 
 // ── Slip tidak tetap ──
