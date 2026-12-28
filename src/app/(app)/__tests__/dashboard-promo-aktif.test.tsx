@@ -41,6 +41,7 @@ function cocok(baris: Baris, klausa: string): boolean {
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: 'fixture-admin' } } }) },
+  rpc: async () => ({ data: [{ total: 0, pelanggan: 0 }], error: null }),
   from(table: string) {
     let rows = [...(FIXTURE[table] ?? [])];
     const q = {

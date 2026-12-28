@@ -13,6 +13,7 @@ vi.mock("@/app/(app)/pengaturan/tier/actions", () => ({ updateTierSettings: asyn
 vi.mock("@/components/SubmitButton", () => ({ SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button> }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "a0000000-0000-4000-8000-000000000001" } }, error: null }) },
+  rpc: async () => ({ data: [{ total: 0, pelanggan: 0 }], error: null }),
   from: (table: string) => {
     const result = () => table === "profiles" ? { data: { role: "OWNER", is_active: true }, error: null } : { data: state.rows[table] ?? null, error: null };
     const query = {

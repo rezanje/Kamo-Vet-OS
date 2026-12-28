@@ -19,6 +19,7 @@ import { KartuTargetOmset } from "@/components/KartuTargetOmset";
 import { muatTargetOmset } from "@/lib/target-omset-server";
 import { DashboardMarketing } from "@/components/DashboardMarketing";
 import { bacaFilterMarketing } from "@/lib/marketing-dashboard";
+import { bacaPoinBeredar } from "@/lib/poin-beredar";
 import { muatDashboardMarketing, muatKartuFollowUpTersaring } from "@/lib/marketing-dashboard-server";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -350,7 +351,7 @@ async function DashboardLain({ sudut, role, parameter }: { sudut: Sudut; role?: 
 
   // Marketing (tahap 1, 1 Des 2026): empat KPI lama tetap; semua angka baru dijumlah di database (marketing_dashboard_*), bukan di aplikasi.
   const filterMarketing = bacaFilterMarketing(parameter);
-  const [{ count: promo }, { count: voucher }, { count: pelangganBaru }, { data: poin }, dasborMarketing] =
+  const [{ count: promo }, { count: voucher }, { count: pelangganBaru }, poinBeredar, dasborMarketing] =
     await Promise.all([
       // "Aktif" harus berarti aktif HARI INI. Kolom is_active sendiri belum cukup:
       // di antara dua jalannya penyapu kedaluwarsa (lib/promo-kadaluarsa.ts) baris
@@ -361,14 +362,12 @@ async function DashboardLain({ sudut, role, parameter }: { sudut: Sudut; role?: 
       supabase.from("vouchers").select("*", { count: "exact", head: true }).eq("is_active", true).not("code", "like", "LYLV-%")
         .or(`valid_until.is.null,valid_until.gte.${hariIni}`),
       supabase.from("customers").select("*", { count: "exact", head: true }).gte("created_at", `${awalBulan}T00:00:00+07:00`),
-      supabase.from("customers").select("points").gt("points", 0),
+      bacaPoinBeredar(supabase),
       muatDashboardMarketing(supabase, role ?? null, filterMarketing, hariIni),
     ]);
   const kartuFollowUp = dasborMarketing.tampil
     ? await muatKartuFollowUpTersaring(supabase, { cabang: dasborMarketing.filter.cabang, hari: dasborMarketing.filter.tidur })
     : null;
-
-  const poinBeredar = ((poin ?? []) as { points: number }[]).reduce((a, c) => a + Number(c.points), 0);
 
   return (
     <>
@@ -381,7 +380,7 @@ async function DashboardLain({ sudut, role, parameter }: { sudut: Sudut; role?: 
         <Kpi label="Promo aktif" value={`${promo ?? 0}`} tone="g" />
         <Kpi label="Voucher aktif" value={`${voucher ?? 0}`} tone="b" />
         <Kpi label="Pelanggan baru bulan ini" value={`${pelangganBaru ?? 0}`} tone="g" />
-        <Kpi label="Poin beredar" value={poinBeredar.toLocaleString("id-ID")} tone="o" />
+        <Kpi label="Poin beredar" value={poinBeredar ? poinBeredar.total.toLocaleString("id-ID") : "—"} tone="o" />
       </div>
 
       <DashboardMarketing data={dasborMarketing} kartuFollowUp={kartuFollowUp} />

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { POIN_PERSEN_BAWAAN, POIN_PERSEN_MAKS } from "@/lib/poin-aturan";
+import { bacaPoinBeredar } from "@/lib/poin-beredar";
 import { updateTierSettings, tutupPoinTahunan, jalankanPerawatanLoyaltyAction } from "./actions";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -23,9 +24,7 @@ export default async function TierSettingsPage({ searchParams }: { searchParams:
   const c = cfg ?? { bronze_min: 1000000, silver_min: 5000000, gold_min: 15000000, platinum_min: 50000000, points_expiry_enabled: false, points_expiry_months: 12, tier_downgrade_enabled: false, tier_downgrade_days: 180, poin_petshop_persen: POIN_PERSEN_BAWAAN, poin_klinik_persen: POIN_PERSEN_BAWAAN };
 
   // Angka poin beredar dipakai supaya penutupan tidak ditekan buta.
-  const { data: poinRows } = await supabase.from("customers").select("points").gt("points", 0);
-  const poinBeredar = (poinRows ?? []).reduce((a: number, c: { points: number }) => a + Number(c.points), 0);
-  const jumlahPunyaPoin = (poinRows ?? []).length;
+  const poinBeredar = await bacaPoinBeredar(supabase);
   const tahunLalu = String(new Date().getFullYear() - 1);
   const bolehTutup = me.role === "OWNER";
 
@@ -107,9 +106,11 @@ export default async function TierSettingsPage({ searchParams }: { searchParams:
         <div style={{ fontSize: 11, color: "var(--td)", marginBottom: 10 }}>
           Menghanguskan sisa poin SELURUH pelanggan dan mencatatnya di buku poin masing-masing.
           Sekali per tahun; poin yang diperoleh setelah penutupan tidak ikut hangus.
-          {poinBeredar > 0
-            ? ` Sekarang ada ${poinBeredar.toLocaleString("id-ID")} poin beredar di ${jumlahPunyaPoin} pelanggan.`
-            : " Sekarang tidak ada poin beredar."}
+          {!poinBeredar
+            ? " Jumlah poin beredar belum bisa dibaca. Muat ulang halaman sebelum menutup poin."
+            : poinBeredar.total > 0
+              ? ` Sekarang ada ${poinBeredar.total.toLocaleString("id-ID")} poin beredar di ${poinBeredar.pelanggan.toLocaleString("id-ID")} pelanggan.`
+              : " Sekarang tidak ada poin beredar."}
         </div>
         <div className="fg">
           <label className="flab">Tahun yang ditutup</label>
