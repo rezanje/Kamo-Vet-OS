@@ -17,6 +17,7 @@ import { CariGlobal } from "@/components/CariGlobal";
 import { KlinikTopbar } from "@/components/KlinikTopbar";
 import { getOpenShift } from "@/lib/shift";
 import { NavigationFeedback } from "@/components/NavigationFeedback";
+import { PengumumanFitur } from "@/components/PengumumanFitur";
 import { ReleaseNotice } from "@/components/ReleaseNotice";
 import { ActiveBranch } from "@/components/ActiveBranch";
 import { branchDisplayName } from "@/lib/branch-display";
@@ -98,6 +99,7 @@ export default async function AppLayout({
       )}
       <div className="main">
         <ReleaseNotice version={process.env.VERCEL_GIT_COMMIT_SHA ?? "local"} />
+        <Suspense fallback={null}><PengumumanFitur userId={user.id} akses={{ role: profile?.role ?? "STAFF", aturan: aksesModul ?? [] }} /></Suspense>
         {legacyStaffShell ? (
           <KlinikTopbar fullName={profile?.full_name ?? "Staff"} branchName={staffBranchName} />
         ) : (

@@ -7,6 +7,7 @@ import { notificationActiveFor, type NotificationRow } from "@/lib/notifications
 import { PosNav } from "./PosNav";
 import { NotifBanner } from "./NotifBanner";
 import { ActiveBranch } from "@/components/ActiveBranch";
+import { PengumumanFitur } from "@/components/PengumumanFitur";
 import { JejakDaftar } from "@/components/JejakDaftar";
 
 // Dunia POS kasir: shell sendiri (tanpa sidebar VetOS), top-nav Kasir/Pengeluaran/Persediaan.
@@ -40,6 +41,7 @@ export default async function KasirLayout({ children }: { children: React.ReactN
         notifications={notifications}
       />
       {activeBranch}
+      <Suspense fallback={null}><PengumumanFitur userId={user.id} /></Suspense>
       {shift && <NotifBanner notifications={notifications} />}
       <div className="kasir-content" style={{ flex: 1, padding: 16, overflowY: "auto" }}>{children}</div>
     </div></DraftUserProvider>
