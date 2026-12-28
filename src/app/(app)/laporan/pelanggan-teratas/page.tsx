@@ -42,11 +42,11 @@ export default async function PelangganTeratasPage({
     return Promise.all([
       completeReportQueryParalel(() => supabase.from("sales")
         .select("id, customer_id, total, created_at, payment_plan, payments_finalized_at, voided_at", { count: "exact" })
-        .gte("created_at", `${dari}T00:00:00`).lte("created_at", `${sampai}T23:59:59`)),
+        .gte("created_at", `${dari}T00:00:00+07:00`).lte("created_at", `${sampai}T23:59:59.999+07:00`)),
       completeReportQueryParalel(() => supabase.from("invoices")
         .select("id, total, created_at, visits!inner(customer_id)", { count: "exact" })
         .eq("paid_status", "Lunas").is("voided_at", null)
-        .gte("created_at", `${dari}T00:00:00`).lte("created_at", `${sampai}T23:59:59`)),
+        .gte("created_at", `${dari}T00:00:00+07:00`).lte("created_at", `${sampai}T23:59:59.999+07:00`)),
       // Faktur grosir memakai tanggal faktur dan dihitung sejak terbit (akrual),
       // tidak menunggu pelunasan seperti tagihan klinik di atas.
       completeReportQuery(supabase.from("sales_invoices")
