@@ -5,6 +5,7 @@ import { filterCariPelanggan } from "@/lib/pelanggan-cari";
 import { PelangganClient, type CustomerRow } from "./PelangganClient";
 import { poinManualAllowed } from "@/lib/poin-manual";
 import { bacaBulanRetensi, batasRetensi, muatTerakhirDatang, retensiBelumAktif } from "@/lib/retensi-pelanggan";
+import { bacaPeriode, periodeBelumAktif, type TransaksiPeriode } from "@/lib/pelanggan-periode";
 
 const KOLOM_PELANGGAN =
   "id, name, phone, email, dob, address, tier, kategori, category_id, points, total_spending, catatan, pekerjaan, sumber_info, created_at, " +
@@ -19,12 +20,16 @@ const kolomSembunyiBelumAda = (error: { code?: string; message?: string } | null
   !!error && (error.code === "42703" || error.code === "PGRST204" || /hidden_/.test(error.message ?? ""));
 
 export default async function PelangganPage({ searchParams }: {
-  searchParams: Promise<{ cari?: string; hal?: string; success?: string; error?: string; tersembunyi?: string; tidak_datang?: string; pilih?: string }>;
+  searchParams: Promise<{ cari?: string; hal?: string; success?: string; error?: string; tersembunyi?: string; tidak_datang?: string; dari?: string; sampai?: string; pilih?: string }>;
 }) {
   // `cari` datang dari kotak cari halaman ini atau pencarian global di topbar.
-  const { cari, hal, success, error: pesanError, tersembunyi, tidak_datang, pilih } = await searchParams;
+  const { cari, hal, success, error: pesanError, tersembunyi, tidak_datang, dari, sampai, pilih } = await searchParams;
   // D2: ?tidak_datang=N -> hanya pelanggan yang terakhir datang lebih dari N bulan lalu (fungsi database lintas cabang).
-  const bulanRetensi = bacaBulanRetensi(tidak_datang);
+  // ?dari=&sampai= -> hanya pelanggan yang bertransaksi pada periode itu. Dua saringan ini berlawanan arah, jadi periode yang menang.
+  const periode = bacaPeriode(dari, sampai);
+  const periodeStatus = { aktif: periode !== null };
+  const transaksiPeriode: Record<string, TransaksiPeriode> = {};
+  const bulanRetensi = periode ? null : bacaBulanRetensi(tidak_datang);
   const retensiStatus = { aktif: bulanRetensi !== null };
   const hanyaTersembunyi = tersembunyi === "1";
   const supabase = await createClient();
@@ -55,6 +60,27 @@ export default async function PelangganPage({ searchParams }: {
   try {
     const [daftar, semua, member, ...perTier] = await Promise.all([
       readListPage<CustomerRow>(async (from, to) => {
+        if (periodeStatus.aktif && periode) {
+          // Urutan, pencarian, dan halaman dihitung dari ringkasan periode; kartu pelanggannya dibaca menyusul untuk baris di layar saja.
+          let q = supabase.rpc("pelanggan_transaksi_periode", { p_dari: periode.dari, p_sampai: periode.sampai }, { count: "exact" })
+            .select("id, jumlah, total, terakhir");
+          if (filter) q = q.or(filter);
+          if (hanyaTersembunyi) q = q.not("hidden_at", "is", null);
+          const ringkas = await q.order("jumlah", { ascending: false }).order("total", { ascending: false }).order("id").range(from, to);
+          if (!periodeBelumAktif(ringkas.error)) {
+            if (ringkas.error) return { data: null, count: null, error: ringkas.error };
+            const baris = (ringkas.data ?? []) as { id: string; jumlah: number; total: number; terakhir: string }[];
+            if (!baris.length) return { data: [], count: ringkas.count, error: null };
+            const ids = baris.map((b) => b.id);
+            let kartu = await supabase.from("customers").select(KOLOM_PELANGGAN + KOLOM_SEMBUNYI).in("id", ids);
+            if (kolomSembunyiBelumAda(kartu.error)) kartu = await supabase.from("customers").select(KOLOM_PELANGGAN).in("id", ids);
+            if (kartu.error) return { data: null, count: null, error: kartu.error };
+            const perId = new Map((kartu.data as unknown as CustomerRow[]).map((c) => [c.id, c]));
+            for (const b of baris) transaksiPeriode[b.id] = { jumlah: Number(b.jumlah), total: Number(b.total), terakhir: b.terakhir };
+            return { data: ids.flatMap((id) => perId.get(id) ?? []), count: ringkas.count, error: null };
+          }
+          periodeStatus.aktif = false; // fungsi belum terpasang: daftar biasa + pesan, jangan gagal total.
+        }
         const baca = (denganSembunyi: boolean) => {
           const kolom = KOLOM_PELANGGAN + (denganSembunyi ? KOLOM_SEMBUNYI : "");
           let q = retensiStatus.aktif && bulanRetensi !== null
@@ -84,6 +110,8 @@ export default async function PelangganPage({ searchParams }: {
   const terakhirDatang = retensiStatus.aktif ? await muatTerakhirDatang(supabase, customers.map((c) => c.id)) : {};
   const retensi = bulanRetensi === null ? null
     : { bulan: bulanRetensi, aktif: retensiStatus.aktif, batas: batasRetensi(bulanRetensi), terakhir: terakhirDatang };
+
+  const saringanPeriode = periode && { ...periode, aktif: periodeStatus.aktif, transaksi: transaksiPeriode };
 
   // Kartu anabul hasil pembersihan duplikat (status 'Digabung', migrasi 0076)
   // riwayatnya sudah dipindah ke kartu induk — jangan ditampilkan lagi supaya
@@ -116,7 +144,7 @@ export default async function PelangganPage({ searchParams }: {
         </div>
       )}
       <PelangganClient
-        cariAwal={cari ?? ""} pilihAwal={pilih} customers={enriched} isAdmin={isAdmin} bolehPoinManual={bolehPoinManual} retensi={retensi} hanyaTersembunyi={hanyaTersembunyi}
+        cariAwal={cari ?? ""} pilihAwal={pilih} customers={enriched} isAdmin={isAdmin} bolehPoinManual={bolehPoinManual} retensi={retensi} periode={saringanPeriode} hanyaTersembunyi={hanyaTersembunyi}
         categories={categories} statusUlasan={statusUlasan}
         total={total} stats={stats} halaman={pageInfo}
       />
