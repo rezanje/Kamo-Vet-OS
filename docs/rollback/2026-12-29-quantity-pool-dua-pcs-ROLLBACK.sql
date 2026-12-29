@@ -1,4 +1,4 @@
--- ROLLBACK migrasi 20261231600000_quantity_pool_dua_pcs. Mengembalikan aturan "hanya bentuk 6+2" dan "satu pool aktif per scope".
+-- ROLLBACK migrasi 20261231800000_quantity_pool_dua_pcs. Mengembalikan aturan "hanya bentuk 6+2" dan "satu pool aktif per scope".
 -- Menolak jalan selama masih ada promo bentuk 2 PCS yang AKTIF: matikan dulu (docs/rilis/2027-01-01-promo-2pcs/BATAL.sql).
 -- Struk yang sudah terjual dengan bentuk 2 PCS tetap aman: retur membaca snapshot, bukan aturan promo.
 begin;

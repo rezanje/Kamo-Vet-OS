@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Promo campur varian 2 PCS Rp38.000 (migrasi 20261231600000). PostgreSQL 17 asli sekali pakai, data fiktif, tanpa URL database.
+"""Promo campur varian 2 PCS Rp38.000 (migrasi 20261231800000). PostgreSQL 17 asli sekali pakai, data fiktif, tanpa URL database.
 
   flock /opt/data/kamo-heavy-test.lock python3 -I scripts/test-quantity-pool-dua-pcs-postgres.py [--json out.json] [--only red,green,...] [--serve DIR | --attach DIR]
 Rantai = semua migrasi sebelum kandidat (sekali), lalu tiap bagian memakai klon:
@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 MIG = ROOT / 'supabase/migrations'
 TESTS = ROOT / 'supabase/tests'
-CAND = '20261231600000_quantity_pool_dua_pcs.sql'
+CAND = '20261231800000_quantity_pool_dua_pcs.sql'
 ROLLBACK = ROOT / 'docs/rollback/2026-12-29-quantity-pool-dua-pcs-ROLLBACK.sql'
 RILIS = ROOT / 'docs/rilis/2027-01-01-promo-2pcs'
 _s = importlib.util.spec_from_file_location('lgrun', ROOT / 'scripts/test-grooming-loyalti-postgres.py')
@@ -196,7 +196,7 @@ def b_data(c):
     lulus = lambda: q(f('READBACK.sql')).split('|')[3:5]
     baru = "select count(*) from promos where valid_from='2027-01-01'"; awal = q(md5.format(''))
     r = c.raw(f('APPLY.sql'), 'p2d'); cek('DATA berkas apa adanya menolak sebelum aplikasi dinyatakan rilis', r[0] != 0 and 'aplikasi baru belum' in r[2] and q(baru) == '0', r[2][-200:])
-    c.clone('p2d0'); c.raw(LIVE, 'p2d0'); r = c.raw(siap_rilis, 'p2d0'); cek('DATA menolak bila migrasi belum terpasang', r[0] != 0 and 'migrasi 20261231600000 belum' in r[2], r[2][-200:])
+    c.clone('p2d0'); c.raw(LIVE, 'p2d0'); r = c.raw(siap_rilis, 'p2d0'); cek('DATA menolak bila migrasi belum terpasang', r[0] != 0 and 'migrasi 20261231800000 belum' in r[2], r[2][-200:])
     r = c.raw("update items set sell_price=21000 where code='DRC8994125000118';" + siap_rilis, 'p2d'); cek('DATA harga normal berubah: ditolak, Bolt juga tidak dibuat', r[0] != 0 and 'barang cat_choize_adult berubah' in r[2] and q(baru) == '0', r[2][-200:])
     q("update items set sell_price=20000 where code='DRC8994125000118'")
     r = c.raw(siap_rilis, 'p2d'); cek('DATA APPLY berhasil, readback semua_lulus sampai 2027-12-31', r[0] == 0 and lulus() == ['t', '2027-12-31'], (r[2][-300:], lulus()))

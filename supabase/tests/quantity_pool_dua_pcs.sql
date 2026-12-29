@@ -1,4 +1,4 @@
--- Badan suite promo 2 PCS Rp38.000 (migrasi 20261231600000). Dijalankan oleh scripts/test-quantity-pool-dua-pcs-postgres.py, yang
+-- Badan suite promo 2 PCS Rp38.000 (migrasi 20261231800000). Dijalankan oleh scripts/test-quantity-pool-dua-pcs-postgres.py, yang
 -- menempelkan fixture quantity_pool_pricing.sql di depannya (kasir, gudang, 5 barang fiktif, dua pool lama 6+2 berlaku mulai hari ini).
 -- "31 Des" dan "1 Jan" ditiru dengan menggeser masa berlaku kedua promo terhadap hari ini, karena guard membaca now().
 -- Pencatat: PASS<tab>/FAIL<tab> per asersi, tidak berhenti di kegagalan pertama. Semua di-rollback.

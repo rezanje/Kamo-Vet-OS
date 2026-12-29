@@ -1,5 +1,5 @@
 -- Promo 2 PCS Rp38.000 (campur varian) mulai 1 Jan 2027: Bolt 800gr dan Cat Choize Adult. BELUM DIJALANKAN; butuh ACC.
--- Syarat urutan: (1) migrasi 20261231600000 terpasang, (2) aplikasi yang mengenal bentuk 2 PCS sudah rilis, (3) baru berkas ini.
+-- Syarat urutan: (1) migrasi 20261231800000 terpasang, (2) aplikasi yang mengenal bentuk 2 PCS sudah rilis, (3) baru berkas ini.
 -- Baris 2026 (6 PCS Rp110.000) tidak disentuh dan berakhir sendiri 31 Des 2026. Satu perintah: berhasil semua atau tidak ada yang berubah.
 do $apply$
 declare
@@ -17,7 +17,7 @@ begin
  end if;
  if v_sampai is null or v_sampai < v_mulai then raise exception 'PROMO2PCS: tanggal akhir tidak sah'; end if;
  if not exists (select 1 from pg_constraint where conrelid = 'public.promos'::regclass and conname = 'quantity_pool_active_scope_period') then
-  raise exception 'PROMO2PCS: migrasi 20261231600000 belum terpasang';
+  raise exception 'PROMO2PCS: migrasi 20261231800000 belum terpasang';
  end if;
  for r in select * from (values
   ('b0270101-0000-4000-8000-000000000001'::uuid, '2138fdb6-c5db-406f-a447-77dc266ffc9e'::uuid, 'bolt_800gr',

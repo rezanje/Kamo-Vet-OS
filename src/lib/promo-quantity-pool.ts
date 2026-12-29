@@ -6,7 +6,7 @@ export type QuantityPoolRule = {
 };
 
 // The only two reviewed tier shapes: the 2026 campaign (6 + 2 PCS) and its 2 PCS-only continuation from 1 Jan 2027.
-// Keep in step with promos_discount_mode_valid and quantity_pool_finalize_guard (migration 20261231600000).
+// Keep in step with promos_discount_mode_valid and quantity_pool_finalize_guard (migration 20261231800000).
 const REVIEWED_TIERS: readonly (readonly (readonly [qty: number, total: number])[])[] = [
   [[6, 110000], [2, 38000]],
   [[2, 38000]],
