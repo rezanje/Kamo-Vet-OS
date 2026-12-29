@@ -1,4 +1,4 @@
-import { completeReportQuery } from "@/lib/report-query";
+import { completeReportQueryParalel } from "@/lib/report-query";
 import { createClient } from "@/lib/supabase/server";
 import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { pertumbuhanBulanan, labelBulan, rekapPoin } from "@/lib/pertumbuhan";
@@ -36,16 +36,16 @@ export default async function MemberPage({
   const baca = async () => {
     const supabase = await createClient();
     return Promise.all([
-      completeReportQuery(supabase.from("customers")
+      completeReportQueryParalel(() => supabase.from("customers")
         .select("id, name, tier, points, created_at, customer_categories(nama)", { count: "exact" })
         .order("created_at")),
-      completeReportQuery(supabase.from("point_ledger")
+      completeReportQueryParalel(() => supabase.from("point_ledger")
         .select("id, customer_id, delta, created_at, description", { count: "exact" })
         .gte("created_at", `${dari}T00:00:00+07:00`).lte("created_at", `${sampai}T23:59:59+07:00`)
         .order("created_at", { ascending: false })),
       // Tanpa batas tanggal — dipakai memeriksa apakah saldo poin di kartu pelanggan
       // benar-benar terjelaskan oleh riwayat transaksinya.
-      completeReportQuery(supabase.from("point_ledger").select("id, delta", { count: "exact" })),
+      completeReportQueryParalel(() => supabase.from("point_ledger").select("id, delta", { count: "exact" })),
     ]);
   };
   const kosong = { data: [] as unknown[] };
@@ -83,6 +83,7 @@ export default async function MemberPage({
   const poinTakTerjelaskan = Math.round(saldoSekarang) - Math.round(netSeluruhRiwayat);
 
   const namaPelanggan = new Map(pelanggan.map((c) => [c.id, c.nama]));
+  const poinPelanggan = new Map(pelanggan.map((c) => [c.id, c.poin]));
   const perPelanggan = new Map<string, { terkumpul: number; ditukar: number }>();
   for (const m of mutasi) {
     const k = m.customer_id ?? "—";
@@ -95,7 +96,7 @@ export default async function MemberPage({
     id,
     nama: namaPelanggan.get(id) ?? "(pelanggan terhapus)",
     ...v,
-    saldo: pelanggan.find((c) => c.id === id)?.poin ?? 0,
+    saldo: poinPelanggan.get(id) ?? 0,
   })).sort((a, b) => (b.terkumpul + b.ditukar) - (a.terkumpul + a.ditukar));
 
   return (
