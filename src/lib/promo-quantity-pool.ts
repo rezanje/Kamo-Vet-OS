@@ -5,6 +5,13 @@ export type QuantityPoolRule = {
   tiers: { qty: number; total: number }[];
 };
 
+// The only two reviewed tier shapes: the 2026 campaign (6 + 2 PCS) and its 2 PCS-only continuation from 1 Jan 2027.
+// Keep in step with promos_discount_mode_valid and quantity_pool_finalize_guard (migration 20261231600000).
+const REVIEWED_TIERS: readonly (readonly (readonly [qty: number, total: number])[])[] = [
+  [[6, 110000], [2, 38000]],
+  [[2, 38000]],
+];
+
 /** Strict JSON reader: absent/partial/new-version rules never become legacy money. */
 export function parseQuantityPoolRule(value: unknown): QuantityPoolRule | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -12,15 +19,15 @@ export function parseQuantityPoolRule(value: unknown): QuantityPoolRule | null {
   // V1 is deliberately the reviewed Bolt/CatChoize contract, not a general
   // greedy-pricing language. Match the DB's exact JSON shape (key order aside).
   if (Object.keys(r).length !== 4 || r.version !== 1 || r.unit !== "PCS" || r.normal_price !== 20000 ||
-    !Array.isArray(r.tiers) || r.tiers.length !== 2) return null;
-  const tiers: QuantityPoolRule["tiers"] = [];
-  for (const [index, value] of r.tiers.entries()) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    !Array.isArray(r.tiers)) return null;
+  const given: unknown[] = r.tiers;
+  const shape = REVIEWED_TIERS.find(tiers => tiers.length === given.length && tiers.every(([qty, total], index) => {
+    const value = given[index];
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const t = value as Record<string, unknown>;
-    if (Object.keys(t).length !== 2 || t.qty !== (index === 0 ? 6 : 2) || t.total !== (index === 0 ? 110000 : 38000)) return null;
-    tiers.push({qty: Number(t.qty), total: Number(t.total)});
-  }
-  return {version: 1, unit: "PCS", normal_price: 20000, tiers};
+    return Object.keys(t).length === 2 && t.qty === qty && t.total === total;
+  }));
+  return shape ? {version: 1, unit: "PCS", normal_price: 20000, tiers: shape.map(([qty, total]) => ({qty, total}))} : null;
 }
 
 /** Allocation keys are source-row identities, never product/SKU identities. */
