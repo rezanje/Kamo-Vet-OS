@@ -110,7 +110,7 @@ describe("halaman", () => {
 });
 
 it("laporan Pelanggan Teratas memakai batas hari WIB, sama dengan fungsi periode", () => {
-  const sumber = readFileSync(join(process.cwd(), "src/app/(app)/laporan/pelanggan-teratas/page.tsx"), "utf8");
+  const sumber = readFileSync(join(process.cwd(), "src/app/(app)/laporan/pelanggan-teratas/data.ts"), "utf8");
   expect(sumber.match(/\$\{dari\}T00:00:00\+07:00/g)).toHaveLength(2);
   expect(sumber.match(/\$\{sampai\}T23:59:59\.999\+07:00/g)).toHaveLength(2);
 });
