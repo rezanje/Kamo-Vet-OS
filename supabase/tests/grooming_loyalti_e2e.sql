@@ -634,7 +634,7 @@ end $x10b$;
 -- ───────────────────────────── X11: sifat acak (property test) lewat posting NYATA: terbit == ditebus + tersedia, stempel konsisten, tidak ada tebus ganda ─────────────────────────────
 create temp table prop_vc(c int primary key, k int not null default 0, ps int not null default 0);
 create function pg_temp.inv(c int) returns text language plpgsql as $$
-declare n integer; amb integer; v_s integer; v_nb integer; v_red integer; v_av integer; v_pool integer; cid uuid := pg_temp.cid(c);
+declare n integer; amb integer; v_s integer; v_nb integer; v_red integer; v_av integer; v_pool integer; v_exp integer; cid uuid := pg_temp.cid(c);
 begin
   select ambang into amb from public.loyalti_grooming_setting;
   if exists (select 1 from public.loyalti_grooming_voucher lv where lv.customer_id = cid and (select count(*) from public.loyalti_grooming_voucher_stempel s where s.voucher_id = lv.id) <> lv.ambang_stempel - 1) then return 'I1 jumlah ikatan <> ambang-1'; end if;
@@ -648,7 +648,16 @@ begin
   if v_nb * (amb - 1) > v_s then return format('I5 voucher aktif %s x %s > stempel sah %s', v_nb, amb - 1, v_s); end if;
   if v_nb <> v_red + v_av then return format('I6 terbit %s <> ditebus %s + tersedia %s', v_nb, v_red, v_av); end if;
   v_pool := pg_temp.kartu(c);
-  if v_pool <> v_s - v_red * (amb - 1) then return format('I7 kartu %s <> stempel %s - ditebus %s x %s', v_pool, v_s, v_red, amb - 1); end if;
+  -- I7 (reset setelah tebus, Andri 29 Des 2026): tanpa tebus sah kartu = semua stempel sah; dengan tebus sah, kartu = stempel sah yang DICATAT sesudah tebus terakhir (atau di nota yang sama)
+  -- ditambah stempel lebih tua yang masih menopang voucher AKTIF yang belum ditebus. (Model himpunan, bukan simulasi urutan.)
+  select count(*) into v_exp from public.loyalti_grooming_event e
+   where e.customer_id = cid and e.jenis = 'stempel' and clinic_private.lg_sah(e)
+     and (not exists (select 1 from public.loyalti_grooming_event t where t.customer_id = cid and t.jenis = 'tebus' and t.voucher_id is not null and clinic_private.lg_sah(t))
+          or e.created_at > (select max(t.created_at) from public.loyalti_grooming_event t where t.customer_id = cid and t.jenis = 'tebus' and t.voucher_id is not null and clinic_private.lg_sah(t))
+          or e.dokumen_id = (select t.dokumen_id from public.loyalti_grooming_event t where t.customer_id = cid and t.jenis = 'tebus' and t.voucher_id is not null and clinic_private.lg_sah(t) order by t.created_at desc limit 1)
+          or exists (select 1 from public.loyalti_grooming_voucher_stempel s join public.loyalti_grooming_voucher lv on lv.id = s.voucher_id
+                      where s.event_id = e.id and s.aktif and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t))));
+  if v_pool <> v_exp then return format('I7 kartu %s <> model %s (stempel %s, ditebus %s x %s)', v_pool, v_exp, v_s, v_red, amb - 1); end if;
   if v_s / (amb - 1) < v_nb then return 'I8 voucher > floor(stempel/(ambang-1))'; end if;
   return '';
 end $$;
