@@ -65,5 +65,5 @@ Tidak perlu perubahan aplikasi: CRM, kasir, dan pembayaran klinik menampilkan an
 - Uji acak: K901, K902, K1201, K1202 lulus dengan benih bawaan. Benih tambahan dijalankan dengan `--seeds`.
 - Mutan: 42 dari 42 mati oleh asersi suite, termasuk empat mutan baru untuk rantai `sale_edits` (M40-M43).
 - Balapan dua sesi 28/28, termasuk Ubah transaksi bersamaan dengan tebus (dua arah). Rollback 5/5, digest 2/2, pembersihan 36/36.
-- Suite lama (unit, e2e, r6, gabung, segmen, flag mati): tidak ada kegagalan baru. 32 asersi unit sudah gagal tanpa migrasi ini.
+- Suite lama (unit, e2e, r6, gabung, segmen, flag mati): tidak ada kegagalan baru. 32 asersi unit dan 1 asersi segmen sudah gagal tanpa migrasi ini.
 - Urutan pasang dengan migrasi PR #744, #746, #747, #748: sebelum maupun sesudah, terpasang dan skema akhirnya identik.
