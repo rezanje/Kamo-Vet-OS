@@ -107,8 +107,10 @@ def b_tetangga(c):
         bersih = lambda x: re.sub(r'[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32}|\d\d:\d\d:\d\d[.\d+]*|psql:[^ ]*:\d+: ', '', x)
         return rc, bersih(out), ([l for l in bersih(err).splitlines() if 'ERROR' in l] or [''])[0], len(re.findall(r'PASS', out + err))
     c.clone('p2base')
+    # promo_edit dan promo_package_total memakai awalan fixture POS (sama seperti pelari aslinya); tanpa itu keduanya gagal di baris pertama dan 'sama' tidak membuktikan apa pun.
+    awalan = (TESTS / 'pos_split_payments.sql').read_text().split('set local role authenticated;')[0]
     for n in ('quantity_pool_pricing', 'pos_sale_edit', 'ubah_struk_owner_promo_belum_dibayar', 'promo_package_total', 'promo_edit', 'promo_kadaluarsa', 'cashier_atomic_fifo_floor', 'pos_split_payments'):
-        t = (TESTS / (n + '.sql')).read_text()
+        t = (awalan if n in ('promo_package_total', 'promo_edit') else '') + (TESTS / (n + '.sql')).read_text()
         a, b = jalan('p2base', t), jalan('p2cand', t)
         cek('TETANGGA %s: rc %d/%d, %d/%d PASS, keluaran sama tanpa vs dengan kandidat%s' % (n, a[0], b[0], a[3], b[3], '' if a[0] == 0 else ' (sudah gagal di main: %s)' % a[2][:90]), a[0] == b[0] and a[2] == b[2] and a[3] == b[3], (a[2], b[2]))
 
