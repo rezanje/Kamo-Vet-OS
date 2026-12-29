@@ -73,7 +73,10 @@ describe("potongan bolos prorata", () => {
   it("jadwal tanpa hari libur diperingatkan", async () => {
     const r = await slip({ libur: () => false, hadir: kerja });
     expect(r).toMatchObject({ hariBolos: 5, potonganBolos: Math.round((2_500_000 / 30) * 5) });
-    expect(r.teks).toContain("tidak punya hari libur");
+    expect(r.teks).toContain("tidak punya hari libur sama sekali, jadi gaji pokoknya dibagi 30 hari");
+    // Libur diisi 4 hari: pembaginya langsung 26 dan peringatannya hilang.
+    const off = [1, 8, 15, 22], benar = await slip({ gaji: 2_600_000, libur: (d) => off.includes(d), hadir: SEMUA.filter((d) => !off.includes(d) && d !== 3) });
+    expect(benar).toMatchObject({ hariKerja: 26, hariBolos: 1, potonganBolos: 100_000, teks: "" });
   });
   it("cuti disetujui tidak dipotong dan tetap masuk pembagi; tanggal alfa dipotong", async () => {
     const cuti = { id: "c", employee_id: "e", jenis: "Cuti", tanggal_mulai: tgl(3), tanggal_selesai: tgl(4), status: "Disetujui" };

@@ -182,7 +182,7 @@ export function susunSlip(i: {
     if (i.hariKerjaBolos) rh.bolosProrata = { perHari: Math.round(tarifBolos), hariKerja: i.hariKerjaBolos };
     // Potongan besar karena datanya belum lengkap, bukan karena orangnya bolos: ditunjukkan sebelum dibayar.
     if (rincian.hariHadir === 0) peringatan.push({ blokir: false, teks: "Tidak ada satu pun absen masuk di periode ini, jadi semua hari kerja yang sudah lewat dipotong. Cek dulu apakah karyawan ini memang absen lewat aplikasi" });
-    if (i.input.jadwal.length >= 14 && i.input.jadwal.every((h) => !h.isLibur)) peringatan.push({ blokir: false, teks: "Jadwalnya tidak punya hari libur sama sekali, jadi hari liburnya ikut terhitung tidak hadir. Isi dulu shift Libur di Jadwal Shift, lalu Generate ulang" });
+    if (i.input.jadwal.length >= 14 && i.input.jadwal.every((h) => !h.isLibur)) peringatan.push({ blokir: false, teks: `Jadwalnya tidak punya hari libur sama sekali, jadi ${i.hariKerjaBolos ? `gaji pokoknya dibagi ${i.hariKerjaBolos} hari dan ` : ""}hari liburnya ikut terhitung tidak hadir. Isi dulu shift Libur di Jadwal Shift, lalu Generate ulang` });
   }
   const potongan = rincian.potonganTetap + rincian.potonganTelat + rincian.potonganBolos + rincian.cicilanKasbon;
   const pendapatan = rincian.gajiPokok + rincian.tunjangan + rincian.upahLembur + rincian.reimburse + rincian.komisi + rincian.penyesuaian;
