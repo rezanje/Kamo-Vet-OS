@@ -25,3 +25,9 @@ Hanya invarian I7 di dalam uji acak X1101. Rumus lama (`kartu = stempel - ditebu
 
 ## Layar
 Tidak perlu perubahan aplikasi: CRM, kasir, dan pembayaran klinik menampilkan angka dari RPC dan tidak menghitung stempel sendiri.
+
+## Hasil (29 Des 2026, PostgreSQL 17 native, data fiktif)
+- Suite baru 55 lulus, 0 gagal. Tanpa migrasi 38 dari 55 gagal.
+- Mutan: 23 dari 23 mati oleh asersi suite.
+- Suite lama (unit, e2e, r6, gabung, segmen, matriks flag mati): tidak ada kegagalan baru. 32 asersi unit dan 1 asersi segmen sudah gagal tanpa migrasi ini dan tetap sama.
+- Balapan dua sesi 18/18, rollback 5/5, digest skema dan data 2/2, pembersihan data lama 22/22.

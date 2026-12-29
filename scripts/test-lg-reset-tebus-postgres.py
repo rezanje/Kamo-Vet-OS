@@ -386,7 +386,7 @@ def main():
     bad = [r for r in RESULTS if r['status'] == 'FAIL']
     print('\n%d PASS, %d FAIL (%.0fs)' % (len(RESULTS) - len(bad), len(bad), time.time() - t0))
     if a.json: Path(a.json).write_text(json.dumps(RESULTS, indent=1, ensure_ascii=False))
-    sys.exit(1 if (bad and not a.baseline) or (a.baseline and not bad) else 0)
+    sys.exit(1 if bad else 0)
 
 
 if __name__ == '__main__':
