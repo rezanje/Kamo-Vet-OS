@@ -208,6 +208,15 @@ def b_data(c):
     r = c.raw(f('CHESTER-APPLY.sql'), 'p2d'); cek('CHESTER hanya promo 2 PCS yang diperpanjang; 6 PCS tetap 31 Des 2026', r[0] == 0 and q(lain) == la and q("select valid_until from promos where name='CHESTER'") == '2027-12-31' and q("select valid_until from promos where name='Promo Chester'") == '2026-12-31', r[2][-200:])
     r = c.raw(f('CHESTER-APPLY.sql'), 'p2d'); cek('CHESTER dijalankan dua kali: ditolak', r[0] != 0 and 'tidak seperti yang diperiksa' in r[2])
     c.raw(f('CHESTER-BATAL.sql'), 'p2d'); cek('CHESTER BATAL mengembalikan persis', q(md5.format('')) == awal)
+    # Pilihan B: promo berulang sebagai baris baru; tidak boleh hidup bersama pilihan A.
+    b_ = "select count(*)||'|'||coalesce(bool_and(kelipatan and discount_value=2000 and min_qty=2 and cardinality(branch_ids)=10 and valid_until='2027-12-31')::text,'') from promos where id='b0270101-0000-4000-8000-000000000021' and is_active"
+    r = c.raw("update items set sell_price=18000 where code='DRC8993374326703';" + f('CHESTER-ULANG-APPLY.sql'), 'p2d'); cek('CHESTER B harga normal berubah: ditolak tanpa sisa', r[0] != 0 and 'harga normal Rp19.000 berubah' in r[2] and q(b_) == '0|' , r[2][-200:])
+    q("update items set sell_price=19000 where code='DRC8993374326703'")
+    r = c.raw(f('CHESTER-ULANG-APPLY.sql'), 'p2d'); cek('CHESTER B terpasang mulai 1 Jan, baris lama tidak berubah', r[0] == 0 and q(b_) == '1|true' and q(md5.format('')) == awal, (r[2][-200:], q(b_)))
+    r = c.raw(f('CHESTER-APPLY.sql'), 'p2d'); cek('CHESTER A ditolak selagi B aktif', r[0] != 0 and 'pilih salah satu' in r[2], r[2][-200:])
+    r = c.raw(f('CHESTER-ULANG-BATAL.sql') + f('CHESTER-APPLY.sql'), 'p2d'); cek('CHESTER B dibatalkan lalu A berhasil', r[0] == 0 and q(b_) == '0|', r[2][-200:])
+    q("delete from promo_items where promo_id='b0270101-0000-4000-8000-000000000021'; delete from promos where id='b0270101-0000-4000-8000-000000000021'")
+    r = c.raw(f('CHESTER-ULANG-APPLY.sql'), 'p2d'); cek('CHESTER B ditolak selagi A sudah memperpanjang', r[0] != 0 and 'sudah diperpanjang' in r[2], r[2][-200:])
     # Cadangan harus jalan pada rantai TANPA kandidat, dan menghitung benar lewat RPC kasir.
     c.clone('p2f'); c.raw(LIVE, 'p2f'); r = c.raw(f('CADANGAN-APPLY.sql'), 'p2f'); qf = lambda s: c.raw(s, 'p2f')[1].strip()
     cek('CADANGAN terpasang tanpa migrasi: lima promo per varian', r[0] == 0 and qf("select count(*) from promos where is_active and valid_from='2027-01-01' and discount_value=2000") == '5', r[2][-200:])

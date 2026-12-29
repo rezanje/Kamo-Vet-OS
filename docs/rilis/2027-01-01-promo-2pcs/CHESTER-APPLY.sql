@@ -1,4 +1,4 @@
--- Perpanjang promo Chester 2 PCS (potongan Rp2.000). Tidak perlu perubahan aplikasi. BELUM DIJALANKAN; butuh ACC.
+-- PILIHAN A Chester: perpanjang apa adanya, SATU potongan Rp2.000 per struk (4 PCS = Rp74.000). Pilihan B: CHESTER-ULANG-APPLY.sql. Tidak perlu perubahan aplikasi. BELUM DIJALANKAN; butuh ACC.
 -- Promo Chester 6 PCS (f2aee086) tidak disentuh dan berakhir sendiri 31 Des 2026.
 -- Jalankan paling lambat 31 Des 2026. Sesudah itu promo dimatikan otomatis dan berkas ini menolak jalan.
 do $chester$
@@ -9,6 +9,9 @@ begin
  if v_sampai is null or v_sampai < '2027-01-01' then raise exception 'CHESTER: tanggal akhir tidak sah'; end if;
  if not exists (select 1 from public.promos where id = 'f2aee086-3c44-4c42-8fed-a022efc51d5c' and valid_until = '2026-12-31') then
   raise exception 'CHESTER: promo 6 PCS tidak lagi berakhir 31 Des 2026; periksa dulu';
+ end if;
+ if exists (select 1 from public.promos where id = 'b0270101-0000-4000-8000-000000000021' and is_active) then
+  raise exception 'CHESTER: promo berulang 2027 (pilihan B) masih aktif; pilih salah satu';
  end if;
  update public.promos set valid_until = v_sampai
  where id = 'd086b412-830e-474a-9b5d-f8d134ed943b' and name = 'CHESTER' and is_active and auto_apply and not kelipatan

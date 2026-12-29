@@ -70,3 +70,17 @@ it('aturan tak dikenal bertanggal 2027 tidak mengganggu Desember, tetapi menghen
  vi.setSystemTime(new Date('2026-12-31T17:00:00Z'));
  await expect(loadPromoAktif(db(asing),'cabang')).rejects.toThrow(/quantity pool/i);
 });
+
+// Promo pendamping memakai "total per paket" yang sudah ada: Chester (dua pilihan pemilik) dan cadangan per varian.
+const paket=(patch:Partial<PromoHitung>={}):PromoHitung=>({id:'p',name:'p',itemIds:['c'],minQty:2,maxQty:null,kelipatan:true,autoApply:true,discountType:'nominal',discountValue:2000,discountMode:'package_total',...patch});
+const chester=(qty:number)=>({...row('c',qty),harga:19000,officialPrice:19000});
+it.each([[1,19000,19000],[2,36000,36000],[3,55000,55000],[4,74000,72000],[6,112000,108000]])('Chester %s PCS: sekali per struk Rp%s, berulang Rp%s',(qty,sekali,berulang)=>{
+ const total=(kelipatan:boolean)=>qty*19000-totalPotonganPromo(hitungPromoKeranjang([paket({kelipatan})],[chester(qty)]));
+ expect([total(false),total(true)]).toEqual([sekali,berulang]);
+});
+it('cadangan per varian: 2 PCS varian sama Rp38.000, campur varian harga normal',()=>{
+ const promos=['a','b','c'].map(id=>paket({id,itemIds:[id]}));
+ expect(totalPotonganPromo(hitungPromoKeranjang(promos,[row('a',2)]))).toBe(2000);
+ expect(totalPotonganPromo(hitungPromoKeranjang(promos,[row('a',5)]))).toBe(4000);
+ expect(totalPotonganPromo(hitungPromoKeranjang(promos,[row('a'),row('b')]))).toBe(0);
+});
