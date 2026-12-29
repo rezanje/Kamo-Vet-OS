@@ -10,6 +10,8 @@
   --cleanup     berkas pembersihan data (scripts/lg-reset-pembersihan.py: varian B + berkas opsional impor: backup/apply/readback/rollback) diuji pada klon dengan data fiktif mirip produksi.
   --speed       kecepatan lg_kartu / lg_segmen_kartu tanpa vs dengan kandidat pada data sebesar produksi dengan banyak penanda.
   --neighbours  suite lama (unit, e2e, r6, gabung, segmen, flagoff) pada klon TANPA vs DENGAN kandidat; selisih dilaporkan.
+  --urutan --lain F1,F2   kandidat + migrasi PR lain yang belum rilis dalam dua urutan: skema akhir identik, suite lulus.
+  --seeds S1,S2 uji acak klinik + petshop dengan benih lain.
   --mutations   tiap mutan teks migrasi pada klon harus dibunuh suite (atau gagal terpasang karena pemeriksaan pemasangan).
   --attach      pakai klaster dev yang sudah berjalan (DIR = folder soket; database 'postgres' = rantai tanpa kandidat).
 Heavy: bungkus dengan `flock /opt/data/kamo-heavy-test.lock` (kecuali --attach).
@@ -20,7 +22,7 @@ import argparse, fcntl, importlib.util, json, os, re, subprocess, sys, tempfile,
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / 'supabase/migrations'
-CAND = '20261231500000_lg_reset_setelah_tebus.sql'
+CAND = '20261231700000_lg_reset_setelah_tebus.sql'
 SUITE = ROOT / 'supabase/tests/grooming_loyalti_reset_tebus.sql'
 KOREKSI = ROOT / 'supabase/tests/grooming_loyalti_reset_koreksi.sql'
 BASE_SUITE = ROOT / 'supabase/tests/grooming_loyalti.sql'
@@ -28,7 +30,8 @@ EVID = Path('/opt/data/kamo-lyl-reset-evidence')
 RESULTS = []
 SCRATCH = Path('/opt/data/cache/scratch')
 MIN_ASSERT = 62
-MIN_KOREKSI = 59
+MIN_KOREKSI = 97
+ACAK_N = 4   # asersi di dalam blok @ACAK@ (K901, K902, K1201, K1202)
 ROLLBACK = ROOT / 'docs/evidence/2026-12-29-lg-reset-setelah-tebus/ROLLBACK.sql'
 
 
@@ -146,6 +149,7 @@ def precond_core(c, text):
         ('lg_segmen_kartu hilang', 'drop function clinic_private.lg_segmen_kartu(date) cascade', 'LG_RESET_PRECONDITION'),
         ('definisi lg_kolam berubah (jangkar hilang)', None, 'LG_RESET_JANGKAR'),
         ('definisi lg_segmen_kartu berubah (jangkar hilang)', None, 'LG_RESET_JANGKAR'),
+        ('rantai sale_edits belum ada', 'alter table public.sale_edits rename column old_sale_id to lama_sale_id', 'LG_RESET_PRECONDITION: rantai dokumen'),
         ('tabel penanda sudah ada', 'create table public.loyalti_grooming_reset(x int)', 'LG_RESET_PRECONDITION'),
     ):
         c.clone(nm('pc'))
@@ -161,6 +165,32 @@ def precond_core(c, text):
         out.append(('PRECOND %s: pemasangan ditolak (%s) dan tidak meninggalkan tabel/pemicu baru' % (label, pat), pat in msg and left == '0 0', (msg[-160:] + ' | ' + left)))
         c.raw('drop database if exists %s with (force)' % nm('pc'))
     return out
+
+
+def run_urutan(c, a):
+    """Kandidat dan migrasi PR lain yang belum rilis (--lain berkas,berkas) dipasang dalam DUA urutan: keduanya terpasang, skema akhir identik, kedua suite lulus."""
+    lain = [Path(f) for f in (a.lain or '').split(',') if f]; assert lain, '--urutan perlu --lain'
+    buka_ = lambda f: re.sub(r'(?m)^(begin|commit);\s*$', '', f.read_text())   # apply() sudah membungkus dengan satu transaksi
+    for f in lain:
+        sig = []
+        for tag, urut in (('dulu', (buka_(f), cand_text())), ('belakangan', (cand_text(), buka_(f)))):
+            db = nm('ur_' + tag); c.clone(db)
+            try:
+                for t in urut: c.apply(db, t)
+            except RuntimeError as ex: check('URUTAN %s dipasang %s: terpasang' % (f.name, tag), False, str(ex)[-300:]); sig.append(tag); continue
+            sig.append(c.raw(digest_sql(), db)[1].strip() + c.raw(SIGQ, db)[1].strip())
+            rc, ps, fs, why = run_suite(c, db); p2, f2, w2 = run_koreksi(c, db, acak=False)
+            check('URUTAN %s dipasang %s: terpasang, suite %d + %d lulus, %d gagal' % (f.name, tag, len(ps), len(p2), len(fs) + len(f2)), rc == 0 and not (fs or f2 or w2) and len(ps) >= MIN_ASSERT and len(p2) >= MIN_KOREKSI - ACAK_N, why or w2 or '; '.join((fs + f2)[:3]))
+        check('URUTAN %s: skema akhir identik di dua urutan' % f.name, len(sig) == 2 and sig[0] == sig[1], sig[0][:60])
+
+
+def run_seeds(c, a):
+    """Uji acak (klinik K9 + petshop K12) dengan benih lain."""
+    c.clone(nm('sd')); c.apply(nm('sd'), cand_text()); base = koreksi_text(); i = base.index('-- ═════════════ K1. '); j = base.index('-- @ACAK@'); alat = base[base.index('-- ═════════════ K10. '):base.index('do $k10$')]
+    assert base.count('setseed(0.27182)') == 1 and base.count('setseed(0.31415)') == 1
+    for s in a.seeds.split(','):
+        ok, ps, fs, why = c.suite(nm('sd'), (base[:i] + alat + base[j:]).replace('setseed(0.27182)', 'setseed(%s)' % s).replace('setseed(0.31415)', 'setseed(%s)' % s))
+        check('ACAK benih %s: %d lulus, %d gagal' % (s, len(ps), len(fs)), ok and not fs and not why and len(ps) == ACAK_N, why or '; '.join(fs)[:600])
 
 
 def neighbour_suites():
@@ -288,13 +318,14 @@ def run_conc(c, a):
 
 # Data mirip produksi: 901 = kasus nyata Amy (voucher kedua terbit dari 3 sisa lama + 2 stempel baru, 1 stempel baru bebas); 902 = hanya sisa bebas; 903 = kontrol tanpa sisa;
 # 904 = voucher kedua SAH (terbit sebelum tebus) yang tidak boleh disentuh, ditambah 1 sisa bebas; 905-907 = tebus impor (906: sisa menopang voucher aktif, 907: tanpa sisa).
+# 908 = petshop: tiga sisa + satu baru; sesudah tebus, dua struk lama dan struk gratisnya "Ubah transaksi" (id struk baru, dicatat sesudah tebus) -> nota asal harus ditelusuri lewat sale_edits.
 CLEAN_FIX = r"""
 create function pg_temp.g(c int, a int, b int) returns void language plpgsql as $$ declare k int; begin for k in a..b loop perform pg_temp.tpk(2, c, k, 'cl-' || c || '-' || k, 60000, 0, jsonb_build_array(pg_temp.ln(1, 60000))); perform pg_temp.komit(); end loop; end $$;
 create function pg_temp.imp(c int, n int) returns void language sql as $$
   insert into public.loyalti_grooming_event(customer_id, sumber, unit_ke, tanggal, waktu, jenis, kunci_impor) select pg_temp.cid(c), 'impor', 1, current_date - 60 + k, (current_date - 60 + k)::timestamptz, 'stempel', 'cl-imp-' || c || '-' || k from generate_series(1, n) k;
   insert into public.loyalti_grooming_event(customer_id, sumber, unit_ke, tanggal, waktu, jenis, kunci_impor) values (pg_temp.cid(c), 'impor', 1, current_date - 40, (current_date - 40)::timestamptz, 'tebus', 'cl-imp-t-' || c) $$;
 do $S$
-declare c int;
+declare c int; r text;
 begin
   foreach c in array array[901, 902, 903, 904, 905, 906, 907] loop perform pg_temp.cust(c); end loop;
   perform pg_temp.g(901, 1, 8);  perform pg_temp.tebus(2, 901, 9, 'cl-t901', pg_temp.kode(901)); perform pg_temp.komit(); perform pg_temp.g(901, 10, 12);
@@ -302,6 +333,9 @@ begin
   perform pg_temp.g(903, 1, 5);  perform pg_temp.tebus(2, 903, 9, 'cl-t903', pg_temp.kode(903)); perform pg_temp.komit(); perform pg_temp.g(903, 10, 11);
   perform pg_temp.g(904, 1, 11); perform pg_temp.tebus(2, 904, 12, 'cl-t904', pg_temp.kode(904, 1)); perform pg_temp.komit(); perform pg_temp.g(904, 13, 13);
   perform pg_temp.imp(905, 6); perform pg_temp.g(905, 1, 1); perform pg_temp.imp(906, 7); perform pg_temp.g(906, 1, 5); perform pg_temp.imp(907, 5); perform pg_temp.g(907, 1, 1);
+  perform pg_temp.cust(908); perform pg_temp.g5pk(908, 8); r := pg_temp.jual_kode('cl-t908', 908, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(908)) || pg_temp.jual('cl-908-baru', 908)
+    || pg_temp.ubah(pg_temp.srk('g5pk-908-7'), 'cl-u1', 0, pg_temp.psatu()) || pg_temp.ubah(pg_temp.srk('cl-t908'), 'cl-u2', 60000, pg_temp.psatu()) || pg_temp.ubah(pg_temp.srk('g5pk-908-8'), 'cl-u3', 0, pg_temp.psatu()) || pg_temp.ubah(pg_temp.srk('g5pk-908-8'), 'cl-u4', 0, pg_temp.psatu());
+  if r <> 'okokokokokok' then raise exception '908: %', r; end if;
 end $S$;
 """
 
@@ -310,19 +344,20 @@ def run_cleanup(c, a):
     sp = importlib.util.spec_from_file_location('lgbersih', ROOT / 'scripts/lg-reset-pembersihan.py'); bersih = importlib.util.module_from_spec(sp); sp.loader.exec_module(bersih)
     e2e = lg.E2E.read_text(); prefix = e2e[:e2e.index('do $x1$')].replace('begin;\n', '', 1)
     c.clone(nm('cl0'))                                      # aturan LAMA: tebus tanpa penanda, seperti data produksi hari ini
-    rc, out, err = c.raw(prefix + CLEAN_FIX, nm('cl0'))
+    kt_ = KOREKSI.read_text(); alat = kt_[kt_.index('-- ═════════════ K10. '):kt_.index('do $k10$')]   # pembantu RPC petshop
+    rc, out, err = c.raw(prefix + alat + CLEAN_FIX, nm('cl0'))
     check('CLEAN persiapan data dengan aturan lama (posting nyata)', rc == 0, err[-300:])
     cid = lambda n: 'fd550000-0000-4000-8000-%012d' % n
     kartu = lambda db: c.raw("select string_agg(right(x.c::text, 3) || '=' || k.stempel||'/'||k.bebas||'/'||k.tebus_total || (case when s.stempel||'/'||s.bebas = k.stempel||'/'||k.bebas then '' else ' SEGMEN BEDA' end), ' ' order by x.c) from (select distinct customer_id c from public.loyalti_grooming_event) x cross join lateral clinic_private.lg_kartu(x.c, clinic_private.lg_hari_ini()) k join clinic_private.lg_segmen_kartu(clinic_private.lg_hari_ini()) s on s.customer_id = x.c", nm(db))[1].strip()
-    IMP = ' 905=2/2/1 906=7/2/1 907=1/1/1'
+    IMP = ' 905=2/2/1 906=7/2/1 907=1/1/1 908=4/4/1'; IMPJ = IMP.replace('908=4/4/1', '908=1/1/1')
     awal = kartu('cl0')
-    check('CLEAN fixture sebelum: 901 punya voucher kedua dari sisa lama, 902 sisa bebas, 903 tanpa sisa, 904 voucher kedua sah, 905-907 tebus impor', awal == '901=6/1/1 902=4/4/1 903=2/2/1 904=7/2/1' + IMP, awal)
+    check('CLEAN fixture sebelum: 901 punya voucher kedua dari sisa lama, 902 sisa bebas, 903 tanpa sisa, 904 voucher kedua sah, 905-907 tebus impor, 908 petshop dengan struk diubah', awal == '901=6/1/1 902=4/4/1 903=2/2/1 904=7/2/1' + IMP, awal)
     q = lambda db, sql: json.loads(c.raw(sql, nm(db))[1].strip() or 'null')
     owner = 'fc100000-0000-4000-8000-000000000001'
     # 'baru' = voucher yang diterbitkan sesudah titik ini; total voucher dan yang batal
     nv = lambda db: c.raw("select count(*) || ' ' || count(*) filter (where status = 'batal') from public.loyalti_grooming_voucher", nm(db))[1].strip()
     hidup = lambda db, n: c.raw("select count(*) from public.loyalti_grooming_voucher lv where lv.customer_id = '%s' and lv.status = 'aktif' and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t))" % cid(n), nm(db))[1].strip()
-    buka = lambda db, ns=(901, 902, 903, 904, 905, 906, 907): c.raw('begin;' + lg.CLAIMS_OWNER + ''.join("select public.loyalti_grooming_status('%s');" % cid(n) for n in ns) + 'commit;', nm(db))
+    buka = lambda db, ns=(901, 902, 903, 904, 905, 906, 907, 908): c.raw('begin;' + lg.CLAIMS_OWNER + ''.join("select public.loyalti_grooming_status('%s');" % cid(n) for n in ns) + 'commit;', nm(db))
     owner_sql = lambda db, isi: c.raw('begin;' + lg.CLAIMS_OWNER + isi + 'commit;', nm(db))
     plan0 = q('cl0', bersih.plan_sql(False))
     p0 = {x['c'][-3:]: x for x in plan0}; kode2 = p0['901']['v2'][0]['kode']
@@ -337,16 +372,16 @@ def run_cleanup(c, a):
     c.clone(nm('cl1'), nm('cl0')); c.apply(nm('cl1'), cand_text())
     check('CLEAN migrasi saja tidak mengubah kartu lama', kartu('cl1') == awal, kartu('cl1'))
     plan = q('cl1', bersih.plan_sql(True)); p = {x['c'][-3:]: x for x in plan}
-    check('CLEAN daftar sebelum migrasi = sesudah migrasi; tepat 901, 902, 904 (903 dan tebus impor tidak ikut)', plan == plan0 and sorted(p) == ['901', '902', '904'], sorted(p))
-    check('CLEAN isi daftar: 901 menutup 3 dan membatalkan 1 voucher (3/3/1); 902 menutup 3 (1/1/1); 904 menutup 1 tanpa menyentuh voucher keduanya (6/1/1)',
-          [(len(p[k]['tutup']), len(p[k]['v2']), p[k]['jadi']) for k in ('901', '902', '904')] == [(3, 1, '3/3/1'), (3, 0, '1/1/1'), (1, 0, '6/1/1')], json.dumps(plan)[:300])
+    check('CLEAN daftar sebelum migrasi = sesudah migrasi; tepat 901, 902, 904, 908 (903 dan tebus impor tidak ikut)', plan == plan0 and sorted(p) == ['901', '902', '904', '908'], sorted(p))
+    check('CLEAN isi daftar: 901 menutup 3 dan membatalkan 1 voucher (3/3/1); 902 menutup 3 (1/1/1); 904 menutup 1 tanpa menyentuh voucher keduanya (6/1/1); 908 menutup 3 walau struknya sudah diubah sesudah tebus (1/1/1)',
+          [(len(p[k]['tutup']), len(p[k]['v2']), p[k]['jadi']) for k in ('901', '902', '904', '908')] == [(3, 1, '3/3/1'), (3, 0, '1/1/1'), (1, 0, '6/1/1'), (3, 0, '1/1/1')], json.dumps(plan)[:300])
     f = bersih.render(plan)
     isi = lambda t, uid=owner: t.replace('v_owner constant uuid := null;', "v_owner constant uuid := '%s';" % uid)
     check('CLEAN paket berisi tepat empat berkas varian B; tidak ada varian lain', sorted(f) == ['APPLY-B.sql', 'BACKUP.sql', 'READBACK-B.sql', 'ROLLBACK-B.sql'] and f['APPLY-B.sql'].count('v_owner constant uuid := null;') == 1, sorted(f))
-    rc, out, err = c.raw(f['BACKUP.sql'], nm('cl1')); check('CLEAN BACKUP.sql berjalan dan memuat 3 kartu', rc == 0 and len(json.loads(out)['kartu']) == 3, err[-200:])
+    rc, out, err = c.raw(f['BACKUP.sql'], nm('cl1')); check('CLEAN BACKUP.sql berjalan dan memuat 4 kartu', rc == 0 and len(json.loads(out)['kartu']) == 4, err[-200:])
     rc, out, err = c.raw(isi(f['APPLY-B.sql']), nm('cl0')); check('CLEAN APPLY-B sebelum migrasi ditolak (LG_BERSIH_PRASYARAT), voucher tetap', 'LG_BERSIH_PRASYARAT' in err and kartu('cl0') == awal and hidup('cl0', 901) == '1', err[:160])
-    c.clone(nm('clb'), nm('cl1')); v0 = nv('clb'); JADI = '901=3/3/1 902=1/1/1 903=2/2/1 904=6/1/1' + IMP
-    lulus = lambda db, nilai: (lambda r: r[0] == 0 and len(r[1].split()) == 3 and all(l.endswith('|' + nilai) for l in r[1].split()))(c.raw(f['READBACK-B.sql'], nm(db)))
+    c.clone(nm('clb'), nm('cl1')); v0 = nv('clb'); JADI = '901=3/3/1 902=1/1/1 903=2/2/1 904=6/1/1' + IMPJ
+    lulus = lambda db, nilai: (lambda r: r[0] == 0 and len(r[1].split()) == 4 and all(l.endswith('|' + nilai) for l in r[1].split()))(c.raw(f['READBACK-B.sql'], nm(db)))
     check('CLEAN READBACK-B sebelum APPLY: false', lulus('clb', 'f'))
     rc, out, err = c.raw(f['APPLY-B.sql'], nm('clb')); check('CLEAN B tanpa id Owner: ditolak (LG_BERSIH_OWNER)', 'LG_BERSIH_OWNER' in err and kartu('clb') == awal, err[:160])
     rc, out, err = c.raw(isi(f['APPLY-B.sql'], owner[:-1] + '2'), nm('clb')); check('CLEAN B dengan id STAFF: ditolak (LG_BERSIH_OWNER)', 'LG_BERSIH_OWNER' in err and kartu('clb') == awal, err[:160])
@@ -358,7 +393,7 @@ def run_cleanup(c, a):
     for _ in range(3): buka('clb')
     c.raw('begin;' + lg.CLAIMS_OWNER + "select set_config('role','authenticated',true); select public.loyalti_grooming_sinkron_massal(100);commit;", nm('clb'))
     check('CLEAN B: layar dibuka tiga kali + sinkron massal: kartu tetap, TIDAK ada voucher terbit lagi', kartu('clb') == JADI and nv('clb') == v1, kartu('clb') + ' ' + nv('clb'))
-    check('CLEAN READBACK-B sesudah sinkron: semua_lulus true (3 baris)', lulus('clb', 't'))
+    check('CLEAN READBACK-B sesudah sinkron: semua_lulus true (4 baris)', lulus('clb', 't'))
     rc, out, err = c.raw(isi(f['APPLY-B.sql']), nm('clb')); check('CLEAN B dijalankan dua kali: ditolak (LG_BERSIH_BERUBAH), kartu dan voucher tetap', 'LG_BERSIH_BERUBAH' in err and kartu('clb') == JADI and nv('clb') == v1, err[:160])
     # sesudah B, nota lama Amy dikoreksi / diterbitkan ulang / nota gratisnya diterbitkan ulang: tetap 3 dari 5
     c.clone(nm('clk'), nm('clb')); dok = lambda k, db='clk': c.raw("select id from public.invoices where visit_id = 'fd570000-0000-4000-8000-%012d' and voided_at is null" % (90100 + k), nm(db))[1].strip()
@@ -367,6 +402,12 @@ def run_cleanup(c, a):
                  "select public.clinic_void_reissue_invoice('%s','clk-ulang-0001','uji terbit ulang');" % dok(8), "select public.clinic_void_reissue_invoice('%s','clk-ulang-0002','uji terbit ulang');" % dok(10)):
         rc, o, e = owner_sql('clk', isi_); galat += e if rc else ''; buka('clk', (901,))
     check('CLEAN B lalu dua nota lama dan satu nota baru Amy dibayar ulang / diterbitkan ulang: tetap 3 dari 5, tanpa voucher', not galat and kartu('clk') == JADI and nv('clk') == v1, kartu('clk') + ' ' + nv('clk') + galat[-200:])
+    # rantai di berkas pembersihan (ditulis sendiri) harus sama persis dengan fungsi migrasi untuk SETIAP dokumen, dan mencakup dua jalur
+    akar = c.raw("select count(*) || ' ' || count(*) filter (where x.a is distinct from clinic_private.lg_akar_dok(x.d)) || ' ' || (count(*) filter (where x.a <> x.d and x.k) > 0) || ' ' || (count(*) filter (where x.a <> x.d and not x.k) > 0) from (select d.id as d, d.k, "
+                 + bersih.AKAR % 'd.id' + " as a from (select id, true as k from public.invoices union all select id, false from public.sales) d) x", nm('clk'))[1].strip().split()
+    check('CLEAN nota asal di berkas pembersihan = lg_akar_dok untuk semua nota dan struk (termasuk terbit ulang dan ubah transaksi)', len(akar) == 4 and int(akar[0]) > 50 and akar[1:] == ['0', 'true', 'true'], akar)
+    rc, o, e = c.raw('begin;set local check_function_bodies = off;' + prefix.split('-- ── fixture ──')[0] + ''.join(l + '\n' for l in prefix.splitlines() if l.startswith('create function pg_temp.komit(')) + alat + "select pg_temp.ubah(pg_temp.srk('g5pk-908-' || k), 'clk-u' || k, 0, pg_temp.psatu()) from generate_series(6, 8) k; commit;", nm('clk')); buka('clk', (908,))
+    check('CLEAN B lalu tiga struk lama petshop diubah lagi: tetap 1 dari 5', rc == 0 and o.split().count('ok') == 3 and '908=1/1/1' in kartu('clk'), kartu('clk') + o[-200:] + e[-200:])
     rc, o, e = c.raw('begin;' + lg.CLAIMS_STAFF + lg._post_doc(901, 21, 'cl-z1') + 'commit;begin;' + lg.CLAIMS_STAFF + lg._post_doc(901, 22, 'cl-z2') + 'commit;', nm('clk'))
     check('CLEAN B lalu dua grooming berbayar lagi: voucher terbit tepat satu, dari lima stempel sesudah tebus', rc == 0 and hidup('clk', 901) == '1' and '901=5/0/1' in kartu('clk'), kartu('clk') + e[-200:])
     # data berubah sejak daftar dibuat / kasus terlewat / voucher sedang dipakai
@@ -437,13 +478,13 @@ M = [
     ('M04 stempel virtual nota tertutup ikut dihitung', 'where t.akar is null or r.urut <= t.sisa', 'where true'),
     ('M05 stempel virtual nota tertutup selalu dibuang (jatah diabaikan)', 'where t.akar is null or r.urut <= t.sisa', 'where t.akar is null'),
     ('M06 sisa jatah virtual tidak dikurangi stempel yang sudah tercatat', 'greatest(j.n - count(r.id), 0)::integer', 'j.n'),
-    ('M07 kunci = nota sendiri, bukan nota asal (terbit ulang memutus rantai)', "where i.reissued_from is not null and r.d < 50)", "where i.reissued_from is not null and false)"),
+    ('M07 kunci = nota sendiri, bukan nota asal (terbit ulang memutus rantai)', "where i.id = r.id and i.reissued_from is not null\n", "where i.id = r.id and false\n"),
     ('M08 rantai terbit ulang hanya satu lapis', 'r.d < 50)', 'r.d < 1)'),
     ('M09 penutupan berhenti saat penerimaan nota gratis dibatalkan', 'and exists (select 1 from clinic_private.lg_dok_hidup(z.akar_dok))', 'and exists (select 1 from clinic_private.lg_dok_hidup(z.akar_dok) h where h.lunas)'),
     ('M10 penutupan tidak pernah dilepas walau nota gratis di-void', 'and exists (select 1 from clinic_private.lg_dok_hidup(z.akar_dok))', 'and true'),
     ('M11 nota void masih dianggap hidup (klinik)', "and i.voided_at is null and clinic_private.lg_akar_dok(i.id) = p_akar", "and clinic_private.lg_akar_dok(i.id) = p_akar"),
-    ('M12 struk petshop void masih dianggap hidup', "s where s.id = p_akar and s.voided_at is null", "s where s.id = p_akar"),
-    ('M13 struk petshop tidak dikenali (penutupan petshop mati)', "s where s.id = p_akar and s.voided_at is null", "s where false and s.id = p_akar"),
+    ('M12 struk petshop void masih dianggap hidup', "   where s.voided_at is null and s.id in (", "   where s.id in ("),
+    ('M13 struk petshop tidak dikenali (penutupan petshop mati)', "   where s.voided_at is null and s.id in (", "   where false and s.id in ("),
     ('M14 penanda hanya untuk klinik (petshop tidak menulis)', "when (new.jenis = 'tebus' and new.voucher_id is not null", "when (new.sumber = 'klinik' and new.jenis = 'tebus' and new.voucher_id is not null"),
     ('M16 jatah: voucher aktif tidak dijaga', "or (s.status = 'aktif' and not bool_or(s.mati))", "or (s.status = 'aktif' and false)"),
     ('M17 jatah: voucher aktif dengan nota void tetap dijaga', "or (s.status = 'aktif' and not bool_or(s.mati))", "or (s.status = 'aktif')"),
@@ -468,6 +509,11 @@ M = [
     ('M36 kebijakan pagar Admin Online tidak dibuat', 'create policy admin_online_fence_r on public.loyalti_grooming_reset as restrictive for select to authenticated using (not (select admin_online_private.is_admin_online()));', ''),
     ('M37 fungsi yang ditambal terbuka untuk klien (pemeriksaan pasang dilewati)', PRE_CHECK, 'grant execute on function clinic_private.lg_kolam(uuid, date) to authenticated;\n/*3*/'),
     ('M38 fungsi baru terbuka untuk klien (pemeriksaan pasang dilewati)', PRE_CHECK, 'grant execute on function clinic_private.lg_tutup(uuid) to authenticated;\n/*3*/'),
+    ('M40 ubah transaksi petshop: struk pengganti tidak dikenali sebagai struk asalnya', "se.new_sale_id = r.id) q", "se.new_sale_id = r.id and false) q"),
+    ('M41 ubah transaksi petshop: struk pengganti dianggap tidak hidup', "se.old_sale_id = g.id where g.d < 50)", "se.old_sale_id = g.id where false)"),
+    ('M42 rantai ubah transaksi maju hanya satu lapis', "se.old_sale_id = g.id where g.d < 50)", "se.old_sale_id = g.id where g.d < 1)"),
+    ('M43 rantai ubah transaksi mundur hanya satu lapis', "se.new_sale_id = r.id) q", "se.new_sale_id = r.id and r.d < 1) q"),
+    ('M44 struk pengganti dianggap hidup walau belum lunas/lunas terbalik', "select s.id, s.payments_finalized_at is not null from public.sales s", "select s.id, s.payments_finalized_at is null from public.sales s"),
     ('M39 sebab penanda salah', "'tebus', auth.uid());", "'pembersihan', auth.uid());"),
 ]
 
@@ -482,7 +528,7 @@ def run_mutations(c, a):
     c.clone(nm('mctl')); c.apply(nm('mctl'), base)
     rc, ps, fs, why = run_suite(c, nm('mctl'))
     p2, f2, w2 = run_koreksi(c, nm('mctl'), acak=False)
-    check('MUTASI kontrol (kandidat apa adanya): %d + %d lulus, 0 gagal' % (len(ps), len(p2)), rc == 0 and not fs and len(ps) >= MIN_ASSERT and not f2 and not w2 and len(p2) >= MIN_KOREKSI - 2, why or w2)
+    check('MUTASI kontrol (kandidat apa adanya): %d + %d lulus, 0 gagal' % (len(ps), len(p2)), rc == 0 and not fs and len(ps) >= MIN_ASSERT and not f2 and not w2 and len(p2) >= MIN_KOREKSI - ACAK_N, why or w2)
     for name, mut in muts:
         if only and name.split(' ')[0] not in only: continue
         db = nm('m_' + name.split(' ')[0].lower()); c.clone(db)
@@ -504,12 +550,13 @@ def main():
     ap.add_argument('--baseline', action='store_true'); ap.add_argument('--digest', action='store_true'); ap.add_argument('--rollback', action='store_true')
     ap.add_argument('--conc', action='store_true'); ap.add_argument('--speed', action='store_true'); ap.add_argument('--cleanup', action='store_true'); ap.add_argument('--neighbours', action='store_true')
     ap.add_argument('--mutations', action='store_true'); ap.add_argument('--only'); ap.add_argument('--tag', default=''); ap.add_argument('--cand-file')
+    ap.add_argument('--urutan', action='store_true'); ap.add_argument('--lain'); ap.add_argument('--seeds')
     a = ap.parse_args()
     TAG[0] = a.tag
     if a.cand_file: CAND_OVERRIDE.append(a.cand_file)
-    mode = [m for m in ('baseline', 'speed', 'digest', 'rollback', 'conc', 'cleanup', 'neighbours', 'mutations') if getattr(a, m)]
+    mode = [m for m in ('baseline', 'speed', 'digest', 'rollback', 'conc', 'cleanup', 'neighbours', 'mutations', 'urutan', 'seeds') if getattr(a, m)]
     fn = {'baseline': run_baseline, 'speed': run_speed, 'digest': lambda c, a: run_digest(c, a), 'rollback': lambda c, a: run_rollback(c, a), 'conc': lambda c, a: run_conc(c, a),
-          'cleanup': lambda c, a: run_cleanup(c, a), 'neighbours': lambda c, a: run_neighbours(c, a), 'mutations': lambda c, a: run_mutations(c, a)}.get(mode[0] if mode else 'green', run_green)
+          'cleanup': lambda c, a: run_cleanup(c, a), 'neighbours': lambda c, a: run_neighbours(c, a), 'mutations': lambda c, a: run_mutations(c, a), 'urutan': run_urutan, 'seeds': run_seeds}.get(mode[0] if mode else 'green', run_green)
     t0 = time.time()
     with_cluster(a, lambda c: fn(c, a))
     bad = [r for r in RESULTS if r['status'] == 'FAIL']

@@ -29,7 +29,7 @@ Cara: potret penutupan disimpan saat tebus di `loyalti_grooming_reset`, dengan k
 Uji acak K901: 110 siklus koreksi pada nota mana pun, kartu dan jumlah voucher yang bisa ditebus tidak boleh berubah.
 
 ## Berkas
-- `supabase/migrations/20261231500000_lg_reset_setelah_tebus.sql`: tabel penanda, pemicu, fungsi pembantu, dan tambalan berjangkar pada `lg_kolam` dan `lg_segmen_kartu`.
+- `supabase/migrations/20261231700000_lg_reset_setelah_tebus.sql`: tabel penanda, pemicu, fungsi pembantu, dan tambalan berjangkar pada `lg_kolam` dan `lg_segmen_kartu`.
 - `ROLLBACK.sql`: mengembalikan definisi lama; stempel yang tertutup hidup lagi.
 - `scripts/lg-reset-pembersihan.py`: pembuat berkas pembersihan tebus lama (varian B, keputusan Andri) dan berkas opsional terpisah untuk tebus hasil impor. Tidak tersambung ke basis data.
 

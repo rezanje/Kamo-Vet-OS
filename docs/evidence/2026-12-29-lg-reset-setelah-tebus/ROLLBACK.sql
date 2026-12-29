@@ -1,4 +1,4 @@
--- ROLLBACK migrasi 20261231500000_lg_reset_setelah_tebus.sql (Grooming Loyalti: kartu mulai dari 0 setelah tebus).
+-- ROLLBACK migrasi 20261231700000_lg_reset_setelah_tebus.sql (Grooming Loyalti: kartu mulai dari 0 setelah tebus).
 -- Memulihkan lg_kolam dan lg_segmen_kartu ke definisi sebelum migrasi (balikan persis dari penggantian berjangkar), lalu membuang pemicu, fungsi, dan tabel penanda.
 -- AKIBAT: setelah rollback, stempel sisa yang tadinya tertutup HIDUP LAGI di kartu (aturan lama). Tidak ada event/voucher/ikatan yang disentuh.
 -- Gagal tertutup bila definisi sekarang bukan hasil migrasi ini (potongan baru harus muncul persis satu kali).

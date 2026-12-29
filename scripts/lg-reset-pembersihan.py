@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pembersihan sisa stempel LAMA sesudah migrasi 20261231500000_lg_reset_setelah_tebus.sql (Grooming Loyalti: kartu mulai dari 0 setelah gratis ditebus).
+"""Pembersihan sisa stempel LAMA sesudah migrasi 20261231700000_lg_reset_setelah_tebus.sql (Grooming Loyalti: kartu mulai dari 0 setelah gratis ditebus).
 
 Migrasi hanya berlaku untuk tebus baru. Berkas ini MEMBUAT teks SQL untuk tebus lama; ia tidak pernah tersambung ke basis data.
 
@@ -15,7 +15,9 @@ import json, sys
 from pathlib import Path
 
 # Nota asal ditulis lengkap di sini (bukan memanggil lg_akar_dok) supaya daftar bisa dibuat SEBELUM migrasi terpasang.
-AKAR = ("(with recursive r as (select %s as id, 0 as d union all select i.reissued_from, r.d + 1 from r join public.invoices i on i.id = r.id where i.reissued_from is not null and r.d < 50) "
+# Klinik: invoices.reissued_from (terbit ulang). Petshop: sale_edits (Ubah transaksi). Harus sama dengan clinic_private.lg_akar_dok di migrasi; diuji di --cleanup.
+AKAR = ("(with recursive r as (select %s as id, 0 as d union all select q.asal, r.d + 1 from r cross join lateral (select i.reissued_from as asal from public.invoices i where i.id = r.id and i.reissued_from is not null "
+        "union all select se.old_sale_id from public.sale_edits se where se.new_sale_id = r.id) q where r.d < 50) "
         "select r.id from r order by r.d desc limit 1)")
 # t = tebus ber-voucher yang sah dan belum punya penanda; batas = saat voucher itu pertama kali tercatat ditebus di nota asal yang sama.
 PLAN = r"""
@@ -57,7 +59,7 @@ def plan_sql(ada_penanda):
 
 
 APPLY = r"""-- PEMBERSIHAN SISA STEMPEL LAMA (varian B, keputusan Andri 29 Des 2026): tutup sisa stempel sebelum tebus DAN batalkan voucher kedua yang terbit dari sisa itu.
--- BELUM DIJALANKAN. Hanya sesudah ACC menjalankan DAN sesudah migrasi 20261231500000_lg_reset_setelah_tebus.sql terpasang. Jalankan BACKUP.sql lebih dulu dan simpan hasilnya.
+-- BELUM DIJALANKAN. Hanya sesudah ACC menjalankan DAN sesudah migrasi 20261231700000_lg_reset_setelah_tebus.sql terpasang. Jalankan BACKUP.sql lebih dulu dan simpan hasilnya.
 -- JANGAN membatalkan voucher kedua itu lebih dulu dari layar/SQL lain: tanpa penanda, lima stempelnya bebas lagi dan sinkron berikutnya langsung menerbitkan kode pengganti dari stempel lama.
 -- Di sini pembatalan dan penanda terjadi dalam satu transaksi: bila satu pemeriksaan gagal, tidak ada yang berubah.
 -- Bila kartu pelanggan berubah sejak daftar ini dibuat, blok berhenti (LG_BERSIH_BERUBAH): buat ulang berkasnya, jangan menyunting angkanya.

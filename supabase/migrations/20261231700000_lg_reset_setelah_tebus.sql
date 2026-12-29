@@ -12,8 +12,8 @@
 --   * selama nota gratis (atau penggantinya) belum di-void, penutupan tetap berlaku, juga saat penerimaannya dibatalkan dan belum dibayar ulang. Void nota gratis membebaskan kode DAN mengembalikan
 --     stempelnya. (Kode kampanye tidak bisa dilepas dari nota lewat koreksi, jadi void satu-satunya jalan.)
 --
--- CARA: saat tebus dicatat, POTRET penutupan disimpan di tabel public.loyalti_grooming_reset (hanya-tambah), satu baris per (voucher, nota ASAL). Kuncinya nota asal, yaitu ujung rantai invoices.reissued_from,
--- bukan id peristiwa / id baris / jam pencatatan: ketiganya berubah saat nota dikoreksi atau diterbitkan ulang. Dua simulasi kartu (lg_kolam, lg_segmen_kartu) ditambal berjangkar agar melewati stempel yang
+-- CARA: saat tebus dicatat, POTRET penutupan disimpan di tabel public.loyalti_grooming_reset (hanya-tambah), satu baris per (voucher, nota ASAL). Kuncinya nota ASAL: ujung rantai terbit ulang klinik
+-- (invoices.reissued_from) atau rantai "Ubah transaksi" petshop (sale_edits: struk lama -> struk baru), bukan id peristiwa / id baris / jam pencatatan: ketiganya berubah saat nota dikoreksi atau diterbitkan ulang. Dua simulasi kartu (lg_kolam, lg_segmen_kartu) ditambal berjangkar agar melewati stempel yang
 -- tertutup menurut SATU fungsi bersama, lg_tutup. Jangkar berubah = migrasi berhenti.
 -- Tebus yang SUDAH ADA tidak punya potret -> perilaku lama tidak berubah, juga bila nota gratisnya dikoreksi sesudah migrasi (migrasi ini TIDAK menulis data lama, TIDAK mengubah event/voucher/ikatan).
 -- Membersihkan sisa stempel lama = menambah potret untuk tebus tertentu (berkas terpisah, hanya sesudah ACC tersendiri).
@@ -32,6 +32,9 @@ begin
      or to_regprocedure('clinic_private.lg_kolam(uuid,date)') is null or to_regprocedure('clinic_private.lg_segmen_kartu(date)') is null or to_regprocedure('clinic_private.lg_segmen_virtual()') is null
      or to_regprocedure('clinic_private.lg_sah(public.loyalti_grooming_event)') is null or to_regprocedure('admin_online_private.write_fence()') is null or to_regprocedure('admin_online_private.is_admin_online()') is null then
     raise exception 'LG_RESET_PRECONDITION: migrasi Grooming Loyalti (20261224100000 dan 20261225500000) belum lengkap';
+  end if;
+  if (select count(*) from information_schema.columns where table_schema = 'public' and (table_name, column_name) in (('sale_edits', 'old_sale_id'), ('sale_edits', 'new_sale_id'), ('invoices', 'reissued_from'))) <> 3 then
+    raise exception 'LG_RESET_PRECONDITION: rantai dokumen (sale_edits / invoices.reissued_from) belum ada';
   end if;
   v_k := pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure);
   v_s := pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure);
@@ -84,20 +87,29 @@ create trigger zz_admin_online_write_fence before insert or update or delete or 
 create policy admin_online_fence_r on public.loyalti_grooming_reset as restrictive for select to authenticated using (not (select admin_online_private.is_admin_online()));
 
 -- ───────────────────────── 2. Fungsi pembantu ─────────────────────────
--- Nota ASAL sebuah dokumen: ujung rantai invoices.reissued_from. Tetap sama untuk batal penerimaan, bayar ulang, koreksi, dan terbit ulang berlapis. Struk petshop = dirinya sendiri.
+-- Nota ASAL sebuah dokumen. Klinik: ujung rantai invoices.reissued_from (terbit ulang berlapis). Petshop: ujung rantai sale_edits (RPC edit_posted_pos_sale, tombol "Ubah transaksi", membuat struk ber-id baru).
+-- Hanya dua jalur itu yang mengganti id dokumen; batal penerimaan, bayar ulang, koreksi baris, dan retur memakai id yang sama.
 create function clinic_private.lg_akar_dok(p_dok uuid) returns uuid language sql stable security definer set search_path = '' as $$
   with recursive r as (
     select p_dok as id, 0 as d
     union all
-    select i.reissued_from, r.d + 1 from r join public.invoices i on i.id = r.id where i.reissued_from is not null and r.d < 50)
+    select q.asal, r.d + 1 from r cross join lateral (
+      select i.reissued_from as asal from public.invoices i where i.id = r.id and i.reissued_from is not null
+      union all select se.old_sale_id from public.sale_edits se where se.new_sale_id = r.id) q where r.d < 50)
   select r.id from r order by r.d desc limit 1 $$;
 
--- Dokumen yang masih hidup (belum di-void) dari satu nota asal; terbit ulang selalu di kunjungan yang sama.
+-- Dokumen yang masih hidup (belum di-void) dari satu nota asal. Klinik: terbit ulang selalu di kunjungan yang sama. Petshop: ditelusuri maju lewat sale_edits (tiap struk paling banyak punya satu pengganti).
 create function clinic_private.lg_dok_hidup(p_akar uuid) returns table(dok uuid, lunas boolean) language sql stable security definer set search_path = '' as $$
   select i.id, i.paid_status = 'Lunas' from public.invoices i
    where i.visit_id = (select a.visit_id from public.invoices a where a.id = p_akar) and i.voided_at is null and clinic_private.lg_akar_dok(i.id) = p_akar
   union all
-  select s.id, s.payments_finalized_at is not null from public.sales s where s.id = p_akar and s.voided_at is null $$;
+  select s.id, s.payments_finalized_at is not null from public.sales s
+   where s.voided_at is null and s.id in (
+     with recursive g as (
+       select p_akar as id, 0 as d
+       union all
+       select se.new_sale_id, g.d + 1 from g join public.sale_edits se on se.old_sale_id = g.id where g.d < 50)
+     select g.id from g) $$;
 
 -- Stempel GUGUR PERMANEN: dibatalkan, di-refund/diretur, atau tidak ada lagi dokumen hidup dari nota asalnya. Nota yang sedang dikoreksi / menunggu dibayar ulang TIDAK termasuk.
 create function clinic_private.lg_stempel_mati(e public.loyalti_grooming_event) returns boolean language sql stable security definer set search_path = '' as $$

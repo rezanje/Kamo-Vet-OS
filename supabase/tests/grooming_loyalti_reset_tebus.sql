@@ -1,4 +1,4 @@
--- Reset kartu setelah tebus (migrasi 20261231500000_lg_reset_setelah_tebus.sql). BODY saja: dirangkai oleh scripts/test-lg-reset-tebus-postgres.py dengan prelude (fixture + pembantu)
+-- Reset kartu setelah tebus (migrasi 20261231700000_lg_reset_setelah_tebus.sql). BODY saja: dirangkai oleh scripts/test-lg-reset-tebus-postgres.py dengan prelude (fixture + pembantu)
 -- dari supabase/tests/grooming_loyalti.sql (sampai baris '1. Sebelum aktif'). Satu transaksi, selalu ROLLBACK. Semua data fiktif.
 -- ATURAN YANG DIUJI (Andri 29 Des 2026: "harusnya dimulai lagi dari 0"): saat voucher loyalti DITEBUS, semua stempel pemilik yang lebih tua dari waktu tebus dan tidak ikut menopang voucher LAIN yang masih aktif
 -- DITUTUP (tidak terbawa ke kartu berikutnya). Stempel yang dibayar pada/sesudah waktu transaksi gratis tetap menghitung. Berlaku HANYA untuk tebus baru (penanda reset); tebus lama tidak berubah.

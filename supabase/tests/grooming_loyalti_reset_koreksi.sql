@@ -211,6 +211,132 @@ begin
   perform pg_temp.ok('K803 baris tambahan di nota penopang yang jatahnya sudah terpakai: tidak muncul sebagai stempel virtual (5/0/1)', v = '5/0/1', coalesce(v, 'null'));
 end $k8$;
 
+-- ═════════════ K10. "Ubah transaksi" petshop (RPC edit_posted_pos_sale): struk pengganti ber-id BARU, terhubung lewat sale_edits, dan tetap tergolong struk asalnya ═════════════
+create function pg_temp.srk(ref text) returns uuid language sql as $$ select s.id from public.sales s where (s.no_struk = ref or s.no_struk ~ ('^' || ref || '-U[0-9]+$')) and s.voided_at is null order by s.created_at desc limit 1 $$;
+-- memanggil RPC sebagai role authenticated (izin nyata), lalu 'komit'
+create function pg_temp.rpc(p_sql text, uid int default 1) returns text language plpgsql as $$
+begin
+  begin perform pg_temp.as_('fc100000-0000-4000-8000-00000000000' || uid); set local role authenticated; execute p_sql; reset role; perform pg_temp.komit();
+  exception when others then reset role; return 'ERR:' || sqlstate || ':' || left(sqlerrm, 200); end;
+  return 'ok';
+end $$;
+create function pg_temp.pl(i int, h numeric) returns jsonb language sql as $$ select jsonb_build_object('item_id', 'fc400000-0000-4000-8000-0000000000' || lpad(i::text, 2, '0'), 'nama', 'Grooming', 'qty', 1, 'harga', h, 'satuan', 'jasa', 'faktor', 1) $$;
+create function pg_temp.psatu() returns jsonb language sql as $$ select jsonb_build_array(pg_temp.pl(1, 60000)) $$;
+create function pg_temp.pdua() returns jsonb language sql as $$ select jsonb_build_array(pg_temp.pl(1, 60000), pg_temp.pl(3, 100000)) $$;
+create function pg_temp.ubah(d uuid, key text, disc numeric, lines jsonb) returns text language plpgsql as $$
+declare sub numeric := (select sum((x ->> 'qty')::numeric * (x ->> 'harga')::numeric) from jsonb_array_elements(lines) x); tot numeric := sub - disc;
+begin
+  return pg_temp.rpc(format('select public.edit_posted_pos_sale(%L::uuid, %s, %L, %L, %L::jsonb)', d, (select s.revision from public.sales s where s.id = d), key, 'uji ubah transaksi',
+    jsonb_build_object('header', jsonb_build_object('subtotal', sub, 'discount', disc, 'diskon_kategori', 0, 'total', tot, 'merchant_fee_total', 0, 'metode_bayar', 'Tunai', 'bayar', tot, 'kembali', 0,
+      'payment_plan', case when tot = 0 then '[]'::jsonb else jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', tot)) end, 'poin_earned', 0), 'lines', lines)::text));
+end $$;
+create function pg_temp.pbatal(d uuid, key text) returns text language sql as $$ select pg_temp.rpc(format('select public.cancel_pos_sale_receipt(%L::uuid, %s, %L, %L, null)', d, (select s.revision from public.sales s where s.id = d), key, 'uji batal penerimaan')) $$;
+create function pg_temp.pbayar(d uuid, amt numeric, key text) returns text language sql as $$ select pg_temp.rpc(format('select public.receive_pos_sale_payment(%L::uuid, %s, %L, %L::jsonb, null, null)', d, (select s.revision from public.sales s where s.id = d), key, jsonb_build_array(jsonb_build_object('method', 'Tunai', 'amount', amt)))) $$;
+create function pg_temp.pvoid(d uuid, key text) returns text language sql as $$ select pg_temp.rpc(format('select public.cancel_posted_sale(%L::uuid, %s, %L, %L)', d, (select s.revision from public.sales s where s.id = d), key, 'uji pembatalan resmi')) $$;
+create function pg_temp.jual(ref text, c int) returns text language sql as $$ select pg_temp.tsk(ref, 2, pg_temp.cid(c), jsonb_build_array(pg_temp.sl2(1, 60000)), 0) $$;
+create function pg_temp.retur(d uuid, baris int, key text) returns text language sql as $$ select pg_temp.rpc(format('select public.post_sales_return_with_payout(%L::uuid, %L, %L::jsonb, %L::jsonb)', d, key, jsonb_build_object('tanggal', clinic_private.lg_hari_ini(), 'dari', 'kasir', 'refund_method', 'Tunai')::text,
+  (select jsonb_build_array(jsonb_build_object('source_line_id', si.id, 'item_id', si.item_id, 'qty', 1, 'satuan', 'jasa', 'kondisi', 'baik')) from public.sale_items si where si.sale_id = d and si.item_id = ('fc400000-0000-4000-8000-0000000000' || lpad(baris::text, 2, '0'))::uuid)::text)) $$;
+
+do $k10$ declare c int; r text; k text; i int;
+begin
+  -- struk GRATIS diubah
+  c := 8001; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 7); k := pg_temp.kode(c); r := pg_temp.jual_kode('k10a', c, jsonb_build_array(pg_temp.sl2(1, 60000), pg_temp.sl2(3, 100000)), 60000, k) || pg_temp.jual('k10a-2', c); perform pg_temp.bay(c, 9);
+  perform pg_temp.cek('K1001 tebus petshop dua hewan + satu petshop + satu klinik berbayar', c, '3/3/1 vt=0 vn=1', r);
+  r := pg_temp.ubah(pg_temp.srk('k10a'), 'k10a-ubah-1', 60000, pg_temp.pdua()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1002 struk gratis petshop diubah (isi sama): stempel berbayar tidak hilang', c, '3/3/1 vt=0 vn=1', r);
+  r := pg_temp.ubah(pg_temp.srk('k10a'), 'k10a-ubah-2', 60000, pg_temp.pdua()) || pg_temp.ubah(pg_temp.srk('k10a'), 'k10a-ubah-3', 60000, pg_temp.pdua()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1003 diubah tiga kali (rantai tiga lapis): kartu tidak berubah', c, '3/3/1 vt=0 vn=1', r);
+  perform pg_temp.ok('K1004 tetap SATU penanda untuk tebus ini', pg_temp.nmark(c) = 1, pg_temp.nmark(c)::text);
+  r := pg_temp.ubah(pg_temp.srk('k10a'), 'k10a-ubah-4', 60000, pg_temp.pdua() || jsonb_build_array(pg_temp.pl(3, 100000))); perform pg_temp.st(c);
+  perform pg_temp.cek('K1005 struk gratis ditambah hewan ketiga berbayar: bertambah satu stempel', c, '4/4/1 vt=0 vn=1', r);
+  r := pg_temp.pvoid(pg_temp.srk('k10a'), 'k10a-void-1');
+  perform pg_temp.ok('K1006 pembatalan resmi struk gratis hasil ubah tetap ditolak (kode terpakai)', r like 'ERR:%voucher atau promo%', r);
+  perform pg_temp.rep(format('update public.sales set voided_at = now() where id = %L', pg_temp.srk('k10a'))); perform pg_temp.st(c);
+  perform pg_temp.cek('K1007 struk gratis terakhir di-void: penutupan lepas, tujuh stempel lama dan kode kembali', c, '9/4/0 vt=1 vn=1');
+
+  -- struk LAMA yang sudah tertutup diubah
+  c := 8002; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 9); r := pg_temp.jual_kode('k10b', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c));
+  for i in 6..9 loop r := r || pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-' || i), 'k10b-ubah-' || i, 0, pg_temp.psatu()); perform pg_temp.st(c); end loop;
+  perform pg_temp.cek('K1010 empat struk lama diubah (isi sama): kartu tetap 0', c, '0/0/1 vt=0 vn=1', r);
+  r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-7'), 'k10b-ubah-27', 0, pg_temp.pdua()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1011 struk lama diubah lagi menjadi dua grooming: tetap kartu lama', c, '0/0/1 vt=0 vn=1', r);
+  r := pg_temp.jual('k10b-baru', c); perform pg_temp.cek('K1012 grooming berbayar baru menghitung', c, '1/1/1 vt=0 vn=1', r);
+  r := pg_temp.ubah(pg_temp.srk('k10b-baru'), 'k10b-ubah-30', 0, pg_temp.psatu()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1013 struk baru itu diubah: tetap satu', c, '1/1/1 vt=0 vn=1', r);
+  -- penopang voucher yang SUDAH ditebus diubah, lalu struk gratisnya diubah (boleh ditolak aturan lama; kartu tidak boleh berubah)
+  r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-2'), 'k10b-ubah-02', 0, pg_temp.psatu()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1014 struk penopang voucher yang sudah ditebus diubah: tidak muncul sebagai stempel baru', c, '1/1/1 vt=0 vn=1', r);
+  r := pg_temp.ubah(pg_temp.srk('k10b'), 'k10b-ubah-99', 60000, pg_temp.psatu()); perform pg_temp.st(c);
+  perform pg_temp.ok('K1015 sesudah itu struk gratisnya diubah: berhasil atau ditolak LG_VOUCHER, kartu tetap', (r = 'ok' or r like 'ERR:%LG_VOUCHER%') and pg_temp.kt(c) = '1/1/1 vt=0 vn=1', pg_temp.kt(c) || ' ' || r);
+
+  -- struk penopang voucher KEDUA diubah: sesudah tebus, sebelum tebus, dan dua-duanya
+  c := 8003; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 10); r := pg_temp.jual_kode('k10c', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c, 1)) || pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-10'), 'k10c-ubah-1', 0, pg_temp.psatu()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1020 penopang V2 diubah sesudah V1 ditebus: voucher pengganti terbit', c, '5/0/1 vt=1 vn=3', r);
+  r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-10'), 'k10c-ubah-2', 0, pg_temp.pdua()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1021 diubah lagi menjadi dua grooming: jatahnya tetap SATU stempel', c, '5/0/1 vt=1 vn=4', r);
+  r := pg_temp.jual_kode('k10c-2', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c, 4)); perform pg_temp.cek('K1022 voucher pengganti itu dapat ditebus', c, '0/0/2 vt=0 vn=4', r);
+  c := 8004; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 11); r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-10'), 'k10d-ubah-1', 0, pg_temp.psatu()) || pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-6'), 'k10d-ubah-2', 0, pg_temp.psatu());
+  r := r || pg_temp.jual_kode('k10d', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c, 1)); perform pg_temp.st(c);
+  perform pg_temp.cek('K1023 struk diubah SEBELUM V1 ditebus: V2 dijaga, satu sisa tertutup', c, '5/0/1 vt=1 vn=' || pg_temp.nv(c), r);
+  for i in 6..11 loop r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-' || i), 'k10d-ubah-9' || i, 0, pg_temp.psatu()); perform pg_temp.st(c); perform pg_temp.cek('K1024 lalu struk ke-' || i || ' diubah (lagi) sesudah tebus: kartu tetap', c, '5/0/1 vt=1 vn=' || pg_temp.nv(c), r); end loop;
+  -- struk hasil ubah benar-benar dibatalkan lewat pembatalan resmi: hanya stempel itu yang gugur
+  r := pg_temp.pvoid(coalesce((select e.dokumen_id from public.loyalti_grooming_voucher_stempel s join public.loyalti_grooming_event e on e.id = s.event_id where s.aktif and e.customer_id = pg_temp.cid(c) and e.dokumen_id in (select x.new_sale_id from public.sale_edits x)
+      and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = s.voucher_id and t.jenis = 'tebus') limit 1), gen_random_uuid()), 'k10d-void'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1025 struk penopang V2 hasil ubah DIBATALKAN resmi: empat stempel lain tetap menghitung', c, '4/4/1 vt=0 vn=' || pg_temp.nv(c), r);
+  r := pg_temp.jual('k10d-baru', c); perform pg_temp.cek('K1026 satu grooming berbayar lagi: voucher pengganti terbit', c, '5/0/1 vt=1 vn=' || pg_temp.nv(c), r);
+
+  -- tebus LAMA tanpa penanda: struk gratisnya diubah sesudah migrasi -> tetap aturan lama, tanpa penanda
+  c := 8005; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 7); perform pg_temp.sx('alter table public.loyalti_grooming_event disable trigger lg_reset_tebus');
+  r := pg_temp.jual_kode('k10e', c, jsonb_build_array(pg_temp.sl2(1, 60000), pg_temp.sl2(3, 100000)), 60000, pg_temp.kode(c)); perform pg_temp.sx('alter table public.loyalti_grooming_event enable trigger lg_reset_tebus');
+  r := r || pg_temp.ubah(pg_temp.srk('k10e'), 'k10e-ubah-1', 60000, pg_temp.pdua()); perform pg_temp.st(c);
+  perform pg_temp.cek('K1030 tebus petshop lama, struk gratisnya diubah: kartu tidak berubah', c, '3/3/1 vt=0 vn=1', r);
+  perform pg_temp.ok('K1031 tetap tanpa penanda', pg_temp.nmark(c) = 0, pg_temp.nmark(c)::text);
+  -- pembersihan susulan pada struk gratis yang sudah pernah diubah: batas = tebus pertama di struk asal
+  r := pg_temp.jual('k10e-baru', c) || coalesce(pg_temp.sx(format($q$insert into public.loyalti_grooming_reset(customer_id, voucher_id, akar_dok, tebus_event_id, nota, sebab) select e.customer_id, e.voucher_id, clinic_private.lg_akar_dok(e.dokumen_id), e.id,
+     clinic_private.lg_potret_tutup(e.customer_id, e.voucher_id, clinic_private.lg_akar_dok(e.dokumen_id), (select min(x.created_at) from public.loyalti_grooming_event x where x.voucher_id = e.voucher_id and x.jenis = 'tebus')), 'pembersihan'
+     from public.loyalti_grooming_event e where e.customer_id = %L and e.jenis = 'tebus' and clinic_private.lg_sah(e)$q$, pg_temp.cid(c))), 'ok');
+  perform pg_temp.cek('K1032 potret susulan untuk tebus itu: dua sisa lama tertutup, hewan kedua dan grooming sesudahnya tetap', c, '2/2/1 vt=0 vn=1', r);
+end $k10$;
+
+-- ═════════════ K11. Jalur lain pada dokumen ber-tebus, semua lewat RPC nyata: batal penerimaan petshop, retur/refund, batalkan lalu jual lagi ═════════════
+do $k11$ declare c int; r text; d uuid;
+begin
+  -- batal penerimaan + bayar ulang petshop: id struk tetap
+  c := 8101; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 12); r := pg_temp.jual_kode('k11a', c, jsonb_build_array(pg_temp.sl2(1, 60000), pg_temp.sl2(3, 100000)), 60000, pg_temp.kode(c, 1));
+  perform pg_temp.cek('K1101 dua voucher + dua sisa, V1 ditebus di petshop (hewan kedua dibayar)', c, '6/1/1 vt=1 vn=2', r);
+  d := pg_temp.srk('k11a'); r := pg_temp.pbatal(d, 'k11a-b1'); perform pg_temp.st(c); r := r || pg_temp.pbayar(d, 100000, 'k11a-p1'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1102 penerimaan struk gratis dibatalkan lalu dibayar ulang: persis semula', c, '6/1/1 vt=1 vn=' || pg_temp.nv(c), r);
+  d := pg_temp.srk('g5pk-' || c || '-12'); r := pg_temp.pbatal(d, 'k11a-b2') || pg_temp.pbayar(d, 60000, 'k11a-p2'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1103 struk lama tertutup dibatalkan penerimaannya lalu dibayar ulang: tetap tertutup', c, '6/1/1 vt=1 vn=' || pg_temp.nv(c), r);
+  -- retur resmi (uang kembali): struk tertutup, struk hasil ubah, penopang V2, hewan kedua di struk gratis
+  r := pg_temp.retur(pg_temp.srk('g5pk-' || c || '-11'), 1, 'k11a-r1'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1104 struk lama tertutup diretur: kartu tidak berubah', c, '6/1/1 vt=1 vn=' || pg_temp.nv(c), r);
+  r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-8'), 'k11a-u1', 0, pg_temp.psatu()) || pg_temp.retur(pg_temp.srk('g5pk-' || c || '-8'), 1, 'k11a-r2'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1105 penopang V2 diubah lalu diretur: empat stempel V2 dan hewan kedua tinggal, voucher terbit lagi dari kelimanya', c, '5/0/1 vt=1 vn=' || pg_temp.nv(c), r);
+  r := pg_temp.retur(pg_temp.srk('k11a'), 3, 'k11a-r3'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1106 hewan kedua di struk gratis diretur: hanya stempelnya yang gugur', c, '4/4/1 vt=0 vn=' || pg_temp.nv(c), r);
+  -- pembatalan resmi struk tertutup lalu dijual lagi dari nol = struk baru (batas yang dicatat di README)
+  c := 8102; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 7); r := pg_temp.jual_kode('k11b', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c)) || pg_temp.pvoid(pg_temp.srk('g5pk-' || c || '-7'), 'k11b-v1'); perform pg_temp.st(c);
+  perform pg_temp.cek('K1110 struk tertutup dibatalkan resmi: kartu tetap 0', c, '0/0/1 vt=0 vn=1', r);
+  r := pg_temp.jual('k11b-lagi', c); perform pg_temp.cek('K1111 dijual lagi dari nol (bukan Ubah transaksi): dihitung sebagai grooming baru', c, '1/1/1 vt=0 vn=1', r);
+  insert into public.payment_account_map(metode, branch_id, cash_account_id) values ('Tunai', 'fc200000-0000-4000-8000-000000000001', 'fc500000-0000-4000-8000-000000000001') on conflict do nothing;
+  -- klinik: tarik uang resmi (refund) pada nota tertutup dan nota penopang; pembatalan nota resmi
+  c := 8103; perform pg_temp.cust(c); perform pg_temp.g5k(c, 11); r := pg_temp.tebus(2, c, 12, 'k11c', pg_temp.kode(c, 1));
+  perform pg_temp.cek('K1120 klinik: dua voucher + satu sisa, V1 ditebus', c, '5/0/1 vt=1 vn=2', r);
+  r := pg_temp.rpc(format('select public.post_clinic_refund(%L::uuid, %L, %L::jsonb, %L::jsonb)', pg_temp.dokv(c, 11), 'k11c-r1', jsonb_build_object('tanggal', clinic_private.lg_hari_ini(), 'refund_method', 'Tunai')::text, (select jsonb_build_array(jsonb_build_object('invoice_item_id', ii.id, 'qty', 1)) from public.invoice_items ii where ii.invoice_id = pg_temp.dokv(c, 11))::text)); perform pg_temp.st(c);
+  perform pg_temp.cek('K1121 refund resmi nota tertutup: kartu tidak berubah', c, '5/0/1 vt=1 vn=2', r);
+  r := pg_temp.terbit_ulang(pg_temp.dokv(c, 10), 'k11c-u1') || pg_temp.tbatal(1, pg_temp.dokv(c, 9), 'k11c-b1-0001') ; d := pg_temp.dokv(c, 9);
+  perform pg_temp.rep($q$update public.cashier_shifts set status = 'closed' where id in ('fc600000-0000-4000-8000-000000000001', 'fc600000-0000-4000-8000-000000000002')$q$);
+  r := r || pg_temp.rpc(format('select public.clinic_void_invoice(%L::uuid, %L, %L)', d, 'k11c-v1-0001', 'uji pembatalan resmi'));
+  perform pg_temp.rep($q$update public.cashier_shifts set status = 'open' where id in ('fc600000-0000-4000-8000-000000000001', 'fc600000-0000-4000-8000-000000000002')$q$); perform pg_temp.st(c);
+  perform pg_temp.cek('K1122 satu penopang V2 diterbitkan ulang, satu lagi dibatalkan resmi: empat stempel tetap', c, '4/4/1 vt=0 vn=' || pg_temp.nv(c), r);
+  -- koreksi tindakan setelah bayar (satu tombol): id nota tetap
+  c := 8104; perform pg_temp.cust(c); perform pg_temp.g5k(c, 6); r := pg_temp.tpk(1, c, 7, 'k11d-7', 60000, 0, pg_temp.satu()) || pg_temp.tebus(2, c, 8, 'k11d', pg_temp.kode(c, 1)); d := pg_temp.dokv(c, 7);
+  r := r || pg_temp.rpc(format('select public.clinic_correct_paid_invoice(%L::uuid, %L::jsonb, %L::jsonb, %L, %L)', d, (select jsonb_build_array(jsonb_build_object('invoice_item_id', ii.id)) from public.invoice_items ii where ii.invoice_id = d)::text,
+    jsonb_build_array(jsonb_build_object('item_id', 'fc400000-0000-4000-8000-000000000003', 'qty', 1, 'price', 100000))::text, 'uji koreksi tindakan', 'k11d-k1-0001')); perform pg_temp.st(c);
+  perform pg_temp.cek('K1130 nota tertutup dikoreksi tindakannya setelah bayar: tetap tertutup', c, '0/0/1 vt=0 vn=1', r);
+end $k11$;
+
 -- @ACAK@
 -- ═════════════ K9. Sifat acak: siklus koreksi LENGKAP (batal+bayar ulang / koreksi baris / terbit ulang) pada nota mana pun tidak mengubah kartu dan jumlah voucher yang bisa ditebus ═════════════
 do $k9$
@@ -255,6 +381,38 @@ begin
   perform pg_temp.ok('K901 sifat acak: setiap siklus koreksi lengkap netral untuk kartu dan voucher', bad = '', left(bad, 900));
   perform pg_temp.ok('K902 sifat acak tidak kosong: >= 60 siklus berhasil, ketiga jenis dan nota gratis ikut terkena', nok >= 60 and jenis[1] >= 10 and jenis[2] >= 10 and jenis[3] >= 10 and jenis[4] >= 8, 'ok=' || nok || ' lewati=' || nskip || ' jenis=' || jenis::text || ring);
 end $k9$;
+-- ═════════════ K12. Sifat acak petshop: "Ubah transaksi" (isi sama) dan batal+bayar ulang pada struk mana pun, berkali-kali, tidak mengubah kartu dan jumlah voucher yang bisa ditebus ═════════════
+do $k12$
+declare c int; i int; r text; a text; b text; d uuid; op int; bad text := ''; nok int := 0; nskip int := 0; jenis int[] := array[0, 0, 0, 0]; gratis boolean; dalam int; maksdalam int := 0; tot numeric; ring text := '';
+begin
+  perform setseed(0.31415);
+  for c in 8201..8206 loop
+    perform pg_temp.cust(c); perform pg_temp.g5pk(c, 5 + (c % 7));
+    r := pg_temp.jual_kode('k12-' || c, c, jsonb_build_array(pg_temp.sl2(1, 60000), pg_temp.sl2(3, 100000)), 60000, pg_temp.kode(c, 1)); if r <> 'ok' then bad := bad || r; end if;
+    for i in 1..(c % 4) loop r := pg_temp.jual('k12n-' || c || '-' || i, c); if r <> 'ok' then bad := bad || r; end if; end loop;
+    if c % 2 = 0 then perform pg_temp.bay(c, 20); end if;
+    ring := ring || ' ' || pg_temp.kt(c);
+  end loop;
+  for i in 1..90 loop
+    c := 8201 + floor(random() * 6)::int; op := floor(random() * 5)::int;
+    select q.id, q.voucher_code is not null, q.total into d, gratis, tot from public.sales q
+     where q.customer_id = pg_temp.cid(c) and q.voided_at is null and (op = 4 or not exists (select 1 from public.pos_receipt_cancellations x where x.sale_id = q.id))
+       and not exists (select 1 from public.loyalti_grooming_event e join public.loyalti_grooming_voucher_stempel s on s.event_id = e.id join public.loyalti_grooming_event t on t.voucher_id = s.voucher_id and t.jenis = 'tebus' and clinic_private.lg_sah(t) where e.dokumen_id = q.id)
+     order by q.voucher_code is not null and i % 3 = 0 desc, md5(q.id::text || i::text) limit 1;
+    if d is null then nskip := nskip + 1; continue; end if;
+    a := split_part(pg_temp.kt(c), ' vn=', 1);
+    if op = 4 then r := pg_temp.pbatal(d, 'k12-b-' || i); if r = 'ok' then if i % 2 = 0 then perform pg_temp.st(c); end if; r := pg_temp.pbayar(d, tot, 'k12-p-' || i); end if;
+      if r <> 'ok' then bad := bad || ' [langkah ' || i || ' macet: ' || left(r, 90) || ']'; end if;
+    else r := pg_temp.ubah(d, 'k12-u-' || i, case when gratis then 60000 else 0 end, case when gratis then pg_temp.pdua() else pg_temp.psatu() end); if r <> 'ok' then bad := bad || ' [ubah ' || i || ': ' || left(r, 90) || ']'; end if; end if;
+    if r <> 'ok' then nskip := nskip + 1; continue; end if;
+    nok := nok + 1; jenis[case when op = 4 then 2 else 1 end] := jenis[case when op = 4 then 2 else 1 end] + 1; if gratis then jenis[3] := jenis[3] + 1; end if;
+    select max(coalesce(substring(q.no_struk from '-U([0-9]+)$')::int, 0)) into dalam from public.sales q where q.customer_id = pg_temp.cid(c); maksdalam := greatest(maksdalam, dalam);
+    perform pg_temp.st(c); b := split_part(pg_temp.kt(c), ' vn=', 1);
+    if a <> b then bad := bad || ' [langkah ' || i || ' pemilik ' || c || case when op = 4 then ' batal+bayar' else ' ubah' end || case when gratis then ' struk gratis' else '' end || ': ' || a || ' -> ' || b || ']'; end if;
+  end loop;
+  perform pg_temp.ok('K1201 sifat acak petshop: setiap ubah transaksi / batal + bayar ulang netral untuk kartu dan voucher', bad = '', left(bad, 900));
+  perform pg_temp.ok('K1202 sifat acak petshop tidak kosong: >= 60 berhasil, kedua jenis, struk gratis, dan rantai >= 2 lapis ikut terkena', nok >= 60 and jenis[1] >= 30 and jenis[2] >= 5 and jenis[3] >= 5 and maksdalam >= 2, 'ok=' || nok || ' lewati=' || nskip || ' jenis=' || jenis::text || ' lapis=' || maksdalam || ring);
+end $k12$;
 -- @/ACAK@
 
 select case when ok then 'PASS' else 'FAIL' end || E'\t' || name || case when ok then '' else E'\t' || coalesce(info, '') end from pg_temp.res order by n;
