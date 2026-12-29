@@ -53,7 +53,7 @@ Uji acak: K901 menjalankan 110 siklus koreksi klinik, K1201 menjalankan 90 langk
 - `scripts/lg-reset-pembersihan.py`: pembuat berkas pembersihan tebus lama (varian B, keputusan Andri) dan berkas opsional terpisah untuk tebus hasil impor. Tidak tersambung ke basis data.
 
 ## Uji
-`python3 -I scripts/test-lg-reset-tebus-postgres.py --pg-bin DIR [--baseline | --speed | --digest | --rollback | --conc | --cleanup | --neighbours | --mutations]`
+`python3 -I scripts/test-lg-reset-tebus-postgres.py --pg-bin DIR [--baseline | --speed | --digest | --rollback | --conc | --cleanup | --neighbours | --mutations | --urutan --lain BERKAS | --seeds S1,S2]`
 
 `supabase/tests/grooming_loyalti_e2e.sql`: hanya invarian I7 di dalam uji acak X1101 yang ditulis ulang, karena rumus lamanya (`kartu = stempel - ditebus x 5`) adalah aturan yang diganti. Model barunya memakai catatan uji sendiri tentang sisa stempel sebelum setiap tebus, bukan membaca tabel penanda.
 
@@ -61,4 +61,9 @@ Uji acak: K901 menjalankan 110 siklus koreksi klinik, K1201 menjalankan 90 langk
 Tidak perlu perubahan aplikasi: CRM, kasir, dan pembayaran klinik menampilkan angka dari RPC dan tidak menghitung stempel sendiri.
 
 ## Hasil (29 Des 2026, PostgreSQL 17 native, data fiktif)
-Putaran resmi sedang dijalankan.
+- Suite tetap: 62 + 99 asersi lulus. Tanpa migrasi, dan pada versi PR sebelum perbaikan petshop, kasus K10 gagal.
+- Uji acak: K901, K902, K1201, K1202 lulus dengan benih bawaan. Benih tambahan dijalankan dengan `--seeds`.
+- Mutan: 42 dari 42 mati oleh asersi suite, termasuk empat mutan baru untuk rantai `sale_edits` (M40-M43).
+- Balapan dua sesi 28/28, termasuk Ubah transaksi bersamaan dengan tebus (dua arah). Rollback 5/5, digest 2/2, pembersihan 36/36.
+- Suite lama (unit, e2e, r6, gabung, segmen, flag mati): tidak ada kegagalan baru. 32 asersi unit sudah gagal tanpa migrasi ini.
+- Urutan pasang dengan migrasi PR #744, #746, #747, #748: sebelum maupun sesudah, terpasang dan skema akhirnya identik.

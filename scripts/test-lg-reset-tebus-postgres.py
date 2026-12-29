@@ -118,8 +118,8 @@ def run_baseline(c, a):
     rc, passes, fails, why = run_suite(c, nm('base'))
     check('RED baseline: suite gagal tanpa kandidat (lulus %d, gagal %d; galat: %s)' % (len(passes), len(fails), why[:90]), rc == 0 and len(fails) > 0 and len(passes) + len(fails) >= MIN_ASSERT, why or '; '.join(f[:120] for f in fails[:6]))
     for f in fails: print('   ', f[:200])
-    ps, fs, why = run_koreksi(c, nm('base'))
-    check('RED baseline: suite koreksi gagal tanpa kandidat (lulus %d, gagal %d)' % (len(ps), len(fs)), not why and len(fs) > 0 and len(ps) + len(fs) >= MIN_KOREKSI, why)
+    ps, fs, why = run_koreksi(c, nm('base'), acak=False)
+    check('RED baseline: suite koreksi gagal tanpa kandidat (lulus %d, gagal %d)' % (len(ps), len(fs)), not why and len(fs) > 0 and len(ps) + len(fs) >= MIN_KOREKSI - ACAK_N, why)
     for f in fs: print('   ', f[:200])
     n = c.raw("select count(*) from pg_class where relname = 'loyalti_grooming_reset'", nm('base'))[1].strip()
     check('BASELINE: tidak ada tabel loyalti_grooming_reset pada rantai tanpa kandidat', n == '0', n)
@@ -130,8 +130,9 @@ def run_green(c, a):
     rc, passes, fails, why = run_suite(c, nm('cand'))
     check('GREEN suite reset-setelah-tebus pada kandidat (%d asersi lulus, %d gagal)' % (len(passes), len(fails)), rc == 0 and not fails and len(passes) >= MIN_ASSERT, why or '; '.join(fails[:4]))
     for f in fails: print('   ', f[:300])
-    ps, fs, why = run_koreksi(c, nm('cand'))
-    check('GREEN suite koreksi nota pada kandidat (%d asersi lulus, %d gagal)' % (len(ps), len(fs)), not why and not fs and len(ps) >= MIN_KOREKSI, why or '; '.join(fs[:4]))
+    ps, fs, why = run_koreksi(c, nm('cand'), acak=False)
+    check('GREEN suite koreksi nota pada kandidat (%d asersi lulus, %d gagal)' % (len(ps), len(fs)), not why and not fs and len(ps) >= MIN_KOREKSI - ACAK_N, why or '; '.join(fs[:4]))
+    acak_benih(c, nm('cand'), '')   # uji acak di transaksi sendiri: jauh lebih cepat daripada di ujung suite tetap
     for f in fs: print('   ', f[:300])
     try: c.apply(nm('cand'), cand_text()); twice = False
     except RuntimeError: twice = True
@@ -184,13 +185,20 @@ def run_urutan(c, a):
         check('URUTAN %s: skema akhir identik di dua urutan' % f.name, len(sig) == 2 and sig[0] == sig[1], sig[0][:60])
 
 
+def acak_benih(c, db, s):
+    """Blok @ACAK@ (klinik K9 + petshop K12) saja; s = benih pengganti, kosong = benih bawaan."""
+    base = koreksi_text(); i = base.index('-- ═════════════ K1. '); j = base.index('-- @ACAK@'); alat = base[base.index('-- ═════════════ K10. '):base.index('do $k10$')]; t = base[:i] + alat + base[j:]
+    for bawaan in ('setseed(0.27182)', 'setseed(0.31415)'):
+        assert t.count(bawaan) == 1
+        if s: t = t.replace(bawaan, 'setseed(%s)' % s)
+    ok, ps, fs, why = c.suite(db, t)
+    check('ACAK benih %s: %d lulus, %d gagal' % (s or 'bawaan', len(ps), len(fs)), ok and not fs and not why and len(ps) == ACAK_N, why or '; '.join(fs)[:600])
+
+
 def run_seeds(c, a):
-    """Uji acak (klinik K9 + petshop K12) dengan benih lain."""
-    c.clone(nm('sd')); c.apply(nm('sd'), cand_text()); base = koreksi_text(); i = base.index('-- ═════════════ K1. '); j = base.index('-- @ACAK@'); alat = base[base.index('-- ═════════════ K10. '):base.index('do $k10$')]
-    assert base.count('setseed(0.27182)') == 1 and base.count('setseed(0.31415)') == 1
-    for s in a.seeds.split(','):
-        ok, ps, fs, why = c.suite(nm('sd'), (base[:i] + alat + base[j:]).replace('setseed(0.27182)', 'setseed(%s)' % s).replace('setseed(0.31415)', 'setseed(%s)' % s))
-        check('ACAK benih %s: %d lulus, %d gagal' % (s, len(ps), len(fs)), ok and not fs and not why and len(ps) == ACAK_N, why or '; '.join(fs)[:600])
+    """Uji acak dengan benih lain."""
+    c.clone(nm('sd')); c.apply(nm('sd'), cand_text())
+    for s in a.seeds.split(','): acak_benih(c, nm('sd'), s)
 
 
 def neighbour_suites():
@@ -311,8 +319,35 @@ def conc_core(c, text):
     return out_l
 
 
+def ubah_core(c, text):
+    """Dua sesi: 'Ubah transaksi' petshop bersamaan dengan tebus V1 (dua arah), dan dua struk diubah bersamaan. Hasil = urutan serial."""
+    out_l = []; e2e = lg.E2E.read_text(); prefix = e2e[:e2e.index('do $x1$')].replace('begin;\n', '', 1); kt = KOREKSI.read_text(); alat = kt[kt.index('-- ═════════════ K10. '):kt.index('do $k10$')]
+    db = nm('cub'); c.clone(db); c.apply(db, text)
+    rc, out, err = c.raw(prefix + "do $S$ declare c int; begin foreach c in array array[811, 812, 813, 814] loop perform pg_temp.cust(c); perform pg_temp.g5pk(c, case when c = 814 then 9 else 11 end); end loop; end $S$;", db)
+    out_l.append(('CONC persiapan petshop (posting nyata)', rc == 0, err[-300:]))
+    if rc: return out_l
+    cid = lambda n: 'fd550000-0000-4000-8000-%012d' % n
+    fungsi = 'set local check_function_bodies = off;' + prefix.split('-- ── fixture ──')[0].replace('create temp table res', 'create temp table if not exists res') + ''.join(l + '\n' for l in prefix.splitlines() if l.startswith('create function pg_temp.komit(')) + alat
+    ubah = lambda n, k, key: "select pg_temp.ubah(pg_temp.srk('g5pk-%d-%d'), '%s', 0, pg_temp.psatu());" % (n, k, key)
+    sesi = lambda isi, tail='': 'begin;\n' + fungsi + isi + tail + '\ncommit;\n'
+    tx = lambda isi, tail='': 'begin;\n' + lg.CLAIMS_STAFF + '\n' + isi + tail + '\ncommit;\n'
+    hold = '\nset constraints all immediate;\nselect pg_sleep(3);'
+    kode = lambda n: c.raw("select lv.kode || ' ' || v.code from public.loyalti_grooming_voucher lv join public.vouchers v on v.id = lv.voucher_id where lv.customer_id = '%s' order by lv.diterbitkan_at, lv.id limit 1" % cid(n), db)[1].split()
+    kartu = lambda n: c.raw("select k.stempel||'/'||k.bebas||'/'||k.tebus_total||' '||(select s.stempel||'/'||s.bebas||'/'||s.tebus_total from clinic_private.lg_segmen_kartu(clinic_private.lg_hari_ini()) s where s.customer_id = '%s') from clinic_private.lg_kartu('%s', clinic_private.lg_hari_ini()) k" % (cid(n), cid(n)), db)[1].strip()
+    for n, label, first, second, want in (
+        (811, 'tebus V1 memegang kunci, struk penopang V2 diubah bersamaan: voucher kedua tidak hilang', lambda: tx(lg._post_doc(811, 12, 'cu-a1', *kode(811)), hold), lambda: sesi(ubah(811, 10, 'cu-a2')), '5/0/1 5/0/1'),
+        (812, 'struk penopang V2 sedang diubah, tebus V1 menunggu: sama', lambda: sesi(ubah(812, 10, 'cu-b1'), hold), lambda: tx(lg._post_doc(812, 12, 'cu-b2', *kode(812))), '5/0/1 5/0/1'),
+        (813, 'struk sisa lama sedang diubah, tebus V1 menunggu: sisa tetap tertutup', lambda: sesi(ubah(813, 11, 'cu-c1'), hold), lambda: tx(lg._post_doc(813, 12, 'cu-c2', *kode(813))), '5/0/1 5/0/1'),
+        (814, 'tebus V1 memegang kunci, struk sisa lama diubah bersamaan: sisa tetap tertutup', lambda: tx(lg._post_doc(814, 12, 'cu-d1', *kode(814)), hold), lambda: sesi(ubah(814, 8, 'cu-d2')), '0/0/1 0/0/1')):
+        o1, o2 = lg._two(c, db, first(), second()); gab = o1 + o2; nu = c.raw("select count(*) from public.sale_edits e join public.sales s on s.id = e.new_sale_id where s.customer_id = '%s'" % cid(n), db)[1].strip(); got = kartu(n)
+        out_l.append(('CONC %s (%s)' % (label, want), got == want and nu == '1' and 'ERR' not in gab, got + ' ubah=' + nu + ' ' + (gab[-200:].replace('\n', ' ') if 'ERR' in gab else '')))
+    c.raw('drop database if exists %s with (force)' % db)
+    return out_l
+
+
 def run_conc(c, a):
     for r in conc_core(c, cand_text()): check(*r)
+    for r in ubah_core(c, cand_text()): check(*r)
     for r in lg.race_core(c, cand_text()): check(r[0], r[1], r[2])   # balapan lama (dua kasir satu kode, void, batal, deadlock) pada skema berkandidat
 
 
@@ -444,11 +479,13 @@ create temp table d as select u.cid, u.c, k, gen_random_uuid() as vis, gen_rando
 insert into visits(id, branch_id, customer_id, pet_id) select vis, 'b0000000-0000-0000-0000-000000000001', cid, cid from d;
 insert into invoices(id, visit_id, invoice_no, subtotal, discount, tax, total, paid_status, paid_at, created_at) select inv, vis, 'SPD-' || c || '-' || k, 60000, 0, 0, 60000, 'Lunas', w, w from d;
 insert into invoice_items(id, invoice_id, deskripsi, qty, harga, jenis, item_id) select it, inv, 'G', 1, 60000, 'jasa', 'e0000000-0000-0000-0000-000000000001' from d;
+insert into sales(id, branch_id, customer_id, no_struk, subtotal, total, metode_bayar, bayar, payments_finalized_at, created_at)
+  select gen_random_uuid(), 'b0000000-0000-0000-0000-000000000001', u.cid, 'SPS-' || u.c || '-' || k, 50000, 50000, 'Tunai', 50000, now() - k * interval '1 day', now() - k * interval '1 day' from u, generate_series(1, 20) k;   -- 30 ribu struk petshop tanpa grooming
 """
 
 
 def run_speed(c, a):
-    """Data sebesar produksi (1500 pemilik, 6600 nota); 300 pemilik masing-masing menebus sekali = 300 penanda (produksi sekarang: 10 tebus)."""
+    """Data sebesar produksi (1500 pemilik, 6600 nota klinik, 30 ribu struk petshop); 300 pemilik masing-masing menebus sekali = 300 penanda (produksi sekarang: 10 tebus)."""
     c.clone(nm('sp0')); pre = prelude()
     probe = lambda db, sql: float(re.search(r'Execution Time: ([0-9.]+)', c.raw("set timezone='Asia/Jakarta'; explain analyze " + sql, nm(db))[1]).group(1))
     rc, o, e = c.raw(pre + "update public.promo_release_flags set enabled = true where flag = 'loyalti_grooming';\nupdate public.loyalti_grooming_setting set aktif = true, nilai_min_stempel = 30000, ambang = 6, kedaluwarsa_hari = 180, tanggal_mulai = '2026-01-01', item_hitung = array['e0000000-0000-0000-0000-000000000001']::uuid[], item_gratis = array['e0000000-0000-0000-0000-000000000001']::uuid[];\n" + SPEED_FIX
@@ -516,6 +553,17 @@ M = [
     ('M39 sebab penanda salah', "'tebus', auth.uid());", "'pembersihan', auth.uid());"),
 ]
 
+def bunuh(c, db):
+    """Asersi PERTAMA yang gagal menghentikan suite; hanya 'FAILFAST <kode>' yang dihitung sebagai mati, galat lain dilaporkan sebagai galat harness."""
+    pre = prelude(); pre = lg.failfast(pre) if pre.count(lg.OK_SQL) == 1 else pre
+    for text in (pre + SUITE.read_text(), lg.failfast(koreksi_text(False))):
+        c.clone(db + '_f', db); rc, out, err = c.raw(text, db + '_f'); c.raw('drop database if exists %s with (force)' % (db + '_f'))
+        kena = re.search(r'ERROR:\s+FAILFAST (\S+)', err) or re.search(r'(?m)^FAIL\t(\S+)', out)
+        if kena: return kena.group(1)
+        if rc: return 'GALAT-HARNESS ' + ([l for l in err.splitlines() if 'ERROR:' in l] or [err])[0][:200]
+    return None
+
+
 def run_mutations(c, a):
     base = cand_text(); only = set((a.only or '').split(',')) - {''}
     muts = []
@@ -533,12 +581,7 @@ def run_mutations(c, a):
         db = nm('m_' + name.split(' ')[0].lower()); c.clone(db)
         try: c.apply(db, mut); by = None
         except RuntimeError as ex: by = 'PASANG: ' + str(ex)[:140]
-        if by is None:
-            rc, ps, fs, why = run_suite(c, db)
-            by = ('; '.join(sorted(set(f.split('\t')[1].split(' ')[0] for f in fs)))) if fs else ('GALAT-HARNESS ' + why if rc else None)
-            if by is None:
-                p2, f2, w2 = run_koreksi(c, db, acak=False)
-                by = ('; '.join(sorted(set(f.split('\t')[1].split(' ')[0] for f in f2)))) if f2 else ('GALAT-HARNESS ' + w2 if w2 else None)
+        if by is None: by = bunuh(c, db)
         check('MUTAN %s -> %s' % (name, 'MATI' if by else 'HIDUP'), bool(by) and not by.startswith('GALAT') and not by.startswith('PASANG'), by or 'tidak ada asersi yang gagal')
         c.raw('drop database if exists %s with (force)' % db)
 
