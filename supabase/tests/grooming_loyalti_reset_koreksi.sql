@@ -176,6 +176,11 @@ begin
   r := r || coalesce(pg_temp.sx(format($q$insert into public.loyalti_grooming_reset(customer_id, voucher_id, akar_dok, tebus_event_id, nota, sebab) select e.customer_id, e.voucher_id, e.dokumen_id, e.id,
      clinic_private.lg_potret_tutup(e.customer_id, e.voucher_id, e.dokumen_id, e.created_at), 'pembersihan' from public.loyalti_grooming_event e where e.customer_id = %L and e.jenis = 'tebus'$q$, pg_temp.cid(c))), 'ok');
   perform pg_temp.cek('K604 potret susulan: dua sisa sebelum tebus tertutup, grooming sesudah tebus tetap', c, '1/1/1 vt=0 vn=1', r);
+  -- V1 ditebus SEBELUM migrasi (tanpa penanda), V2 ditebus sesudahnya: koreksi nota penopang V1 tidak memunculkan stempel
+  c := 7603; perform pg_temp.cust(c); perform pg_temp.g5k(c, 10); perform pg_temp.sx('alter table public.loyalti_grooming_event disable trigger lg_reset_tebus');
+  r := pg_temp.tebus(2, c, 11, 'k6c', pg_temp.kode(c, 1)); perform pg_temp.sx('alter table public.loyalti_grooming_event enable trigger lg_reset_tebus'); r := r || pg_temp.tebus(2, c, 12, 'k6d', pg_temp.kode(c, 2));
+  d := pg_temp.dokv(c, 3); r := r || pg_temp.tbatal(1, d, 'k6c-batal-01') || pg_temp.tedit(1, d, 'k6c-edit-01', 60000, 0, pg_temp.satu(), null) || pg_temp.tbayar(1, d, 60000, 'k6c-bayar-01'); perform pg_temp.st(c);
+  perform pg_temp.cek('K605 tebus lama lalu tebus baru, nota penopang tebus lama dikoreksi: kartu tetap 0', c, '0/0/2 vt=0 vn=2', r);
 end $k6$;
 
 -- ═════════════ K7. Dua voucher ditebus, lalu nota gratis PERTAMA di-void: hak voucher pertama kembali dan tahan koreksi; sisa lama tetap tertutup oleh tebus kedua ═════════════
@@ -187,6 +192,10 @@ begin
   perform pg_temp.cek('K702 nota gratis pertama di-void: V1 bisa ditebus lagi dengan lima stempelnya', c, '5/0/1 vt=1 vn=2');
   d := pg_temp.dokv(c, 3); r := pg_temp.tbatal(1, d, 'k7-batal-01') || pg_temp.tedit(1, d, 'k7-edit-01', 60000, 0, pg_temp.satu(), null) || pg_temp.tbayar(1, d, 60000, 'k7-bayar-01'); perform pg_temp.st(c);
   perform pg_temp.cek('K703 nota penopang V1 dikoreksi sesudah itu: voucher pengganti terbit', c, '5/0/1 vt=1 vn=3', r);
+  -- nota penopang V1 di-void Owner sesudah V1 ditebus; V2 ditebus; barulah nota gratis pertama di-void: V1 gugur, tetapi empat stempel lainnya tidak hangus
+  c := 7702; perform pg_temp.cust(c); perform pg_temp.g5k(c, 12); r := pg_temp.tebus(2, c, 13, 'k7c', pg_temp.kode(c, 1)); perform pg_temp.void_dok(pg_temp.dokv(c, 3));
+  r := r || pg_temp.tebus(2, c, 14, 'k7d', pg_temp.kode(c, 2)); perform pg_temp.void_dok(pg_temp.dokv(c, 13)); perform pg_temp.st(c);
+  perform pg_temp.cek('K704 V1 kembali dengan satu penopang void: empat stempelnya tetap di kartu, sisa lama tetap tertutup', c, '4/4/1 vt=0 vn=2', r);
 end $k7$;
 
 -- ═════════════ K8. Layar Segmen sebelum dibukukan (stempel virtual) sama dengan sesudah dibukukan ═════════════

@@ -28,7 +28,7 @@ EVID = Path('/opt/data/kamo-lyl-reset-evidence')
 RESULTS = []
 SCRATCH = Path('/opt/data/cache/scratch')
 MIN_ASSERT = 62
-MIN_KOREKSI = 57
+MIN_KOREKSI = 59
 ROLLBACK = ROOT / 'docs/evidence/2026-12-29-lg-reset-setelah-tebus/ROLLBACK.sql'
 
 
