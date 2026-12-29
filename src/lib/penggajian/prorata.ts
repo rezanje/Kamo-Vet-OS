@@ -11,14 +11,29 @@ export function hariBekerja(c: Pick<ProfilProrata, "tanggalBerhentiDihitung">, a
   return (t) => t >= awal && t <= akhir && (!masuk || t >= masuk) && (!berhenti || t < berhenti || (c.tanggalBerhentiDihitung && t === berhenti));
 }
 
+// Tanggal tanpa jadwal memakai pola minggu kerja, supaya pembaginya tetap wajar walau jadwalnya belum lengkap.
+const hariLibur = (libur: ReadonlyMap<string, boolean>, mingguKerja: 5 | 6) => (t: string) =>
+  libur.get(t) ?? (mingguKerja === 5 ? [0, 6].includes(hariMinggu(t)) : hariMinggu(t) === 0);
+
+/**
+ * Potongan per hari tidak hadir = gaji pokok yang dibayar periode ini ÷ hari kerja selama masih bekerja di periode ini.
+ * Gaji yang sudah dipro rata karena masuk/berhenti dibagi hari di rentang yang sama, jadi tidak terpotong dua kali.
+ */
+export function tarifBolosProrata(i: {
+  gajiPokok: number; awal: string; akhir: string; bekerja: (t: string) => boolean; libur: ReadonlyMap<string, boolean>; mingguKerja: 5 | 6;
+}): { tarif: number; hariKerja: number } {
+  const off = hariLibur(i.libur, i.mingguKerja);
+  const hariKerja = deretHari(i.awal, i.akhir).filter((t) => i.bekerja(t) && !off(t)).length;
+  return { tarif: hariKerja > 0 ? Math.max(0, i.gajiPokok) / hariKerja : 0, hariKerja };
+}
+
 export function hitungProrata(i: {
   config: ProfilProrata; gajiPokok: number; awal: string; akhir: string; masuk: string | null; berhenti: string | null;
   perubahan: { berlaku: string; gajiLama: number }[]; libur: ReadonlyMap<string, boolean>;
 }): HasilProrata {
   const { config: c, gajiPokok, awal, akhir } = i;
   const bekerja = hariBekerja(c, awal, akhir, i.masuk, i.berhenti);
-  // Tanggal tanpa jadwal (mis. sebelum masuk) memakai pola minggu kerja, supaya pembaginya tetap sebulan penuh.
-  const off = (t: string) => i.libur.get(t) ?? (c.mingguKerja === 5 ? [0, 6].includes(hariMinggu(t)) : hariMinggu(t) === 0);
+  const off = hariLibur(i.libur, c.mingguKerja);
   const dihitung = (t: string) => (c.basis === "hari_kalender" && !c.kurangiDayOff) || !off(t);
   const semua = deretHari(awal, akhir);
   const dibayar = semua.filter((t) => bekerja(t) && dihitung(t));

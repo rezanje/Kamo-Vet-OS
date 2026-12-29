@@ -35,11 +35,14 @@ beforeEach(() => { state.rows = {}; });
 it("payroll settings: never-saved banner, empty required fields, no worked examples from defaults", async () => {
   const html = renderToStaticMarkup(await GajiPage({ searchParams: sp }));
   expect(html).toContain("Aturan gaji belum pernah disimpan");
-  for (const name of ["telat_mulai_menit", "telat_blok_menit", "telat_nominal_per_blok", "telat_maks", "bolos_per_hari", "lembur_per_jam"]) {
+  for (const name of ["telat_mulai_menit", "telat_blok_menit", "telat_nominal_per_blok", "telat_maks", "lembur_per_jam"]) {
     expect(field(html, name)).toMatch(/value=""/);
     expect(field(html, name)).toContain("required");
   }
   expect(html).not.toContain("Contoh dengan aturan tersimpan");
+  // Cara potong bolos wajib dipilih; nominalnya baru muncul bila memilih nominal tetap.
+  expect(html).toMatch(/<select[^>]*name="bolos_cara"[^>]*required/); expect(html).toMatch(/<option value=""[^>]*selected/);
+  expect(field(html, "bolos_per_hari")).toBe("");
 });
 
 it("payroll settings: saved values are prefilled and the banner is gone", async () => {
@@ -48,6 +51,10 @@ it("payroll settings: saved values are prefilled and the banner is gone", async 
   expect(html).not.toContain("belum pernah disimpan");
   expect(field(html, "telat_blok_menit")).toMatch(/value="10"/);
   expect(field(html, "lembur_per_jam")).toMatch(/value="0"/);
+  expect(field(html, "bolos_per_hari")).toMatch(/value="0"/);
+  state.rows.payroll_settings = { ...state.rows.payroll_settings as object, bolos_cara: "prorata" };
+  const prorata = renderToStaticMarkup(await GajiPage({ searchParams: sp }));
+  expect(prorata).toMatch(/<option value="prorata" selected/); expect(field(prorata, "bolos_per_hari")).toBe(""); expect(prorata).toContain("Aturan aktif");
 });
 
 it("tax settings: never-saved banner and an empty required PPN rate instead of 11", async () => {

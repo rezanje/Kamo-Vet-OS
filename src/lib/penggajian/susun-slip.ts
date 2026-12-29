@@ -33,6 +33,8 @@ export type RincianHitung = {
   gajiPokokAsli?: number; lemburOtomatis?: number; catatan?: Record<string, string>;
   /** Hari tidak hadir yang tidak dipotong karena shift-nya dibayar per kehadiran (sudah tidak dibayar). */
   bolosPerShift?: number;
+  /** Potongan tidak hadir prorata yang dipakai slip ini: rupiah per hari dan pembaginya. */
+  bolosProrata?: { perHari: number; hariKerja: number };
   /** Hari kerja yang belum lewat saat slip dihitung: belum dinilai hadir atau tidak. */
   hariBelumLewat?: number;
   /** blokir = slip belum boleh dibayar sampai dibereskan. */
@@ -104,6 +106,8 @@ export function susunSlip(i: {
   input: Omit<InputGaji, "komponen">; komponen: BarisRincian[]; config: PayrollConfigTersimpan; karyawan: OrangCakupan; profil: ProfilGaji | undefined;
   isian: ReadonlyMap<string, Isian>; gajiPenuh: number; prorata: HasilProrata | null; lembur: { tanggal: string; jam: number }[];
   libur: ReadonlyMap<string, boolean>; periode: string; akhir: string; berhenti: string | null; brutoSlipLain: number;
+  /** Pembagi potongan bolos prorata; kosong = nominal tetap. */
+  hariKerjaBolos?: number;
 }): { rincian: RincianGaji; baris: BarisRincian[]; rincianHitung: RincianHitung } {
   const { config: c } = i;
   const baris = [...i.komponen], rh: RincianHitung = {}, peringatan: { blokir: boolean; teks: string }[] = [];
@@ -172,7 +176,14 @@ export function susunSlip(i: {
     }
   }
   if (rincian.hariBelumLewat) rh.hariBelumLewat = rincian.hariBelumLewat;
-  if (rincian.hariBolosPerShift && i.input.aturan.bolos_per_hari > 0) rh.bolosPerShift = rincian.hariBolosPerShift;
+  const tarifBolos = i.input.tarifBolos ?? i.input.aturan.bolos_per_hari;
+  if (rincian.hariBolosPerShift && tarifBolos > 0) rh.bolosPerShift = rincian.hariBolosPerShift;
+  if (rincian.potonganBolos > 0) {
+    if (i.hariKerjaBolos) rh.bolosProrata = { perHari: Math.round(tarifBolos), hariKerja: i.hariKerjaBolos };
+    // Potongan besar karena datanya belum lengkap, bukan karena orangnya bolos: ditunjukkan sebelum dibayar.
+    if (rincian.hariHadir === 0) peringatan.push({ blokir: false, teks: "Tidak ada satu pun absen masuk di periode ini, jadi semua hari kerja yang sudah lewat dipotong. Cek dulu apakah karyawan ini memang absen lewat aplikasi" });
+    if (i.input.jadwal.length >= 14 && i.input.jadwal.every((h) => !h.isLibur)) peringatan.push({ blokir: false, teks: "Jadwalnya tidak punya hari libur sama sekali, jadi hari liburnya ikut terhitung tidak hadir. Isi dulu shift Libur di Jadwal Shift, lalu Generate ulang" });
+  }
   const potongan = rincian.potonganTetap + rincian.potonganTelat + rincian.potonganBolos + rincian.cicilanKasbon;
   const pendapatan = rincian.gajiPokok + rincian.tunjangan + rincian.upahLembur + rincian.reimburse + rincian.komisi + rincian.penyesuaian;
   if (pendapatan < potongan && baris.some((b) => b.source === SUMBER.bpjs || b.source === SUMBER.pph)) peringatan.push({ blokir: true, teks: "Potongan melebihi pendapatan. Sesuaikan slip sebelum dibayar" });

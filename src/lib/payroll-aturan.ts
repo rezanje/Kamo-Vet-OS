@@ -8,11 +8,15 @@ import { menitTelatShift } from "./absensi-shift";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
 
+export type CaraBolos = "nominal" | "prorata";
+
 export type AturanGaji = {
   telat_mulai_menit: number;
   telat_blok_menit: number;
   telat_nominal_per_blok: number;
   telat_maks: number;      // 0 = tanpa batas atas
+  /** nominal = bolos_per_hari rupiah; prorata = gaji pokok periode ÷ hari kerja karyawan. Kosong = nominal. */
+  bolos_cara?: CaraBolos;
   bolos_per_hari: number;
   lembur_per_jam: number;
 };
@@ -25,6 +29,9 @@ export const ATURAN_KOSONG: AturanGaji = {
   bolos_per_hari: 0,
   lembur_per_jam: 0,
 };
+
+export const adaAturanGaji = (a: AturanGaji): boolean =>
+  a.telat_nominal_per_blok > 0 || a.bolos_cara === "prorata" || a.bolos_per_hari > 0 || a.lembur_per_jam > 0;
 
 // Berblok, bukan per menit: telat 6 menit dengan blok 5 menit = 2 blok.
 // Blok yang belum penuh tetap dihitung penuh — itu yang bikin aturannya menggigit.
@@ -65,7 +72,7 @@ async function bolehBacaAturanGaji(supabase: AnyClient): Promise<boolean> {
 export async function bacaAturanGaji(supabase: AnyClient): Promise<{ aturan: AturanGaji; tersimpan: boolean }> {
   const { data, error } = await supabase
     .from("payroll_settings")
-    .select("telat_mulai_menit, telat_blok_menit, telat_nominal_per_blok, telat_maks, bolos_per_hari, lembur_per_jam")
+    .select("telat_mulai_menit, telat_blok_menit, telat_nominal_per_blok, telat_maks, bolos_cara, bolos_per_hari, lembur_per_jam")
     .eq("id", true).maybeSingle();
   if (error) throw new Error(TIDAK_TERVERIFIKASI);
   if (!data) {
@@ -80,6 +87,7 @@ export async function bacaAturanGaji(supabase: AnyClient): Promise<{ aturan: Atu
     telat_blok_menit: Number(data.telat_blok_menit) || 5,
     telat_nominal_per_blok: Number(data.telat_nominal_per_blok) || 0,
     telat_maks: Number(data.telat_maks) || 0,
+    bolos_cara: data.bolos_cara === "prorata" ? "prorata" : "nominal",
     bolos_per_hari: Number(data.bolos_per_hari) || 0,
     lembur_per_jam: Number(data.lembur_per_jam) || 0,
   }, tersimpan: true };
