@@ -315,6 +315,11 @@ begin
   perform pg_temp.cek('K1105 penopang V2 diubah lalu diretur: empat stempel V2 dan hewan kedua tinggal, voucher terbit lagi dari kelimanya', c, '5/0/1 vt=1 vn=' || pg_temp.nv(c), r);
   r := pg_temp.retur(pg_temp.srk('k11a'), 3, 'k11a-r3'); perform pg_temp.st(c);
   perform pg_temp.cek('K1106 hewan kedua di struk gratis diretur: hanya stempelnya yang gugur', c, '4/4/1 vt=0 vn=' || pg_temp.nv(c), r);
+  -- struk penopang V2 (hasil ubah) sedang dibatalkan penerimaannya TEPAT saat V1 ditebus, lalu dibayar ulang. Petshop: batal penerimaan tidak mengosongkan payments_finalized_at, jadi buku besar loyalti tidak berubah (aturan lama)
+  c := 8105; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 10); r := pg_temp.ubah(pg_temp.srk('g5pk-' || c || '-10'), 'k11e-u1', 0, pg_temp.psatu()); d := pg_temp.srk('g5pk-' || c || '-10'); r := r || pg_temp.pbatal(d, 'k11e-b1'); perform pg_temp.st(c);
+  r := r || pg_temp.jual_kode('k11e', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c, 1)); perform pg_temp.st(c);
+  perform pg_temp.cek('K1107 penerimaan struk penopang V2 (hasil ubah) batal SEBELUM V1 ditebus: V2 utuh', c, '5/0/1 vt=1 vn=3', r);
+  r := pg_temp.pbayar(d, 60000, 'k11e-p1'); perform pg_temp.st(c); perform pg_temp.cek('K1108 dibayar ulang sesudah V1 ditebus: tetap', c, '5/0/1 vt=1 vn=3', r);
   -- pembatalan resmi struk tertutup lalu dijual lagi dari nol = struk baru (batas yang dicatat di README)
   c := 8102; perform pg_temp.cust(c); perform pg_temp.g5pk(c, 7); r := pg_temp.jual_kode('k11b', c, jsonb_build_array(pg_temp.sl2(1, 60000)), 60000, pg_temp.kode(c)) || pg_temp.pvoid(pg_temp.srk('g5pk-' || c || '-7'), 'k11b-v1'); perform pg_temp.st(c);
   perform pg_temp.cek('K1110 struk tertutup dibatalkan resmi: kartu tetap 0', c, '0/0/1 vt=0 vn=1', r);

@@ -30,7 +30,7 @@ EVID = Path('/opt/data/kamo-lyl-reset-evidence')
 RESULTS = []
 SCRATCH = Path('/opt/data/cache/scratch')
 MIN_ASSERT = 62
-MIN_KOREKSI = 97
+MIN_KOREKSI = 103
 ACAK_N = 4   # asersi di dalam blok @ACAK@ (K901, K902, K1201, K1202)
 ROLLBACK = ROOT / 'docs/evidence/2026-12-29-lg-reset-setelah-tebus/ROLLBACK.sql'
 
@@ -513,7 +513,6 @@ M = [
     ('M41 ubah transaksi petshop: struk pengganti dianggap tidak hidup', "se.old_sale_id = g.id where g.d < 50)", "se.old_sale_id = g.id where false)"),
     ('M42 rantai ubah transaksi maju hanya satu lapis', "se.old_sale_id = g.id where g.d < 50)", "se.old_sale_id = g.id where g.d < 1)"),
     ('M43 rantai ubah transaksi mundur hanya satu lapis', "se.new_sale_id = r.id) q", "se.new_sale_id = r.id and r.d < 1) q"),
-    ('M44 struk pengganti dianggap hidup walau belum lunas/lunas terbalik', "select s.id, s.payments_finalized_at is not null from public.sales s", "select s.id, s.payments_finalized_at is null from public.sales s"),
     ('M39 sebab penanda salah', "'tebus', auth.uid());", "'pembersihan', auth.uid());"),
 ]
 

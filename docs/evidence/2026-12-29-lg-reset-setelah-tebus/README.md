@@ -9,11 +9,13 @@ Keputusan Andri, 29 Des 2026: "harusnya dimulai lagi dari 0 aja".
 - Penutupan tetap berlaku saat penerimaan nota gratis dibatalkan dan belum dibayar ulang. Void nota gratis mengembalikan stempel dan kodenya.
 - Hanya untuk tebus yang dicatat sesudah migrasi. Migrasi tidak menulis data lama; tebus lama tetap memakai aturan lama walau notanya dikoreksi.
 
-Cara: potret penutupan disimpan saat tebus di `loyalti_grooming_reset`, dengan kunci nota asal (ujung rantai `reissued_from`), bukan id peristiwa, id baris, atau jam. Dua simulasi kartu membaca satu fungsi bersama, `lg_tutup`.
+Cara: potret penutupan disimpan saat tebus di `loyalti_grooming_reset`, dengan kunci nota asal, bukan id peristiwa, id baris, atau jam. Nota asal ditelusuri lewat dua rantai: terbit ulang klinik (`invoices.reissued_from`) dan Ubah transaksi petshop (`sale_edits`). Dua simulasi kartu membaca satu fungsi bersama, `lg_tutup`.
 
 ## Batas yang diketahui
 - Pemilik dengan dua voucher: menebus voucher kedua juga menutup stempel yang terkumpul sejak voucher pertama ditebus.
-- Nota lama yang dibatalkan total lalu dibuat baru dari nol (bukan terbit ulang) dianggap nota baru, jadi menghitung bila dibayar sesudah tebus.
+- Nota atau struk lama yang dibatalkan total lalu dibuat baru dari nol (bukan Terbit ulang atau Ubah transaksi) dianggap baru, jadi menghitung bila dibayar sesudah tebus (K1111).
+- Batal penerimaan struk petshop tidak mengubah kartu, juga sebelum dibayar ulang. Ini aturan lama yang tidak diubah.
+- Struk yang menopang voucher yang sudah ditebus dapat diubah, tetapi sesudah itu struk gratisnya tidak bisa diubah lagi (`LG_VOUCHER_STEMPEL_GUGUR`, aturan lama). Kartu tidak berubah.
 - Nota yang dibayar sebelum tebus, dibatalkan penerimaannya, lalu dibayar ulang sesudah tebus tetap tergolong kartu lama.
 - Bila Owner sendiri membatalkan voucher kedua, lima stempelnya bebas dan sistem menerbitkan kode pengganti. Ini aturan lama yang tidak diubah.
 
@@ -25,8 +27,25 @@ Cara: potret penutupan disimpan saat tebus di `loyalti_grooming_reset`, dengan k
 | 3. Koreksi atau terbit ulang nota lama menghidupkan stempel tertutup | 4/4/1 | tetap 0/0/1 | K301-K312 |
 | 4. Nota gratis dibatalkan penerimaannya lalu dibayar ulang menerbitkan voucher baru | 6/1/1 | tetap 2/2/1 | K401-K406 |
 | 5. Tebus petshop tidak diuji | mutan hidup | mutan mati | K501-K504 |
+| 6. Struk gratis petshop diubah (Ubah transaksi) menghapus stempel berbayar | 3/3/1 menjadi 1/1/1 | tetap 3/3/1, juga tiga lapis | K1001-K1007 |
+| 7. Struk petshop lama yang tertutup diubah menghidupkan stempelnya | 0/0/1 menjadi 4/4/1 | tetap 0/0/1 | K1010-K1015 |
+| 8. Struk penopang voucher kedua diubah menambah jatah | 6/1/1 | tetap 5/0/1 | K1020-K1026 |
 
-Uji acak K901: 110 siklus koreksi pada nota mana pun, kartu dan jumlah voucher yang bisa ditebus tidak boleh berubah.
+## Jalur yang membuat id dokumen baru
+Ditelusuri dari semua fungsi yang menulis `sales` dan `invoices` pada rantai migrasi:
+
+| Jalur | Id dokumen | Perlakuan |
+|---|---|---|
+| Ubah transaksi petshop (`edit_posted_pos_sale`) | baru, tercatat di `sale_edits` | ikut nota asal |
+| Terbit ulang klinik (`clinic_void_reissue_invoice`) | baru, tercatat di `reissued_from` | ikut nota asal |
+| Batal penerimaan, bayar ulang, koreksi baris, koreksi tindakan setelah bayar, ubah pembayaran | tetap | tidak berubah |
+| Retur petshop, refund klinik | tetap | hanya stempel baris itu yang gugur |
+| Pembatalan resmi lalu jual atau tagih lagi | baru, tanpa hubungan | dianggap grooming baru |
+| Pesanan online | baru | grooming baru, tidak bisa diubah |
+
+Uji K1101-K1130 menjalankan jalur ini lewat RPC nyata, kecuali ubah pembayaran (memanggil batal penerimaan lalu bayar ulang) dan pesanan online.
+
+Uji acak: K901 menjalankan 110 siklus koreksi klinik, K1201 menjalankan 90 langkah Ubah transaksi dan batal penerimaan petshop. Kartu dan jumlah voucher yang bisa ditebus tidak boleh berubah.
 
 ## Berkas
 - `supabase/migrations/20261231700000_lg_reset_setelah_tebus.sql`: tabel penanda, pemicu, fungsi pembantu, dan tambalan berjangkar pada `lg_kolam` dan `lg_segmen_kartu`.
