@@ -4,59 +4,70 @@
 -- (mis. grooming ke-6 s.d. ke-9 yang dibayar sebelum tebus) tetap hidup dan terbawa: layar kembali menampilkan "4/5" dan stempel berbayar berikutnya langsung menerbitkan voucher baru.
 --
 -- ATURAN BARU (hanya untuk tebus yang DICATAT SESUDAH migrasi ini):
---   * saat voucher loyalti ditebus, semua stempel sah pemilik yang SUDAH TERCATAT sebelum peristiwa tebus ditutup (urutan pencatatan buku besar = urutan bayar: sinkron memproses dokumen menurut waktu bayar
---     di bawah kunci pemilik, jadi dokumen lama yang belum tercatat masuk SEBELUM nota penebus), KECUALI stempel yang menopang voucher LAIN yang masih aktif
---     (voucher kedua yang sudah terbit tetap dapat ditebus; stempelnya tidak dibuang dan tidak dihitung dua kali);
---   * stempel pada dokumen penebus yang SAMA (hewan lain yang DIBAYAR di nota yang sama) dan semua stempel yang dibayar/dicatat SESUDAH transaksi gratis tetap menghitung untuk kartu berikutnya
---     (tiap grooming berbayar tetap satu stempel; dua hewan di kunjungan yang sama: yang dibayar sesudah nota gratis menghitung, yang dibayar SEBELUMNYA tergolong kartu lama).
---     Pilihan 'dokumen sama' = konstanta c_dok_sama_dihitung di dua fungsi (true); false = nota penebus ikut menutup;
---   * koreksi nota penebus (peristiwa tebus ditulis ulang) tidak memundurkan batas: yang ditutup tetap hanya stempel sebelum tebus ASLI (kolom batas_at);
---   * void dokumen penebus membebaskan kode DAN mengembalikan stempel (kartu diturunkan dari buku besar; peristiwa tebus yang tidak sah tidak menutup apa pun).
+--   * saat voucher loyalti ditebus, SEMUA nota pemilik yang sudah ada di buku besar tergolong kartu lama dan ditutup PERMANEN. Batal penerimaan, bayar ulang, koreksi baris, atau terbit ulang
+--     nota lama sesudahnya tidak menghidupkan stempelnya lagi;
+--   * KECUALI jatah voucher LAIN yang sudah terbit: jumlah stempel yang menopangnya, per nota, dicatat saat tebus. Nota penopang yang dikoreksi / dibayar ulang tetap membawa jatahnya, jadi voucher
+--     penggantinya terbit seperti biasa. Bila satu nota penopang benar-benar di-void, empat stempel lain tetap di kartu;
+--   * hewan lain yang DIBAYAR di nota gratis yang sama, dan semua grooming yang dibayar SESUDAH tebus, menghitung untuk kartu berikutnya (juga bila nota gratisnya dikoreksi atau diterbitkan ulang);
+--   * selama nota gratis (atau penggantinya) belum di-void, penutupan tetap berlaku, juga saat penerimaannya dibatalkan dan belum dibayar ulang. Void nota gratis membebaskan kode DAN mengembalikan
+--     stempelnya. (Kode kampanye tidak bisa dilepas dari nota lewat koreksi, jadi void satu-satunya jalan.)
 --
--- CARA: satu tabel penanda baru public.loyalti_grooming_reset (satu baris per peristiwa tebus ber-voucher; hanya-tambah) ditulis oleh pemicu AFTER INSERT pada loyalti_grooming_event,
--- dan dibaca oleh DUA fungsi simulasi kartu yang sudah ada (lg_kolam, lg_segmen_kartu: tambalan berjangkar pada definisi yang sedang berlaku, gagal tertutup bila jangkar berubah).
--- Tebus yang SUDAH ADA tidak punya penanda -> perilaku lama tidak berubah (migrasi ini TIDAK menulis data lama, TIDAK mengubah event/voucher/ikatan). Membersihkan sisa stempel lama
--- = menambah penanda untuk tebus tertentu (berkas terpisah, hanya sesudah ACC tersendiri).
+-- CARA: saat tebus dicatat, POTRET penutupan disimpan di tabel public.loyalti_grooming_reset (hanya-tambah), satu baris per (voucher, nota ASAL). Kuncinya nota asal, yaitu ujung rantai invoices.reissued_from,
+-- bukan id peristiwa / id baris / jam pencatatan: ketiganya berubah saat nota dikoreksi atau diterbitkan ulang. Dua simulasi kartu (lg_kolam, lg_segmen_kartu) ditambal berjangkar agar melewati stempel yang
+-- tertutup menurut SATU fungsi bersama, lg_tutup. Jangkar berubah = migrasi berhenti.
+-- Tebus yang SUDAH ADA tidak punya potret -> perilaku lama tidak berubah, juga bila nota gratisnya dikoreksi sesudah migrasi (migrasi ini TIDAK menulis data lama, TIDAK mengubah event/voucher/ikatan).
+-- Membersihkan sisa stempel lama = menambah potret untuk tebus tertentu (berkas terpisah, hanya sesudah ACC tersendiri).
 -- Tidak ada fungsi RPC publik, ACL, atau tanda tangan yang berubah. voucher.status tetap 'aktif'/'batal' (ditebus = turunan dari peristiwa tebus yang sah; tidak diubah).
 -- Apply sebagai SATU transaksi (tanpa begin/commit sendiri). ROLLBACK: docs/evidence/2026-12-29-lg-reset-setelah-tebus/ROLLBACK.sql.
 set local lock_timeout = '5s';
 
 -- ───────────────────────── 0. Pagar prasyarat (gagal tertutup) ─────────────────────────
 do $pre$
-declare v_k text; v_s text;
+declare v_k text; v_s text; j text;
 begin
   if to_regclass('public.loyalti_grooming_reset') is not null or exists (select 1 from pg_trigger where tgname = 'lg_reset_tebus' and not tgisinternal) or to_regprocedure('clinic_private.lg_reset_tebus()') is not null then
     raise exception 'LG_RESET_PRECONDITION: pagar reset setelah tebus sudah terpasang';
   end if;
   if to_regclass('public.loyalti_grooming_event') is null or to_regclass('public.loyalti_grooming_voucher') is null or to_regclass('public.loyalti_grooming_voucher_stempel') is null
-     or to_regprocedure('clinic_private.lg_kolam(uuid,date)') is null or to_regprocedure('clinic_private.lg_segmen_kartu(date)') is null
+     or to_regprocedure('clinic_private.lg_kolam(uuid,date)') is null or to_regprocedure('clinic_private.lg_segmen_kartu(date)') is null or to_regprocedure('clinic_private.lg_segmen_virtual()') is null
      or to_regprocedure('clinic_private.lg_sah(public.loyalti_grooming_event)') is null or to_regprocedure('admin_online_private.write_fence()') is null or to_regprocedure('admin_online_private.is_admin_online()') is null then
     raise exception 'LG_RESET_PRECONDITION: migrasi Grooming Loyalti (20261224100000 dan 20261225500000) belum lengkap';
   end if;
   v_k := pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure);
   v_s := pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure);
   -- jangkar: setiap potongan teks yang akan diganti harus muncul PERSIS satu kali di definisi yang berlaku (drift = berhenti, tidak menimpa diam-diam)
-  if (length(v_k) - length(replace(v_k, $a$declare st public.loyalti_grooming_setting; ids uuid[] := '{}'; tgl date[] := '{}'; e record; k integer;$a$, ''))) <> length($a$declare st public.loyalti_grooming_setting; ids uuid[] := '{}'; tgl date[] := '{}'; e record; k integer;$a$)
-     or (length(v_k) - length(replace(v_k, $a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$, ''))) <> length($a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$)
-     or (length(v_s) - length(replace(v_s, $a$declare st public.loyalti_grooming_setting; e record; cur uuid; ids uuid[] := '{}'; tgl date[] := '{}'; k integer; v_teb integer := 0; v_ter date; v_ada boolean := false;$a$, ''))) <> length($a$declare st public.loyalti_grooming_setting; e record; cur uuid; ids uuid[] := '{}'; tgl date[] := '{}'; k integer; v_teb integer := 0; v_ter date; v_ada boolean := false;$a$)
-     or (length(v_s) - length(replace(v_s, $a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$, ''))) <> length($a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$) then
-    raise exception 'LG_RESET_JANGKAR: definisi lg_kolam / lg_segmen_kartu yang berlaku berbeda dari yang diharapkan (jangkar tidak muncul tepat satu kali); migrasi dihentikan';
+  j := $a$for e in select x.* from clinic_private.lg_events_sah(p_customer) x order by x.waktu, (x.jenis <> 'stempel'), x.created_at, x.id loop$a$;
+  if length(v_k) - length(replace(v_k, j, '')) <> length(j) then
+    raise exception 'LG_RESET_JANGKAR: definisi lg_kolam yang berlaku berbeda dari yang diharapkan (jangkar tidak muncul tepat satu kali); migrasi dihentikan';
   end if;
+  foreach j in array array[$a$(ev.sumber = 'impor' or ev.tanggal >= st.tanggal_mulai) and clinic_private.lg_sah(ev)
+$a$, $a$from clinic_private.lg_segmen_virtual() v) x$a$, $a$  for e in
+    select x.customer_id as cid, x.id as eid, x.jenis, x.voucher_id, x.tanggal
+$a$] loop
+    if length(v_s) - length(replace(v_s, j, '')) <> length(j) then
+      raise exception 'LG_RESET_JANGKAR: definisi lg_segmen_kartu yang berlaku berbeda dari yang diharapkan (jangkar tidak muncul tepat satu kali); migrasi dihentikan';
+    end if;
+  end loop;
   -- ACL awal dicatat untuk dibandingkan sesudah tambalan (create or replace tidak boleh mengubahnya)
   perform set_config('lg_reset.acl', (select string_agg(p.oid::regprocedure::text || ':' || coalesce(p.proacl::text, '-') || ':' || p.prosecdef::text || ':' || p.provolatile::text || ':' || coalesce(array_to_string(p.proconfig, ','), '-'), '|' order by p.oid::regprocedure::text)
       from pg_proc p where p.oid in ('clinic_private.lg_kolam(uuid,date)'::regprocedure, 'clinic_private.lg_segmen_kartu(date)'::regprocedure)), true);
 end $pre$;
 
--- ───────────────────────── 1. Tabel penanda (hanya-tambah; tidak ada hak klien) ─────────────────────────
+-- ───────────────────────── 1. Tabel potret (hanya-tambah; tidak ada hak klien) ─────────────────────────
+-- nota = [{"a": nota asal, "v": null, "n": 0}, ...] satu isi per nota kartu lama, ditambah {"a": nota asal, "v": voucher lain, "n": jumlah stempel nota itu yang menopang voucher tersebut}.
+-- Nota kosong (tidak ada di daftar) = nota baru = tidak pernah ditutup oleh tebus ini.
 create table public.loyalti_grooming_reset (
-  tebus_event_id uuid primary key references public.loyalti_grooming_event(id) on delete restrict,
+  id uuid primary key default gen_random_uuid(),
   customer_id uuid not null,
   voucher_id uuid not null references public.loyalti_grooming_voucher(id) on delete restrict,
-  batas_at timestamptz not null,
+  akar_dok uuid not null,
+  tebus_event_id uuid not null references public.loyalti_grooming_event(id) on delete restrict,
+  nota jsonb not null check (jsonb_typeof(nota) = 'array'),
   sebab text not null check (sebab in ('tebus', 'pembersihan')),
   catatan text,
   dibuat_at timestamptz not null default clock_timestamp(),
-  dibuat_oleh uuid
+  dibuat_oleh uuid,
+  unique (voucher_id, akar_dok)
 );
 create index loyalti_grooming_reset_cust_idx on public.loyalti_grooming_reset (customer_id);
 alter table public.loyalti_grooming_reset enable row level security;
@@ -66,74 +77,143 @@ create function clinic_private.lg_reset_jejak() returns trigger language plpgsql
 begin
   raise exception 'LG_JEJAK: penanda reset kartu grooming loyalti hanya-tambah; tidak dapat diubah atau dihapus.' using errcode = '42501';
 end $$;
-revoke all on function clinic_private.lg_reset_jejak() from public, anon, authenticated, service_role;
 create trigger lg_reset_jejak before update or delete on public.loyalti_grooming_reset for each row execute function clinic_private.lg_reset_jejak();
-
--- Peristiwa tebus ber-voucher yang BARU dicatat = penanda reset (sebab 'tebus'). Ditulis di transaksi yang sama dengan peristiwa itu; idempoten (kunci utama).
--- batas_at = saat voucher ini PERTAMA kali tercatat ditebus di dokumen yang sama. Bila nota penebus dikoreksi, buku besar membuang peristiwa tebus lama dan menulis yang baru (created_at = hari koreksi);
--- batas tetap hari tebus asli, sehingga grooming yang dibayar di antara tebus dan koreksi TIDAK ikut hilang.
-create function clinic_private.lg_reset_tebus() returns trigger language plpgsql volatile security definer set search_path = '' as $$
-begin
-  if new.jenis = 'tebus' and new.voucher_id is not null and new.batal_at is null then
-    insert into public.loyalti_grooming_reset(tebus_event_id, customer_id, voucher_id, batas_at, sebab, dibuat_oleh)
-      values (new.id, new.customer_id, new.voucher_id,
-              (select min(t.created_at) from public.loyalti_grooming_event t where t.voucher_id = new.voucher_id and t.dokumen_id = new.dokumen_id and t.jenis = 'tebus'),
-              'tebus', auth.uid()) on conflict (tebus_event_id) do nothing;
-  end if;
-  return null;
-end $$;
-revoke all on function clinic_private.lg_reset_tebus() from public, anon, authenticated, service_role;
-create trigger lg_reset_tebus after insert on public.loyalti_grooming_event for each row when (new.jenis = 'tebus' and new.voucher_id is not null) execute function clinic_private.lg_reset_tebus();
 
 -- Pagar Admin Online (#549) hanya untuk tabel baru ini (salinan dua pernyataan fence_all; tidak memanggil guard_all/fence_all agar objek orang lain tidak tersentuh).
 create trigger zz_admin_online_write_fence before insert or update or delete or truncate on public.loyalti_grooming_reset for each statement execute function admin_online_private.write_fence();
 create policy admin_online_fence_r on public.loyalti_grooming_reset as restrictive for select to authenticated using (not (select admin_online_private.is_admin_online()));
 
--- ───────────────────────── 2. Tambalan berjangkar pada dua simulasi kartu ─────────────────────────
--- lg_kolam: pada 'tebus' ber-voucher yang punya penanda, stempel yang tersisa di kolam ikut ditutup kecuali (a) stempel nota penebus yang sama, (b) penopang voucher lain yang masih aktif.
-do $patch_kolam$
-declare v_def text := pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure); v_new text;
-begin
-  v_new := replace(v_def, $a$declare st public.loyalti_grooming_setting; ids uuid[] := '{}'; tgl date[] := '{}'; e record; k integer;$a$,
-                          $b$declare st public.loyalti_grooming_setting; ids uuid[] := '{}'; tgl date[] := '{}'; e record; k integer; c_dok_sama_dihitung constant boolean := true;$b$);
-  v_new := replace(v_new, $a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$,
-$b$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i)
-         and (not exists (select 1 from public.loyalti_grooming_reset z where z.tebus_event_id = e.id)
-              or (c_dok_sama_dihitung and e.dokumen_id is not null and exists (select 1 from public.loyalti_grooming_event ev where ev.id = a.i and ev.dokumen_id = e.dokumen_id))
-              or exists (select 1 from public.loyalti_grooming_event ev join public.loyalti_grooming_reset z on z.tebus_event_id = e.id where ev.id = a.i and ev.created_at > z.batas_at)
-              or exists (select 1 from public.loyalti_grooming_voucher_stempel s2 where s2.event_id = a.i and s2.aktif and s2.voucher_id <> e.voucher_id));$b$);
-  if v_new = v_def or position('loyalti_grooming_reset' in v_new) = 0 or position('c_dok_sama_dihitung' in v_new) = 0 then raise exception 'LG_RESET_JANGKAR: tambalan lg_kolam tidak terpasang'; end if;
-  execute v_new;
-end $patch_kolam$;
+-- ───────────────────────── 2. Fungsi pembantu ─────────────────────────
+-- Nota ASAL sebuah dokumen: ujung rantai invoices.reissued_from. Tetap sama untuk batal penerimaan, bayar ulang, koreksi, dan terbit ulang berlapis. Struk petshop = dirinya sendiri.
+create function clinic_private.lg_akar_dok(p_dok uuid) returns uuid language sql stable security definer set search_path = '' as $$
+  with recursive r as (
+    select p_dok as id, 0 as d
+    union all
+    select i.reissued_from, r.d + 1 from r join public.invoices i on i.id = r.id where i.reissued_from is not null and r.d < 50)
+  select r.id from r order by r.d desc limit 1 $$;
 
--- lg_segmen_kartu: salinan satu-lintasan dari aturan yang sama (urutan, kedaluwarsa, tebus). Stempel virtual (dokumen lunas yang belum dibukukan; id null) tidak pernah milik nota penebus.
-do $patch_segmen$
-declare v_def text := pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure); v_new text;
-begin
-  v_new := replace(v_def, $a$declare st public.loyalti_grooming_setting; e record; cur uuid; ids uuid[] := '{}'; tgl date[] := '{}'; k integer; v_teb integer := 0; v_ter date; v_ada boolean := false;$a$,
-                          $b$declare st public.loyalti_grooming_setting; e record; cur uuid; ids uuid[] := '{}'; tgl date[] := '{}'; k integer; v_teb integer := 0; v_ter date; v_ada boolean := false; c_dok_sama_dihitung constant boolean := true;$b$);
-  v_new := replace(v_new, $a$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i);$a$,
-$b$where not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.voucher_id = e.voucher_id and s.event_id = a.i)
-           and (not exists (select 1 from public.loyalti_grooming_reset z where z.tebus_event_id = e.eid)
-                or (c_dok_sama_dihitung and exists (select 1 from public.loyalti_grooming_event ev join public.loyalti_grooming_event te on te.id = e.eid where ev.id = a.i and te.dokumen_id is not null and ev.dokumen_id = te.dokumen_id))
-                or a.i is null
-                or exists (select 1 from public.loyalti_grooming_event ev join public.loyalti_grooming_reset z on z.tebus_event_id = e.eid where ev.id = a.i and ev.created_at > z.batas_at)
-                or exists (select 1 from public.loyalti_grooming_voucher_stempel s2 where s2.event_id = a.i and s2.aktif and s2.voucher_id <> e.voucher_id));$b$);
-  if v_new = v_def or position('loyalti_grooming_reset' in v_new) = 0 or position('c_dok_sama_dihitung' in v_new) = 0 then raise exception 'LG_RESET_JANGKAR: tambalan lg_segmen_kartu tidak terpasang'; end if;
-  execute v_new;
-end $patch_segmen$;
+-- Dokumen yang masih hidup (belum di-void) dari satu nota asal; terbit ulang selalu di kunjungan yang sama.
+create function clinic_private.lg_dok_hidup(p_akar uuid) returns table(dok uuid, lunas boolean) language sql stable security definer set search_path = '' as $$
+  select i.id, i.paid_status = 'Lunas' from public.invoices i
+   where i.visit_id = (select a.visit_id from public.invoices a where a.id = p_akar) and i.voided_at is null and clinic_private.lg_akar_dok(i.id) = p_akar
+  union all
+  select s.id, s.payments_finalized_at is not null from public.sales s where s.id = p_akar and s.voided_at is null $$;
 
--- ───────────────────────── 3. Pemeriksaan pemasangan ─────────────────────────
+-- Stempel GUGUR PERMANEN: dibatalkan, di-refund/diretur, atau tidak ada lagi dokumen hidup dari nota asalnya. Nota yang sedang dikoreksi / menunggu dibayar ulang TIDAK termasuk.
+create function clinic_private.lg_stempel_mati(e public.loyalti_grooming_event) returns boolean language sql stable security definer set search_path = '' as $$
+  select not clinic_private.lg_sah(e) and (e.batal_at is not null
+    or exists (select 1 from public.clinic_refund_items ri where ri.invoice_item_id = e.baris_id)
+    or exists (select 1 from public.sales_return_items r join public.sales_returns sr on sr.id = r.return_id where r.source_line_id = e.baris_id and sr.voided_at is null)
+    or not exists (select 1 from clinic_private.lg_dok_hidup(clinic_private.lg_akar_dok(e.dokumen_id)))) $$;
+
+-- POTRET penutupan untuk satu tebus. p_batas null = semua yang sudah ada di buku besar (tebus baru); pembersihan tebus lama memberi waktu tebus aslinya.
+-- Voucher lain yang jatahnya dijaga: (1) sudah ditebus (hanya berarti bila nota gratisnya kelak di-void); (2) aktif dan semua penopangnya belum gugur permanen;
+-- (3) dibatalkan otomatis karena nota penopangnya sedang dikoreksi (belum lunas lagi) dan belum ada penggantinya.
+create function clinic_private.lg_potret_tutup(p_customer uuid, p_voucher uuid, p_akar uuid, p_batas timestamptz) returns jsonb language sql stable security definer set search_path = '' as $$
+  with l as materialized (
+    select distinct coalesce(clinic_private.lg_akar_dok(e.dokumen_id), e.id) as a from public.loyalti_grooming_event e where e.customer_id = p_customer and (p_batas is null or e.created_at <= p_batas)),
+  s as materialized (
+    select lv.id as v, lv.status, lv.batal_alasan, x.event_id, coalesce(clinic_private.lg_akar_dok(e.dokumen_id), e.id) as a, clinic_private.lg_stempel_mati(e) as mati
+      from public.loyalti_grooming_voucher lv join public.loyalti_grooming_voucher_stempel x on x.voucher_id = lv.id join public.loyalti_grooming_event e on e.id = x.event_id
+     where lv.customer_id = p_customer and lv.id <> p_voucher),
+  w as (
+    select s.v from s group by s.v, s.status, s.batal_alasan
+    having exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = s.v and t.jenis = 'tebus' and clinic_private.lg_sah(t))
+        or (s.status = 'aktif' and not bool_or(s.mati))
+        or (s.status = 'batal' and s.batal_alasan = 'stempel_gugur' and not bool_or(s.mati)
+            and bool_or(exists (select 1 from clinic_private.lg_dok_hidup(s.a) h where not h.lunas))
+            and not bool_or(exists (select 1 from public.loyalti_grooming_voucher_stempel y where y.event_id = s.event_id and y.aktif))))
+  select coalesce(jsonb_agg(jsonb_build_object('a', q.a, 'v', q.v, 'n', q.n) order by q.a, q.v nulls first), '[]'::jsonb)
+    from (select l.a, null::uuid as v, 0::bigint as n from l
+          union all
+          select s.a, s.v, count(*) from s where s.v in (select w.v from w) group by s.a, s.v) q
+   where q.a <> p_akar and q.a in (select l.a from l) $$;
+
+-- Nota yang ditutup, dihitung sekarang. sisa = berapa stempel lagi dari nota itu yang masih boleh menghitung; tutup = peristiwa stempel yang tidak menghitung. p_customer null = semua pemilik.
+-- Potret berlaku selama masih ada dokumen hidup dari nota gratisnya. Stempel yang terikat pada voucher yang sudah ditebus tidak memakai jatah (dikeluarkan oleh tebusnya sendiri).
+create function clinic_private.lg_tutup(p_customer uuid) returns table(customer_id uuid, akar uuid, sisa integer, tutup uuid[]) language sql stable security definer set search_path = '' as $$
+  with z as materialized (
+    select z.id, z.customer_id, z.voucher_id, z.nota from public.loyalti_grooming_reset z
+     where (p_customer is null or z.customer_id = p_customer) and exists (select 1 from clinic_private.lg_dok_hidup(z.akar_dok))),
+  p as materialized (   -- voucher yang terpakai: nota gratisnya masih hidup, atau (tebus lama tanpa potret) tebusnya sah
+    select z.voucher_id from z
+    union
+    select t.voucher_id from public.loyalti_grooming_event t where t.customer_id in (select z.customer_id from z) and t.jenis = 'tebus' and t.voucher_id is not null and clinic_private.lg_sah(t)),
+  j as materialized (   -- jatah per nota = yang TERKECIL dari semua tebus yang menutupnya
+    select m.customer_id, m.a, min(m.n)::integer as n
+      from (select z.customer_id, z.id, x.a, coalesce(sum(x.n) filter (where x.v is not null and x.v not in (select p.voucher_id from p)), 0) as n
+              from z cross join lateral jsonb_to_recordset(z.nota) as x(a uuid, v uuid, n integer) group by z.customer_id, z.id, x.a) m
+     group by m.customer_id, m.a),
+  e as (
+    select ev.id, ev.customer_id, coalesce(clinic_private.lg_akar_dok(ev.dokumen_id), ev.id) as a, ev.created_at,
+           exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.event_id = ev.id and s.aktif) as terikat
+      from public.loyalti_grooming_event ev
+     where ev.customer_id in (select z.customer_id from z) and ev.jenis = 'stempel'
+       and (ev.sumber = 'impor' or ev.tanggal >= (select st.tanggal_mulai from public.loyalti_grooming_setting st where st.id = 1)) and clinic_private.lg_sah(ev)
+       and not exists (select 1 from public.loyalti_grooming_voucher_stempel s join p on p.voucher_id = s.voucher_id where s.event_id = ev.id)),
+  r as (
+    select e.*, row_number() over (partition by e.customer_id, e.a order by e.terikat desc, e.created_at, e.id) as urut from e)
+  select j.customer_id, j.a, greatest(j.n - count(r.id), 0)::integer, coalesce(array_agg(r.id) filter (where r.urut > j.n), '{}'::uuid[])
+    from j left join r on r.customer_id = j.customer_id and r.a = j.a group by j.customer_id, j.a, j.n $$;
+
+-- Stempel virtual layar Segmen (dokumen lunas yang belum dibukukan) dikurangi baris milik nota yang sudah ditutup, supaya sama dengan hasil sesudah dibukukan.
+create function clinic_private.lg_segmen_virtual_sisa() returns table(customer_id uuid, sumber text, dokumen_id uuid, baris_id uuid, unit_ke integer, branch_id uuid, waktu timestamptz, tanggal date)
+language sql stable security definer set search_path = '' as $$
+  with t as materialized (select l.customer_id, l.akar, l.sisa from clinic_private.lg_tutup(null) l),
+  v as (
+    select x.*, case when x.customer_id in (select t.customer_id from t) then clinic_private.lg_akar_dok(x.dokumen_id) end as a from clinic_private.lg_segmen_virtual() x),
+  r as (
+    select v.*, row_number() over (partition by v.customer_id, v.a order by v.waktu, v.dokumen_id, v.baris_id, v.unit_ke) as urut from v)
+  select r.customer_id, r.sumber, r.dokumen_id, r.baris_id, r.unit_ke, r.branch_id, r.waktu, r.tanggal
+    from r left join t on t.customer_id = r.customer_id and t.akar = r.a where t.akar is null or r.urut <= t.sisa $$;
+
+-- Peristiwa tebus ber-voucher yang BARU dicatat = potret (sebab 'tebus'), di transaksi yang sama, di bawah kunci pemilik. Bila voucher ini sudah pernah tercatat ditebus di nota asal yang sama (koreksi,
+-- bayar ulang, terbit ulang menulis ulang peristiwanya), potret pertama tetap berlaku; tebus lama dari sebelum migrasi tetap tanpa potret.
+create function clinic_private.lg_reset_tebus() returns trigger language plpgsql volatile security definer set search_path = '' as $$
+declare v_akar uuid := clinic_private.lg_akar_dok(new.dokumen_id);
+begin
+  if exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = new.voucher_id and t.jenis = 'tebus' and t.id <> new.id and clinic_private.lg_akar_dok(t.dokumen_id) = v_akar) then return null; end if;
+  insert into public.loyalti_grooming_reset(customer_id, voucher_id, akar_dok, tebus_event_id, nota, sebab, dibuat_oleh)
+    values (new.customer_id, new.voucher_id, v_akar, new.id, clinic_private.lg_potret_tutup(new.customer_id, new.voucher_id, v_akar, null), 'tebus', auth.uid());
+  return null;
+end $$;
+create trigger lg_reset_tebus after insert on public.loyalti_grooming_event for each row when (new.jenis = 'tebus' and new.voucher_id is not null and new.batal_at is null) execute function clinic_private.lg_reset_tebus();
+
+revoke all on function clinic_private.lg_reset_jejak(), clinic_private.lg_akar_dok(uuid), clinic_private.lg_dok_hidup(uuid), clinic_private.lg_stempel_mati(public.loyalti_grooming_event),
+  clinic_private.lg_potret_tutup(uuid, uuid, uuid, timestamptz), clinic_private.lg_tutup(uuid), clinic_private.lg_segmen_virtual_sisa(), clinic_private.lg_reset_tebus() from public, anon, authenticated, service_role;
+
+-- ───────────────────────── 3. Tambalan berjangkar pada dua simulasi kartu ─────────────────────────
+do $patch$
+declare v_k text := pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure); v_s text := pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure);
+begin
+  execute replace(v_k, $a$for e in select x.* from clinic_private.lg_events_sah(p_customer) x order by x.waktu, (x.jenis <> 'stempel'), x.created_at, x.id loop$a$, $b$for e in with tutup as materialized (select unnest(l.tutup) as id from clinic_private.lg_tutup(p_customer) l)
+           select x.* from clinic_private.lg_events_sah(p_customer) x where not exists (select 1 from tutup where tutup.id = x.id) order by x.waktu, (x.jenis <> 'stempel'), x.created_at, x.id loop$b$);
+  v_s := replace(v_s, $a$(ev.sumber = 'impor' or ev.tanggal >= st.tanggal_mulai) and clinic_private.lg_sah(ev)
+$a$, $b$(ev.sumber = 'impor' or ev.tanggal >= st.tanggal_mulai) and clinic_private.lg_sah(ev)
+               and not exists (select 1 from tutup where tutup.id = ev.id)
+$b$);
+  v_s := replace(v_s, $a$from clinic_private.lg_segmen_virtual() v) x$a$, $b$from clinic_private.lg_segmen_virtual_sisa() v) x$b$);
+  v_s := replace(v_s, $a$  for e in
+    select x.customer_id as cid, x.id as eid, x.jenis, x.voucher_id, x.tanggal
+$a$, $b$  for e in
+    with tutup as materialized (select unnest(l.tutup) as id from clinic_private.lg_tutup(null) l)
+    select x.customer_id as cid, x.id as eid, x.jenis, x.voucher_id, x.tanggal
+$b$);
+  execute v_s;
+end $patch$;
+
+-- ───────────────────────── 4. Pemeriksaan pemasangan ─────────────────────────
 do $check$
-declare f text;
+declare f text; v_s text := pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure);
 begin
   if not (select relrowsecurity from pg_class where oid = 'public.loyalti_grooming_reset'::regclass) then raise exception 'LG_RESET_CHECK: RLS tabel penanda mati'; end if;
-  if has_table_privilege('authenticated', 'public.loyalti_grooming_reset', 'select') or has_table_privilege('anon', 'public.loyalti_grooming_reset', 'select') or has_table_privilege('authenticated', 'public.loyalti_grooming_reset', 'insert')
-     or has_table_privilege('service_role', 'public.loyalti_grooming_reset', 'select') or has_table_privilege('service_role', 'public.loyalti_grooming_reset', 'insert') then
+  if has_table_privilege('authenticated', 'public.loyalti_grooming_reset', 'select, insert, update, delete') or has_table_privilege('anon', 'public.loyalti_grooming_reset', 'select, insert, update, delete')
+     or has_table_privilege('service_role', 'public.loyalti_grooming_reset', 'select, insert, update, delete') then
     raise exception 'LG_RESET_CHECK: klien punya hak langsung atas tabel penanda';
   end if;
-  foreach f in array array['clinic_private.lg_reset_tebus()', 'clinic_private.lg_reset_jejak()'] loop
-    if has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute') or has_function_privilege('service_role', f::regprocedure, 'execute') then
+  foreach f in array array['lg_reset_tebus()', 'lg_reset_jejak()', 'lg_akar_dok(uuid)', 'lg_dok_hidup(uuid)', 'lg_stempel_mati(public.loyalti_grooming_event)', 'lg_potret_tutup(uuid,uuid,uuid,timestamptz)', 'lg_tutup(uuid)', 'lg_segmen_virtual_sisa()'] loop
+    if has_function_privilege('authenticated', ('clinic_private.' || f)::regprocedure, 'execute') or has_function_privilege('anon', ('clinic_private.' || f)::regprocedure, 'execute')
+       or has_function_privilege('service_role', ('clinic_private.' || f)::regprocedure, 'execute') then
       raise exception 'LG_RESET_CHECK: fungsi % dapat dipanggil klien', f; end if;
   end loop;
   if (select count(*) from pg_trigger where not tgisinternal and ((tgrelid = 'public.loyalti_grooming_event'::regclass and tgname = 'lg_reset_tebus')
@@ -144,7 +224,8 @@ begin
         from pg_proc p where p.oid in ('clinic_private.lg_kolam(uuid,date)'::regprocedure, 'clinic_private.lg_segmen_kartu(date)'::regprocedure)) is distinct from current_setting('lg_reset.acl') then
     raise exception 'LG_RESET_CHECK: ACL/DEFINER/STABLE/search_path lg_kolam atau lg_segmen_kartu berubah oleh tambalan';
   end if;
-  if position('loyalti_grooming_reset' in pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure)) = 0 or position('loyalti_grooming_reset' in pg_get_functiondef('clinic_private.lg_segmen_kartu(date)'::regprocedure)) = 0 then
+  if position('lg_tutup(p_customer)' in pg_get_functiondef('clinic_private.lg_kolam(uuid,date)'::regprocedure)) = 0 or position('lg_tutup(null)' in v_s) = 0 or position('tutup.id = ev.id' in v_s) = 0
+     or position('lg_segmen_virtual_sisa()' in v_s) = 0 then
     raise exception 'LG_RESET_CHECK: tambalan tidak terbaca di definisi fungsi';
   end if;
   if exists (select 1 from public.loyalti_grooming_reset) then raise exception 'LG_RESET_CHECK: tabel penanda harus kosong saat pasang (tidak ada pengisian data lama)'; end if;

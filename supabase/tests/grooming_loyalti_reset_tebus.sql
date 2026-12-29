@@ -241,7 +241,7 @@ begin
   perform pg_temp.ok('R80 tebus tanpa penanda (menyerupai tebus lama): perilaku LAMA, 4 stempel sisa tetap ada (4/4/1) dan tidak ada penanda', r not like 'ERR:%' and pg_temp.kt(cA) = '4/4/1' and pg_temp.sg(cA) = '4/4/1' and pg_temp.nmark(cA) <= 0,
      coalesce(v_off, 'trigger off') || ' ' || pg_temp.kt(cA) || ' mark=' || pg_temp.nmark(cA));
   select e.id, e.voucher_id into te, lvid from public.loyalti_grooming_event e where e.dokumen_id = d and e.jenis = 'tebus';
-  r := pg_temp.sx(format($f$insert into public.loyalti_grooming_reset(tebus_event_id, customer_id, voucher_id, batas_at, sebab, catatan) select e.id, e.customer_id, e.voucher_id, e.created_at, 'pembersihan', 'uji' from public.loyalti_grooming_event e where e.id = %L$f$, te));
+  r := pg_temp.sx(format($f$insert into public.loyalti_grooming_reset(customer_id, voucher_id, akar_dok, tebus_event_id, nota, sebab, catatan) select e.customer_id, e.voucher_id, e.dokumen_id, e.id, clinic_private.lg_potret_tutup(e.customer_id, e.voucher_id, e.dokumen_id, e.created_at), 'pembersihan', 'uji' from public.loyalti_grooming_event e where e.id = %L$f$, te));
   perform pg_temp.ok('R81 pembersihan: satu baris penanda untuk tebus lama menutup sisa: 0/0/1 (segmen sama)', r is null and pg_temp.kt(cA) = '0/0/1' and pg_temp.sg(cA) = '0/0/1', coalesce(r, 'ok') || ' ' || pg_temp.kt(cA));
 end $r9$;
 
@@ -277,10 +277,10 @@ begin
   perform pg_temp.ok('R103 Owner (authenticated) tidak dapat membaca tabel langsung', v like 'ERR:42501%', coalesce(v, 'null'));
   perform pg_temp.ok('R104 pagar Admin Online: pemicu tulis + kebijakan baca ada pada tabel penanda', exists (select 1 from pg_trigger g where g.tgrelid = to_regclass('public.loyalti_grooming_reset') and g.tgname = 'zz_admin_online_write_fence')
     and exists (select 1 from pg_policy p where p.polrelid = to_regclass('public.loyalti_grooming_reset') and p.polname = 'admin_online_fence_r'), '');
-  perform pg_temp.ok('R105 hanya tebus ber-voucher punya penanda (tidak ada untuk stempel/abaikan/impor) dan setiap tebus ber-voucher punya tepat satu',
+  perform pg_temp.ok('R105 hanya tebus ber-voucher punya penanda (tidak ada untuk stempel/abaikan/impor) dan setiap tebus ber-voucher punya tepat satu (per voucher dan nota asal)',
     pg_temp.qb($q$select exists (select 1 from public.loyalti_grooming_reset)$q$)
     and pg_temp.qb($q$select not exists (select 1 from public.loyalti_grooming_reset r join public.loyalti_grooming_event e on e.id = r.tebus_event_id where e.jenis <> 'tebus' or e.voucher_id is null)$q$)
-    and pg_temp.qb($q$select not exists (select 1 from public.loyalti_grooming_event e where e.jenis = 'tebus' and e.voucher_id is not null and not exists (select 1 from public.loyalti_grooming_reset r where r.tebus_event_id = e.id))$q$), '');
+    and pg_temp.qb($q$select not exists (select 1 from public.loyalti_grooming_event e where e.jenis = 'tebus' and e.voucher_id is not null and (select count(*) from public.loyalti_grooming_reset r where r.voucher_id = e.voucher_id and r.akar_dok = clinic_private.lg_akar_dok(e.dokumen_id)) <> 1)$q$), '');
 end $r11$;
 
 -- ═════════════ R12. Fungsi: DEFINER, STABLE, search_path kosong, tanpa hak klien; memuat aturan baru; sinyal tak berubah ═════════════
@@ -288,11 +288,17 @@ do $r12$
 declare f text;
 begin
   foreach f in array array['clinic_private.lg_kolam(uuid,date)', 'clinic_private.lg_segmen_kartu(date)'] loop
-    perform pg_temp.ok('R110 ' || f || ': DEFINER, STABLE, search_path kosong, tanpa EXECUTE klien/public, memuat penanda reset',
-      coalesce((select p.prosecdef and p.provolatile = 's' and array_to_string(p.proconfig, ',') like '%search_path=""%' and position('loyalti_grooming_reset' in p.prosrc) > 0
+    perform pg_temp.ok('R110 ' || f || ': DEFINER, STABLE, search_path kosong, tanpa EXECUTE klien/public, memakai lg_tutup',
+      coalesce((select p.prosecdef and p.provolatile = 's' and array_to_string(p.proconfig, ',') like '%search_path=""%' and position('lg_tutup(' in p.prosrc) > 0
                 and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute')
                 and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)
            from pg_proc p where p.oid = to_regprocedure(f)), false));
+  end loop;
+  foreach f in array array['lg_akar_dok(uuid)', 'lg_dok_hidup(uuid)', 'lg_stempel_mati(public.loyalti_grooming_event)', 'lg_potret_tutup(uuid,uuid,uuid,timestamptz)', 'lg_tutup(uuid)', 'lg_segmen_virtual_sisa()', 'lg_reset_tebus()'] loop
+    perform pg_temp.ok('R111 clinic_private.' || f || ': DEFINER, search_path kosong, tanpa EXECUTE klien/public',
+      coalesce((select p.prosecdef and array_to_string(p.proconfig, ',') like '%search_path=""%' and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
+                and not has_function_privilege('service_role', p.oid, 'execute') and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)
+           from pg_proc p where p.oid = to_regprocedure('clinic_private.' || f)), false));
   end loop;
 end $r12$;
 
