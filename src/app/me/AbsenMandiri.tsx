@@ -5,7 +5,7 @@ import { MAKS_FOTO_BYTE, ukuranKompres, type JenisAbsen } from "@/lib/absensi-ma
 
 // C1: absen = selfie (kamera depan) + titik lokasi HP → server.
 // Jam tidak dikirim; server yang mencatat jam, mengecek lokasi, dan menolak absen ganda.
-// Lokasi yang ditolak/gagal tetap dikirim kosong — server yang memutuskan (cabang tanpa titik boleh).
+// Lokasi yang ditolak/gagal tetap dikirim kosong — server yang memutuskan dan memberi pesannya.
 
 async function kompresFoto(file: File): Promise<Blob> {
   try {

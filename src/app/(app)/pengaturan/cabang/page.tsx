@@ -98,7 +98,7 @@ export default async function CabangPage({
       <div className="crm-sec">
         <SecHeader
           num="02" title="LOKASI ABSEN CABANG"
-          desc="Absen staf hanya diterima dari dalam radius ini. Titik dikosongkan = pengecekan lokasi mati untuk cabang itu."
+          desc="Absen staf hanya diterima dari dalam radius ini. Titik kosong = staf tidak bisa absen di cabang itu sampai titiknya diisi."
         />
         {/* Satu form utuh per cabang, bukan tabel: input yang ditaruh di luar <form>
             lalu disambung lewat atribut form= tidak ikut terkirim ke server action. */}
