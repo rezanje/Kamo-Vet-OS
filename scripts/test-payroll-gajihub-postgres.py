@@ -155,11 +155,34 @@ def uji_finance(h):
     cek("penjaga Akses Grup menyala lagi", h.err("insert into public.role_modules(role,module_id) values ('FINANCE','pos');", FINANCE) and h.sql("select count(*) from pg_trigger where tgname in ('role_settings_atomic_guard','submenu_policy_guard') and tgenabled<>'O'") == "0")
 
 
+def uji_kasbon(h):
+    """20261231600000: kasbon karyawan (182011) dipisah dari selisih closing (182001)."""
+    isi = (ROOT / "supabase/migrations/20261231600000_pisah_kasbon_karyawan.sql").read_text()
+    akun = "select string_agg(a.code||'='||a.name||'<'||p.code,',' order by a.code) from public.coa_accounts a join public.coa_accounts p on p.id=a.parent_id where a.code in ('182001','182003','182011')"
+    jadi = "182001=Kasbon Selisih Closing<182000,182003=Pinjaman Karyawan<182000,182011=Kasbon Karyawan<182000"
+    cek("kasbon: nama & akun baru terpasang", h.sql(akun) == jadi, h.sql(akun))
+    awal = "delete from public.coa_accounts where code='182011'; update public.coa_accounts set name='Cashbon Karyawan' where code='182001';"
+    def coba(siap):
+        try: return h.sql("begin;" + awal + siap + isi + akun + ";rollback;")
+        except RuntimeError as x: return str(x)
+    baru = "insert into public.coa_accounts(code,name,type,normal_balance,parent_id,is_header) select '{}','{}','ASET','D',id,false from public.coa_accounts where code='182000';"
+    cek("kasbon: dari kondisi Production sekarang", jadi in coba(""), coba(""))
+    ganti = "update public.coa_accounts set name='Kasbon Closing' where code='182001';"
+    cek("kasbon: nama buatan pengguna tidak ditimpa", jadi.replace("Selisih Closing", "Closing") in coba(ganti), coba(ganti))
+    cek("kasbon: 182011 yang sudah dibuat pengguna dipakai", jadi in coba(baru.format("182011", "Kasbon Karyawan")))
+    cek("kasbon: akun kembar dengan kode lain ditolak", "sudah ada dengan kode lain" in coba(baru.format("182012", "Kasbon Karyawan")))
+    cek("kasbon: 182011 untuk akun lain ditolak", "sudah dipakai untuk akun lain" in coba(baru.format("182011", "Deposit Sewa")))
+    K = U(71)
+    e = h.err(f"insert into public.cash_advances(id,employee_id,jumlah,status,akun_piutang) values ({q(K)},{q(E1)},100,'Disetujui','182003');", OWNER); cek("kasbon: akun selain dua itu ditolak", e and "akun_piutang" in e, e)
+    e = h.err(f"insert into public.cash_advances(id,employee_id,jumlah,status,akun_piutang) values ({q(K)},{q(E1)},100,'Disetujui','182011');", OWNER); cek("kasbon: akun asal tersimpan", not e, e)
+    cek("kasbon: FINANCE bisa membaca akun asal saat membayar", h.val(f"select akun_piutang from public.cash_advances where id={q(K)}", FINANCE) == "182011")
+
+
 def main():
     p = argparse.ArgumentParser(); p.add_argument("--pg-bin", default="/usr/lib/postgresql/16/bin"); a = p.parse_args()
     with NativePostgres(a.pg_bin) as db:
         cuti.fixture.DisposablePostgres.bootstrap(Semua(db))
-        h = cuti.H(db); siapkan(h); uji(h); uji_bayar(h); uji_finance(h)
+        h = cuti.H(db); siapkan(h); uji(h); uji_bayar(h); uji_finance(h); uji_kasbon(h)
     print(f"{'GAGAL: ' + ', '.join(GAGAL) if GAGAL else 'SEMUA LULUS'}")
     sys.exit(1 if GAGAL else 0)
 

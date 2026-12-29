@@ -3,7 +3,7 @@ import { cocokkanSumber, type SlipSumber, type Sumber } from "../penggajian/sumb
 
 const slip = (x: Partial<SlipSumber> = {}): SlipSumber => ({ employee_id: "a", total: 4_000_000, cicilan_kasbon: 0, reimburse: 0, pph21: 0, rincian_hitung: null, ...x });
 const sumber = (x: Partial<Sumber> = {}): Sumber => ({ kasbon: [], reimburse: [], profil: [], slipLain: [], ...x });
-const kasbon = (id: string, jumlah: number, tenor = 1, dibayar = 0) => ({ id, employee_id: "a", jumlah, tenor_bulan: tenor, cash_advance_installments: dibayar ? [{ jumlah: dibayar }] : [] });
+const kasbon = (id: string, jumlah: number, tenor = 1, dibayar = 0, akun_piutang: string | null = null) => ({ id, employee_id: "a", jumlah, tenor_bulan: tenor, akun_piutang, cash_advance_installments: dibayar ? [{ jumlah: dibayar }] : [] });
 const cek = (s: SlipSumber, x: Sumber, pajak = false, periode = "2026-10") => cocokkanSumber([s], x, periode, `${periode}-31`, pajak);
 
 describe("sumber pembayaran gaji", () => {
@@ -12,7 +12,7 @@ describe("sumber pembayaran gaji", () => {
       kasbon: [kasbon("k", 1_000_000, 2), { ...kasbon("lain", 9), employee_id: "b" }],
       reimburse: [{ id: "r1", employee_id: "a", jumlah: 50_000 }, { id: "r2", employee_id: "a", jumlah: 25_000 }, { id: "x", employee_id: "b", jumlah: 9 }],
     }));
-    expect(h).toEqual({ kasbon: [{ id: "k", jumlah: 500_000 }], reimburse: ["r1", "r2"], sumberBerubah: [], pajakBerubah: [] });
+    expect(h).toEqual({ kasbon: [{ id: "k", jumlah: 500_000 }], piutang: [{ akun: "182001", jumlah: 500_000 }], reimburse: ["r1", "r2"], sumberBerubah: [], pajakBerubah: [] });
   });
 
   it("menolak kasbon atau reimburse yang disetujui setelah slip dihitung", () => {
@@ -25,6 +25,18 @@ describe("sumber pembayaran gaji", () => {
     const h = cek(slip({ total: 0, cicilan_kasbon: 300 }), sumber({ kasbon: [kasbon("k1", 400), kasbon("k2", 200)] }));
     expect(h.sumberBerubah).toEqual([]);
     expect(h.kasbon).toEqual([{ id: "k1", jumlah: 200 }, { id: "k2", jumlah: 100 }]);
+  });
+
+  it("kasbon asli dan selisih closing milik satu karyawan mengurangi akunnya masing-masing", () => {
+    const dua = { kasbon: [kasbon("asli", 600_000, 2, 0, "182011"), kasbon("shift", 150_000), kasbon("shift2", 50_000, 1, 0, "182001")] };
+    const h = cek(slip({ cicilan_kasbon: 500_000 }), sumber(dua));
+    expect(h.sumberBerubah).toEqual([]);
+    expect(h.piutang).toEqual([{ akun: "182001", jumlah: 200_000 }, { akun: "182011", jumlah: 300_000 }]);
+    // Gaji hanya menutup sebagian: total per akun tetap sama dengan cicilan yang dicatat per kasbon.
+    const s = cek(slip({ total: 0, cicilan_kasbon: 100_001 }), sumber(dua));
+    const asli = s.kasbon.find((k) => k.id === "asli")!.jumlah;
+    expect(s.piutang).toEqual([{ akun: "182001", jumlah: 100_001 - asli }, { akun: "182011", jumlah: asli }]);
+    expect(asli).toBe(60_000);
   });
 });
 

@@ -68,7 +68,7 @@ describe("slip tidak tetap", () => {
 describe("jurnal", () => {
   const seimbang = (l: { debit: number; credit: number }[]) => expect(l.reduce((s, x) => s + x.debit - x.credit, 0)).toBe(0);
   it("iuran masuk utang, beban perusahaan terpisah, kas tunai/transfer dipecah, tetap seimbang", () => {
-    const l = jurnalPenggajian("110101", "110401", 3_000_000, 200_000, [{ akunUtang: "300009", jumlah: 100_000 }, { akunUtang: "300009", jumlah: 250_000, beban: "710009" }]);
+    const l = jurnalPenggajian("110101", 3_000_000, [{ akun: "110401", jumlah: 200_000 }], [{ akunUtang: "300009", jumlah: 100_000 }, { akunUtang: "300009", jumlah: 250_000, beban: "710009" }]);
     seimbang(l); expect(l.find((x) => x.code === "300009")!.credit).toBe(350_000); expect(l.find((x) => x.code === "710009")!.debit).toBe(250_000);
     const p = pecahKas(l, "110101", "110001", 500_000); seimbang(p); expect(p.find((x) => x.code === "110101")!.credit).toBe(2_500_000);
     expect(() => pecahKas(l, "110101", "110001", 9_000_000)).toThrow("melebihi"); expect(pecahKas(l, "110101", "110001", 0)).toBe(l);

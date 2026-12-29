@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hitungGaji, jurnalPenggajian, type InputGaji } from "../payroll";
-import { AKUN_PIUTANG_KARYAWAN } from "../kasbon";
+import { AKUN_KASBON_KARYAWAN, AKUN_PIUTANG_KARYAWAN } from "../kasbon";
 import type { AturanGaji } from "../payroll-aturan";
 
 const aturan: AturanGaji = {
@@ -115,7 +115,7 @@ describe("hitungGaji", () => {
 
 describe("jurnalPenggajian", () => {
   it("seimbang tanpa kasbon", () => {
-    const l = jurnalPenggajian("120002", AKUN_PIUTANG_KARYAWAN, 4_200_000, 0);
+    const l = jurnalPenggajian("120002", 4_200_000, []);
     expect(l).toEqual([
       { code: "710001", debit: 4_200_000, credit: 0 },
       { code: "120002", debit: 0, credit: 4_200_000 },
@@ -123,11 +123,13 @@ describe("jurnalPenggajian", () => {
   });
 
   it("cicilan kasbon mengurangi piutang karyawan, bukan menambah beban kas", () => {
-    const l = jurnalPenggajian("110003", AKUN_PIUTANG_KARYAWAN, 3_200_000, 1_000_000);
+    const l = jurnalPenggajian("110003", 3_200_000, [{ akun: AKUN_PIUTANG_KARYAWAN, jumlah: 300_000 }, { akun: AKUN_KASBON_KARYAWAN, jumlah: 700_000 }]);
     const debit = l.reduce((a, x) => a + x.debit, 0);
     const credit = l.reduce((a, x) => a + x.credit, 0);
     expect(debit).toBe(credit);
-    expect(l.find((x) => x.code === AKUN_PIUTANG_KARYAWAN)?.credit).toBe(1_000_000);
+    expect(l[0]).toEqual({ code: "710001", debit: 4_200_000, credit: 0 });
+    expect(l.find((x) => x.code === AKUN_PIUTANG_KARYAWAN)?.credit).toBe(300_000);
+    expect(l.find((x) => x.code === AKUN_KASBON_KARYAWAN)?.credit).toBe(700_000);
     expect(l.find((x) => x.code === "110003")?.credit).toBe(3_200_000);
   });
 });
