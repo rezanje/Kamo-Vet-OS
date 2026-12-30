@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Koreksi harga faktur ditolak bila barang sudah dikirim lewat Permintaan: bukti native PG (tanpa Docker, tanpa URL DB).
 
-Rantai migrasi dibangun SEKALI TANPA kandidat (20261226900000_koreksi_faktur_tolak_kirim_permintaan.sql) lalu dijadikan template.
+Rantai migrasi dibangun SEKALI TANPA kandidat (20261231900000_koreksi_faktur_tolak_kirim_permintaan.sql) lalu dijadikan template.
   --baseline   RED: suite dijalankan tanpa kandidat (harus ada FAIL).
   (default)    GREEN: kandidat dipasang di klon, suite harus 0 FAIL; kandidat dipasang dua kali (idempoten) dan
                drift definisi (md5 beda) ditolak.
@@ -19,7 +19,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 from native_postgres import NativePostgres  # noqa: E402
 
-CAND = '20261226900000_koreksi_faktur_tolak_kirim_permintaan.sql'
+CAND = '20261231900000_koreksi_faktur_tolak_kirim_permintaan.sql'
 SUITE = ROOT / 'supabase/tests/purchase_invoice_correction_kirim_permintaan.sql'
 FN = "public.purchase_invoice_line_correction_run(uuid,numeric,numeric,date,text,text,jsonb,boolean,boolean)"
 
