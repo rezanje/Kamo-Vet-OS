@@ -346,7 +346,8 @@ export async function checkoutSale(formData: FormData) {
       const costs = await quoteSaleLineCosts(supabase, wh.id, rows.map(row => ({
         item_id: row.item_id, item_type: row.item_type, qty: Number(row.qty), faktor: row.faktor,
       })));
-      const findings = priceFloorFindings(lines, total, costs, rows.map(row => row.sh_claim?.waiver === true));
+      const findings = priceFloorFindings(lines, total, costs, rows.map(row => row.sh_claim?.waiver === true),
+        barisLyl ? { index: rows.indexOf(barisLyl), potongan: voucherVal } : null);   // voucher grooming loyalti hanya memotong baris yang ditebusnya
       waiverStacked = findings.some(finding => finding.waived === true);
       // Temuan "di bawah HPP" pada baris obral Owner bukan peringatan lagi; alasan dicatat hanya pada baris yang memang di bawah modal.
       const obral = (finding: (typeof findings)[number]) => finding.kind === "below" && !finding.paket && !finding.waived && bawahModalBoleh && bawahModal.alasan[finding.index] !== null;
