@@ -5,8 +5,8 @@
 --
 -- Isi:
 --  1. clinic_private.stock_layer_flows: buku jejak lapisan. Diisi trigger pada stock_layers/stock_moves, jadi SEMUA jalur stok
---     tercatat tanpa mengubah satu pun fungsi stok. Riwayat lama diisi dari activity_log (urutan perubahan qty_left yang nyata,
---     bukan tebakan FIFO). Baris yang tidak cocok dibiarkan tanpa pasangan dan membuat koreksi ditolak.
+--     tercatat tanpa mengubah satu pun fungsi stok. Riwayat lama diisi migrasi 20261231920000 dari activity_log
+--     (urutan perubahan qty_left yang nyata, bukan tebakan FIFO). Baris yang tidak cocok dibiarkan tanpa pasangan dan membuat koreksi ditolak.
 --  2. purchase_invoice_line_correction_run: koreksi mengikuti jejak itu. Sisa di gudang mana pun dinilai ulang; yang terpakai dibukukan
 --     di cabang pemakai; asal yang tidak terbukti lengkap DITOLAK dengan pesan. Menggantikan penjaga PR #730.
 --  3. Saklar barang yang sudah terjual (clinic_private.hpp_koreksi_setelan.terjual):
@@ -93,70 +93,17 @@ begin
 end $function$;
 revoke all on function clinic_private.stock_is_transfer(text),clinic_private.stock_flow_layer(),clinic_private.stock_flow_move() from public,anon,authenticated,service_role;
 
--- Kunci tulis sebentar supaya tidak ada mutasi yang jatuh di antara pengisian riwayat dan pemasangan trigger.
-lock table public.stock_layers,public.stock_moves in share row exclusive mode;
-
--- Riwayat dari activity_log. Satu mutasi memiliki semua perubahan lapisan gudang+barang itu yang tercatat sesudah mutasi sebelumnya
--- dan di dalam transaksi mutasi itu (occurred_at >= created_at mutasi).
-with lapis as (
- select a.id lid,l.id layer_id,l.warehouse_id w,l.item_id i,l.unit_cost kini,l.exp_date,a.occurred_at,
-  (a.after_state->>'qty_left')::numeric-(a.before_state->>'qty_left')::numeric d
- from public.activity_log a join public.stock_layers l on l.id=a.row_id::uuid
- where a.row_entity='stock_layers' and a.action='update' and 'qty_left'=any(a.changed_fields)
-), harga as (
- select a.id lid,a.row_id::uuid layer_id,(a.before_state->>'unit_cost')::numeric lama
- from public.activity_log a where a.row_entity='stock_layers' and a.action='update' and 'unit_cost'=any(a.changed_fields)
-), mutasi as (
- select a.id lid,m.id move_id,m.warehouse_id w,m.item_id i,m.qty,m.created_at
- from public.activity_log a join public.stock_moves m on m.id=a.row_id::uuid where a.row_entity='stock_moves' and a.action='create'
-), urut as (
- select x.*,count(x.move_id) over(partition by x.w,x.i order by x.lid desc) n from (
-  select lid,w,i,layer_id,d,occurred_at,null::uuid move_id from lapis union all select lid,w,i,null,null,null,move_id from mutasi) x
-), calon as (
- select u.lid,m.move_id,m.qty,sum(u.d) over(partition by m.move_id) s from urut u
-  join (select u2.w,u2.i,u2.n,m2.move_id,m2.qty,m2.created_at from urut u2 join mutasi m2 on m2.move_id=u2.move_id) m on m.w=u.w and m.i=u.i and m.n=u.n
-  where u.layer_id is not null and u.occurred_at>=m.created_at
-)
-insert into clinic_private.stock_layer_flows(txid,layer_id,warehouse_id,item_id,delta,unit_cost,exp_date,move_id,asal,created_at)
-select 0,l.layer_id,l.w,l.i,l.d,coalesce((select h.lama from harga h where h.layer_id=l.layer_id and h.lid>l.lid order by h.lid limit 1),l.kini),l.exp_date,
- case when c.s=c.qty or (c.qty<0 and c.s<0 and c.s>c.qty) then c.move_id end,'log',l.occurred_at
-from lapis l left join calon c on c.lid=l.lid where l.d<>0 order by l.lid;
-
--- Lapisan anak kiriman lama: urutan pembuatan di gudang tujuan = urutan pengambilan; satu saja tidak cocok, sisanya tidak dipasangkan.
-with keluar as (
- select f.id,f.item_id,-f.delta q,f.unit_cost,f.exp_date,f.move_id,m.source,m.source_ref,m.warehouse_id w,a.id lid,
-  row_number() over(partition by f.move_id order by f.id) rn
- from clinic_private.stock_layer_flows f join public.stock_moves m on m.id=f.move_id
-  join public.activity_log a on a.row_entity='stock_moves' and a.row_id=m.id::text and a.action='create'
- where f.delta<0 and clinic_private.stock_is_transfer(m.source)
-), kirim as (select distinct move_id,item_id,source,source_ref,w,lid from keluar
-), masuk as (
- select l.id layer_id,l.item_id,l.exp_date,l.source,l.source_ref,l.warehouse_id w,a.id lid,(a.after_state->>'qty_in')::numeric q,(a.after_state->>'unit_cost')::numeric unit_cost
- from public.stock_layers l join public.activity_log a on a.row_entity='stock_layers' and a.row_id=l.id::text and a.action='create' where clinic_private.stock_is_transfer(l.source)
-), pasang as (
- select b.*,row_number() over(partition by b.move_id order by b.lid) rn from (
-  select n.*,k.move_id from masuk n cross join lateral (
-   select k.move_id from kirim k where k.item_id=n.item_id and k.source=n.source and k.source_ref is not distinct from n.source_ref and k.w<>n.w and k.lid<n.lid order by k.lid desc limit 1) k) b
-), cocok as (
- select k.id,p.layer_id,bool_and(p.layer_id is not null and p.q=k.q and p.unit_cost=k.unit_cost and p.exp_date is not distinct from k.exp_date)
-  over(partition by k.move_id order by k.rn) ok
- from keluar k left join pasang p on p.move_id=k.move_id and p.rn=k.rn
-)
-update clinic_private.stock_layer_flows f set child_layer_id=c.layer_id from cocok c where c.id=f.id and c.ok;
-
--- Lapisan yang dulu dipensiunkan koreksi faktur: pindah ke lapisan pengganti, bukan terpakai.
-update clinic_private.stock_layer_flows f set jenis='ganti-lapisan',child_layer_id=x.baru from (
- select r.layer_id lama,(array_agg(n.id))[1] baru,rl.qty_in from public.purchase_invoice_correction_layers r join public.stock_layers rl on rl.id=r.layer_id
-  join public.purchase_invoice_correction_layers k on k.correction_id=r.correction_id and k.role='created'
-  join public.stock_layers n on n.id=k.layer_id and n.created_at=rl.created_at and n.warehouse_id=rl.warehouse_id and n.exp_date is not distinct from rl.exp_date
-  where r.role='retired' group by r.correction_id,r.layer_id,rl.qty_in having count(*)=1) x
- where f.layer_id=x.lama and f.move_id is null and f.delta<0 and f.delta=-(select n.qty_in from public.stock_layers n where n.id=x.baru)
-  and not exists(select 1 from clinic_private.stock_layer_flows o where o.child_layer_id=x.baru);
-
+-- Batas riwayat: mutasi sampai titik ini diisi dari activity_log oleh migrasi 20261231920000 (tanpa mengunci tabel), sesudahnya oleh trigger.
+-- Selama riwayat belum diisi, koreksi yang butuh jejak lama DITOLAK (bukan salah hitung).
+create table clinic_private.stock_flow_batas(id boolean primary key default true check (id),log_id bigint not null,diisi_pada timestamptz,jumlah bigint,tanpa_pasangan bigint);
+alter table clinic_private.stock_flow_batas enable row level security;
+revoke all on clinic_private.stock_flow_batas from public,anon,authenticated,service_role;
 create trigger stock_flow_layer_update after update of qty_left on public.stock_layers for each row when (old.qty_left is distinct from new.qty_left) execute function clinic_private.stock_flow_layer();
 create trigger stock_flow_layer_insert after insert on public.stock_layers for each row
  when (new.source in ('kirim-permintaan','terima-permintaan','retur-permintaan','transfer','transfer-batal','batal-kirim-permintaan')) execute function clinic_private.stock_flow_layer();
 create trigger stock_flow_move_insert after insert on public.stock_moves for each row when (new.qty<>0) execute function clinic_private.stock_flow_move();
+-- create trigger memegang kunci tulis kedua tabel sampai migrasi ini selesai, jadi tidak ada mutasi di antara batas dan trigger.
+insert into clinic_private.stock_flow_batas(id,log_id) select true,coalesce(max(id),0) from public.activity_log;
 
 -- ===== 2. Akibat koreksi, saklar, izin tulis ulang =====
 create table clinic_private.purchase_cost_effects(
@@ -291,7 +238,7 @@ end $function$;
 -- Terapkan harga baru ke seluruh keluarga lapisan. Dipanggil hanya oleh purchase_invoice_line_correction_run sesudah semua kunci dipegang.
 create function clinic_private.purchase_cost_follow(p_correction uuid,p_invoice uuid,p_no text,p_item uuid,p_roots uuid[],p_family uuid[],p_cost numeric,p_tanggal date,p_cut date,p_sales uuid[],p_mode text)
 returns jsonb language plpgsql security definer set search_path to '' as $function$
-declare s public.sales%rowtype;m public.stock_moves%rowtype;l public.stock_layers%rowtype;f record;j public.journal_entries%rowtype;
+declare s public.sales%rowtype;m public.stock_moves%rowtype;l public.stock_layers%rowtype;f record;sk record;j public.journal_entries%rowtype;
  v_inplace uuid[]:='{}';v_ini uuid[];v_tulis numeric:=0;v_gap numeric:=0;v_ganti jsonb:='[]';v_tidak jsonb:='[]';v_new uuid;v_lama numeric;v_baru numeric;v_takes jsonb;
  v_line uuid;v_n integer;v_d_hpp numeric;v_d_jurnal numeric;v_hpp numeric;v_debit numeric;v_id_d uuid;v_id_k uuid;v_exact numeric;v_booked numeric;v_t numeric;v_p numeric;v_u numeric;v_prior numeric;v_hit integer;
 begin
@@ -300,15 +247,16 @@ begin
   if exists(select 1 from clinic_private.stock_layer_flows x join public.stock_moves k on k.id=x.move_id join public.sales sa on sa.no_struk=k.source_ref
     where x.layer_id=any(p_family) and x.delta<0 and k.source in('sale','sale-online') and sa.id<>all(p_sales)) then
    raise exception 'Ada penjualan baru saat koreksi dihitung. Buka pratinjau ulang' using errcode='40001';end if;
-  for s in select * from public.sales where id=any(p_sales) order by id loop
+  for sk in select sa.id,array_agg(distinct k.id) moves from clinic_private.stock_layer_flows x join public.stock_moves k on k.id=x.move_id join public.sales sa on sa.no_struk=k.source_ref
+    where x.layer_id=any(p_family) and x.delta<0 and k.source in('sale','sale-online') group by sa.id order by sa.id loop
+   select * into s from public.sales where id=sk.id;
    begin -- satu struk satu subtransaksi: struk yang tidak memenuhi syarat dicatat hari ini
     if s.voided_at is not null then raise exception 'struk sudah dibatalkan' using errcode='HP001';end if;
     if exists(select 1 from public.sales_returns where sale_id=s.id and voided_at is null) then raise exception 'struk punya retur' using errcode='HP001';end if;
     if exists(select 1 from public.payrolls where periode=to_char(s.created_at at time zone 'Asia/Jakarta','YYYY-MM')) then raise exception 'penggajian bulan struk sudah dibuat' using errcode='HP001';end if;
     v_d_hpp:=0;v_d_jurnal:=0;v_ini:='{}';v_hit:=0;
     insert into clinic_private.hpp_rewrite_permits values(txid_current(),s.id,auth.uid());
-    for m in select * from public.stock_moves k where k.source_ref=s.no_struk and k.source in('sale','sale-online') and k.item_id=p_item
-      and exists(select 1 from clinic_private.stock_layer_flows x where x.move_id=k.id and x.layer_id=any(p_family)) order by k.id for update loop
+    for m in select * from public.stock_moves k where k.id=any(sk.moves) and k.item_id=p_item order by k.id for update loop
      perform public.inventory_assert_open_date(m.tanggal);
      select coalesce(sum((t.value->>'qty')::numeric*(t.value->>'unit_cost')::numeric),0),
       coalesce(sum((t.value->>'qty')::numeric*case when (t.value->>'id')::uuid=any(p_family) then p_cost else (t.value->>'unit_cost')::numeric end),0),
@@ -341,10 +289,12 @@ begin
      end if;
     end loop;
     if v_hit>0 then
-     select count(*) into v_n from public.journal_entries where source_ref=s.no_struk and source=case when s.channel is null then 'sale-hpp' else 'sale-online-hpp' end;
+     -- branch_id + tanggal = indeks; jurnal struk selalu di cabang struk dan tidak mendahului tanggal struk.
+     select count(*),(array_agg(e.id))[1] into v_n,v_new from public.journal_entries e where e.branch_id=s.branch_id and e.tanggal>=(s.created_at at time zone 'Asia/Jakarta')::date
+      and e.source_ref=s.no_struk and e.source=case when s.channel is null then 'sale-hpp' else 'sale-online-hpp' end;
      if v_n<>1 then raise exception 'jurnal HPP struk tidak tunggal' using errcode='HP001';end if;
-     select * into j from public.journal_entries where source_ref=s.no_struk and source=case when s.channel is null then 'sale-hpp' else 'sale-online-hpp' end for update;
-     if j.voided_at is not null or j.branch_id is distinct from s.branch_id then raise exception 'jurnal HPP struk tidak sesuai' using errcode='HP001';end if;
+     select * into j from public.journal_entries where id=v_new for update;
+     if j.voided_at is not null then raise exception 'jurnal HPP struk tidak sesuai' using errcode='HP001';end if;
      perform public.inventory_assert_open_date(j.tanggal);
      select count(*),(array_agg(x.id) filter (where a.code='600001' and x.debit>0 and x.credit=0))[1],(array_agg(x.id) filter (where a.code='170001' and x.credit>0 and x.debit=0))[1],sum(x.debit)
       into v_n,v_id_d,v_id_k,v_debit from public.journal_lines x join public.coa_accounts a on a.id=x.account_id where x.entry_id=j.id;
@@ -692,9 +642,14 @@ end $function$;
 revoke all on function public.atur_koreksi_hpp_terjual(text),public.penyesuaian_hpp_koreksi(date,date,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.atur_koreksi_hpp_terjual(text),public.penyesuaian_hpp_koreksi(date,date,uuid) to authenticated;
 
+-- Tulis ulang +-250 struk per baris faktur terukur 3-4 detik di kluster uji (trigger activity_log per baris); batas akun 8 detik terlalu mepet.
+alter function public.preview_purchase_invoice_line_correction(uuid,numeric,numeric,date) set statement_timeout='60s';
+alter function public.correct_purchase_invoice_line(text,uuid,integer,numeric,numeric,date,text,jsonb) set statement_timeout='60s';
+alter function public.preview_purchase_order_line_correction(uuid,numeric,numeric,numeric,date) set statement_timeout='60s';
+alter function public.correct_purchase_order_line(text,uuid,integer,numeric,numeric,numeric,date,text,jsonb) set statement_timeout='60s';
+
 do $post$
 begin
  if position('HPP_IKUT_BARANG' in pg_get_functiondef('public.purchase_invoice_line_correction_run(uuid,numeric,numeric,date,text,text,jsonb,boolean,boolean)'::regprocedure))=0 then raise exception 'HPP_IKUT_PASCA: koreksi faktur tidak terpasang';end if;
  if (select proacl::text from pg_proc where oid='public.purchase_invoice_line_correction_run(uuid,numeric,numeric,date,text,text,jsonb,boolean,boolean)'::regprocedure)<>'{postgres=X/postgres}' then raise exception 'HPP_IKUT_PASCA: ACL koreksi faktur berubah';end if;
- raise notice 'HPP_IKUT: % jejak dari riwayat, % tanpa pasangan mutasi',(select count(*) from clinic_private.stock_layer_flows),(select count(*) from clinic_private.stock_layer_flows where move_id is null and jenis='mutasi');
 end $post$;
