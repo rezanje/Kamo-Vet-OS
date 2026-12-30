@@ -35,6 +35,8 @@ describe("POS back-office (pos/transaksi/actions.ts)", () => {
     expect(t).toContain("aggregateServiceLines(rows.filter((l) => l !== barisLyl)");
     expect(t).toContain("voucherVal = batasiVoucherLoyalti(voucherVal, lylPra)");
     expect(t).toContain("PESAN_LYL_DISKON_LAIN");
+    // peringatan HPP: voucher dibebankan ke baris yang ditebus, bukan dibagi ke semua baris
+    expect(t).toContain("barisLyl ? { index: rows.indexOf(barisLyl), potongan: voucherVal } : null");
     expect(t.match(/bacaPotonganKodeLoyalti\(/g)?.length).toBe(1);
   });
 });
@@ -61,6 +63,8 @@ describe("layar (KasirClient, PosClient, PembayaranForm): baris yang ditebus dik
     expect(t).toContain("legacyPromoRows(cartPromo)");
     expect(t).toContain("rows: cartPromo.map(line =>");
     expect(t).toContain("{ ...cart[barisLyl], promo_discount: 0 }");
+    // lantai HPP di layar: voucher dibebankan ke baris yang ditebus (dipasang terakhir)
+    expect(t).toContain("barisLyl === null ? null : { index: cartHitung.length - 1, potongan: voucherVal }");
     expect(t).toContain("sisaBarisLoyalti(");
   });
   it("PosClient", () => {

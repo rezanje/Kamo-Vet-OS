@@ -16,6 +16,7 @@ import { bayarRombongan } from "./actions";
 import { METODE_BAYAR } from "@/lib/metode-bayar";
 import { pesanVoucherDitolak, potonganVoucher } from "@/lib/voucher";
 import { bacaKode, pesanVoucherLewatKampanye } from "@/lib/kode-kampanye";
+import { CATATAN_LYL_ROMBONGAN } from "@/lib/info-voucher-loyalti";
 import type { BekalPotongan } from "@/lib/tagihan-klinik";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -150,7 +151,7 @@ export function LunasiRombonganForm({ visitId, requestKey, contextKey, jumlahPas
           ? <span style={{ fontSize: 10, color: "#b91c1c" }}>{tolakVoucher}</span>
           : kodeLoyalti
           ? <span style={{ fontSize: 10, color: "#166534" }} data-testid="catatan-kode-loyalti">
-              Kode grooming gratis: potongannya (satu grooming termurah milik pemilik ini) dihitung saat disimpan; total di layar belum memotongnya.
+              {CATATAN_LYL_ROMBONGAN}
             </span>
           : kampanye?.promo_id
           ? <span style={{ fontSize: 10, color: "var(--td)" }}>
