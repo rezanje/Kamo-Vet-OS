@@ -49,7 +49,8 @@ vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error
 vi.mock("@/lib/master-guard", () => ({
   assertHrisManager: async () => st.client, assertPayrollOwner: async () => st.client,
 }));
-vi.mock("@/lib/jadwal-karyawan", () => ({ bacaPapanJadwal: (...a: unknown[]) => st.papan(...a) }));
+vi.mock("@/lib/jadwal-karyawan", async (asli) => ({
+  ...(await asli<typeof import("@/lib/jadwal-karyawan")>()), bacaPapanJadwal: (...a: unknown[]) => st.papan(...a) }));
 vi.mock("@/lib/tanggal", () => ({ hariIniWIB: () => "2026-11-20" }));
 vi.mock("@/lib/posting", () => ({ postJournal: vi.fn() }));
 vi.mock("@/lib/kas-akun", () => ({ kodeAkunBayar: vi.fn() }));
