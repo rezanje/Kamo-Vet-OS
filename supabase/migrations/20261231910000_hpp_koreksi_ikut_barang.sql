@@ -451,6 +451,8 @@ begin
      select m.source_ref from clinic_private.stock_layer_flows f join public.stock_moves m on m.id=f.move_id
       where f.layer_id=any(clinic_private.stock_layer_family(clinic_private.purchase_line_roots(inv.id,li.item_id))) and f.delta<0 and m.source in('sale','sale-online'))
     order by s.id for update) x;
+   -- Trigger sale_items mengunci profil pelaku; ambil sekarang (sesudah struk, sebelum stok) seperti pembatalan jual.
+   perform 1 from public.profiles where id=auth.uid() for share;
   end if;
  end if;
  insert into public.stock(warehouse_id,item_id,qty) values(proof.warehouse_id,li.item_id,0) on conflict(warehouse_id,item_id) do nothing;
