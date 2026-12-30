@@ -10,7 +10,9 @@ vi.mock("@/app/(app)/kas-bank/transfer/TransferRecovery", () => ({ TransferRecov
 import TransferPage from "@/app/(app)/kas-bank/transfer/page";
 const doc = { id: "transfer-id", no_transfer: "TF.TEST", tanggal: "2026-10-20", jumlah: 100, biaya_admin: 0, revision: 0, voided_at: null, from_account_id: "a", to_account_id: "b" };
 let documents = [doc];
+let saringan: string[] = [];
 beforeEach(() => {
+  saringan = [];
   documents = [doc];
   profile.role = "OWNER"; profile.is_active = true;
   client.from.mockImplementation((table: string) => {
@@ -21,6 +23,7 @@ beforeEach(() => {
     query.eq = (name: string, value: string) => { if(table === "cash_transfers" && name === "id" && Array.isArray(filtered)) filtered = filtered.filter(row=>row.id===value); return query; };
     query.maybeSingle = () => { single=true;return query; };
     for (const method of ["select", "order", "limit", "in"]) query[method] = () => query;
+    for (const method of ["gte", "lte", "or"]) query[method] = (...args: string[]) => { saringan.push([method, ...args].join(" ")); return query; };
     return query;
   });
 });
@@ -55,4 +58,22 @@ it("shows origin and destination branch for an inter-branch transfer", async () 
   const html = renderToStaticMarkup(await TransferPage({ searchParams: Promise.resolve({}) }));
   expect(html).toContain("DC → Kamo Petshop Ciomas");
   expect(html).not.toContain("DC → DC");
+});
+
+// 30 Des 2026: saringan daftar (tanggal, sumber kas, cabang, keterangan).
+it("filters the list in the database and keeps the filter on paging and correction links", async () => {
+  documents = Array.from({length:51},(_,index)=>({...doc,id:`transfer-${index}`}));
+  const html = renderToStaticMarkup(await TransferPage({ searchParams: Promise.resolve({ cari: "setoran", dari: "2026-12-01", sampai: "2026-12-31" }) }));
+  expect(saringan).toContain("gte tanggal 2026-12-01");
+  expect(saringan).toContain("lte tanggal 2026-12-31");
+  expect(saringan.some(s => s.includes('keterangan.ilike."%setoran%"'))).toBe(true);
+  expect(html).toContain('href="/kas-bank/transfer?cari=setoran&amp;dari=2026-12-01&amp;sampai=2026-12-31&amp;hal=2"');
+  expect(html).toContain('href="/kas-bank/transfer?cari=setoran&amp;dari=2026-12-01&amp;sampai=2026-12-31&amp;koreksi=transfer-0&amp;hal=1#koreksi-transfer"');
+  expect(html).toContain("Hapus saringan");
+});
+it("says so when nothing matches the filter", async () => {
+  documents = [];
+  const cocok = renderToStaticMarkup(await TransferPage({ searchParams: Promise.resolve({ cari: "tidak ada" }) }));
+  expect(cocok).toContain("Tidak ada transfer yang cocok dengan saringan.");
+  expect(renderToStaticMarkup(await TransferPage({ searchParams: Promise.resolve({}) }))).toContain("Belum ada transfer.");
 });
