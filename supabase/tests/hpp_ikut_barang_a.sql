@@ -21,7 +21,7 @@ create function uj.it(n int) returns uuid language sql immutable as $$select ('f
 create function uj.w(k text) returns uuid language sql immutable as $$select ('f5200000-0000-4000-8000-00000000000'||case k when 'DC' then 1 when 'SRK' then 2 when 'BTK' then 3 when 'PDR' then 4 when 'TR' then 9 end)::uuid$$;
 create function uj.b(k text) returns uuid language sql immutable as $$select ('f5100000-0000-4000-8000-00000000000'||case k when 'DC' then 1 when 'SRK' then 2 when 'BTK' then 3 when 'PDR' then 4 end)::uuid$$;
 insert into items(id,code,name,unit,item_type,buy_price) select uj.it(n),'UJ-'||n,'UJ barang '||n,'pcs','Persediaan',50 from generate_series(1,40) n;
-insert into item_units(item_id,unit,factor) values(uj.it(1),'dus',6),(uj.it(2),'sak',25);
+insert into item_units(item_id,unit,factor) values(uj.it(1),'dus',6),(uj.it(24),'dus',6),(uj.it(2),'sak',25);
 insert into coa_accounts(code,name,type,normal_balance) values('170001','UJ stok','ASET','D'),('311001','UJ utang','LIABILITAS','K'),('182004','UJ PPN','ASET','D'),
  ('600001','UJ HPP','BEBAN','D'),('720010','UJ selisih stok','BEBAN','D'),('740024','UJ bahan ops','BEBAN','D'),('110001','UJ kas','ASET','D'),('510001','UJ jual','PENDAPATAN','K') on conflict(code) do nothing;
 update coa_accounts set is_active=true,is_header=false where code in('170001','160001','311003','110003','120002','311001','182004','600001','720010','740024','110001','510001') and (is_header or not is_active);
@@ -184,13 +184,18 @@ select uj.beli(22,10,100);
 select uj.pindah(22,'DC','TR',4,'kirim-permintaan','P22');
 select uj.pindah(22,'TR','BTK',4,'terima-permintaan','P22');
 select uj.keluar(22,'BTK',1,'sumber-baru','X22');
+-- K24: satuan dus, terjual 1 pcs (1/6 dus): angka pratinjau melewati browser (float) lalu harus tetap diterima
+select uj.beli(24,2,600,'dus');
+select uj.pindah(24,'DC','TR',2,'kirim-permintaan','P24');
+select uj.pindah(24,'TR','BTK',2,'terima-permintaan','P24');
+select uj.keluar(24,'BTK',1,'klinik','INV24');
 -- K30: struk kasir lengkap di cabang, periode terbuka (tulis ulang HPP struk, lalu batal jual resmi)
 select uj.beli(30,10,100);
 select uj.pindah(30,'DC','TR',6,'kirim-permintaan','P30');
 select uj.pindah(30,'TR','BTK',6,'terima-permintaan','P30');
 select uj.struk(30,'BTK',2,500,'S30A');
 select uj.struk(30,'BTK',1,500,'S30B');
--- K31: struk online + struk dengan retur aktif tidak ditulis ulang
+-- K31: struk online
 select uj.beli(31,10,100);
 select uj.pindah(31,'DC','TR',6,'kirim-permintaan','P31');
 select uj.pindah(31,'TR','BTK',6,'terima-permintaan','P31');
@@ -200,3 +205,13 @@ select uj.beli(32,10,100);
 select uj.pindah(32,'DC','TR',6,'kirim-permintaan','P32');
 select uj.pindah(32,'TR','BTK',6,'terima-permintaan','P32');
 select uj.struk(32,'BTK',2,500,'S32A');
+-- K33: struk yang punya retur aktif; K34: penggajian bulan struk sudah dibuat -> keduanya dicatat hari ini, struk tidak diubah
+select uj.beli(33,10,100);
+select uj.pindah(33,'DC','TR',6,'kirim-permintaan','P33');
+select uj.pindah(33,'TR','BTK',6,'terima-permintaan','P33');
+select uj.struk(33,'BTK',2,500,'S33A');
+select uj.beli(34,10,100);
+select uj.pindah(34,'DC','TR',6,'kirim-permintaan','P34');
+select uj.pindah(34,'TR','BTK',6,'terima-permintaan','P34');
+select uj.struk(34,'BTK',2,500,'S34A');
+do $$begin perform set_config('session_replication_role','replica',true);insert into sales_returns(no_retur,sale_id) values('RJ-UJ-33',(select id from sales where no_struk='S33A'));end$$;

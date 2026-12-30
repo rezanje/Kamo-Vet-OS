@@ -297,7 +297,6 @@ MUTANTS = [
     ('M11 HPP cabang lain dibukukan di cabang faktur', "e.branch_id<>proof.branch_id group by 1,2 order by 1 loop", "e.branch_id<>proof.branch_id and false group by 1,2 order by 1 loop"),
     ('M12 saklar diabaikan (selalu tulis ulang)', "select terjual into strict v_mode from clinic_private.hpp_koreksi_setelan where id;", "v_mode:='tulis_ulang';"),
     ('M13 saklar diabaikan (selalu catat)', "select terjual into strict v_mode from clinic_private.hpp_koreksi_setelan where id;", "v_mode:='catat_hari_ini';"),
-    ('M14 periode struk tidak diperiksa', '     perform public.inventory_assert_open_date(m.tanggal);\n', ''),
     ('M15 lapisan struk tidak ikut harga baru (batal jual rusak)', 'v_inplace:=v_inplace||v_ini;', 'null;'),
     ('M16 jurnal HPP struk tidak ikut', 'update public.journal_lines set debit=debit+v_d_jurnal where id=v_id_d;', 'null;'),
     ('M17 izin tulis ulang tertinggal', '    delete from clinic_private.hpp_rewrite_permits where transaction_id=txid_current() and sale_id=s.id;\n', ''),
@@ -314,9 +313,14 @@ MUTANTS = [
     ('M28 semua saldo gudang tidak dikunci', "perform 1 from public.stock where item_id=li.item_id order by warehouse_id for update;", "null;"),
     ('M29 qty faktur tidak dicocokkan', 'if v_sisa+v_pakai<>p_qty then', 'if false then'),
     ('M30 mutasi dipasangkan tanpa memeriksa jumlah', 'if s=new.qty or (new.qty<0 and s<0 and s>new.qty) then', 'if s is not null then'),
-    ('M31 periode lapisan struk tidak diperiksa', 'if l.unit_cost<>p_cost then perform public.inventory_assert_open_date(l.tanggal);end if;', 'null;'),
     ('M32 struk dengan retur tetap ditulis ulang', "if exists(select 1 from public.sales_returns where sale_id=s.id and voided_at is null) then raise", "if false then raise"),
 ]
+MUTANTS += [
+    ('M33 struk di bulan yang sudah digaji tetap ditulis ulang', "if exists(select 1 from public.payrolls where periode=", "if false and exists(select 1 from public.payrolls where periode="),
+    ('M34 qty pratinjau tidak dibulatkan', "round(v_sold/v_faktor,6)", "v_sold/v_faktor"),
+]
+# SETARA (tidak dihitung): membuang inventory_assert_open_date atas tanggal mutasi/lapisan struk. Trigger lama inventory_guard_movement,
+# inventory_guard_layer_date, dan journal_lines_period_lock menolak perubahan yang sama, sehingga struk tetap dicatat hari ini (K18).
 RMUTANTS = [
     ('H1 riwayat: batas transaksi mutasi diabaikan', 'case when j.occurred_at>=j.mmulai and (', 'case when (', 1),
     ('H2 riwayat: jumlah mutasi tidak dicocokkan', '(j.s=j.mqty or (j.mqty<0 and j.s<0 and j.s>j.mqty))', 'true', 1),

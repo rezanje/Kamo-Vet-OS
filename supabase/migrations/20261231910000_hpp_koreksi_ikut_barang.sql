@@ -595,7 +595,7 @@ begin
   'cost_method',case when v_avg then 'moving_average' else 'fifo' end,'tanggal',p_tanggal,
   'old_qty',li.qty,'new_qty',p_qty,'old_harga',li.harga,'new_harga',p_harga,
   'old_unit_cost',round(v_old_cost,6),'new_unit_cost',round(v_new_cost,6),
-  'remaining_qty',v_remaining/v_faktor,'sold_qty',v_sold/v_faktor,'removed_qty',v_removed/v_faktor,
+  'remaining_qty',round(v_remaining/v_faktor,6),'sold_qty',round(v_sold/v_faktor,6),'removed_qty',round(v_removed/v_faktor,6),
   'remaining_qty_base',v_remaining,'sold_qty_base',v_sold,'removed_qty_base',v_removed,
   'old_total',inv.total,'new_total',v_new_total,'paid',v_paid,
   'ap_delta',v_ap,'dpp_delta',v_dpp,'ppn_delta',v_ppn,'inventory_delta',v_inv,'hpp_delta',v_hpp,

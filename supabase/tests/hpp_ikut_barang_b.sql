@@ -18,6 +18,8 @@ create function uj.kor(k text,q numeric,h numeric,key text,t date default curren
  select i.revision into rev from purchase_invoices i join purchase_invoice_items ii on ii.invoice_id=i.id where ii.id=b.line_id;
  pv:=preview_purchase_invoice_line_correction(b.line_id,q,h,t);
  if uj.sidik()<>s then return jsonb_build_object('galat','PRATINJAU MENINGGALKAN JEJAK');end if;
+ -- Seperti aplikasi: angka pratinjau dikirim balik sebagai number JavaScript (float8).
+ pv:=(select jsonb_object_agg(x.k,to_jsonb((pv->>x.k)::float8)) from unnest(array['remaining_qty','sold_qty','removed_qty','ap_delta','ppn_delta','inventory_delta','hpp_delta']) x(k));
  r:=correct_purchase_invoice_line(key,b.line_id,rev,q,h,t,'Harga salah (uji)',pv);
  return r;
 exception when others then return jsonb_build_object('galat',sqlerrm);end$$;
@@ -49,7 +51,7 @@ select uj.kasus('K5 opname cabang',5,'k5',10,130,'uj-key-k5','{"UJ-DC:170001":30
 select uj.tolak('K6 produksi di cabang','k6',10,120,'produksi');
 select uj.tolak('K7 retur jual tanpa asal','k7',10,120,'retur-jual');
 select uj.tolak('K8 pernah dikoreksi manual','k8',10,120,'manual');
-select uj.tolak('K9 kiriman menutup stok minus','k9',10,120,'dipindah gudang');
+select uj.tolak('K9 kiriman menutup stok minus','k9',10,120,'menutup stok minus');
 select uj.kasus('K10 kiriman dibatalkan',10,'k10',10,120,'uj-key-k10','{"UJ-DC:170001":140,"UJ-DC:600001":60,"UJ-DC:311001":-200}','{"UJ-W-DC@120":7}');
 -- Harga Rp0: 2 terjual dibukukan taksiran 50; persediaan GL ikut dipulihkan 2 x 50.
 select uj.kasus('K11 harga nol',11,'k11',10,80,'uj-key-k11','{"UJ-DC:170001":800,"UJ-DC:311001":-800,"UJ-BTK:600001":60,"UJ-BTK:170001":-60}','{"UJ-W-DC@80":6,"UJ-W-BTK@80":2}',100);
@@ -76,7 +78,7 @@ select uj.tolak('K14 tanpa perubahan apa pun','k14',10,100,'Tidak ada perubahan'
 reset role;
 do $$begin perform set_config('session_replication_role','replica',true);update stock_layers set qty_left=qty_left-1 where item_id=uj.it(15) and warehouse_id=uj.w('DC');update stock set qty=qty-1 where item_id=uj.it(15) and warehouse_id=uj.w('DC');end$$;
 set role authenticated;
-select uj.tolak('K15 saldo berubah tanpa jejak','k15',10,120,'dipindah gudang');
+select uj.tolak('K15 saldo berubah tanpa jejak','k15',10,120,'riwayat stok di UJ WH DC tidak lengkap');
 select uj.kasus('K16 dikirim sebelum faktur PO (celah G1)',16,'k16',10,120,'uj-key-k16','{"UJ-DC:170001":200,"UJ-DC:311001":-200,"UJ-BTK:600001":20,"UJ-BTK:170001":-20}','{"UJ-W-DC@120":4,"UJ-W-BTK@120":5}');
 -- K17: bila koreksi lama tidak ikut barang, "koreksi ulang" harga sama merapikan; bila sudah ikut, tidak ada perubahan.
 do $$declare g jsonb:=uj.gl((select no_faktur from uj.baris where nama='k17'));begin
@@ -89,6 +91,7 @@ do $$declare g jsonb:=uj.gl((select no_faktur from uj.baris where nama='k17'));b
 select uj.kasus('K19 klinik + bahan ops',19,'k19',10,130,'uj-key-k19','{"UJ-DC:170001":300,"UJ-DC:311001":-300,"UJ-BTK:600001":60,"UJ-BTK:740024":30,"UJ-BTK:170001":-90}','{"UJ-W-DC@130":6,"UJ-W-BTK@130":1}');
 select uj.kasus('K20 hanya terjual (perilaku lama)',20,'k20',10,120,'uj-key-k20','{"UJ-DC:170001":120,"UJ-DC:600001":80,"UJ-DC:311001":-200}','{"UJ-W-DC@120":6}');
 select uj.tolak('K22 sumber tak dikenal','k22',10,120,'sumber-baru');
+select uj.kasus('K24 qty pecahan dus lewat browser',24,'k24',2,720,'uj-key-k24','{"UJ-DC:170001":240,"UJ-DC:311001":-240,"UJ-BTK:600001":20,"UJ-BTK:170001":-20}','{"UJ-W-DC@120":10,"UJ-W-BTK@120":1}');
 -- K30: periode terbuka: HPP struk ditulis ulang (sale_items.hpp, fifo_takes, jurnal HPP struk), jurnal koreksi hanya persediaan.
 select uj.kasus('K30 struk ditulis ulang',30,'k30',10,130,'uj-key-k30','{"UJ-DC:170001":300,"UJ-DC:311001":-300}','{"UJ-W-DC@130":4,"UJ-W-BTK@130":3}');
 select uj.cek('K30 sale_items.hpp struk = 260 dan 130',uj.hpp('S30A')=260 and uj.hpp('S30B')=130,uj.hpp('S30A')||' / '||uj.hpp('S30B'));
@@ -123,6 +126,13 @@ select uj.cek('K18 jurnal tidak masuk periode terkunci',not exists(select 1 from
 reset role;
 update accounting_locks set closed_until=null;
 set role authenticated;
+select uj.kasus('K33 struk punya retur: dicatat hari ini',33,'k33',10,130,'uj-key-k33','{"UJ-DC:170001":300,"UJ-DC:311001":-300,"UJ-BTK:600001":60,"UJ-BTK:170001":-60}','{"UJ-W-DC@130":4,"UJ-W-BTK@130":4}');
+select uj.cek('K33 struk tidak berubah, alasan disebut',uj.hpp('S33A')=200 and (select result->'tidak_ditulis'->0->>'alasan' from purchase_invoice_corrections where request_key='uj-key-k33')='struk punya retur');
+reset role;
+do $$begin perform set_config('session_replication_role','replica',true);insert into payrolls(periode,employee_id) values(to_char(now() at time zone 'Asia/Jakarta','YYYY-MM'),gen_random_uuid());end$$;
+set role authenticated;
+select uj.kasus('K34 penggajian sudah dibuat: dicatat hari ini',34,'k34',10,130,'uj-key-k34','{"UJ-DC:170001":300,"UJ-DC:311001":-300,"UJ-BTK:600001":60,"UJ-BTK:170001":-60}','{"UJ-W-DC@130":4,"UJ-W-BTK@130":4}');
+select uj.cek('K34 struk tidak berubah',uj.hpp('S34A')=200 and uj.glstruk('S34A')=200,uj.hpp('S34A')::text);
 -- Catatan penyesuaian HPP untuk laporan: total per cabang = jurnal cabang, dan akses dibatasi.
 select uj.cek('L1 catatan HPP Surken K1 = 130.000 untuk struk UJ.SRK.1',uj.q($q$select sum(jumlah)::numeric(18,2)::text from penyesuaian_hpp_koreksi(current_date-1,current_date+1,uj.b('SRK')) where source_ref='UJ.SRK.1'$q$)='130000.00',uj.q($q$select sum(jumlah)::text from penyesuaian_hpp_koreksi(current_date-1,current_date+1,uj.b('SRK'))$q$));
 select uj.cek('L2 tabel jejak tertutup untuk pemakai',uj.q('select count(*)::text from clinic_private.stock_layer_flows') like 'GALAT permission denied%');
