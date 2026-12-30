@@ -1,0 +1,153 @@
+{
+ "as_of": "2026-12-17",
+ "branches": [
+  {
+   "code": "B2C",
+   "layers": "95999327",
+   "gl": "97799327",
+   "layers_minus_gl": "-1800000"
+  },
+  {
+   "code": "BTKM",
+   "layers": "68012230",
+   "gl": "-17467679",
+   "layers_minus_gl": "85479909"
+  },
+  {
+   "code": "CIAW",
+   "layers": "78841495",
+   "gl": "-11238737",
+   "layers_minus_gl": "90080232"
+  },
+  {
+   "code": "CMGG",
+   "layers": "87625957",
+   "gl": "-78558247",
+   "layers_minus_gl": "166184205"
+  },
+  {
+   "code": "CMS",
+   "layers": "81401261",
+   "gl": "1788531",
+   "layers_minus_gl": "79612730"
+  },
+  {
+   "code": "DC",
+   "layers": "322516780",
+   "gl": "1698868660",
+   "layers_minus_gl": "-1376351881"
+  },
+  {
+   "code": "GRND",
+   "layers": "108091512",
+   "gl": "-130197730",
+   "layers_minus_gl": "238289242"
+  },
+  {
+   "code": "LOJI",
+   "layers": "0",
+   "gl": "0",
+   "layers_minus_gl": "0"
+  },
+  {
+   "code": "MUAR",
+   "layers": "74801890",
+   "gl": "16341733",
+   "layers_minus_gl": "58460157"
+  },
+  {
+   "code": "OFFICE",
+   "layers": "61764433",
+   "gl": "0",
+   "layers_minus_gl": "61764433"
+  },
+  {
+   "code": "PDRY",
+   "layers": "108162183",
+   "gl": "-96385216",
+   "layers_minus_gl": "204547399"
+  },
+  {
+   "code": "PEJUANG",
+   "layers": "24392696",
+   "gl": "-1668401",
+   "layers_minus_gl": "26061097"
+  },
+  {
+   "code": "SRKN",
+   "layers": "62872608",
+   "gl": "15795156",
+   "layers_minus_gl": "47077452"
+  },
+  {
+   "code": "TKI",
+   "layers": "60741098",
+   "gl": "1382566",
+   "layers_minus_gl": "59358531"
+  },
+  {
+   "code": "VET_CIAW",
+   "layers": "37312307",
+   "gl": "12673147",
+   "layers_minus_gl": "24639161"
+  },
+  {
+   "code": "VET_CMGG",
+   "layers": "108850672",
+   "gl": "-16165066",
+   "layers_minus_gl": "125015738"
+  },
+  {
+   "code": "VET_CMS",
+   "layers": "36690835",
+   "gl": "13488976",
+   "layers_minus_gl": "23201859"
+  },
+  {
+   "code": "VET_GRDA",
+   "layers": "51691327",
+   "gl": "38225744",
+   "layers_minus_gl": "13465583"
+  },
+  {
+   "code": "VET_GRLG",
+   "layers": "35574386",
+   "gl": "18689123",
+   "layers_minus_gl": "16885263"
+  },
+  {
+   "code": "VET_GRND",
+   "layers": "25424949",
+   "gl": "17648433",
+   "layers_minus_gl": "7776516"
+  },
+  {
+   "code": "VET_PDRY",
+   "layers": "40200544",
+   "gl": "21818608",
+   "layers_minus_gl": "18381936"
+  },
+  {
+   "code": "VET_RE",
+   "layers": "0",
+   "gl": "0",
+   "layers_minus_gl": "0"
+  },
+  {
+   "code": "VET_SRKN",
+   "layers": "32144916",
+   "gl": "17131480",
+   "layers_minus_gl": "15013436"
+  },
+  {
+   "code": "VET_TKI",
+   "layers": "47827432",
+   "gl": "31118029",
+   "layers_minus_gl": "16709404"
+  }
+ ],
+ "total": {
+  "layers": "1650940839",
+  "gl": "1651088436"
+ }
+}
