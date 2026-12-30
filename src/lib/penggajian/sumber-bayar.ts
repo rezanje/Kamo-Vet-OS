@@ -1,7 +1,7 @@
 // Pemeriksaan sebelum slip dibayar. Membayar tidak menghitung ulang gaji: angkanya sudah tersimpan di slip.
 // Yang dibaca ulang hanya sumber yang ikut ditandai lunas (kasbon, reimburse) dan yang bisa membuat PPh 21 salah.
 // Karena itu pembayar (OWNER maupun FINANCE) tidak perlu hak baca penjualan/komisi semua cabang.
-import { cicilanSemuaKasbon, cicilanTertutupGaji } from "@/lib/kasbon";
+import { cicilanPerAkun, cicilanSemuaKasbon, cicilanTertutupGaji } from "@/lib/kasbon";
 import { readCompleteList } from "@/lib/checked-list";
 import { hitungPph, type StatusPtkp } from "./pajak";
 import type { RincianHitung } from "./susun-slip";
@@ -9,7 +9,7 @@ import type { RincianHitung } from "./susun-slip";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Klien = any;
 export type SlipSumber = { employee_id: string; total: number; cicilan_kasbon: number; reimburse: number; pph21: number; rincian_hitung: RincianHitung | null };
-type Kasbon = { id: string; employee_id: string; jumlah: number; tenor_bulan: number; cash_advance_installments: { jumlah: number }[] | null };
+type Kasbon = { id: string; employee_id: string; jumlah: number; tenor_bulan: number; akun_piutang: string | null; cash_advance_installments: { jumlah: number }[] | null };
 type Reimburse = { id: string; employee_id: string; jumlah: number };
 type Profil = { id: string; ptkp: StatusPtkp | null; wp_luar_negeri: boolean; tgl_berhenti: string | null };
 export type Sumber = { kasbon: Kasbon[]; reimburse: Reimburse[]; profil: Profil[]; slipLain: { employee_id: string; bruto_pajak: number }[] };
@@ -23,7 +23,7 @@ async function baca<T extends { id: string }>(ids: string[], label: string, quer
 
 export async function bacaSumberBayar(s: Klien, periode: string, ids: string[], pajakAktif: boolean): Promise<Sumber> {
   const [kasbon, reimburse, profil, slipLain] = await Promise.all([
-    baca<Kasbon>(ids, "Kasbon pembayaran gaji", (b) => s.from("cash_advances").select("id, employee_id, jumlah, tenor_bulan, cash_advance_installments(jumlah)", { count: "exact" }).in("employee_id", b).eq("status", "Disetujui")),
+    baca<Kasbon>(ids, "Kasbon pembayaran gaji", (b) => s.from("cash_advances").select("id, employee_id, jumlah, tenor_bulan, akun_piutang, cash_advance_installments(jumlah)", { count: "exact" }).in("employee_id", b).eq("status", "Disetujui")),
     baca<Reimburse>(ids, "Reimburse pembayaran gaji", (b) => s.from("reimbursements").select("id, employee_id, jumlah", { count: "exact" }).in("employee_id", b).eq("status", "Disetujui").is("paid_periode", null)),
     pajakAktif ? baca<Profil & { employee_id: string }>(ids, "Data pajak karyawan", (b) => s.from("employee_payroll_profiles").select("id:employee_id, employee_id, ptkp, wp_luar_negeri, tgl_berhenti", { count: "exact" }).in("employee_id", b)) : [],
     pajakAktif ? baca<{ id: string; employee_id: string; bruto_pajak: number }>(ids, "Slip tidak tetap", (b) => s.from("payroll_run_slips").select("id, employee_id, bruto_pajak, payroll_runs!inner(periode)", { count: "exact" }).in("employee_id", b).eq("payroll_runs.periode", periode)) : [],
@@ -55,5 +55,8 @@ export function cocokkanSumber(slip: readonly SlipSumber[], sumber: Sumber, peri
       masaTerakhir: periode.endsWith("-12") || (!!p?.tgl_berhenti && p.tgl_berhenti <= (s.rincian_hitung?.slip?.akhir ?? akhirPeriode)) });
     if (kini.nilai !== pph.nilai) pajakBerubah.push(s.employee_id);
   }
-  return { kasbon, reimburse, sumberBerubah, pajakBerubah };
+  // Tiap potongan mengurangi akun tempat utangnya dulu dicatat.
+  const akunDari = new Map(sumber.kasbon.map((k) => [k.id, k.akun_piutang]));
+  const piutang = cicilanPerAkun(kasbon.map((k) => ({ akun: akunDari.get(k.id), jumlah: k.jumlah })));
+  return { kasbon, piutang, reimburse, sumberBerubah, pajakBerubah };
 }

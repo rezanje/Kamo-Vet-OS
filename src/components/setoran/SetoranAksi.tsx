@@ -200,7 +200,7 @@ export function PanelPenyetuju({ d, basis, kunci, karyawan, role, so }: { d: Det
             {jenis === "Lebih" && <label style={lbl}>Penjelasan lebih (barang lupa input?)<input className="fi" name="penjelasan" maxLength={500} placeholder="mis. ada penjualan belum terinput, cek SO" /></label>}
             {jenis === "Kurang" && (
               <fieldset style={{ border: ".5px solid var(--bd)", borderRadius: 8, padding: 10 }}>
-                <legend style={{ fontSize: 12.5 }}>Kurang {rp(Math.abs(sel))} → kasbon karyawan (Dr 182001 Cashbon Karyawan / Cr Kas)</legend>
+                <legend style={{ fontSize: 12.5 }}>Kurang {rp(Math.abs(sel))} → kasbon karyawan (Dr 182001 Kasbon Selisih Closing / Cr Kas)</legend>
                 <p style={{ fontSize: 12.5 }}>Otomatis dibagi rata ke kasir shift: {k.penanggung_otomatis.length ? k.penanggung_otomatis.map((e) => e.nama).join(", ") : <strong>tidak ada karyawan tertaut — pilih manual atau beban perusahaan</strong>}.</p>
                 {[1, 2, 3].map((i) => (
                   <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
