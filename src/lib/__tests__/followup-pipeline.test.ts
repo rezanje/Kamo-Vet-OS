@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, VARIABEL_NASKAH, adalahUuid, amankanSelCsv, argumenKerja, bacaFilterKerja, hubungiNonaktif, kodeGalat, pesanGalat, queryKerja, ringkasAlasan, tautanWa } from "../followup-pipeline";
+import { ALASAN_TUTUP, FILTER_STATUS, HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, VARIABEL_NASKAH, adalahAlasanTutup, adalahUuid, amankanSelCsv, argumenKerja, bacaFilterKerja, hubungiNonaktif, kodeGalat, pesanGalat, queryKerja, ringkasAlasan, tautanWa } from "../followup-pipeline";
 import { isiNaskah, pesanWhatsapp, type NaskahLama } from "../marketing-followup";
 
 const migrasi = readFileSync(join(__dirname, "../../../supabase/migrations/20261225700000_followup_pipeline.sql"), "utf8");
@@ -61,13 +61,27 @@ describe("pesanGalat", () => {
 describe("saringan daftar kerja", () => {
   it("nilai liar dibuang ke bawaan", () => {
     const f = bacaFilterKerja({ cabang: "bukan-uuid", segmen: "G1; drop", status: "hapus", kontrol: "x", hal: "-3", saya: "ya" });
-    expect(f).toEqual({ cabang: "", segmen: "", status: "aktif", saya: false, kontrol: "tanpa", hal: 1 });
+    expect(f).toEqual({ cabang: "", segmen: "", status: "perlu", saya: false, kontrol: "tanpa", hal: 1 });
   });
   it("nilai sah dipakai dan kembali menjadi argumen RPC + URL", () => {
     const f = bacaFilterKerja({ cabang: U, segmen: "G5a", status: "Dihubungi", saya: "1", kontrol: "saja", hal: "3" });
     expect(argumenKerja(f)).toEqual({ p_cabang: U, p_segmen: "G5a", p_status: "Dihubungi", p_saya: true, p_kontrol: "saja", p_halaman: 3, p_per: 50 });
     expect(queryKerja(f)).toContain("cabang=" + U);
     expect(bacaFilterKerja({ hal: "10001" }).hal).toBe(1);
+  });
+  it("tab bawaan = Perlu dikerjakan; Sedang menunggu dan Semua yang masih terbuka sah; tautan lama status=aktif tetap bekerja", () => {
+    expect(bacaFilterKerja({}).status).toBe("perlu");
+    expect(bacaFilterKerja({ status: "menunggu" }).status).toBe("menunggu");
+    expect(bacaFilterKerja({ status: "aktif" }).status).toBe("aktif");
+    expect(bacaFilterKerja({ status: ["menunggu", "perlu"] }).status).toBe("menunggu");
+    expect(argumenKerja(bacaFilterKerja({ status: "menunggu" })).p_status).toBe("menunggu");
+    expect(argumenKerja(bacaFilterKerja({})).p_status).toBe("perlu");
+    expect(FILTER_STATUS.slice(0, 3).map((s) => [s.id, s.label])).toEqual([["perlu", "Perlu dikerjakan"], ["menunggu", "Sedang menunggu"], ["aktif", "Semua yang masih terbuka"]]);
+  });
+  it("URL: tab bawaan tidak dicantumkan; tab lain dicantumkan; saringan lain ikut", () => {
+    expect(queryKerja(bacaFilterKerja({}))).toBe("");
+    expect(queryKerja(bacaFilterKerja({ status: "menunggu", cabang: U, saya: "1" }))).toBe("?cabang=" + U + "&status=menunggu&saya=1");
+    expect(queryKerja(bacaFilterKerja({ status: "menunggu" }), { status: "perlu" })).toBe("?status=perlu");
   });
   it("uuid", () => { expect(adalahUuid(U)).toBe(true); expect(adalahUuid("x")).toBe(false); expect(adalahUuid(null)).toBe(false); });
 });
@@ -137,5 +151,20 @@ describe("tombol WhatsApp halaman lama memakai naskah template (dengan cadangan 
   it("variabel kosong diganti kata netral, nama mengandung baris baru dirapikan", () => {
     expect(isiNaskah("Halo Kak {nama}, {nama_hewan} di {cabang}, {alamat}, {telepon}", { nama: "  \n ", hewan: "", cabang: null, alamat: null, telepon: null, promo: null })).toBe("Halo Kak Kakak, anabulnya di kami, cabang kami, kami");
     expect(isiNaskah("Halo {nama}", { nama: "Rina\nSari", hewan: "x", cabang: null, alamat: null, telepon: null, promo: null })).toBe("Halo Rina Sari");
+  });
+});
+
+describe("alasan tutup kasus", () => {
+  it("lima alasan, kodenya persis yang dikenal followup_tutup_kasus di migrasi (tidak ada yang tertinggal atau berlebih)", () => {
+    const sql = readFileSync(join(__dirname, "../../../supabase/migrations/20261226300000_followup_daftar_bersih.sql"), "utf8");
+    const daftar = /p_alasan not in \(([^)]*)\) then raise exception 'FU_PARAM: alasan penutupan tidak dikenal'/.exec(sql);
+    expect(daftar).not.toBeNull();
+    const kode = [...daftar![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+    expect(ALASAN_TUTUP.map((a) => a.id).sort()).toEqual(kode);
+    expect(ALASAN_TUTUP.map((a) => a.id)).toEqual(["sudah_datang", "tidak_berminat", "nomor_salah", "sudah_ditangani", "lainnya"]);
+  });
+  it("adalahAlasanTutup menolak nilai liar", () => {
+    expect(adalahAlasanTutup("sudah_datang")).toBe(true);
+    for (const v of ["", "stop", "Sudah_datang", null, undefined, 1, "lainnya "]) expect(adalahAlasanTutup(v)).toBe(false);
   });
 });

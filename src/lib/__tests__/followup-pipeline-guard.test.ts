@@ -16,7 +16,7 @@ function berkas(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 const SUMBER = [...berkas("src/app/(app)/crm/pipeline-follow-up"), ...berkas("src/components/followup-pipeline"), "src/lib/followup-pipeline.ts", "src/lib/followup-pipeline-server.ts"];
-const migrasi = baca("supabase/migrations/20261225700000_followup_pipeline.sql");
+const migrasi = ["20261225700000_followup_pipeline", "20261225800000_followup_template_tanpa_stop", "20261226300000_followup_daftar_bersih"].map((n) => baca(`supabase/migrations/${n}.sql`)).join("\n");
 
 describe("tidak menyentuh pengirim WhatsApp / WA Engine", () => {
   it("tidak ada impor wa-provider, kirimWA, fonnte, openwa, wa-engine dan tidak ada fetch ke luar", () => {
@@ -52,13 +52,13 @@ describe("RPC yang dipanggil ada di migrasi dan hanya untuk authenticated", () =
   it("semua nama ada sebagai fungsi publik dan diberi EXECUTE hanya ke authenticated", () => {
     expect(dipanggil.size).toBeGreaterThanOrEqual(15);
     for (const fn of dipanggil) {
-      expect(migrasi, fn).toMatch(new RegExp(`create function public\\.${fn}\\(`));
+      expect(migrasi, fn).toMatch(new RegExp(`create (or replace )?function public\\.${fn}\\(`));
       expect(migrasi, fn).toMatch(new RegExp(`grant execute on function[^;]*public\\.${fn}\\(`));
     }
     expect(migrasi).toMatch(/to authenticated;/); expect(migrasi).not.toMatch(/grant execute[^;]*to (anon|public|service_role)/i);
   });
   it("setiap fungsi publik followup_* di migrasi dipakai aplikasi (tidak ada fungsi yatim) kecuali yang disengaja", () => {
-    const semua = [...migrasi.matchAll(/create function public\.(followup_[a-z_]+)\(/g)].map((m) => m[1]);
+    const semua = [...migrasi.matchAll(/create (?:or replace )?function public\.(followup_[a-z_]+)\(/g)].map((m) => m[1]);
     const yatim = semua.filter((x) => !dipanggil.has(x));
     expect(yatim, "fungsi tanpa pemanggil").toEqual([]);
   });

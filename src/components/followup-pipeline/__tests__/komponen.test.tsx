@@ -257,3 +257,146 @@ describe("PengaturanPanel dan IzinPanel", () => {
     expect(setIzin).toHaveBeenCalledWith({ customer: "55555555-5555-4555-8555-555555555555", status: "stop", sumber: "kasir", catatan: "" });
   });
 });
+
+describe("DaftarPanel: Tutup kasus", () => {
+  const A = "22222222-2222-4222-8222-222222222222", B2 = "33333333-3333-4333-8333-333333333333", KT = "44444444-4444-4444-8444-444444444444";
+  const b = (id: string, o: Partial<BarisKerja> = {}): BarisKerja => ({
+    id, customer_id: "c" + id.slice(0, 2), nama: "Pelanggan " + id.slice(0, 2), hp: "••••0005", hewan: "Doby", segmen: "G5a", segmen_nama: "Grooming telat", tujuan: "grooming", perkiraan: false, alasan: { n_hari: 41 },
+    cabang_id: "b1", cabang: "Ciawi", status: "Terdeteksi", status_efektif: "Terdeteksi", ditugaskan_ke: null, ditugaskan_nama: null, milik_saya: false, is_kontrol: false, jatuh_tempo: "2026-12-14", jumlah_kontak: 0, kontak_terakhir_at: null, janji_tanggal: null, izin: "belum_ada", siap: null, ...o,
+  });
+  const tugaskan = vi.fn(async () => ({ ok: true as const, data: {} }));
+  const tutup = vi.fn(async (i: { kasus: string[]; alasan: string; catatan: string }) => { void i; return { ok: true as const, data: { berhasil: 1, dilewati: 0 } } as { ok: true; data: unknown } | { ok: false; pesan: string; kode?: string }; });
+  beforeEach(() => { tugaskan.mockClear(); tutup.mockReset(); tutup.mockResolvedValue({ ok: true, data: { berhasil: 1, dilewati: 0 } }); });
+  const panel = (o: { bolehTutup?: boolean; bolehTugaskan?: boolean; baris?: BarisKerja[]; tanpaTutup?: boolean } = {}) =>
+    <DaftarPanel baris={o.baris ?? [b(A), b(B2), b(KT, { is_kontrol: true })]} bolehTugaskan={o.bolehTugaskan ?? true} petugas={[]} tugaskan={tugaskan} bolehTutup={o.bolehTutup ?? true} tutup={o.tanpaTutup ? undefined : tutup} />;
+  const alasan = () => host.querySelector<HTMLSelectElement>("select[aria-label='Alasan penutupan']")!;
+  const catatan = () => host.querySelector<HTMLInputElement>("input[aria-label='Catatan penutupan']")!;
+  const centang = async (i: number) => klik(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]")[i]);
+  const pesan = () => host.querySelector("[data-tutup-pesan]")?.textContent ?? "";
+
+  it("tanpa hak tutup (petugas, Admin pusat) atau tanpa aksi: tidak ada panel Tutup kasus", async () => {
+    await render(panel({ bolehTutup: false })); expect(tombol("Tutup kasus yang dicentang")).toBeUndefined(); expect(host.querySelector("select[aria-label='Alasan penutupan']")).toBeNull();
+    await render(panel({ tanpaTutup: true })); expect(tombol("Tutup kasus yang dicentang")).toBeUndefined();
+  });
+  it("hanya hak tutup (tanpa hak tugaskan): kotak centang ada, kontrol tidak bisa dicentang, kolom Petugas untuk penugasan tidak muncul", async () => {
+    await render(panel({ bolehTugaskan: false }));
+    expect(host.querySelectorAll("tbody input[type=checkbox]")).toHaveLength(2);
+    expect(tombol("Tugaskan yang dicentang")).toBeUndefined(); expect(host.querySelector("select[aria-label='Petugas']")).toBeNull(); expect(tombol("Tutup kasus yang dicentang")).toBeDefined();
+  });
+  it("Tutup tanpa centang / tanpa alasan / Lainnya tanpa catatan: pesan jelas, tidak ada konfirmasi, tidak memanggil server", async () => {
+    await render(panel());
+    await klik(tombol("Tutup kasus yang dicentang")!); expect(pesan()).toContain("Centang minimal satu pelanggan");
+    await centang(0);
+    await klik(tombol("Tutup kasus yang dicentang")!); expect(pesan()).toContain("Pilih alasan penutupan");
+    await isi(alasan(), "lainnya");
+    await klik(tombol("Tutup kasus yang dicentang")!); expect(pesan()).toContain("catatan");
+    expect(tombol("Ya, tutup")).toBeUndefined(); expect(tutup).not.toHaveBeenCalled();
+  });
+  it("dua langkah: Tutup membuka konfirmasi (menyebut jumlah dan alasan), server baru dipanggil setelah 'Ya, tutup'; Enter di kolom mana pun tidak menutup", async () => {
+    await render(panel());
+    await centang(0); await centang(1);
+    await isi(alasan(), "sudah_ditangani"); await isi(catatan(), "dihubungi lewat telepon");
+    expect(enter(catatan()).defaultPrevented).toBe(true); expect(enter(alasan()).defaultPrevented).toBe(true);
+    await klik(tombol("Tutup kasus yang dicentang")!);
+    expect(tutup).not.toHaveBeenCalled();
+    const k = host.querySelector("[data-tutup-konfirmasi]")!; expect(k.textContent).toContain("2 kasus"); expect(k.textContent).toContain("Sudah ditangani di luar sistem");
+    expect(enter(host.querySelector("[data-tutup-konfirmasi] button")!).defaultPrevented).toBe(true); expect(tutup).not.toHaveBeenCalled();
+    await klik(tombol("Ya, tutup 2 kasus")!);
+    expect(tutup).toHaveBeenCalledTimes(1);
+    expect(tutup).toHaveBeenCalledWith({ kasus: [A, B2], alasan: "sudah_ditangani", catatan: "dihubungi lewat telepon" });
+    expect(refresh).toHaveBeenCalled(); expect(pesan()).toContain("1 kasus ditutup");
+    expect(host.querySelector("[data-tutup-konfirmasi]")).toBeNull();
+    expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(0);
+  });
+  it("Batal menutup konfirmasi tanpa memanggil server dan tanpa menghapus centang", async () => {
+    await render(panel());
+    await centang(0); await isi(alasan(), "sudah_datang");
+    await klik(tombol("Tutup kasus yang dicentang")!); await klik(tombol("Batal")!);
+    expect(tutup).not.toHaveBeenCalled(); expect(host.querySelector("[data-tutup-konfirmasi]")).toBeNull(); expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(1);
+  });
+  it("mengubah centang atau alasan saat konfirmasi terbuka membatalkan konfirmasi (tidak menutup kasus yang tidak dilihat)", async () => {
+    await render(panel());
+    await centang(0); await isi(alasan(), "sudah_datang"); await klik(tombol("Tutup kasus yang dicentang")!);
+    await centang(1); expect(host.querySelector("[data-tutup-konfirmasi]")).toBeNull();
+    await klik(tombol("Tutup kasus yang dicentang")!); expect(host.querySelector("[data-tutup-konfirmasi]")!.textContent).toContain("2 kasus");
+    await isi(alasan(), "tidak_berminat"); expect(host.querySelector("[data-tutup-konfirmasi]")).toBeNull();
+    expect(tutup).not.toHaveBeenCalled();
+  });
+  it("klik ganda 'Ya, tutup' = satu panggilan (tombol mati selama proses)", async () => {
+    let selesai: (v: { ok: true; data: unknown }) => void = () => undefined;
+    tutup.mockImplementationOnce(() => new Promise((r) => { selesai = r as typeof selesai; }));
+    await render(panel());
+    await centang(0); await isi(alasan(), "sudah_datang"); await klik(tombol("Tutup kasus yang dicentang")!);
+    const ya = tombol("Ya, tutup 1 kasus") as HTMLButtonElement;
+    await klik(ya); await klik(ya);
+    expect(tutup).toHaveBeenCalledTimes(1);
+    await act(async () => selesai({ ok: true, data: { berhasil: 1, dilewati: 0 } }));
+    expect(pesan()).toContain("1 kasus ditutup");
+  });
+  it("sebagian dilewati dilaporkan apa adanya; galat server tampil sebagai peringatan dan centang tetap (aman diulang)", async () => {
+    tutup.mockResolvedValueOnce({ ok: true, data: { berhasil: 1, dilewati: 2 } });
+    await render(panel());
+    await centang(0); await centang(1); await isi(alasan(), "sudah_datang"); await klik(tombol("Tutup kasus yang dicentang")!); await klik(tombol("Ya, tutup 2 kasus")!);
+    expect(pesan()).toContain("1 kasus ditutup"); expect(pesan()).toContain("2 dilewati");
+    tutup.mockResolvedValueOnce({ ok: false, pesan: "Akun Anda tidak berhak melakukan ini.", kode: "FU_AKSES" });
+    await centang(0); await isi(alasan(), "sudah_datang"); await klik(tombol("Tutup kasus yang dicentang")!); await klik(tombol("Ya, tutup 1 kasus")!);
+    const a = host.querySelector("[data-tutup-pesan][role=alert]")!; expect(a.textContent).toBe("Akun Anda tidak berhak melakukan ini."); expect(a.getAttribute("title")).toBe("FU_AKSES");
+    expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(1);
+  });
+  it("'Pilih semua di halaman' mencentang semua yang bisa dipilih (kontrol dan kasus tertutup tidak)", async () => {
+    await render(panel({ baris: [b(A), b(B2, { status: "Dihubungi", status_efektif: "Dihubungi" }), b(KT, { is_kontrol: true }), b("55555555-5555-4555-8555-555555555555", { status: "Ditutup", status_efektif: "Ditutup" })] }));
+    await klik(host.querySelector("thead input[type=checkbox]"));
+    expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(2);
+    await isi(alasan(), "sudah_datang"); await klik(tombol("Tutup kasus yang dicentang")!); await klik(tombol("Ya, tutup 2 kasus")!);
+    expect(tutup).toHaveBeenCalledWith({ kasus: [A, B2], alasan: "sudah_datang", catatan: "" });
+    expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(0);
+    await klik(host.querySelector("thead input[type=checkbox]")); await klik(host.querySelector("thead input[type=checkbox]"));
+    expect(host.querySelectorAll<HTMLInputElement>("tbody input[type=checkbox]:checked")).toHaveLength(0);
+  });
+  it("baris 'menunggu' diberi tanda; tidak ada <form>", async () => {
+    await render(panel({ baris: [b(A, { status: "Dihubungi", status_efektif: "Dihubungi", menunggu: true })] }));
+    expect(host.textContent).toContain("menunggu"); expect(host.querySelector("form")).toBeNull();
+  });
+});
+
+describe("KartuAksi: Tutup kasus", () => {
+  const catatAksi = vi.fn(async () => ({ ok: true as const, data: {} }));
+  const catatKontak = vi.fn(async () => ok);
+  const ambil = vi.fn(async () => ({ ok: true as const, data: {} }));
+  const tutup = vi.fn(async (i: { kasus: string[]; alasan: string; catatan: string }) => { void i; return { ok: true as const, data: { berhasil: 1, dilewati: 0 } } as { ok: true; data: unknown } | { ok: false; pesan: string; kode?: string }; });
+  beforeEach(() => { catatAksi.mockClear(); catatKontak.mockClear(); ambil.mockClear(); tutup.mockReset(); tutup.mockResolvedValue({ ok: true, data: { berhasil: 1, dilewati: 0 } }); });
+  const tampil = (o: Partial<Kartu> = {}, dengan = true) => render(<KartuAksi kartu={kartu(o)} catatAksi={catatAksi} catatKontak={catatKontak} ambil={ambil} tutup={dengan ? tutup : undefined} />);
+  const pilih = () => host.querySelector<HTMLSelectElement>("select[aria-label='Alasan penutupan']")!;
+
+  it("tombol Tutup kasus hanya untuk yang berhak dan kasus terbuka bukan kontrol; layar awal tidak berubah (tetap 2 pilihan, panel tertutup)", async () => {
+    await tampil(); expect(tombol("Tutup kasus")).toBeDefined(); expect(host.querySelectorAll("select")).toHaveLength(2); expect(pilih()).toBeNull();
+    for (const o of [{ nomor_penuh_boleh: false }, { is_kontrol: true }, { status: "Ditutup" }, { status: "Ditolak" }, { status: "Datang" }, { status: "Ulang" }] as Partial<Kartu>[]) { await tampil(o); expect(tombol("Tutup kasus"), JSON.stringify(o)).toBeUndefined(); }
+    await tampil({}, false); expect(tombol("Tutup kasus")).toBeUndefined();
+  });
+  it("alur dua langkah: buka panel, pilih alasan, Tutup -> konfirmasi -> Ya; Enter tidak menutup; sesudahnya halaman disegarkan", async () => {
+    await tampil();
+    await klik(tombol("Tutup kasus")!);
+    await isi(pilih(), "nomor_salah");
+    expect(enter(pilih()).defaultPrevented).toBe(true);
+    await klik(tombol("Tutup kasus ini")!);
+    expect(tutup).not.toHaveBeenCalled(); expect(host.querySelector("[data-tutup-konfirmasi]")!.textContent).toContain("Nomor salah");
+    await klik(tombol("Ya, tutup kasus")!);
+    expect(tutup).toHaveBeenCalledTimes(1);
+    expect(tutup).toHaveBeenCalledWith({ kasus: [kartu().id], alasan: "nomor_salah", catatan: "" });
+    expect(refresh).toHaveBeenCalled(); expect(host.querySelector("[role=status]")!.textContent).toContain("Kasus ditutup");
+  });
+  it("tanpa alasan atau Lainnya tanpa catatan: ditolak di layar; galat server tampil ramah tanpa kode", async () => {
+    await tampil(); await klik(tombol("Tutup kasus")!);
+    await klik(tombol("Tutup kasus ini")!); expect(host.textContent).toContain("Pilih alasan penutupan");
+    await isi(pilih(), "lainnya"); await klik(tombol("Tutup kasus ini")!); expect(host.textContent).toContain("catatan");
+    await isi(host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Catatan penutupan']")!, "pelanggan pindah kota"); await klik(tombol("Tutup kasus ini")!);
+    tutup.mockResolvedValueOnce({ ok: false, pesan: "Kasus ini sudah ditutup (selesai, ditolak, atau pelanggan sudah datang), jadi tidak bisa dicatat atau diambil lagi.", kode: "FU_KASUS_TUTUP" });
+    await klik(tombol("Ya, tutup kasus")!);
+    expect(tutup).toHaveBeenCalledWith({ kasus: [kartu().id], alasan: "lainnya", catatan: "pelanggan pindah kota" });
+    const a = host.querySelector("[role=alert]")!; expect(a.textContent).not.toMatch(/FU_/);
+  });
+  it("tidak ada <form> dan Catat hasil lama tetap menyimpan", async () => {
+    await tampil(); expect(host.querySelector("form")).toBeNull();
+    await isi(host.querySelectorAll("select")[1] as HTMLSelectElement, "terkirim"); await klik(tombol("Simpan hasil")!); expect(catatKontak).toHaveBeenCalledTimes(1);
+  });
+});

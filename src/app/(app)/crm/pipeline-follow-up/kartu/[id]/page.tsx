@@ -4,7 +4,7 @@ import { Galat, Judul } from "@/components/followup-pipeline/PipelineTab";
 import { HALAMAN_PIPELINE, adalahUuid, ringkasAlasan, tanggalPendek, type Kartu } from "@/lib/followup-pipeline";
 import { muat, muatStatus, pesanAkses } from "@/lib/followup-pipeline-server";
 import { createClient } from "@/lib/supabase/server";
-import { ambilAksi, catatAksiAksi, catatKontakAksi } from "../../actions";
+import { ambilAksi, catatAksiAksi, catatKontakAksi, tutupKasusAksi } from "../../actions";
 
 const HASIL_LABEL: Record<string, string> = { terkirim: "Terkirim", tidak_dibalas: "Tidak dibalas", tertarik: "Tertarik", janji_datang: "Janji datang", nanti: "Nanti", tidak_berminat: "Tidak berminat", nomor_salah: "Nomor salah", stop: "STOP" };
 
@@ -36,7 +36,7 @@ export default async function KartuPage({ params }: { params: Promise<{ id: stri
           <dt>Izin</dt><dd>{k.izin === "izin" ? "Izin" : k.izin === "stop" ? "STOP" : "Belum ada catatan izin"}</dd>
         </dl>
       </div>
-      <KartuAksi kartu={k} catatAksi={catatAksiAksi} catatKontak={catatKontakAksi} ambil={ambilAksi} />
+      <KartuAksi kartu={k} catatAksi={catatAksiAksi} catatKontak={catatKontakAksi} ambil={ambilAksi} tutup={tutupKasusAksi} />
       <section className="crm-sec" style={{ marginTop: 12 }}>
         <b style={{ fontSize: 13 }}>Riwayat kontak</b>
         {k.riwayat.length === 0 && <div style={{ fontSize: 12, color: "var(--td)", marginTop: 4 }}>Belum ada.</div>}

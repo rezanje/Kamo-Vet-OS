@@ -9,7 +9,23 @@ export const CATATAN_HUBUNGI_NONAKTIF = "Tombol ini akan mengirim pesan lewat Wh
 
 export const STATUS_KASUS = ["Terdeteksi", "Ditugaskan", "Dihubungi", "Tertarik/Janji", "Datang", "Ulang", "Ditolak", "Ditutup"] as const;
 export type StatusKasus = (typeof STATUS_KASUS)[number];
-export const FILTER_STATUS = [{ id: "aktif", label: "Perlu dikerjakan" }, { id: "semua", label: "Semua" }, ...STATUS_KASUS.map((s) => ({ id: s, label: s }))] as const;
+/** Tab bawaan: "Perlu dikerjakan" (perlu) dan "Sedang menunggu" (menunggu); "aktif" = keduanya digabung (semua yang masih terbuka). Aturan menunggu ada di database (fu_menunggu). */
+export const STATUS_BAWAAN = "perlu";
+export const FILTER_STATUS = [{ id: "perlu", label: "Perlu dikerjakan" }, { id: "menunggu", label: "Sedang menunggu" }, { id: "aktif", label: "Semua yang masih terbuka" }, { id: "semua", label: "Semua" }, ...STATUS_KASUS.map((s) => ({ id: s, label: s }))] as const;
+export const STATUS_TERBUKA = ["Terdeteksi", "Ditugaskan", "Dihubungi", "Tertarik/Janji"] as const;
+
+/** Alasan menutup kasus (urutan tampil). Nilai = kode di followup_tutup_kasus; `catatanWajib` mengikuti aturan database (Lainnya wajib diberi catatan). */
+export const ALASAN_TUTUP = [
+  { id: "sudah_datang", label: "Sudah datang" },
+  { id: "tidak_berminat", label: "Tidak berminat" },
+  { id: "nomor_salah", label: "Nomor salah / tidak aktif" },
+  { id: "sudah_ditangani", label: "Sudah ditangani di luar sistem" },
+  { id: "lainnya", label: "Lainnya (isi catatan)" },
+] as const;
+export type AlasanTutup = (typeof ALASAN_TUTUP)[number]["id"];
+export const adalahAlasanTutup = (v: unknown): v is AlasanTutup => typeof v === "string" && ALASAN_TUTUP.some((a) => a.id === v);
+export const MAKS_CATATAN_TUTUP = 300;
+export const MAKS_KASUS_TUTUP = 500;
 
 export const HASIL_KONTAK = [
   { id: "terkirim", label: "Pesan sudah saya kirim (belum ada balasan)", jenis: "kontak" },
@@ -35,6 +51,8 @@ export type BarisKerja = {
   id: string; customer_id: string; nama: string; hp: string | null; hewan: string | null; segmen: string; segmen_nama: string; tujuan: string | null; perkiraan: boolean; alasan: Record<string, unknown> | null;
   cabang_id: string; cabang: string; status: string; status_efektif: string; ditugaskan_ke: string | null; ditugaskan_nama: string | null; milik_saya: boolean; is_kontrol: boolean | null;
   jatuh_tempo: string | null; jumlah_kontak: number; kontak_terakhir_at: string | null; janji_tanggal: string | null; izin: string; siap: Siap | null;
+  /** true = sedang menunggu balasan/kedatangan pelanggan (database; kembali otomatis ke Perlu dikerjakan). */
+  menunggu?: boolean;
 };
 export type DaftarKerja = {
   hari: string; level: string; total: number; penghitung: Record<string, number>; per_segmen: Record<string, number>; baris: BarisKerja[];
@@ -128,7 +146,7 @@ export function bacaFilterKerja(sp: Record<string, string | string[] | undefined
   return {
     cabang: adalahUuid(one("cabang")) ? one("cabang") : "",
     segmen: SEGMEN_KODE.test(one("segmen")) ? one("segmen") : "",
-    status: FILTER_STATUS.some((s) => s.id === status) ? status : "aktif",
+    status: FILTER_STATUS.some((s) => s.id === status) ? status : STATUS_BAWAAN,
     saya: one("saya") === "1",
     kontrol: kontrol === "saja" || kontrol === "semua" ? kontrol : "tanpa",
     hal: Number.isInteger(hal) && hal >= 1 && hal <= 10000 ? hal : 1,
@@ -142,7 +160,7 @@ export function queryKerja(f: FilterKerja, extra: Record<string, string> = {}): 
   const p = new URLSearchParams();
   if (f.cabang) p.set("cabang", f.cabang);
   if (f.segmen) p.set("segmen", f.segmen);
-  if (f.status !== "aktif") p.set("status", f.status);
+  if (f.status !== STATUS_BAWAAN) p.set("status", f.status);
   if (f.saya) p.set("saya", "1");
   if (f.kontrol !== "tanpa") p.set("kontrol", f.kontrol);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);

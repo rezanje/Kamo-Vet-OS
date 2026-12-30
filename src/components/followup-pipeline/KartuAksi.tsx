@@ -3,7 +3,7 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CATATAN_HUBUNGI_NONAKTIF, HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, SALURAN, hubungiNonaktif, tautanWa, type Hasil, type Kartu,
+  ALASAN_TUTUP, CATATAN_HUBUNGI_NONAKTIF, HASIL_KONTAK, LABEL_HUBUNGI_NONAKTIF, MAKS_CATATAN_TUTUP, SALURAN, STATUS_TERBUKA, hubungiNonaktif, tautanWa, type Hasil, type Kartu,
 } from "@/lib/followup-pipeline";
 
 // Kartu pelanggan: Salin naskah, Buka WhatsApp (milik petugas sendiri), Hubungi (NONAKTIF sampai pengirim siap), Catat hasil.
@@ -13,13 +13,15 @@ type Props = {
   catatAksi: (i: { kasus: string; aksi: "salin_naskah" | "buka_wa" }) => Promise<Hasil>;
   catatKontak: (i: { kasus: string; saluran: string; hasil: string; catatan: string; janji: string; kunci: string; kodeTemplate: string | null }) => Promise<Hasil>;
   ambil: (kasus: string) => Promise<Hasil>;
+  /** Tutup kasus (daftar bersih). Tanpa prop ini tombolnya tidak tampil. Hak sebenarnya diputuskan database. */
+  tutup?: (i: { kasus: string[]; alasan: string; catatan: string }) => Promise<Hasil>;
 };
 
 const BANTU_HASIL = "Pilih hasil yang terjadi. Kalau pelanggan sudah membalas, pilih tanggapannya; kontak pertama otomatis ikut tercatat.";
 const cancelEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") e.preventDefault(); };
 const kunciBaru = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : "00000000-0000-4000-8000-" + String(Date.now()).padStart(12, "0"));
 
-export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
+export function KartuAksi({ kartu, catatAksi, catatKontak, ambil, tutup }: Props) {
   const router = useRouter();
   const [pesan, setPesan] = useState<{ ok: boolean; teks: string; kode?: string } | null>(null);
   const bantuId = useId();
@@ -30,8 +32,12 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
   const [, mulai] = useTransition();
   const kunci = useRef(kunciBaru());
   const [sibuk, setSibuk] = useState(false);
+  const [bukaTutup, setBukaTutup] = useState(false);
+  const [alasanTutup, setAlasanTutup] = useState("");
+  const [catatanTutup, setCatatanTutup] = useState("");
+  const [konfirmasiTutup, setKonfirmasiTutup] = useState(false);
 
-  const terbuka = !["Datang", "Ulang", "Ditolak", "Ditutup"].includes(kartu.status);
+  const terbuka = (STATUS_TERBUKA as readonly string[]).includes(kartu.status);
   const boleh = kartu.siap.boleh && !kartu.is_kontrol && terbuka;
   const naskah = kartu.naskah ?? "";
   const wa = kartu.nomor_penuh_boleh ? tautanWa(kartu.nomor_wa ?? kartu.nomor_penuh, naskah) : null;
@@ -65,6 +71,28 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
   function ambilKasus() {
     setSibuk(true);
     mulai(async () => { const r = await ambil(kartu.id); setSibuk(false); setPesan(r.ok ? { ok: true, teks: "Kasus ini sekarang menjadi tugas Anda." } : { ok: false, teks: r.pesan }); if (r.ok) router.refresh(); });
+  }
+
+  const bolehTutup = !!tutup && kartu.nomor_penuh_boleh && terbuka && !kartu.is_kontrol;
+  const labelTutup = ALASAN_TUTUP.find((a) => a.id === alasanTutup)?.label ?? "";
+  function mintaTutup() {
+    if (!alasanTutup) { setPesan({ ok: false, teks: "Pilih alasan penutupan dulu." }); return; }
+    if (alasanTutup === "lainnya" && catatanTutup.trim().length < 3) { setPesan({ ok: false, teks: "Isi catatan untuk alasan Lainnya (minimal 3 huruf)." }); return; }
+    setPesan(null); setKonfirmasiTutup(true);
+  }
+  function jalankanTutup() {
+    if (!tutup || sibuk) return;
+    setSibuk(true);
+    mulai(async () => {
+      const r = await tutup({ kasus: [kartu.id], alasan: alasanTutup, catatan: catatanTutup.trim() });
+      setSibuk(false); setKonfirmasiTutup(false);
+      if (r.ok) {
+        const d = r.data as { berhasil?: number } | undefined;
+        if ((d?.berhasil ?? 0) < 1) { setPesan({ ok: false, teks: "Kasus tidak ditutup: sudah tertutup, kelompok pembanding, atau bukan hak Anda. Muat ulang halaman." }); return; }
+        setPesan({ ok: true, teks: "Kasus ditutup. Kasus keluar dari daftar kerja dan tetap tersimpan di riwayat." });
+        setBukaTutup(false); setAlasanTutup(""); setCatatanTutup(""); router.refresh();
+      } else setPesan({ ok: false, teks: r.pesan, kode: r.kode });
+    });
   }
 
   const nonaktif = hubungiNonaktif(kartu.api_wa_aktif);
@@ -121,6 +149,43 @@ export function KartuAksi({ kartu, catatAksi, catatKontak, ambil }: Props) {
           <div><button type="button" className="btn-acc" onClick={simpan} disabled={sibuk || !hasil}><i className="ti ti-check" /> Simpan hasil</button></div>
         </div>
       </section>
+      {bolehTutup && (
+        <section className="crm-sec" aria-label="Tutup kasus">
+          {!bukaTutup
+            ? <button type="button" className="btn-def" onClick={() => setBukaTutup(true)}><i className="ti ti-circle-x" /> Tutup kasus</button>
+            : (
+              <div style={{ display: "grid", gap: 8, maxWidth: 520 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Tutup kasus</div>
+                <div style={{ fontSize: 11, color: "var(--td)" }}>Pakai bila pelanggan sudah ditangani. Kasus keluar dari daftar kerja, tetap tersimpan di riwayat; siapa dan kapan menutup tercatat.</div>
+                <label style={{ fontSize: 12 }}>Alasan
+                  <select aria-label="Alasan penutupan" value={alasanTutup} onChange={(e) => { setAlasanTutup(e.target.value); setKonfirmasiTutup(false); }} style={{ display: "block", width: "100%" }}>
+                    <option value="">Pilih alasan…</option>
+                    {ALASAN_TUTUP.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                  </select>
+                </label>
+                <label style={{ fontSize: 12 }}>Catatan ({alasanTutup === "lainnya" ? "wajib" : "opsional"}, maks {MAKS_CATATAN_TUTUP} huruf)
+                  <textarea aria-label="Catatan penutupan" value={catatanTutup} onChange={(e) => { setCatatanTutup(e.target.value); setKonfirmasiTutup(false); }} maxLength={MAKS_CATATAN_TUTUP} rows={2} style={{ display: "block", width: "100%" }} />
+                </label>
+                {konfirmasiTutup
+                  ? (
+                    <div data-tutup-konfirmasi role="alertdialog" aria-label="Konfirmasi tutup kasus" style={{ background: "#fffbeb", border: ".5px solid #fcd34d", borderRadius: 8, padding: 10, fontSize: 12.5 }}>
+                      <div>Tutup kasus ini dengan alasan <b>{labelTutup}</b>?</div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <button type="button" className="btn-acc" onClick={jalankanTutup} disabled={sibuk}>Ya, tutup kasus</button>
+                        <button type="button" className="btn-def" onClick={() => setKonfirmasiTutup(false)} disabled={sibuk}>Batal</button>
+                      </div>
+                    </div>
+                  )
+                  : (
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" className="btn-def" onClick={mintaTutup} disabled={sibuk}><i className="ti ti-circle-x" /> Tutup kasus ini</button>
+                      <button type="button" className="btn-def" onClick={() => { setBukaTutup(false); setAlasanTutup(""); setCatatanTutup(""); }}>Batal</button>
+                    </div>
+                  )}
+              </div>
+            )}
+        </section>
+      )}
       {pesan && <div role={pesan.ok ? "status" : "alert"} title={pesan.ok ? undefined : pesan.kode || undefined} className="p2ban" style={{ background: pesan.ok ? "#ecfdf5" : "#fef2f2", color: pesan.ok ? "#047857" : "#b91c1c" }}>{pesan.teks}</div>}
     </div>
   );

@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => mock.revalidate(...a) }));
 
-import { catatKontakAksi } from "./actions";
+import { catatKontakAksi, tutupKasusAksi } from "./actions";
 import { kunciKontakOtomatis } from "@/lib/followup-catat-server";
 
 const KASUS = "11111111-1111-4111-8111-111111111111";
@@ -157,5 +157,52 @@ describe("catatKontakAksi: validasi bentuk tidak berubah", () => {
       const r = await catatKontakAksi(masuk(o as never)); expect(r.ok).toBe(false);
     }
     expect(mock.calls).toHaveLength(0);
+  });
+});
+
+describe("tutupKasusAksi", () => {
+  const K2 = "33333333-3333-4333-8333-333333333333";
+  const tutup = () => mock.calls.filter((c) => c.fn === "followup_tutup_kasus");
+  it("kasus sah + alasan: satu panggilan followup_tutup_kasus (kasus, alasan, catatan dipangkas), halaman disegarkan, hasil diteruskan", async () => {
+    mock.jawab = () => ({ data: { ok: true, berhasil: 2, dilewati: 0 } });
+    const r = await tutupKasusAksi({ kasus: [KASUS, K2], alasan: "sudah_ditangani", catatan: "  sudah dihubungi lewat telepon  " });
+    expect(r).toEqual({ ok: true, data: { ok: true, berhasil: 2, dilewati: 0 } });
+    expect(tutup()).toHaveLength(1);
+    expect(tutup()[0].args).toEqual({ p_kasus: [KASUS, K2], p_alasan: "sudah_ditangani", p_catatan: "sudah dihubungi lewat telepon" });
+    expect(mock.revalidate).toHaveBeenCalled();
+  });
+  it("catatan kosong dikirim sebagai null; kasus kembar dibuang di sisi aplikasi", async () => {
+    mock.jawab = () => ({ data: { ok: true, berhasil: 1, dilewati: 0 } });
+    await tutupKasusAksi({ kasus: [KASUS, KASUS], alasan: "sudah_datang", catatan: "   " });
+    expect(tutup()[0].args).toEqual({ p_kasus: [KASUS], p_alasan: "sudah_datang", p_catatan: null });
+  });
+  it.each([
+    ["tanpa kasus", { kasus: [], alasan: "sudah_datang", catatan: "" }],
+    ["kasus bukan uuid", { kasus: ["x"], alasan: "sudah_datang", catatan: "" }],
+    ["kasus bukan larik", { kasus: KASUS as never, alasan: "sudah_datang", catatan: "" }],
+    ["lebih dari 500 kasus", { kasus: Array.from({ length: 501 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`), alasan: "sudah_datang", catatan: "" }],
+    ["alasan asing", { kasus: [KASUS], alasan: "bebas", catatan: "" }],
+    ["alasan kosong", { kasus: [KASUS], alasan: "", catatan: "" }],
+    ["Lainnya tanpa catatan", { kasus: [KASUS], alasan: "lainnya", catatan: "" }],
+    ["Lainnya catatan terlalu pendek", { kasus: [KASUS], alasan: "lainnya", catatan: " ab " }],
+    ["catatan lebih dari 300 huruf", { kasus: [KASUS], alasan: "sudah_datang", catatan: "x".repeat(301) }],
+    ["catatan bukan teks", { kasus: [KASUS], alasan: "sudah_datang", catatan: 5 as never }],
+  ])("%s ditolak tanpa menyentuh database", async (_n, i) => {
+    const r = await tutupKasusAksi(i as never);
+    expect(r.ok).toBe(false);
+    expect(mock.calls).toHaveLength(0);
+  });
+  it("galat database ditampilkan sebagai kalimat ramah tanpa kode; kode asli di kodeGalat; halaman TIDAK disegarkan", async () => {
+    mock.jawab = () => ({ error: { message: "FU_AKSES: fitur Follow-up Pipeline hanya untuk Owner", code: "42501" } });
+    const r = await tutupKasusAksi({ kasus: [KASUS], alasan: "sudah_datang", catatan: "" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) { expect(r.pesan).toMatch(/tidak berhak/); expect(r.pesan).not.toMatch(/FU_/); expect(r.kode).toBe("FU_AKSES"); }
+    expect(mock.revalidate).not.toHaveBeenCalled();
+  });
+  it("kasus yang dilewati bukan galat: ok dengan hitungan; Lainnya + catatan sah diteruskan", async () => {
+    mock.jawab = () => ({ data: { ok: true, berhasil: 0, dilewati: 1 } });
+    const r = await tutupKasusAksi({ kasus: [KASUS], alasan: "lainnya", catatan: "pelanggan pindah kota" });
+    expect(r.ok).toBe(true);
+    expect(tutup()[0].args).toMatchObject({ p_alasan: "lainnya", p_catatan: "pelanggan pindah kota" });
   });
 });
