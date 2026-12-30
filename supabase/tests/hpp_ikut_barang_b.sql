@@ -79,6 +79,9 @@ reset role;
 do $$begin perform set_config('session_replication_role','replica',true);update stock_layers set qty_left=qty_left-1 where item_id=uj.it(15) and warehouse_id=uj.w('DC');update stock set qty=qty-1 where item_id=uj.it(15) and warehouse_id=uj.w('DC');end$$;
 set role authenticated;
 select uj.tolak('K15 saldo berubah tanpa jejak','k15',10,120,'riwayat stok di UJ WH DC tidak lengkap');
+select uj.tolak('K35 pengurangan asing','k35',10,120,'jumlah unit yang terlacak');
+select uj.tolak('K36 perubahan liar satu transaksi','k36',10,120,'dokumennya tidak ditemukan');
+select uj.tolak('K37 perubahan liar transaksi lain','k37',10,120,'dokumennya tidak ditemukan');
 select uj.kasus('K16 dikirim sebelum faktur PO (celah G1)',16,'k16',10,120,'uj-key-k16','{"UJ-DC:170001":200,"UJ-DC:311001":-200,"UJ-BTK:600001":20,"UJ-BTK:170001":-20}','{"UJ-W-DC@120":4,"UJ-W-BTK@120":5}');
 -- K17: bila koreksi lama tidak ikut barang, "koreksi ulang" harga sama merapikan; bila sudah ikut, tidak ada perubahan.
 do $$declare g jsonb:=uj.gl((select no_faktur from uj.baris where nama='k17'));begin

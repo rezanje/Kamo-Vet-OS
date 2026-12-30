@@ -215,3 +215,16 @@ select uj.pindah(34,'DC','TR',6,'kirim-permintaan','P34');
 select uj.pindah(34,'TR','BTK',6,'terima-permintaan','P34');
 select uj.struk(34,'BTK',2,500,'S34A');
 do $$begin perform set_config('session_replication_role','replica',true);insert into sales_returns(no_retur,sale_id) values('RJ-UJ-33',(select id from sales where no_struk='S33A'));end$$;
+-- K35: qty berkurang lewat purchase-correction yang bukan milik koreksi faktur ini -> jumlah terlacak tidak sama dengan qty faktur
+select uj.beli(35,10,100);
+select uj.keluar(35,'DC',3,'purchase-correction','ASING35');
+select uj.pindah(35,'DC','TR',2,'kirim-permintaan','P35');
+-- K36: dalam SATU transaksi saldo diubah langsung lalu ada pemakaian resmi 1 pcs -> perubahan liar tidak boleh menumpang dokumen itu
+select uj.beli(36,10,100);
+select uj.pindah(36,'DC','TR',2,'kirim-permintaan','P36');
+do $$begin update stock_layers set qty_left=qty_left-3 where item_id=uj.it(36) and warehouse_id=uj.w('DC');update stock set qty=qty-3 where item_id=uj.it(36) and warehouse_id=uj.w('DC');perform uj.keluar(36,'DC',1,'klinik','INV36');end$$;
+-- K37: saldo diubah langsung, lalu transaksi LAIN memakai 1 pcs
+select uj.beli(37,10,100);
+select uj.pindah(37,'DC','TR',2,'kirim-permintaan','P37');
+do $$begin update stock_layers set qty_left=qty_left-3 where item_id=uj.it(37) and warehouse_id=uj.w('DC');update stock set qty=qty-3 where item_id=uj.it(37) and warehouse_id=uj.w('DC');end$$;
+select uj.keluar(37,'DC',1,'klinik','INV37');
