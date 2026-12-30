@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { assertHrisManager, assertPayrollOwner } from "@/lib/master-guard";
 import { postJournal } from "@/lib/posting";
 import { kodeAkunBayar } from "@/lib/kas-akun";
-import { AKUN_PIUTANG_KARYAWAN } from "@/lib/kasbon";
+import { AKUN_KASBON_KARYAWAN } from "@/lib/kasbon";
 import { cekPeriode, jurnalTersimpan } from "@/lib/jurnal-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { pesanAbsen } from "@/lib/absensi-mandiri";
@@ -26,9 +26,9 @@ async function stempel(supabase: Awaited<ReturnType<typeof assertPayrollOwner>>,
   };
 }
 
-// Lembur = jam kerja, diputuskan pengelola cabang. Kasbon & reimburse = uang, khusus OWNER.
+// Kasbon & reimburse = uang, khusus OWNER.
 async function putuskan(tabel: string, status: string, formData: FormData, sukses: string) {
-  const supabase = tabel === "overtime_requests" ? await assertHrisManager(BACK) : await assertPayrollOwner(BACK);
+  const supabase = await assertPayrollOwner(BACK);
   const id = String(formData.get("id") ?? "").trim();
   if (!id) gagal("Pengajuan tidak valid");
 
@@ -39,12 +39,26 @@ async function putuskan(tabel: string, status: string, formData: FormData, sukse
   redirect(`${BACK}?success=${sukses}`);
 }
 
+// Lembur = jam kerja, diputuskan pengelola cabang lewat putuskan_lembur() (cek cabang & larangan menyetujui diri sendiri).
+// jam_pulang hanya dikirim untuk lembur yang lupa absen pulang.
+async function putuskanLembur(formData: FormData, setuju: boolean) {
+  const supabase = await assertHrisManager(BACK);
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) gagal("Pengajuan tidak valid");
+  const { error } = await supabase.rpc("putuskan_lembur", {
+    p_id: id, p_setuju: setuju, p_catatan: String(formData.get("catatan") ?? "").trim() || null,
+    p_jam_pulang: String(formData.get("jam_pulang") ?? "").trim() || null,
+  });
+  if (error) gagal(pesanAbsen(error));
+  redirect(`${BACK}?success=lembur`);
+}
+
 export async function setujuiLembur(formData: FormData) {
-  await putuskan("overtime_requests", "Disetujui", formData, "lembur");
+  await putuskanLembur(formData, true);
 }
 
 export async function tolakLembur(formData: FormData) {
-  await putuskan("overtime_requests", "Ditolak", formData, "lembur");
+  await putuskanLembur(formData, false);
 }
 
 export async function setujuiReimburse(formData: FormData) {
@@ -59,7 +73,7 @@ export async function tolakKasbon(formData: FormData) {
   await putuskan("cash_advances", "Ditolak", formData, "kasbon");
 }
 
-// Kasbon disetujui = uangnya cair saat itu juga: Dr Piutang Karyawan / Cr rekening.
+// Kasbon disetujui = uangnya cair saat itu juga: Dr Kasbon Karyawan / Cr rekening.
 // Tenor boleh diubah penyetuju — dia yang tahu kemampuan bayar karyawannya.
 export async function setujuiKasbon(formData: FormData) {
   const supabase = await assertPayrollOwner(BACK);
@@ -92,6 +106,7 @@ export async function setujuiKasbon(formData: FormData) {
       tenor_bulan: tenor,
       disbursed_at: new Date().toISOString(),
       cash_account_id: accountId,
+      akun_piutang: AKUN_KASBON_KARYAWAN,
     })
     .eq("id", id).eq("status", "Menunggu").select("id");
   if (!updated || updated.length === 0) gagal("Kasbon ini sudah diputuskan");
@@ -107,7 +122,7 @@ export async function setujuiKasbon(formData: FormData) {
     sourceRef: ref,
     branchId: emp?.branch_id ?? null,
     lines: [
-      { code: AKUN_PIUTANG_KARYAWAN, debit: jumlah, credit: 0 },
+      { code: AKUN_KASBON_KARYAWAN, debit: jumlah, credit: 0 },
       { code: kasCode, debit: 0, credit: jumlah },
     ],
   });
@@ -115,7 +130,7 @@ export async function setujuiKasbon(formData: FormData) {
   // Uang keluar di layar tapi tidak di pembukuan lebih buruk daripada gagal.
   if (!(await jurnalTersimpan(supabase, "kasbon", ref))) {
     await supabase.from("cash_advances")
-      .update({ status: "Menunggu", disbursed_at: null, approved_at: null, approved_by: null })
+      .update({ status: "Menunggu", disbursed_at: null, approved_at: null, approved_by: null, akun_piutang: null })
       .eq("id", id);
     gagal("Jurnal kasbon gagal tersimpan, pencairan dibatalkan — coba lagi");
   }

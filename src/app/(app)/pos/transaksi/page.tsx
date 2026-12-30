@@ -7,6 +7,7 @@ import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 import { loadServiceStaff } from "@/lib/service-performers-server";
 import { allowedBranchIds, canUseBranch } from "@/lib/branch-access";
 import { loadAturanDiskon, loadInfoBarang } from "@/lib/harga-golongan";
+import { bacaRupiahPerPoinUmum } from "@/lib/poin-aturan";
 import { loadPromoAktif } from "@/lib/promo-hitung";
 import { loadSyaratHasilTampilanPerCabang, pisahTampilanSyaratHasil } from "@/lib/pos-promo-picker";
 import { readCompleteList } from "@/lib/checked-list";
@@ -73,12 +74,13 @@ export default async function TransaksiPage({
   const voucherKampanye = voucherKodes.size
     ? ((await loadActiveVouchers(supabase)) as VoucherRow[]).filter((v) => voucherKodes.has(v.code) && voucherBerlaku(v, hariIni))
     : [];
-  const [promoEntries, discountEntries, itemInfo, serviceStaffEntries] = await Promise.all([
+  const [promoEntries, discountEntries, itemInfo, serviceStaffEntries, rupiahPerPoinUmum] = await Promise.all([
     Promise.all((branches ?? []).map(async branch => [branch.id, await loadPromoAktif(supabase, branch.id, promoKodeIds)] as const)),
     Promise.all(categoryIds.map(async categoryId => [categoryId, await loadAturanDiskon(supabase, categoryId)] as const)),
     loadInfoBarang(supabase, katalog.map(item => item.id)),
     Promise.all((branches ?? []).filter(branch => canUseBranch(allowedBranches, branch.id))
       .map(async branch => [branch.id, await loadServiceStaff(supabase, branch.id)] as const)),
+    bacaRupiahPerPoinUmum(supabase, "petshop"),
   ]);
 
   // Promo syarat-hasil per cabang (tampilan) + cabang yang boleh memakai pemilih promo (flag promo_picker). Keduanya undefined bila tidak ada yang berlaku.
@@ -129,6 +131,7 @@ export default async function TransaksiPage({
         promoPerCabang={Object.fromEntries(promoEntries)}
         syaratHasilPerCabang={syaratHasilPerCabang}
         promoPickerPerCabang={promoPickerPerCabang}
+        rupiahPerPoinUmum={rupiahPerPoinUmum}
         aturanDiskon={Object.fromEntries(discountEntries)}
         infoBarang={Object.fromEntries(itemInfo)}
         kodeKampanye={kodeKampanye}

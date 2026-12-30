@@ -10,7 +10,9 @@ import { AbsenMandiri } from "./AbsenMandiri";
 import { KoreksiAbsenForm, type KoreksiSaya } from "./KoreksiAbsenForm";
 import { CutiForm } from "@/components/cuti/CutiForm";
 import { LABEL_JENIS_CUTI, ringkasSaldoCuti, type SaldoCuti } from "@/lib/cuti";
-import { PengajuanCards, type Kasbon, type Lembur, type Reimburse } from "./PengajuanCards";
+import { LemburCard } from "./LemburCard";
+import type { LemburSaya } from "@/lib/absen-lembur";
+import { PengajuanCards, type Kasbon, type Reimburse } from "./PengajuanCards";
 import { PasswordForm } from "./PasswordForm";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -51,7 +53,7 @@ export default async function MePage({
   let koreksi: KoreksiSaya[] = [];
   let leaves: CutiSaya[] = [];
   let saldoCuti: SaldoCuti | null = null;
-  let lembur: Lembur[] = [];
+  let lembur: LemburSaya[] = [];
   let kasbon: Kasbon[] = [];
   let reimburse: Reimburse[] = [];
   if (emp) {
@@ -59,7 +61,7 @@ export default async function MePage({
       supabase.from("kpi_records").select("metrik, target, realisasi, skor").eq("employee_id", emp.id).eq("periode", monthKey).order("metrik"),
       bacaAbsenSaya(supabase, emp.id, kemarin, wibDate),
       bacaCutiSaya(supabase, emp.id),
-      supabase.from("overtime_requests").select("id, tanggal, jam, status").eq("employee_id", emp.id).order("tanggal", { ascending: false }).limit(6),
+      supabase.from("overtime_requests").select("id, tanggal, jam, status, alasan, waktu_mulai, waktu_selesai, catatan_penyetuju").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(6),
       supabase.from("cash_advances").select("id, tanggal, jumlah, tenor_bulan, status, cash_advance_installments(jumlah)").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(4),
       supabase.from("reimbursements").select("id, tanggal, kategori, jumlah, status").eq("employee_id", emp.id).order("created_at", { ascending: false }).limit(6),
     ]);
@@ -79,7 +81,7 @@ export default async function MePage({
     // Paket cuti: fungsi saldo belum terpasang = kartu saldo tidak tampil, halaman tetap jalan.
     const { data: sc } = await supabase.rpc("saldo_cuti", { p_tahun: Number(wibDate.slice(0, 4)) });
     saldoCuti = ((sc ?? []) as SaldoCuti[]).find((x) => x.employee_id === emp.id) ?? null;
-    lembur = (ot ?? []) as Lembur[];
+    lembur = (ot ?? []) as LemburSaya[];
     reimburse = (rb ?? []) as Reimburse[];
     kasbon = ((ca ?? []) as unknown as (Omit<Kasbon, "dibayar"> & { cash_advance_installments: { jumlah: number }[] })[])
       .map((c) => ({
@@ -98,7 +100,7 @@ export default async function MePage({
       {success === "in" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-login-2" /> {info || "Absen masuk tercatat."} Selamat bekerja!</div>}
       {success === "out" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-logout-2" /> {info || "Absen pulang tercatat."} Sampai jumpa!</div>}
       {success === "koreksi" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengajuan koreksi absen terkirim — menunggu persetujuan.</div>}
-      {success === "lembur" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengajuan lembur terkirim — menunggu persetujuan.</div>}
+      {success === "lembur" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> {info || "Absen lembur tercatat."}</div>}
       {success === "kasbon" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengajuan kasbon terkirim — menunggu persetujuan.</div>}
       {success === "reimburse" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengajuan reimburse terkirim — menunggu persetujuan.</div>}
       {success === "cuti" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pengajuan terkirim — menunggu persetujuan manajer.</div>}
@@ -191,6 +193,12 @@ export default async function MePage({
             </div>
           </div>
 
+          {/* 3a. Lembur: absen masuk & pulang sendiri */}
+          <LemburCard
+            riwayat={lembur} sekarangMs={now.getTime()} masihMasukBiasa={tombol.terbuka !== null}
+            masukBiasaTerakhir={absenSaya.map((a) => a.waktu_masuk ?? "").sort().at(-1) || null}
+          />
+
           {/* 3b. Jadwal bulan ini */}
           <div className="card" style={{ marginBottom: 12 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--posb)", letterSpacing: ".04em", marginBottom: 8 }}><i className="ti ti-calendar-time" /> JADWAL SAYA · {monthKey}</div>
@@ -216,13 +224,13 @@ export default async function MePage({
           {/* 3c. Koreksi absen */}
           <div className="card" style={{ marginBottom: 12 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--posb)", letterSpacing: ".04em", marginBottom: 8 }}><i className="ti ti-clock-edit" /> KOREKSI ABSEN</div>
-            <div style={{ fontSize: 10.5, color: "var(--tm)", marginBottom: 8 }}>Lupa absen, kamera gagal, atau lokasi tidak terbaca? Ajukan di sini, nanti disetujui atasan.</div>
+            <div style={{ fontSize: 10.5, color: "var(--tm)", marginBottom: 8 }}>Lupa absen, kamera gagal, atau lokasi tidak terbaca? Ajukan di sini, nanti dicek dan disetujui HR/Admin.</div>
             <KoreksiAbsenForm hariIni={wibDate} riwayat={koreksi} />
           </div>
 
-          {/* 4b. Lembur, kasbon, reimburse */}
+          {/* 4b. Kasbon, reimburse */}
           {emp && (
-            <PengajuanCards hariIni={wibDate} lembur={lembur} kasbon={kasbon} reimburse={reimburse} />
+            <PengajuanCards hariIni={wibDate} kasbon={kasbon} reimburse={reimburse} />
           )}
 
           {/* 4. Pengajuan Cuti/Izin/Sakit/Cuti khusus */}

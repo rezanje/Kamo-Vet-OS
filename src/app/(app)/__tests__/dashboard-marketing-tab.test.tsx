@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
       const q: Record<string, unknown> = {
         select: () => q, eq: () => q, not: () => q, or: () => q, gt: () => q, gte: () => q, order: () => q,
         maybeSingle: async () => ({ data: { role: sesi.role, is_active: true }, error: null }),
-        then: (res: (v: unknown) => unknown) => Promise.resolve({ data: tabel === "branches" ? [{ id: CAB, name: "Kamo Ciawi" }] : tabel === "customers" ? [{ points: 40 }, { points: 2 }] : [], count: 3, error: null }).then(res),
+        then: (res: (v: unknown) => unknown) => Promise.resolve({ data: tabel === "branches" ? [{ id: CAB, name: "Kamo Ciawi" }] : [], count: 3, error: null }).then(res),
       };
       return q;
     },
@@ -29,6 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
       switch (nama) {
         case "marketing_followup_allowed": return { data: sesi.boleh, error: null };
         case "get_my_submenu_policy": return { data: [], error: null };
+        case "poin_beredar": return { data: [{ total: 2696494, pelanggan: 10491 }], error: null };
         case "marketing_followup_ringkas": return { data: { lama: 11, grooming: 4, hari_ini: 2 }, error: null };
         case "marketing_followup_daftar": return { data: { total: 9 }, error: null };
         case "marketing_dashboard_pelanggan": return { data: pelangganMentah(), error: null };
@@ -60,7 +61,7 @@ describe("Dashboard → Marketing", () => {
   it("empat KPI lama tetap + empat blok baru; tidak ada lagi pembacaan sale_items di aplikasi", async () => {
     const h = await render({});
     for (const k of ["Promo aktif", "Voucher aktif", "Pelanggan baru bulan ini", "Poin beredar"]) expect(h).toContain(k);
-    expect(h).toContain("42");
+    expect(h).toContain("2.696.494");
     for (const b of ["promo", "pelanggan", "terlaris", "hasil"]) expect(h).toContain(`data-blok="${b}"`);
     expect(sesi.tabel).not.toContain("sale_items");
     expect(h).toContain("Marketing · Bulan ini");

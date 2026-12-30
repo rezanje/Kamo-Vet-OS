@@ -45,3 +45,31 @@ export function pesanTolakLokasi(h: Extract<HasilCek, { boleh: false }>): string
   if (h.jarak < 0) return "Lokasi HP tidak terbaca. Izinkan akses lokasi di browser, lalu coba lagi.";
   return `Kamu ${h.jarak} m dari cabang, batasnya ${h.radius} m. Absen hanya bisa dari lokasi cabang.`;
 }
+
+// Titik dari peta / GPS dibulatkan 6 desimal (~10 cm): cukup untuk radius absen,
+// dan kolom lintang/bujur tidak terisi angka sepanjang 15 digit.
+export function bulatkanKoordinat(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+// Pusat peta saat cabang belum punya titik (Bogor, tempat mayoritas cabang).
+export const PUSAT_PETA_BAWAAN = { lat: -6.5971, lng: 106.7991 } as const;
+
+// Kode error Geolocation API: 1 = izin ditolak, 2 = posisi tak tersedia, 3 = waktu habis.
+export function pesanGagalGps(kode: number | null): string {
+  if (kode === 1) return "Izin lokasi ditolak. Izinkan akses lokasi untuk situs ini di pengaturan browser, lalu coba lagi.";
+  if (kode === 2) return "Lokasi HP belum terbaca. Nyalakan GPS / lokasi HP, lalu coba lagi.";
+  if (kode === 3) return "Lokasi terlalu lama terbaca. Coba lagi di tempat terbuka atau dekat jendela.";
+  return "Browser ini tidak bisa membaca lokasi. Pilih titik di peta atau isi angka manual.";
+}
+
+// GPS dengan akurasi lebih kasar dari radius absen berisiko menaruh titik di luar
+// cabang; admin diberi peringatan, bukan diblokir.
+export function peringatanAkurasi(akurasiM: number, radiusM: number): string | null {
+  if (!Number.isFinite(akurasiM) || akurasiM <= 0) return null;
+  const bulat = Math.round(akurasiM);
+  if (Number.isFinite(radiusM) && radiusM > 0 && akurasiM > radiusM / 2) {
+    return `Akurasi GPS sekitar ${bulat} m, cukup kasar dibanding radius ${radiusM} m. Cek pin di peta, geser kalau meleset.`;
+  }
+  return `Akurasi GPS sekitar ${bulat} m.`;
+}

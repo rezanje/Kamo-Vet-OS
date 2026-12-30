@@ -9,6 +9,7 @@ import { UlasanBadge, type StatusUlasan } from "@/components/UlasanBadge";
 import { SesuaikanPoinForm } from "./SesuaikanPoinForm";
 import { GroomingLoyaltiBaris } from "./GroomingLoyaltiBaris";
 import { BULAN_BAWAAN, PILIHAN_BULAN } from "@/lib/retensi-pelanggan";
+import { periodeBawaan, type Periode, type TransaksiPeriode } from "@/lib/pelanggan-periode";
 
 export type PetRow = {
   id: string; name: string; species: string | null; breed: string | null;
@@ -141,7 +142,7 @@ const PROGRAM_MEMBER = [
 
 type DetailTab = "pembelian" | "program" | "catatan";
 
-export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, retensi = null, categories, statusUlasan, cariAwal = "", pilihAwal, total, stats, halaman, hanyaTersembunyi = false }: {
+export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, retensi = null, periode = null, categories, statusUlasan, cariAwal = "", pilihAwal, total, stats, halaman, hanyaTersembunyi = false }: {
   /** Satu halaman pelanggan (50 baris) hasil pencarian di server — bukan seluruh pelanggan. */
   customers: CustomerRow[];
   /** Jumlah pelanggan yang cocok dengan pencarian. */
@@ -154,6 +155,8 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
   bolehPoinManual?: boolean;
   /** D2: saringan "tidak datang N bulan" (null = mati). `aktif` false = fungsi database belum terpasang. */
   retensi?: { bulan: number; aktif: boolean; batas: string; terakhir: Record<string, string> } | null;
+  /** Saringan periode transaksi (null = mati). `aktif` false = fungsi database belum terpasang. */
+  periode?: (Periode & { aktif: boolean; transaksi: Record<string, TransaksiPeriode> }) | null;
   categories: { id: string; nama: string; diskon_persen: number }[];
   statusUlasan: (StatusUlasan & { id: string })[];
   /** Kata kunci dari pencarian global — kotak cari langsung terisi. */
@@ -194,6 +197,7 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
     if (hal > 1) params.set("hal", String(hal));
     if (hanyaTersembunyi) params.set("tersembunyi", "1");
     if (retensi) params.set("tidak_datang", String(retensi.bulan));
+    if (periode) { params.set("dari", periode.dari); params.set("sampai", periode.sampai); }
     const qs = params.toString();
     setCariTerkirim(cari.trim());
     startMemuat(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
@@ -225,6 +229,8 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
 
   const agg = { ...stats, nonMember: stats.total - stats.member, tierCounts: Object.fromEntries(TIER_ORDER.map((k) => [k, stats.tierCounts[k] ?? 0])) };
   const visibleCustomers = customers;
+  const isianPeriode = periode ?? periodeBawaan();
+  const transaksi = periode?.aktif ? periode.transaksi : null;
 
   const sel = customers.find((c) => c.id === selId) ?? selSimpan;
   const detail = sel ? detailByCustomer[sel.id] ?? null : null;
@@ -347,6 +353,23 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
               <i className={memuat ? "ti ti-loader-2" : "ti ti-search"} style={{ position: "absolute", right: 7, top: "50%", transform: "translateY(-50%)", color: "var(--td)", fontSize: 11, pointerEvents: "none" }} />
             </div>
           </div>
+          <form method="get" action={pathname} aria-label="Saring transaksi per periode" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5, fontSize: 11, marginBottom: 10 }}>
+            {q.trim() && <input type="hidden" name="cari" value={q.trim()} />}
+            {hanyaTersembunyi && <input type="hidden" name="tersembunyi" value="1" />}
+            <label htmlFor="periode_dari" style={{ color: "var(--tm)" }}>Transaksi dari</label>
+            <input id="periode_dari" type="date" name="dari" required className="fi" defaultValue={isianPeriode.dari} style={{ fontSize: 11, width: "auto" }} />
+            <label htmlFor="periode_sampai" style={{ color: "var(--tm)" }}>sampai</label>
+            <input id="periode_sampai" type="date" name="sampai" required className="fi" defaultValue={isianPeriode.sampai} style={{ fontSize: 11, width: "auto" }} />
+            <button type="submit" className="btn-def" style={{ fontSize: 11 }}><i className="ti ti-filter" /> Tampilkan</button>
+            {periode && <Link href={pathname} className="btn-def" style={{ fontSize: 11, textDecoration: "none" }}>Hapus saringan</Link>}
+          </form>
+          {periode && (
+            <div role="status" style={{ fontSize: 11, marginBottom: 8, padding: "6px 10px", borderRadius: 6, background: periode.aktif ? "#eff6ff" : "#fef2f2", color: periode.aktif ? "#1e40af" : "#b91c1c" }}>
+              {periode.aktif
+                ? <><b>{fmt(total)} pelanggan</b> bertransaksi {fmtDate(periode.dari)} – {fmtDate(periode.sampai)}, urut dari yang paling sering. Gabungan petshop, online, klinik (yang sudah lunas), dan faktur grosir di cabang yang bisa kamu akses.</>
+                : <>Saringan periode belum aktif — menampilkan semua pelanggan.</>}
+            </div>
+          )}
           {retensi && (
             <div role="status" style={{ fontSize: 11, marginBottom: 8, padding: "6px 10px", borderRadius: 6, background: retensi.aktif ? "#fff7ed" : "#fef2f2", color: retensi.aktif ? "#9a3412" : "#b91c1c" }}>
               {retensi.aktif
@@ -359,9 +382,10 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
               <thead>
                 <tr>
                   <th>No.</th><th>Nama Pelanggan</th><th>Kategori</th><th>Ulasan</th><th>Tier</th>
-                  <th style={{ textAlign: "right" }}>Total Pembelian</th>
+                  {transaksi && <th style={{ textAlign: "center" }}>Transaksi</th>}
+                  <th style={{ textAlign: "right" }}>{transaksi ? "Belanja Periode Ini" : "Total Pembelian"}</th>
                   <th style={{ textAlign: "center" }}>Anabul</th>
-                  <th>{retensi?.aktif ? "Terakhir Datang" : "Terdaftar Sejak"}</th><th>Aksi</th>
+                  <th>{transaksi ? "Transaksi Terakhir" : retensi?.aktif ? "Terakhir Datang" : "Terdaftar Sejak"}</th><th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -378,9 +402,10 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
                     <td><KategoriBadge v={namaGolongan(c)} /></td>
                     <td>{ulasan(c) ? <UlasanBadge s={ulasan(c)!} size={10} /> : <span style={{ color: "var(--td)", fontSize: 10.5 }}>—</span>}</td>
                     <td><TierBadge c={c} /></td>
-                    <td style={{ textAlign: "right", fontWeight: 500, fontSize: 11 }}>{rp(c.total_spending)}</td>
+                    {transaksi && <td style={{ textAlign: "center", fontWeight: 600, fontSize: 11 }}>{fmt(transaksi[c.id]?.jumlah ?? 0)}x</td>}
+                    <td style={{ textAlign: "right", fontWeight: 500, fontSize: 11 }}>{rp(transaksi ? transaksi[c.id]?.total ?? 0 : c.total_spending)}</td>
                     <td style={{ textAlign: "center" }}>{c.pets.length}</td>
-                    <td style={{ fontSize: 11, color: "var(--tm)" }}>{retensi?.aktif ? (retensi.terakhir[c.id] ? fmtDate(retensi.terakhir[c.id]) : "—") : fmtDate(c.created_at)}</td>
+                    <td style={{ fontSize: 11, color: "var(--tm)" }}>{transaksi ? fmtDate(transaksi[c.id]?.terakhir ?? null) : retensi?.aktif ? (retensi.terakhir[c.id] ? fmtDate(retensi.terakhir[c.id]) : "—") : fmtDate(c.created_at)}</td>
                     <td>
                       <button className="back-btn" title="Buka detail & anabul" aria-label={`Buka detail ${c.name}`} onClick={(e) => { e.stopPropagation(); pilihPelanggan(c.id); }}>
                         <i className="ti ti-eye" />
@@ -389,7 +414,7 @@ export function PelangganClient({ customers, isAdmin, bolehPoinManual = false, r
                   </tr>
                 ))}
                 {customers.length === 0 && (
-                  <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--td)", padding: "16px 0", fontSize: 11 }}>{hanyaTersembunyi ? "Belum ada pelanggan yang disembunyikan." : "Tidak ada pelanggan."}</td></tr>
+                  <tr><td colSpan={transaksi ? 10 : 9} style={{ textAlign: "center", color: "var(--td)", padding: "16px 0", fontSize: 11 }}>{transaksi ? "Tidak ada pelanggan yang bertransaksi di periode ini." : hanyaTersembunyi ? "Belum ada pelanggan yang disembunyikan." : "Tidak ada pelanggan."}</td></tr>
                 )}
               </tbody>
             </table>

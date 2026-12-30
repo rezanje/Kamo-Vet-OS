@@ -1,4 +1,5 @@
 import { readCompleteList } from "./checked-list";
+import { RUPIAH_PER_POIN_DEFAULT } from "./poin-aturan";
 
 // Diskon golongan pelanggan (customer_categories.diskon_persen), migrasi 0066.
 // Dipakai KLIEN untuk menampilkan dan SERVER sebagai satu-satunya sumber angka
@@ -15,19 +16,22 @@ export function diskonGolongan(subtotal: number, persen: number): number {
   return Math.min(sub, Math.round((sub * capPersen) / 100));
 }
 
-// Poin yang didapat dari satu transaksi (customer_categories.rupiah_per_poin,
-// migrasi 0078). Golongan tanpa pengaturan sendiri memakai 1000 = perilaku lama.
+// Poin yang didapat dari satu transaksi. Angkanya dari golongan pelanggan bila golongan itu
+// punya aturan sendiri, selain itu persen umum petshop/klinik (lib/poin-aturan).
+// Tanpa keduanya: 1000 = perilaku lama.
 //
 // Angkanya dibulatkan ke bawah: memberi poin untuk belanja yang belum genap
 // membuat saldo poin tidak pernah cocok dengan riwayat belanjanya.
-export const RUPIAH_PER_POIN_DEFAULT = 1000;
+export { RUPIAH_PER_POIN_DEFAULT };
 
 export function poinDidapat(total: number, rupiahPerPoin?: number | null): number {
   const t = Number(total);
   if (!Number.isFinite(t) || t <= 0) return 0;
   const per = Number(rupiahPerPoin);
+  if (per === Infinity) return 0; // persen umum 0% = tidak memberi poin
   const rate = Number.isFinite(per) && per > 0 ? per : RUPIAH_PER_POIN_DEFAULT;
-  return Math.floor(t / rate);
+  // Persen seperti 0,3% jadi pembagi pecahan; tanpa toleransi, hasil pas 3 bisa terbaca 2,9999.
+  return Math.floor(t / rate + 1e-6);
 }
 
 // ── Pengecualian diskon per produk / kategori produk (migrasi 0082) ─────────

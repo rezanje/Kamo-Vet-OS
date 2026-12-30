@@ -13,6 +13,7 @@ vi.mock("@/app/(app)/pengaturan/tier/actions", () => ({ updateTierSettings: asyn
 vi.mock("@/components/SubmitButton", () => ({ SubmitButton: ({ children }: { children: React.ReactNode }) => <button type="submit">{children}</button> }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "a0000000-0000-4000-8000-000000000001" } }, error: null }) },
+  rpc: async () => ({ data: [{ total: 0, pelanggan: 0 }], error: null }),
   from: (table: string) => {
     const result = () => table === "profiles" ? { data: { role: "OWNER", is_active: true }, error: null } : { data: state.rows[table] ?? null, error: null };
     const query = {
@@ -59,7 +60,7 @@ it("tax settings: never-saved banner and an empty required PPN rate instead of 1
 it("loyalty settings: never-saved banner and empty required thresholds instead of hardcoded ones", async () => {
   const html = renderToStaticMarkup(await TierPage({ searchParams: sp }));
   expect(html).toContain("Aturan loyalty belum pernah disimpan");
-  for (const name of ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days"]) {
+  for (const name of ["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days", "poin_petshop_persen", "poin_klinik_persen"]) {
     expect(field(html, name)).toMatch(/value=""/);
     expect(field(html, name)).toContain("required");
   }

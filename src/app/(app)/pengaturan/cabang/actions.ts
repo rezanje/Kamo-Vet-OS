@@ -12,6 +12,12 @@ import { isGroomingOutlet } from "@/lib/grooming-requirements";
 const BACK = "/pengaturan/cabang";
 const gagal = (msg: string): never => redirect(`${BACK}?error=${encodeURIComponent(msg)}`);
 
+function pesanLokasiCabang(e: { message?: string | null }): string {
+  const m = /\bLOKASI_CABANG_[A-Z_]+:\s*([^\n]+)/.exec(String(e.message ?? ""));
+  if (!m) return "Titik lokasi gagal disimpan, coba lagi.";
+  return m[1].charAt(0).toUpperCase() + m[1].slice(1);
+}
+
 // Titik lokasi cabang untuk absen berlokasi (fase 2). Dikosongkan = pengecekan
 // lokasi mati untuk cabang itu dan absen jalan seperti biasa.
 export async function simpanLokasiCabang(formData: FormData) {
@@ -31,12 +37,11 @@ export async function simpanLokasiCabang(formData: FormData) {
     if (salah) gagal(salah);
   }
 
-  const { error } = await supabase.from("branches").update({
-    lat: kosong ? null : Number(latRaw),
-    lng: kosong ? null : Number(lngRaw),
-    radius_m: radius,
-  }).eq("id", id);
-  if (error) gagal(error.message);
+  // Lewat fungsi database (migrasi 20261226300000): staf tidak bisa memindahkan titik absen lewat jalur lain.
+  const { error } = await supabase.rpc("atur_lokasi_cabang", {
+    p_id: id, p_lat: kosong ? null : Number(latRaw), p_lng: kosong ? null : Number(lngRaw), p_radius: radius,
+  });
+  if (error) gagal(pesanLokasiCabang(error));
 
   redirect(`${BACK}?success=1`);
 }

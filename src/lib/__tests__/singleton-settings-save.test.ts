@@ -40,7 +40,7 @@ const gajiForm = () => {
 };
 const tierForm = () => {
   const f = new FormData();
-  for (const [k, v] of Object.entries({ bronze_min: "1", silver_min: "2", gold_min: "3", platinum_min: "4", points_expiry_months: "12", tier_downgrade_days: "180" })) f.set(k, v);
+  for (const [k, v] of Object.entries({ bronze_min: "1", silver_min: "2", gold_min: "3", platinum_min: "4", points_expiry_months: "12", tier_downgrade_days: "180", poin_petshop_persen: "0.5", poin_klinik_persen: "2" })) f.set(k, v);
   return f;
 };
 const pajakForm = () => { const f = new FormData(); f.set("ppn_rate", "11"); return f; };
@@ -74,9 +74,15 @@ it.each(["ADMIN", "FINANCE", "STAFF"])("keeps payroll settings OWNER-only (%s is
 it("upserts loyalty tier settings and reports 0 written rows as a failure", async () => {
   db.role = "ADMIN";
   await expect(updateTierSettings(tierForm())).rejects.toThrow("/pengaturan/tier?success=1");
-  expect(db.upserts[0]).toMatchObject({ table: "tier_settings", values: { id: 1, bronze_min: 1, platinum_min: 4 }, options: { onConflict: "id" } });
+  expect(db.upserts[0]).toMatchObject({ table: "tier_settings", values: { id: 1, bronze_min: 1, platinum_min: 4, poin_petshop_persen: 0.5, poin_klinik_persen: 2 }, options: { onConflict: "id" } });
   db.result = { data: [], error: null };
   await expect(updateTierSettings(tierForm())).rejects.toThrow("/pengaturan/tier?error=");
+});
+
+it("refuses a mistyped point percentage (25 instead of 2.5)", async () => {
+  const f = tierForm(); f.set("poin_klinik_persen", "25");
+  await expect(updateTierSettings(f)).rejects.toThrow("/pengaturan/tier?error=Poin%20paling%20besar");
+  expect(db.upserts).toHaveLength(0);
 });
 
 it("upserts tax settings and reports 0 written rows as a failure", async () => {
@@ -95,7 +101,7 @@ it.each(["telat_mulai_menit", "telat_blok_menit", "telat_nominal_per_blok", "tel
     expect(db.upserts).toHaveLength(0);
   });
 
-it.each(["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days"])(
+it.each(["bronze_min", "silver_min", "gold_min", "platinum_min", "points_expiry_months", "tier_downgrade_days", "poin_petshop_persen", "poin_klinik_persen"])(
   "refuses to write default loyalty numbers when %s was left empty", async (field) => {
     const f = tierForm(); f.set(field, "");
     await expect(updateTierSettings(f)).rejects.toThrow("/pengaturan/tier?error=Semua%20angka%20wajib%20diisi");

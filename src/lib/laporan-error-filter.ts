@@ -9,7 +9,7 @@ import { PARAM_TAMPIL } from "./report-gate";
 
 /** Laporan di bawah /laporan yang punya saringan name="dari"/"sampai" (dijaga tes terhadap page.tsx). */
 export const RUTE_RENTANG_DARI_SAMPAI: readonly string[] = [
-  "/laporan/akuisisi", "/laporan/anamnesa", "/laporan/hasil-opname", "/laporan/jual-bawah-modal", "/laporan/member",
+  "/laporan/akuisisi", "/laporan/anamnesa", "/laporan/bahan-operasional-medis", "/laporan/hasil-opname", "/laporan/jual-bawah-modal", "/laporan/member",
   "/laporan/pelanggan-harian", "/laporan/pelanggan-teratas", "/laporan/pembelian", "/laporan/penjual",
   "/laporan/penjualan-barang", "/laporan/penjualan-kasir", "/laporan/penjualan-rinci", "/laporan/promo",
   "/laporan/rekap-klinik", "/laporan/transaksi-cabang", "/laporan/visit",

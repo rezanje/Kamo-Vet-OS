@@ -4,7 +4,9 @@ import { SecHeader } from "@/components/SecHeader";
 import {
   BOM_PATH, BOM_PENGATURAN_PATH, bomBolehCatat, fmtJumlah, hariIniWib, rupiah, type BomDokumen,
 } from "@/lib/bahan-operasional-medis";
+import { LAPORAN_BOM_PATH } from "@/lib/bahan-operasional-medis-laporan";
 import { loadBomBarang, loadBomContext, loadBomRiwayat, loadBomSetelan } from "@/lib/bahan-operasional-medis-server";
+import { periksaAksesStok } from "@/lib/stok-analisis-server";
 import { BatalBom } from "./BatalBom";
 import { BomForm } from "./BomForm";
 
@@ -13,13 +15,15 @@ const fmtWaktu = (v: string) => new Date(v).toLocaleString("id-ID", { timeZone: 
 export default async function BahanOperasionalMedisPage({ searchParams }: { searchParams: Promise<{ cabang?: string }> }) {
   const { cabang } = await searchParams;
   const hariIni = hariIniWib();
-  let ctx, data, setelan, riwayat: BomDokumen[] = [];
+  let ctx, data, setelan, riwayat: BomDokumen[] = [], bolehLaporan = false;
   try {
     ctx = await loadBomContext(cabang);
     if (ctx.branch) {
       const sejak = new Date(hariIni + "T00:00:00Z"); sejak.setUTCDate(sejak.getUTCDate() - 30);
-      [data, setelan, riwayat] = await Promise.all([
+      // Tautan ke Laporan hanya bila akun ini memang boleh membukanya (Akses Grup); gagal = tautan tidak tampil.
+      [data, setelan, riwayat, bolehLaporan] = await Promise.all([
         loadBomBarang(ctx.supabase, ctx.branch.id), loadBomSetelan(ctx.supabase), loadBomRiwayat(ctx.supabase, ctx.branch.id, sejak.toISOString().slice(0, 10)),
+        periksaAksesStok(ctx.supabase, LAPORAN_BOM_PATH).then((a) => a.ok, () => false),
       ]);
     }
   } catch (error) {
@@ -41,6 +45,7 @@ export default async function BahanOperasionalMedisPage({ searchParams }: { sear
             <Link key={b.id} href={`${BOM_PATH}?cabang=${b.id}`} className={b.id === branch?.id ? "btn-acc" : "btn-def"} style={{ textDecoration: "none", padding: "4px 12px", fontSize: 10.5 }}>{b.name}</Link>
           ))}
           {branches.length === 1 && branch && <span className="bge g"><i className="ti ti-building-store" /> {branch.name}</span>}
+          {bolehLaporan && <Link href={LAPORAN_BOM_PATH} className="btn-def" data-tautan-laporan-bom style={{ textDecoration: "none", padding: "4px 12px", fontSize: 10.5 }}><i className="ti ti-report" /> Laporan</Link>}
           {owner && <Link href={BOM_PENGATURAN_PATH} className="btn-def" style={{ textDecoration: "none", padding: "4px 12px", fontSize: 10.5 }}><i className="ti ti-settings" /> Pengaturan</Link>}
         </span>
       </div>

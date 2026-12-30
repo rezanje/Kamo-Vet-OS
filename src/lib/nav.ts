@@ -112,7 +112,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Slip Gaji", icon: "ti-moneybag", ...G, href: "/hris/penggajian" },
     { label: "Menu Karyawan", icon: "ti-id-badge", ...G, href: "/me" },
     { label: "Cuti & lembur", icon: "ti-beach", ...G, href: "/hris/cuti" },
-    { label: "Pengajuan (lembur/kasbon/reimburse)", icon: "ti-file-check", ...G, href: "/hris/pengajuan" },
+    { label: "Pengajuan (koreksi absen/lembur/kasbon/reimburse)", icon: "ti-file-check", ...G, href: "/hris/pengajuan" },
     { label: "KPI karyawan", icon: "ti-chart-dots", ...P, href: "/hris/kpi" },
     { label: "Komponen gaji", icon: "ti-coin", ...B, href: "/hris/komponen-gaji" },
     { label: "Master shift", icon: "ti-clock-hour-8", ...B, href: "/hris/shift" },
@@ -133,6 +133,7 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Operasional Klinik", icon: "ti-activity-heartbeat", ...A, nw: true, href: "/pengaturan/operasional-klinik" },
     { label: "Alert Operasional", icon: "ti-bell-ringing", ...R, nw: true, href: "/pengaturan/alert-operasional" },
     { label: "WA Engine (7 trigger)", icon: "ti-brand-whatsapp", ...B, href: "/pengaturan/wa-engine" },
+    { label: "Pengumuman Fitur", icon: "ti-speakerphone", ...A, nw: true, href: "/pengaturan/pengumuman" },
   ],
   perusahaan: [
     { label: "Cabang", icon: "ti-building-community", ...B, href: "/perusahaan/cabang" },
@@ -286,6 +287,8 @@ export const TILES: Record<string, Tile[]> = {
     { label: "Retensi Pelanggan", icon: "ti-user-exclamation", ...A, nw: true, href: "/laporan/retensi" },
     { label: "Promo, Voucher & Diskon", icon: "ti-discount", ...A, nw: true, href: "/laporan/promo" },
     { label: "Rekap Klinik", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/rekap-klinik" },
+    // Laporan Bahan Operasional Medis (permintaan Andri, 20 Des 2026): rincian per baris, rekap per barang/cabang, cek jurnal akun beban, Excel. Murni baca. Hak buka = hak Penjualan di Bawah Modal (lihat lib/rute-pindah.ts); nilai/HPP hanya Owner/Admin/Admin Umum/Finance, Staf/Dokter hanya jumlah.
+    { label: "Bahan Operasional Medis", icon: "ti-first-aid-kit", ...A, nw: true, href: "/laporan/bahan-operasional-medis" },
     // A4 (meeting 12 Nov 2026): dasar insentif visit dokter/paramedis rawat inap.
     { label: "Laporan Visit Rawat Inap", icon: "ti-stethoscope", ...A, nw: true, href: "/laporan/visit" },
     { label: "Member & Poin", icon: "ti-users", ...A, nw: true, href: "/laporan/member" },
