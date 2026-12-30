@@ -9,6 +9,7 @@ import { muatRingkasanSoParsial } from "@/lib/so-parsial-closing";
 import { hariIniWIB } from "@/lib/tanggal";
 import { muatTransaksiTertunda } from "@/lib/transaksi-tertunda";
 import { TombolBatalTertunda } from "./TombolBatalTertunda";
+import { KALIMAT_SO_WAJIB, TAUTAN_BUAT_SO, muatStatusSoWajib, perluAlasan, tutupDiblokir } from "@/lib/so-parsial-wajib";
 
 // Selesai shift (kasir buta): kasir hanya input kas fisik; tanpa breakdown/ekspektasi
 // (spec 2026-07-17). Selisih dihitung server-side, hanya terlihat manajer/finance.
@@ -33,6 +34,9 @@ export default async function TutupShiftPage({
   // Informasi SO parsial hari ini (baca saja; tidak memengaruhi penutupan shift). Banner di LUAR <form>: Enter tidak menyentuhnya.
   const hariIni = hariIniWIB();
   const soParsial = await muatRingkasanSoParsial(supabase, { branchId: shift.branch_id, tanggal: hariIni });
+  // SO parsial WAJIB (penentu = database, fungsi yang sama dengan penjaga tutup shift). Gagal baca = tidak ada banner; database tetap menolak saat tutup.
+  const statusSo = await muatStatusSoWajib(supabase, shift.id);
+  const soWajib = tutupDiblokir(statusSo) || error === KALIMAT_SO_WAJIB;
 
   return (
     <div className="pshop-wrap">
@@ -50,7 +54,7 @@ export default async function TutupShiftPage({
         </div>
       </div>
 
-      {error && (
+      {error && error !== KALIMAT_SO_WAJIB && (
         <div className="p2ban pshop-card" style={{ background: "#fef2f2", border: ".5px solid #fca5a5", color: "#b91c1c", maxWidth: 460 }}>
           <i className="ti ti-alert-circle" /> {error}
         </div>
@@ -59,6 +63,15 @@ export default async function TutupShiftPage({
       {ok && (
         <div className="p2ban pshop-card" style={{ background: "#f0fdf4", border: ".5px solid #86efac", color: "#166534", maxWidth: 460 }}>
           <i className="ti ti-circle-check" /> {ok}
+        </div>
+      )}
+
+      {soWajib && (
+        <div className="p2ban pshop-card" data-so-wajib style={{ background: "#fffbeb", border: ".5px solid #fcd34d", color: "#92400e", maxWidth: 460, display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
+          <div style={{ fontSize: 14, fontWeight: 700 }}><i className="ti ti-clipboard-list" /> {KALIMAT_SO_WAJIB}</div>
+          <Link href={TAUTAN_BUAT_SO} className="kpos-bayar" style={{ textDecoration: "none", background: "var(--posb)" }}>
+            <i className="ti ti-plus" /> Buat SO parsial
+          </Link>
         </div>
       )}
 
@@ -105,7 +118,7 @@ export default async function TutupShiftPage({
           </div>
         </div>
 
-        <TutupForm shiftId={shift.id} />
+        <TutupForm shiftId={shift.id} diblokir={tutupDiblokir(statusSo)} perluAlasan={perluAlasan(statusSo)} />
 
         <Link href="/kasir" className="back-btn" style={{ marginTop: 12, justifyContent: "center", width: "100%" }}>
           <i className="ti ti-arrow-left" /> Batal, kembali ke kasir
