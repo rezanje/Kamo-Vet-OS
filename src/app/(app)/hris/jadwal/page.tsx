@@ -4,7 +4,7 @@ import { SecHeader } from "@/components/SecHeader";
 import { bolehKelolaMaster } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { jamRingkas } from "@/lib/shift-master";
-import { bacaPapanJadwal } from "@/lib/jadwal-karyawan";
+import { bacaPapanJadwal, bacaSelJadwal, SEMUA_CABANG, type ShiftJadwalCabang } from "@/lib/jadwal-karyawan";
 import { bulanSebelumnya } from "@/lib/jadwal-salin";
 import { JadwalBoard, type ShiftOpsi } from "./JadwalBoard";
 import { SalinJadwalForm } from "./SalinJadwalForm";
@@ -34,10 +34,10 @@ export default async function JadwalPage({
 
   const hariIni = hariIniWIB();
   const bulan = /^\d{4}-\d{2}$/.test(sp.bulan ?? "") ? sp.bulan! : hariIni.slice(0, 7);
-  const { data: branchData } = await supabase
+  const { data: branchData, error: branchGagal } = await supabase
     .from("branches").select("id, name").eq("is_active", true).order("name");
   const branches = (branchData ?? []) as { id: string; name: string }[];
-  const cabang = branches.some((b) => b.id === sp.cabang) ? sp.cabang! : branches[0]?.id ?? "";
+  const cabang = sp.cabang === SEMUA_CABANG || branches.some((b) => b.id === sp.cabang) ? sp.cabang! : branches[0]?.id ?? "";
 
   const hari = hariDalamBulan(bulan);
   const awalBulan = hari[0]?.tanggal ?? `${bulan}-01`;
@@ -45,21 +45,20 @@ export default async function JadwalPage({
 
   const papan = await bacaPapanJadwal(supabase, cabang, hariIni);
   const karyawan = papan.karyawan;
-  const shifts: ShiftOpsi[] = papan.shifts.map((s) => ({
+  const namaCabang = new Map(branches.map((b) => [b.id, b.name]));
+  const keOpsi = (s: ShiftJadwalCabang): ShiftOpsi => ({
     id: s.id, nama: s.nama, warna: s.warna, is_libur: s.is_libur,
     jam: jamRingkas(s.jam_masuk, s.jam_pulang),
-  }));
+    cabang: s.branch_id ? namaCabang.get(s.branch_id) ?? "Cabang lain" : "Semua cabang",
+    utama: cabang === SEMUA_CABANG || !s.branch_id || s.branch_id === cabang,
+  });
+  const shifts = papan.shifts.map(keOpsi);
 
-  const { data: jadwalData } = karyawan.length
-    ? await supabase.from("employee_schedules").select("employee_id, tanggal, shift_id")
-        .in("employee_id", karyawan.map((k) => k.id))
-        .gte("tanggal", awalBulan).lte("tanggal", akhirBulan)
-    : { data: [] };
-
+  const sel = await bacaSelJadwal(supabase, karyawan.map((k) => k.id), awalBulan, akhirBulan);
+  // Gagal dibaca ≠ kosong: papan disembunyikan supaya jadwal yang ada tidak tertimpa.
+  const gagalBaca = papan.gagal || branchGagal || sel === null;
   const awal: Record<string, string> = {};
-  for (const j of (jadwalData ?? []) as { employee_id: string; tanggal: string; shift_id: string }[]) {
-    awal[`${j.employee_id}|${j.tanggal}`] = j.shift_id;
-  }
+  for (const j of sel ?? []) awal[`${j.employee_id}|${j.tanggal}`] = j.shift_id;
 
   const terisi = Object.keys(awal).length;
   const namaBulan = new Date(`${bulan}-01T00:00:00`).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", month: "long", year: "numeric" });
@@ -90,6 +89,7 @@ export default async function JadwalPage({
           action={
             <form method="get" style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <select className="fi" name="cabang" defaultValue={cabang} style={{ fontSize: 11, height: 30, width: 180 }}>
+                <option value={SEMUA_CABANG}>Semua cabang</option>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
               <input className="fi" type="month" name="bulan" defaultValue={bulan} style={{ fontSize: 11, height: 30, width: 130 }} />
@@ -98,9 +98,11 @@ export default async function JadwalPage({
           }
         />
 
-        {shifts.length === 0 ? (
+        {gagalBaca ? (
+          <div style={{ fontSize: 11, color: "#b91c1c" }}>Jadwal gagal dibaca. Muat ulang halaman ini.</div>
+        ) : shifts.length === 0 ? (
           <div style={{ fontSize: 11, color: "var(--td)" }}>
-            Belum ada shift aktif untuk cabang ini. Buat dulu di{" "}
+            Belum ada shift aktif. Buat dulu di{" "}
             <Link href="/hris/shift" style={{ color: "#2563eb" }}>Master Shift</Link>.
           </div>
         ) : (
@@ -109,7 +111,8 @@ export default async function JadwalPage({
               <SalinJadwalForm cabang={cabang} bulan={bulan} bulanLalu={bulanSebelumnya(bulan)} adaIsi={terisi > 0} />
             )}
             <JadwalBoard
-              karyawan={karyawan} shifts={shifts} hari={hari} awal={awal}
+              key={`${cabang}|${bulan}`}
+              karyawan={karyawan} shifts={shifts} shiftNonaktif={papan.shiftNonaktif.map(keOpsi)} hari={hari} awal={awal}
               cabang={cabang} bulan={bulan} bolehKelola={bolehKelola}
             />
           </>
