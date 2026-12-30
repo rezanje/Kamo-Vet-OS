@@ -533,7 +533,8 @@ export function KasirClient({
   const maxPoin = cust ? Math.min(cust.points, Math.max(0, Math.floor(totals.total) - sisaLyl)) : 0;
   const poinUsed = Math.min(poin, maxPoin);
   const total = roundPosMoney(computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, poinUsed).total);
-  const zeroPriceIssue = cashierPriceFloorIssue(cartHitung, total, cartHitung.map(() => 0));
+  const zeroPriceIssue = cashierPriceFloorIssue(cartHitung, total, cartHitung.map(() => 0), [], [],
+    barisLyl === null ? null : { index: cartHitung.length - 1, potongan: voucherVal });   // baris yang ditebus selalu dipasang terakhir di cartHitung
   // Promo di bawah modal (izin Owner) tidak boleh digabung potongan tingkat-struk (voucher/poin/diskon total/golongan): aturan yang sama dengan database.
   const waiverGabung = (guardIni?.waiverPromoIds.length ?? 0) > 0 && total < roundPosMoney(afterItems);
   const kembali = Math.max(0, bayar - total);
