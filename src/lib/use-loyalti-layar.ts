@@ -18,7 +18,8 @@ const KOSONG: KodePemilik = { vouchers: [], kodeKampanye: [] };
 export const adalahKodeLoyalti = (kode: string | null | undefined) => /^LYLV?-/i.test(String(kode ?? "").trim());
 
 /** Jawaban database untuk kode loyalti pada keranjang: potongan (harga KOTOR satu baris grooming bersih, maksimum nilai voucher) dan indeks barisnya (0-based pada `lines`). */
-export type PraLoyalti = { potongan: number; baris: number | null };
+export type PraLoyalti = { potongan: number; baris: number | null;
+  /** true hanya bila database sudah menjawab keranjang INI (membedakan "tidak ada baris layak" dari menunggu / gagal membaca). */ terjawab: boolean };
 
 /**
  * Voucher LOYALTI berdiri sendiri (Andri 8 Des 2026): layar menanyakan baris yang ditebus dari baris KOTOR (promo 0) lalu mengeluarkan baris itu dari promo dan diskon golongan.
@@ -32,13 +33,13 @@ export function usePraLoyalti(a: { kode: string | null; customerId: string | nul
     if (!sig || !a.kode || !a.customerId) return;
     let batal = false;
     a.ambil(a.kode, a.customerId, a.lines)
-      .then((r) => { if (!batal) setJawab({ sig, r: r ? { potongan: r.potongan, baris: r.baris ?? null } : null }); })
+      .then((r) => { if (!batal) setJawab({ sig, r: r ? { potongan: r.potongan, baris: r.baris ?? null, terjawab: true } : null }); })
       .catch(() => { if (!batal) setJawab({ sig, r: null }); });
     return () => { batal = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig]);
   if (!aktif) return null;
-  return jawab && jawab.sig === sig && jawab.r !== null ? jawab.r : { potongan: 0, baris: null };
+  return jawab && jawab.sig === sig && jawab.r !== null ? jawab.r : { potongan: 0, baris: null, terjawab: false };
 }
 
 /** Hanya potongannya (tampilan lama): null = bukan kode loyalti. */

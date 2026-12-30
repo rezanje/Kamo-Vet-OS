@@ -37,6 +37,8 @@ async function ketik(kode: string) {
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 }
 const teks = () => host.textContent ?? "";
+const info = () => host.querySelector('[data-testid="info-voucher-loyalti"]')?.textContent ?? null;
+const catatan = () => host.querySelector('[data-testid="catatan-kode-loyalti"]')?.textContent ?? null;
 const tunda = <T,>() => { let selesai!: (v: T) => void; const p = new Promise<T>((r) => { selesai = r; }); return { p, selesai }; };
 
 describe("klinik, tagihan tunggal: kode loyalti", () => {
@@ -46,7 +48,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     expect(aksi.potongan).toHaveBeenCalledTimes(1);
     expect(aksi.potongan.mock.calls[0].slice(0, 3)).toEqual(["LYLV-AAAAAAAAAAAA", "cust-a", "b1"]);
     expect(aksi.potongan.mock.calls[0][3]).toEqual([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, diskon_persen: 0 }]);
-    expect(teks()).toContain("Potongan voucher");
+    expect(info()).toContain("Voucher grooming gratis");
     expect(teks()).toContain("- Rp 60.000");
     expect(host.querySelector<HTMLInputElement>('input[name="voucherCode"]')!.value).toBe("LYL-AAAA-AAAA");
   });
@@ -54,7 +56,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     const t = tunda<{ potongan: number }>(); aksi.potongan.mockReturnValue(t.p);
     await act(async () => { root.render(<PembayaranForm {...props} />); });
     await ketik("LYL-AAAA-AAAA");
-    expect(teks()).not.toContain("Potongan voucher");
+    expect(teks()).not.toContain("Potongan voucher"); expect(info()).toBeNull();
     await act(async () => { t.selesai({ potongan: 60000 }); await t.p; });
     expect(teks()).toContain("- Rp 60.000");
   });
@@ -62,7 +64,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     aksi.potongan.mockResolvedValue(null);
     await act(async () => { root.render(<PembayaranForm {...props} />); });
     await ketik("LYL-AAAA-AAAA");
-    expect(teks()).not.toContain("Potongan voucher");
+    expect(teks()).not.toContain("Potongan voucher"); expect(info()).toBeNull();
   });
   it("ada promo otomatis pada baris grooming (voucher berdiri sendiri): layar tetap menanyakan baris tebus dari harga KOTOR (promo 0); baris itu dikeluarkan dari promo, jadi tidak ada potongan promo di nota", async () => {
     aksi.potongan.mockResolvedValue({ potongan: 60000, baris: 0 });
@@ -71,7 +73,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     await ketik("LYL-AAAA-AAAA");
     expect(aksi.potongan).toHaveBeenCalled();
     expect(aksi.potongan.mock.calls[0][3]).toEqual([{ item_id: "g1", qty: 1, harga: 100000, promo: 0, diskon_persen: 0 }]);   // harga kotor, tanpa promo
-    expect(teks()).toContain("Potongan voucher");
+    expect(info()).toContain("Voucher grooming gratis");
     expect(teks()).toContain("- Rp 60.000");
     expect(teks()).not.toContain("Member Bronze");   // promo tidak mengenai baris yang ditebus
   });
@@ -80,20 +82,47 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     const promo = { id: "p", name: "Member Bronze", itemIds: ["g1"], minQty: null, maxQty: null, kelipatan: false, autoApply: true, discountType: "nominal" as const, discountValue: 27000 };
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, promos: [promo] }} />); });
     await ketik("LYL-AAAA-AAAA");
-    expect(teks()).not.toContain("Potongan voucher");
+    expect(teks()).not.toContain("Potongan voucher"); expect(info()).toBeNull();
   });
   it("pelanggan / cabang tidak diketahui: 0 + catatan (tidak pernah memotong nilai penuh voucher)", async () => {
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, branchId: null }} />); });
     await ketik("LYL-AAAA-AAAA");
     expect(aksi.potongan).not.toHaveBeenCalled();
-    expect(teks()).not.toContain("Potongan voucher");
+    expect(teks()).not.toContain("Potongan voucher"); expect(info()).toBeNull();
     expect(host.querySelector('[data-testid="catatan-kode-loyalti"]')).not.toBeNull();
   });
   it("kode tidak ada di bekal (pemilik lain / daftar umum): ditolak di layar, tanpa panggilan database", async () => {
     await act(async () => { root.render(<PembayaranForm {...props} bekal={{ ...bekal, vouchers: [], kodeKampanye: [] }} />); });
     await ketik("LYL-AAAA-AAAA");
     expect(aksi.potongan).not.toHaveBeenCalled();
-    expect(teks()).not.toContain("Potongan voucher");
+    expect(teks()).not.toContain("Potongan voucher"); expect(info()).toBeNull();
+  });
+  it("obat + 2 grooming: hanya grooming yang disebut database yang ditulis dan dipotong; baris lain tetap dibayar", async () => {
+    aksi.potongan.mockResolvedValue({ potongan: 60000, baris: 2 });   // urutan kirim: obat, Lengkap, Basic
+    await act(async () => { root.render(<PembayaranForm {...props} initialObat={[{ deskripsi: "Anthel Cat", qty: 1, harga: 18000, item_id: "o1" }]}
+      initialJasa={[{ deskripsi: "Grooming Lengkap", qty: 1, harga: 150000, item_id: "g2" }, { deskripsi: "Grooming Basic", qty: 1, harga: 60000, item_id: "g1" }]} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(aksi.potongan.mock.calls[0][3].map((l: { item_id: string }) => l.item_id)).toEqual(["o1", "g2", "g1"]);
+    expect(info()).toContain("Voucher grooming gratis \u00b7 Grooming Basic- Rp 60.000");
+    expect(info()).toContain("Hanya memotong 1 grooming; obat dan layanan lain tetap dibayar.");
+    expect(teks()).toContain("Rp 168.000");   // 228.000 - 60.000
+    expect(catatan()).toBeNull();
+  });
+  it("database tidak menyebut barisnya: jumlah tampil tanpa nama layanan (tidak ditebak)", async () => {
+    await act(async () => { root.render(<PembayaranForm {...props} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(info()).toMatch(/Voucher grooming gratis- Rp 60\.000/);
+    expect(info()).not.toContain("Grooming Basic");
+  });
+  it("tidak ada baris layak: alasannya disebut; gagal membaca: catatan lama, bukan penolakan", async () => {
+    aksi.potongan.mockResolvedValue({ potongan: 0, baris: null });
+    await act(async () => { root.render(<PembayaranForm {...props} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(catatan()).toContain("tanpa promo atau diskon lain");
+    await act(async () => root.unmount()); root = createRoot(host); aksi.potongan.mockResolvedValue(null);
+    await act(async () => { root.render(<PembayaranForm {...props} />); });
+    await ketik("LYL-AAAA-AAAA");
+    expect(catatan()).toContain("dihitung saat disimpan");
   });
   it("kode biasa (voucher HEMAT): nol panggilan loyalti, potongan seperti semula", async () => {
     const hemat = { ...VOUCHER, code: "HEMAT10", tipe: "persen" as const, nilai: 10, customer_id: null, boleh_gabung_promo: true };
@@ -101,6 +130,7 @@ describe("klinik, tagihan tunggal: kode loyalti", () => {
     await ketik("HEMAT10");
     expect(aksi.potongan).not.toHaveBeenCalled();
     expect(teks()).toContain("- Rp 10.000");
+    expect(teks()).toContain("Potongan voucher"); expect(info()).toBeNull(); expect(catatan()).toBeNull();
   });
 });
 
@@ -109,7 +139,8 @@ describe("klinik, rombongan: kode loyalti", () => {
   it("layar tidak memotong apa pun (total 160.000 tetap), memberi catatan, dan tidak memanggil database", async () => {
     await act(async () => { root.render(<LunasiRombonganForm {...rprops} />); });
     await ketik("LYL-AAAA-AAAA");
-    expect(host.querySelector('[data-testid="catatan-kode-loyalti"]')).not.toBeNull();
+    expect(catatan()).toContain("hanya memotong 1 grooming termurah");
+    expect(catatan()).toContain("obat dan layanan lain tetap dibayar"); expect(catatan()).toContain("total di layar belum memotongnya");
     expect(teks()).not.toContain("Potongan voucher");
     expect(teks()).toContain("Rp 160.000");
     expect(host.querySelector<HTMLInputElement>('input[name="voucherCode"]')!.value).toBe("LYL-AAAA-AAAA");
