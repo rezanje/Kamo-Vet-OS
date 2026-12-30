@@ -9,7 +9,16 @@ type Row = Record<string, unknown>;
 function db(tables: Record<string, Row[]>) {
   const tulis: { table: string; op: string; value: unknown }[] = [];
   let seq = 0;
-  return { tables, tulis, from(table: string) {
+  const stop = new Set<string>(); let gerbangError = false;
+  const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  return { tables, tulis, stop, rpcCalls, matiGerbang: () => { gerbangError = true; },
+    // gerbang kirim (rpc wa_cek_kirim): bawaan boleh; nomor di `stop` ditahan; `matiGerbang` = pemeriksaan gagal
+    async rpc(name: string, args: Record<string, unknown>) {
+      rpcCalls.push({ name, args });
+      if (name !== "wa_cek_kirim" || gerbangError) return { data: null, error: { message: "rpc gagal" } };
+      return { data: stop.has(String(args.p_phone)) ? { boleh: false, kode: "STOP_NOMOR" } : { boleh: true, kode: "OK" }, error: null };
+    },
+    from(table: string) {
     const f: ((r: Row) => boolean)[] = []; let ins: Row[] | null = null; let upd: Row | null = null; let from = 0; let to = 999;
     const rows = () => (tables[table] ??= []);
     const run = () => {
@@ -106,5 +115,24 @@ describe("blast tagihan — server", () => {
     const h = await jalankanBlastTagihan(d, { now: NOW });
     expect(h).toMatchObject({ sent: 0, failed: 2 });
     expect(d.tables.whatsapp_message_log.every(l => l.status === "failed" && String(l.error).includes("HTTP 409"))).toBe(true);
+  });
+
+  it("pelanggan STOP tidak dicatat dan tidak dikirim; pelanggan lain tetap", async () => {
+    const d = dasar();
+    d.stop.add("6281234567890"); // Budi (klinik) minta berhenti
+    const h = await jalankanBlastTagihan(d, { now: NOW });
+    expect(h.stop).toBe(1);
+    expect(d.tables.whatsapp_message_log.every(l => l.phone !== "6281234567890")).toBe(true);
+    expect(kirim).toHaveBeenCalledTimes(h.sent);
+    expect(d.rpcCalls.every(c => c.args.p_jalur === "tagihan")).toBe(true);
+  });
+
+  it("pemeriksaan gerbang gagal = tidak ada yang dikirim (gagal tertutup)", async () => {
+    const d = dasar(); d.matiGerbang();
+    const h = await jalankanBlastTagihan(d, { now: NOW });
+    expect(h).toMatchObject({ created: 0, sent: 0, failed: 0 });
+    expect(h.stop).toBeGreaterThan(0);
+    expect(kirim).not.toHaveBeenCalled();
+    expect(d.tables.whatsapp_message_log).toEqual([]);
   });
 });

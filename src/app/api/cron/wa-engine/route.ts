@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   try { hasil = await jalankanWaEngine(supabase); } catch { gagal = true; hasil = { error: "Pemeriksaan WA gagal. Periksa sumber data dan riwayat pengiriman sebelum mencoba lagi." }; }
   try {
     const t = await jalankanBlastTagihan(supabase);
-    tagihan = { enabled: t.enabled, kurang: t.kurang, bukanHariKirim: t.bukanHariKirim, sent: t.sent, failed: t.failed, dilewati: t.lewati.length, duplikat: t.duplikat };
+    tagihan = { enabled: t.enabled, kurang: t.kurang, bukanHariKirim: t.bukanHariKirim, sent: t.sent, failed: t.failed, dilewati: t.lewati.length, duplikat: t.duplikat, stop: t.stop };
   } catch { gagal = true; tagihan = { error: "Blast tagihan gagal. Periksa riwayat pengingat tagihan sebelum mencoba lagi." }; }
   if (gagal) return NextResponse.json({ ok: false, error: "Sebagian pengiriman WA gagal. Periksa riwayat pengiriman sebelum mencoba lagi.", hasil, tagihan }, { status: 503 });
   return NextResponse.json({ ok: true, hasil, tagihan });

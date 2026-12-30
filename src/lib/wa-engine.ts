@@ -1,5 +1,6 @@
 import { kirimWA, type WaKirim } from "./wa-provider";
 import { tanggalWIB, geserHari } from "./tanggal";
+import { cekBolehKirim } from "./wa-gerbang";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -88,7 +89,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
   const { data: rawSettings, error: settingsError } = await supabase.from("wa_engine_settings").select("*").eq("id", true).maybeSingle();
   if (settingsError) throw new Error("Pengaturan WA belum bisa dibaca. Tidak ada pengingat baru yang dikirim.");
   const settings = rawSettings as Settings | null;
-  if (!settings?.is_enabled) return { enabled: false, created: 0, sent: 0, failed: 0 };
+  if (!settings?.is_enabled) return { enabled: false, created: 0, sent: 0, failed: 0, dilewati: 0 };
 
   const [customers, pets, visits, followUps, sales] = await Promise.all([
     bacaSumberWa<Customer>(supabase, "customers", "id, name, phone, dob"),
@@ -155,8 +156,11 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
     }
   }
 
-  let created = 0, sent = 0, failed = 0;
+  let created = 0, sent = 0, failed = 0, dilewati = 0;
   for (const candidate of candidates) {
+    // STOP / izin / nomor valid dibaca dari database SEBELUM pesan dicatat atau dikirim; gagal periksa = tidak dikirim.
+    const gerbang = await cekBolehKirim(supabase, { customerId: candidate.customerId, phone: candidate.phone, jalur: "retensi" });
+    if (!gerbang.boleh) { dilewati++; continue; }
     const idempotencyKey = `${candidate.trigger}:${candidate.subject}:${candidate.customerId}:${candidate.petId ?? "owner"}`;
     const { data: log, error: insertError } = await supabase.from("whatsapp_message_log").insert({
       customer_id: candidate.customerId, pet_id: candidate.petId ?? null, branch_id: candidate.branchId ?? null,
@@ -176,7 +180,7 @@ export async function jalankanWaEngine(supabase: Db, now = new Date()) {
       failed++;
     }
   }
-  return { enabled: true, created, sent, failed };
+  return { enabled: true, created, sent, failed, dilewati };
 }
 
 export async function kirimStrukWa(supabase: Db, input: {
@@ -186,6 +190,8 @@ export async function kirimStrukWa(supabase: Db, input: {
   const { data: settings, error: settingsError } = await supabase.from("wa_engine_settings").select("is_enabled").eq("id", true).maybeSingle();
   if (settingsError) return { ok: false, reason: "Pengaturan WA belum bisa dibaca. Struk belum dikirim." };
   if (!settings?.is_enabled) return { ok: false, reason: "Pengiriman WA belum diaktifkan" };
+  const gerbang = await cekBolehKirim(supabase, { customerId: input.customerId, phone: input.phone, jalur: "struk" });
+  if (!gerbang.boleh) return { ok: false, reason: gerbang.alasan };
   const idempotencyKey = `receipt:${input.invoiceNo}`;
   const message = [
     `Halo Kak ${input.customerName || ""}, terima kasih sudah berkunjung${input.petName ? ` bersama ${input.petName}` : ""}.`,
@@ -197,10 +203,14 @@ export async function kirimStrukWa(supabase: Db, input: {
   }).select("id").maybeSingle();
   if (!log) return { ok: false, reason: "Struk WA sudah pernah diproses atau gagal dicatat" };
   const result = await kirimWA(input.phone, message, { idempotencyKey, db: supabase, branchId: input.branchId });
-  const { data: updated, error } = await supabase.from("whatsapp_message_log").update(result.ok
-    ? { status: "sent", sent_at: new Date().toISOString(), ...jejakProvider(result) }
-    : { status: "failed", error: result.reason ?? "Gagal kirim", ...jejakProvider(result) }).eq("id", log.id).select("id").maybeSingle();
-  if (error || updated?.id !== log.id) return {
+  // Kasir (STAFF/DOKTER) tidak boleh mengubah tabel riwayat langsung: status ditandai lewat fungsi satu-arah wa_log_tandai
+  // (hanya baris struk/duka miliknya sendiri, queued -> sent/failed sekali).
+  const jejak = jejakProvider(result);
+  const { error } = await supabase.rpc("wa_log_tandai", {
+    p_log: log.id, p_status: result.ok ? "sent" : "failed", p_error: result.ok ? null : result.reason ?? "Gagal kirim",
+    p_provider: jejak.provider, p_message_id: jejak.provider_message_id, p_session: jejak.sender_session_id,
+  });
+  if (error) return {
     ok: false,
     reason: result.ok ? "Provider menerima struk, tetapi status WA belum tersimpan. Periksa riwayat; jangan kirim ulang otomatis." : "Status kegagalan struk WA belum tersimpan. Periksa riwayat sebelum mencoba lagi.",
   };

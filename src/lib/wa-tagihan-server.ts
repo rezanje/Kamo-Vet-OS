@@ -2,6 +2,7 @@
 import { kirimWA } from "./wa-provider";
 import { jejakProvider } from "./wa-engine";
 import { tanggalWIB } from "./tanggal";
+import { cekBolehKirim } from "./wa-gerbang";
 import { susunBlastTagihan, type AturanBlast, type KelompokBlast, type Lewati, type Rekening, type RiwayatTagihan, type Tagihan } from "./wa-tagihan";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,7 +101,7 @@ async function bacaRiwayatTerkirim(supabase: Db): Promise<RiwayatTagihan[]> {
 
 export type HasilBlast = {
   enabled: boolean; dryRun: boolean; kurang: string[]; bukanHariKirim: boolean;
-  kelompok: KelompokBlast[]; lewati: Lewati[]; created: number; sent: number; failed: number; duplikat: number;
+  kelompok: KelompokBlast[]; lewati: Lewati[]; created: number; sent: number; failed: number; duplikat: number; stop: number;
 };
 
 /**
@@ -112,7 +113,7 @@ export async function jalankanBlastTagihan(supabase: Db, opts: { now?: Date; dry
   const dryRun = !!opts.dryRun;
   const hariIni = tanggalWIB(now.toISOString());
   const aturan = await bacaAturanBlast(supabase);
-  const kosong = { created: 0, sent: 0, failed: 0, duplikat: 0 };
+  const kosong = { created: 0, sent: 0, failed: 0, duplikat: 0, stop: 0 };
   if (!dryRun && !aturan.is_enabled) return { enabled: false, dryRun, kurang: [], bukanHariKirim: false, kelompok: [], lewati: [], ...kosong };
   const [tagihan, rekening, riwayat] = await Promise.all([bacaTagihanBelumLunas(supabase), bacaRekeningCabang(supabase), bacaRiwayatTerkirim(supabase)]);
   const susun = susunBlastTagihan({ tagihan, aturan, rekening, riwayat, hariIni });
@@ -120,6 +121,8 @@ export async function jalankanBlastTagihan(supabase: Db, opts: { now?: Date; dry
   if (dryRun || susun.kurang.length || susun.bukanHariKirim) return hasil;
 
   for (const k of susun.kelompok) {
+    const gerbang = await cekBolehKirim(supabase, { customerId: k.customerId, phone: k.phone, jalur: "tagihan" });
+    if (!gerbang.boleh) { hasil.stop++; continue; }
     const idempotencyKey = `billing:${k.customerId}:${k.branchId}:${hariIni}`;
     const { data: log, error: insertError } = await supabase.from("whatsapp_message_log").insert({
       customer_id: k.customerId, branch_id: k.branchId, trigger_key: "billing_reminder", idempotency_key: idempotencyKey,

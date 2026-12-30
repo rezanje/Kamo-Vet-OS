@@ -9,11 +9,32 @@ export function waDatabase(tables: Record<string, Row[]> = {}, failures: {
   update?: Failure;
   hideUpdatedRow?: boolean;
   count?: Record<string, number | null>;
+  /** Gerbang kirim (rpc wa_cek_kirim): nomor -> kode penahan (STOP_NOMOR, ...); `error` = pemeriksaan gagal; `tandaiError` = wa_log_tandai gagal. */
+  gerbang?: { tahan?: Record<string, string>; error?: Failure; tandaiError?: Failure };
 } = {}) {
   const logs: Row[] = [];
   const reads: { table: string; from: number; to?: number }[] = [];
+  const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
+  const digit = (v: unknown) => String(v ?? "").replace(/\D/g, "").replace(/^0/, "62");
   return {
-    logs, reads,
+    logs, reads, rpcCalls,
+    async rpc(name: string, args: Record<string, unknown>) {
+      rpcCalls.push({ name, args });
+      if (name === "wa_cek_kirim") {
+        if (failures.gerbang?.error) return { data: null, error: failures.gerbang.error };
+        const kode = failures.gerbang?.tahan?.[digit(args.p_phone)];
+        return { data: kode ? { boleh: false, kode } : { boleh: true, kode: "OK" }, error: null };
+      }
+      if (name === "wa_log_tandai") {
+        if (failures.gerbang?.tandaiError || failures.update) return { data: null, error: failures.gerbang?.tandaiError ?? failures.update };
+        const log = logs.find((row) => row.id === args.p_log);
+        if (!log || failures.hideUpdatedRow) return { data: null, error: { message: "WA_LOG_TIDAK_ADA" } };
+        Object.assign(log, args.p_status === "sent" ? { status: "sent", sent_at: "x", provider: args.p_provider, provider_message_id: args.p_message_id, sender_session_id: args.p_session }
+          : { status: "failed", error: args.p_error, provider: args.p_provider, provider_message_id: args.p_message_id, sender_session_id: args.p_session });
+        return { data: null, error: null };
+      }
+      return { data: null, error: { message: `rpc ${name} tidak dikenal` } };
+    },
     from(table: string) {
       let from = 0, to: number | undefined;
       let inserted: Row | undefined, update: Row | undefined;
