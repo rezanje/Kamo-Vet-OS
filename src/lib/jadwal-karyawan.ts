@@ -1,6 +1,6 @@
 // Karyawan & shift yang tampil di papan jadwal satu cabang (atau semua cabang). Dipakai halaman /hris/jadwal dan aksi
 // "Salin dari bulan lalu" supaya yang disalin persis yang terlihat di papan.
-import { saringanPenugasanAktif } from "./employee-assignment";
+import { keadaanPenugasan, type PenugasanPeriode } from "./employee-assignment";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = any;
@@ -28,13 +28,17 @@ export async function bacaPapanJadwal(supabase: AnyClient, cabang: string, hariI
       .order("is_libur").order("jam_masuk"),
     semua
       ? { data: [], error: null }
-      : supabase.from("employee_branch_assignments").select("employee_id, branch_id").eq("branch_id", cabang)
-        .lte("effective_date", hariIni).or(saringanPenugasanAktif(hariIni)),
+      : supabase.from("employee_branch_assignments").select("employee_id, effective_date, end_date").eq("branch_id", cabang),
   ]);
 
-  const assignedIds = new Set(((assignmentData ?? []) as { employee_id: string }[]).map((a) => a.employee_id));
+  // Satu orang + cabang hanya punya satu baris penugasan (primary key), jadi Map cukup.
+  const penugasan = new Map(((assignmentData ?? []) as (PenugasanPeriode & { employee_id: string })[])
+    .map((a) => [a.employee_id, keadaanPenugasan(a, hariIni)]));
+  // Tampil bila sedang ditugaskan di sini ATAU ini cabang asalnya. Pengecualian: penugasan yang sudah
+  // diakhiri di cabang ini tidak boleh hidup lagi lewat employees.branch_id yang belum diperbarui.
   const karyawan = ((empData ?? []) as (KaryawanJadwal & { branch_id?: string | null })[])
-    .filter((e) => semua || assignedIds.has(e.id) || (!assignmentData?.length && e.branch_id === cabang))
+    .filter((e) => semua || penugasan.get(e.id) === "berjalan"
+      || (e.branch_id === cabang && penugasan.get(e.id) !== "berakhir"))
     .map(({ id, nama, jabatan }) => ({ id, nama, jabatan }));
   const shift = (shiftData ?? []) as ShiftJadwalCabang[];
   return {
