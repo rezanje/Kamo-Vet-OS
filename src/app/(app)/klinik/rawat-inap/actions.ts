@@ -12,6 +12,7 @@ import { parseClinicRecordError, toClinicCompoundRecipeInput } from "@/lib/klini
 import { loadUnitOptions, pickUnit, type ItemUnit } from "@/lib/satuan";
 import { catatWaktu, mulai } from "@/lib/u07-waktu";
 import { kirimWA } from "@/lib/wa-provider";
+import { pasangKandangSaatMasuk } from "@/lib/kandang-server";
 import { hariIniWIB, waktuInputWIB } from "@/lib/tanggal";
 import { inpatientStaffInput } from '@/lib/clinical-staff';
 import { isMissingRpc, parseStayType, readStayTypesChecked } from "@/lib/inpatient-stay";
@@ -45,10 +46,11 @@ export async function admitInpatient(formData: FormData) {
     }));
   }
   if (error || !recordId) redirect(`${back}?error=${encodeURIComponent(error?.message ?? "Gagal masuk rawat inap")}`);
-  for (const path of ["/klinik/antrian", "/klinik/rekam-medis", "/klinik/rawat-inap", `/klinik/pembayaran/${visitId}`, back]) revalidatePath(path);
+  const kandang = await pasangKandangSaatMasuk(supabase, String(recordId), formData);
+  for (const path of ["/klinik/antrian", "/klinik/rekam-medis", "/klinik/rawat-inap", "/klinik/rawat-inap/kandang", `/klinik/pembayaran/${visitId}`, back]) revalidatePath(path);
   // Pet hotel: langsung ke Check-in Pet Hotel (jadwal feeding, barang titipan, kontak darurat); pintu masuknya tetap Rawat Inap.
-  if (stayType === "pet_hotel") redirect(`/klinik/pet-hotel/${recordId}/checkin?success=admit${transactionDraftAck(formData)}`);
-  redirect(`/klinik/rawat-inap/${recordId}?success=admit${transactionDraftAck(formData)}`);
+  if (stayType === "pet_hotel") redirect(`/klinik/pet-hotel/${recordId}/checkin?success=admit${kandang}${transactionDraftAck(formData)}`);
+  redirect(`/klinik/rawat-inap/${recordId}?success=admit${kandang}${transactionDraftAck(formData)}`);
 }
 
 // K06: kunjungan rawat jalan yang sudah lunas/selesai dilanjutkan ke rawat inap lewat

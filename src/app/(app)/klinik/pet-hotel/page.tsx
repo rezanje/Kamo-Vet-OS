@@ -6,6 +6,8 @@ import { branchDisplayName } from "@/lib/branch-display";
 import {
   BADGE_STATUS, LABEL_STATUS, adaTerlewat, jamWIB, labelFrekuensi, tanggalPendekWIB, tanggalSah, tanggalWIB, urutkanTamuPapan, type Laporan, type Papan,
 } from "@/lib/pet-hotel";
+import { cabangPunyaKandang, kandangPerPasien } from "@/lib/kandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { PetHotelError, muatLaporan, muatPapan, rentangLaporan } from "@/lib/pet-hotel-server";
 
 const SUKSES: Record<string, string> = { checkin: "Check-in tersimpan.", visit: "Visit tercatat.", dilewati: "Slot ditandai dilewati.", koreksi: "Koreksi tersimpan.", sembuh: "Tersimpan." };
@@ -22,10 +24,12 @@ export default async function PetHotelPage({ searchParams }: { searchParams: Pro
   const cabang = adalahUuid(sp.cabang) ? sp.cabang! : "";
   const rentang = rentangLaporan(sp.dari, sp.sampai, hariIni);
 
-  const [cabangBoleh, { data: katalog }] = await Promise.all([
+  const [cabangBoleh, { data: katalog }, papanKandang] = await Promise.all([
     availableOperationalBranches(supabase, user.id, "klinik"),
     supabase.from("branches").select("code,name,type").eq("is_active", true),
+    muatPapanKandang(supabase, cabang || null),
   ]);
+  const kandangDari = kandangPerPasien(papanKandang);
 
   let papan: Papan | null = null;
   let laporan: Laporan | null = null;
@@ -52,7 +56,8 @@ export default async function PetHotelPage({ searchParams }: { searchParams: Pro
           <div style={{ fontSize: 20, fontWeight: 800, color: "var(--sb)", lineHeight: 1.1 }}>PET HOTEL</div>
           <div style={{ fontSize: 11.5, color: "var(--tm)" }}>Jadwal feeding, catat visit, dan dokumentasi tamu menginap. Masuk lewat Rekam Medis, Masukkan Rawat Inap, tipe Pet hotel.</div>
         </div>
-        <form method="GET" style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "flex-end", flexWrap: "wrap" }}>
+        {papanKandang && <Link href={`/klinik/rawat-inap/kandang${cabang ? `?cabang=${cabang}` : ""}`} className="btn-def" style={{ marginLeft: "auto", padding: "7px 14px", fontSize: 11.5, textDecoration: "none" }}><i className="ti ti-layout-grid" /> Kandang</Link>}
+        <form method="GET" style={{ marginLeft: papanKandang ? 0 : "auto", display: "flex", gap: 6, alignItems: "flex-end", flexWrap: "wrap" }}>
           <input type="hidden" name="dari" value={rentang.dari} /><input type="hidden" name="sampai" value={rentang.sampai} />
           <div>
             <label className="flab" htmlFor="ph-cabang" style={{ fontSize: 10 }}>Cabang</label>
@@ -119,6 +124,8 @@ export default async function PetHotelPage({ searchParams }: { searchParams: Pro
                     <div style={{ fontSize: 10.5, color: "var(--tm)" }}>{t.species ?? ""} · {t.owner_name ?? "—"} · {t.branch_name}</div>
                   </div>
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    {!t.discharged_at && kandangDari.has(t.stay_id) && <span className="bge b" style={{ fontWeight: 700 }}>Kandang {kandangDari.get(t.stay_id)!.code}</span>}
+                    {!t.discharged_at && !kandangDari.has(t.stay_id) && cabangPunyaKandang(papanKandang, t.branch_id) && <Link href={`/klinik/pet-hotel/${t.stay_id}#kandang`} className="bge o" style={{ textDecoration: "none" }}>Belum pilih kandang</Link>}
                     {t.alergi_ada && <span className="bge r" title="Ada catatan alergi di check-in">Alergi</span>}
                     {t.discharged_at && <span className="bge o">Sudah pulang</span>}
                   </div>

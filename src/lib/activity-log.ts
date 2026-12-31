@@ -178,6 +178,8 @@ export const ACTIVITY_ENTITIES: Record<string, string> = {
   clinic_demo_invoice_snapshots: "Bukti Invoice Klinik DEMO",
   clinic_demo_incentive_allocations: "Alokasi Insentif Klinik DEMO",
   bookings: "Booking Klinik",
+  clinic_cages: "Daftar Kandang Klinik",
+  clinic_cage_stays: "Penempatan Kandang Pasien",
   branch_capacity_periods: "Kapasitas Layanan Cabang",
   consents: "Persetujuan Tindakan",
   consent_templates: "Template Persetujuan Tindakan",
@@ -309,7 +311,7 @@ const MENU_ENTITIES: Record<string, string> = {
   '/pengaturan/alert-operasional': 'operational_alert_settings', '/pengaturan/impor': 'import_runs',
   '/pengaturan/operasional-klinik': 'branch_capacity_periods',
   '/klinik/registrasi': 'visits', '/klinik/antrian': 'visits', '/klinik/rekam-medis/impor': 'import_runs', '/klinik/rekam-medis': 'medical_records',
-  '/klinik/rawat-inap': 'inpatient_records', '/klinik/racik': 'compounding_recipes',
+  '/klinik/rawat-inap': 'inpatient_records', '/klinik/rawat-inap/kandang': 'clinic_cage_stays', '/klinik/rawat-inap/kandang/atur': 'clinic_cages', '/klinik/racik': 'compounding_recipes',
   '/klinik/katalog-racikan': 'compound_formulas', '/klinik/bahan-baku': 'compound_issues',
   '/klinik/aturan-demo': 'clinic_demo_policies', '/klinik/persetujuan': 'consents', '/klinik/consent': 'consents',
   '/klinik/follow-up': 'follow_ups', '/klinik/booking': 'bookings', '/klinik/jadwal-dokter': 'employee_schedules',
@@ -330,7 +332,7 @@ export function activityMenuHref(path: string): string | null {
 
 const OBJECT_ROUTES: [RegExp, string, number?][] = [
   [/^\/klinik\/rawat-inap\/([^/]+)\/catatan\/([^/]+)$/, 'inpatient_daily_logs', 2],
-  [/^\/klinik\/rawat-inap\/([^/]+)(?:\/catatan)?$/, 'inpatient_records'],
+  [/^\/klinik\/rawat-inap\/(?!kandang$)([^/]+)(?:\/(?:catatan|cepat))?$/, 'inpatient_records'],
   [/^\/klinik\/penerimaan\/terima\/([^/]+)$/, 'stock_requests'],
   [/^\/pembelian\/penerimaan\/([^/]+)$/, 'goods_receipts'],
   [/^\/pembelian\/retur\/([^/]+)$/, 'purchase_returns'],

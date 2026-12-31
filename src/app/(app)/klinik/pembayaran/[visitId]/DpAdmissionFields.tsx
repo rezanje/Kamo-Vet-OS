@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { STAY_TYPES, STAY_TYPE_LABEL } from "@/lib/inpatient-stay";
+import { TipeDanKandang } from "@/components/kandang/PilihKandang";
+import type { Kandang } from "@/lib/kandang";
 
 /** Explicit clinical decision; never inferred from services, consent or money. */
-export function DpAdmissionFields({ selected, onChange }: { selected: boolean; onChange: (value: boolean) => void }) {
+export function DpAdmissionFields({ selected, onChange, kandang = null, branchId = null }: { selected: boolean; onChange: (value: boolean) => void; kandang?: Kandang[] | null; branchId?: string | null }) {
   const decision = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     // useClinicDraft restores named DOM fields, not new snapshot keys. Keep the
@@ -22,9 +23,7 @@ export function DpAdmissionFields({ selected, onChange }: { selected: boolean; o
     </select></label>
     <div hidden={!selected}>
       <p style={{ fontSize: 11 }}>Isi jumlah bayar sebagian lalu pilih Simpan. DP, tagihan dan masuk Rawat Inap disimpan bersama. Persetujuan khusus, dokter PIC dan rencana diperiksa; jika ditolak, tidak ada uang atau stok yang tersimpan sebagian.</p>
-      <label className="flab">Tipe rawat inap *<select className="fi" name="stay_type" aria-label="Tipe rawat inap" required={selected} disabled={!selected} defaultValue="sakit">
-        {STAY_TYPES.map(type => <option key={type} value={type}>{STAY_TYPE_LABEL[type]}</option>)}
-      </select></label>
+      <TipeDanKandang kandang={kandang} branchId={branchId} disabled={!selected} />
       <label className="flab">Rencana tindakan dari dokter PIC *<input className="fi" name="treatment_plan" aria-label="Rencana tindakan Rawat Inap" required={selected} disabled={!selected} maxLength={4000} /></label>
     </div>
   </fieldset>;
