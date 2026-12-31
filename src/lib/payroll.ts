@@ -153,21 +153,22 @@ export const AKUN_BEBAN_GAJI = "710001";
 
 // Baris jurnal penggajian satu periode (semua karyawan digabung).
 //   Dr Beban Gaji  = gaji bersih + cicilan kasbon yang dipotong
-//   Cr Piutang Karyawan = cicilan kasbon (utang karyawan berkurang, bukan beban baru)
+//   Cr Piutang Karyawan = cicilan kasbon, per akun asalnya (utang karyawan berkurang, bukan beban baru)
 //   Cr Kas/Bank    = gaji bersih yang benar-benar keluar
 // Bruto diturunkan dari netto + cicilan supaya jurnal SELALU seimbang, termasuk saat
 // gaji bersih sempat dibatasi nol.
 export function jurnalPenggajian(
   kasCode: string,
-  akunPiutangKaryawan: string,
   netto: number,
-  cicilanKasbon: number,
+  /** Cicilan kasbon per akun piutang asalnya (lihat cicilanPerAkun). */
+  cicilanKasbon: { akun: string; jumlah: number }[],
   /** Uang yang ditahan/ditanggung perusahaan: `beban` kosong = potongan karyawan (bagian dari beban gaji). */
   iuran: { akunUtang: string; jumlah: number; beban?: string }[] = [],
   akunBeban: string = AKUN_BEBAN_GAJI,
 ): { code: string; debit: number; credit: number }[] {
   const bersih = Math.round(Number(netto) || 0);
-  const cicilan = Math.round(Number(cicilanKasbon) || 0);
+  const piutang = cicilanKasbon.map((c) => ({ akun: c.akun, jumlah: Math.round(Number(c.jumlah) || 0) })).filter((c) => c.jumlah > 0);
+  const cicilan = piutang.reduce((a, c) => a + c.jumlah, 0);
   // Potongan PPh 21/BPJS karyawan tetap beban gaji, tetapi uangnya terutang ke negara/BPJS, bukan keluar ke karyawan.
   // Iuran yang ditanggung perusahaan punya akun bebannya sendiri. Akun yang sama digabung jadi satu baris.
   const debit = new Map([[akunBeban, bersih + cicilan]]);
@@ -180,7 +181,7 @@ export function jurnalPenggajian(
     utang.set(x.akunUtang, (utang.get(x.akunUtang) ?? 0) + n);
   }
   const lines = [...debit].map(([code, jumlah]) => ({ code, debit: jumlah, credit: 0 }));
-  if (cicilan > 0) lines.push({ code: akunPiutangKaryawan, debit: 0, credit: cicilan });
+  for (const c of piutang) lines.push({ code: c.akun, debit: 0, credit: c.jumlah });
   for (const [code, jumlah] of utang) lines.push({ code, debit: 0, credit: jumlah });
   lines.push({ code: kasCode, debit: 0, credit: bersih });
   return lines;

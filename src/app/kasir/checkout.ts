@@ -565,11 +565,13 @@ export async function checkoutKasir(formData: FormData) {
       redirect(`${failureUrl}${encodeURIComponent("HPP aktif belum dapat dibaca lengkap. Muat ulang sebelum membayar.")}`);
     }
     const floorLines = rows.map(row => ({ ...row, item_type: row.item_type }));
-    const priceIssue = cashierPriceFloorIssue(floorLines, total, lineCosts, rows.map(row => row.sh_claim?.waiver === true), ownerBawahModal);
+    // Voucher grooming loyalti hanya memotong baris yang ditebusnya (sama dengan VOUCHER_GROOMING_BARIS di database).
+    const voucherBaris = barisLyl ? { index: rows.indexOf(barisLyl), potongan: voucherVal } : null;
+    const priceIssue = cashierPriceFloorIssue(floorLines, total, lineCosts, rows.map(row => row.sh_claim?.waiver === true), ownerBawahModal, voucherBaris);
     if (priceIssue) redirect(`${failureUrl}${encodeURIComponent(priceIssue)}`);
     // Alasan hanya disimpan pada baris yang benar-benar di bawah modal (catatan bersih; laporan membaca baris ini).
     if (ownerBawahModal.some(Boolean)) {
-      const bawah = new Set(priceFloorFindings(floorLines, total, lineCosts, rows.map(row => row.sh_claim?.waiver === true)).filter(f => f.kind === "below").map(f => f.index));
+      const bawah = new Set(priceFloorFindings(floorLines, total, lineCosts, rows.map(row => row.sh_claim?.waiver === true), voucherBaris).filter(f => f.kind === "below").map(f => f.index));
       alasanSimpan = rows.map((_, index) => (ownerBawahModal[index] && bawah.has(index) ? bawahModal.alasan[index] : null));
     }
   }

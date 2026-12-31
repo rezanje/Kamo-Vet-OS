@@ -1,6 +1,19 @@
 // Kasbon karyawan (migrasi 0089) — logika murni, dites di __tests__/kasbon.test.ts.
 
+/** Kasbon Selisih Closing: selisih tutup shift, kurang setoran, dan beban selisih stok. */
 export const AKUN_PIUTANG_KARYAWAN = "182001";
+/** Kasbon Karyawan: kasbon yang diajukan karyawan dan disetujui di HRIS. */
+export const AKUN_KASBON_KARYAWAN = "182011";
+
+/** Potongan kasbon per akun asalnya. `akun` kosong = utang selisih atau data lama (182001). */
+export function cicilanPerAkun(cicilan: { akun?: string | null; jumlah: number }[]): { akun: string; jumlah: number }[] {
+  const per = new Map<string, number>();
+  for (const c of cicilan) {
+    const akun = c.akun ?? AKUN_PIUTANG_KARYAWAN;
+    per.set(akun, (per.get(akun) ?? 0) + c.jumlah);
+  }
+  return [...per].map(([akun, jumlah]) => ({ akun, jumlah })).sort((a, b) => a.akun.localeCompare(b.akun));
+}
 
 /** Penanda kasbon yang LAHIR OTOMATIS dari selisih kas, bukan diajukan karyawan.
  *  Dipakai supaya utang ini tidak memblokir hak karyawan mengajukan kasbon sendiri. */

@@ -35,6 +35,7 @@ import { hargaNetto, nilaiBaris, type BekalPotongan } from "@/lib/tagihan-klinik
 import { potonganKodeLoyaltiCabang } from "@/app/kasir/loyalti-actions";
 import { usePraLoyalti } from "@/lib/use-loyalti-layar";
 import { sisaBarisLoyalti } from "@/lib/grooming-loyalti";
+import { InfoVoucherLoyalti } from "@/components/InfoVoucherLoyalti";
 import { pecahPaket, type ResepPaket } from "@/lib/paket-klinik";
 import { pulihkanMetodeDraf } from "@/lib/metode-bayar";
 import { hargaMinimumUntuk, paketDiBawahHpp, parsePriceFloorRows, type PriceFloorRow } from "@/lib/price-floor-message";
@@ -833,12 +834,9 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
               {tolakVoucher && (
                 <div style={{ fontSize: 10, color: "#b91c1c", textAlign: "right", marginTop: -2 }}>{tolakVoucher}</div>
               )}
-              {voucherVal > 0 && <SumRow label="Potongan voucher" value={`- ${rp(voucherVal)}`} />}
-              {adalahKodeLoyalti && voucherVal === 0 && (
-                <div data-testid="catatan-kode-loyalti" style={{ fontSize: 10, color: "#166534", textAlign: "right" }}>
-                  Kode grooming gratis: potongannya (satu grooming termurah milik pemilik ini) dihitung saat disimpan; total di layar belum memotongnya.
-                </div>
-              )}
+              {adalahKodeLoyalti
+                ? <InfoVoucherLoyalti pra={praLoyalti} potongan={voucherVal} namaLayanan={barisLyl?.deskripsi} />
+                : voucherVal > 0 && <SumRow label="Potongan voucher" value={`- ${rp(voucherVal)}`} />}
 
               {/* Poin loyalty — sama seperti kasir petshop: 1 poin = Rp1, hanya
                   terpotong kalau tagihan dilunasi sekarang. */}

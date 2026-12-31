@@ -39,6 +39,7 @@ import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiKasir, statusLoyaltiKasir }
 import { usePraLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
 import { chipLoyalti, sisaBarisLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import { InfoVoucherLoyalti } from "@/components/InfoVoucherLoyalti";
 import { TIER_BADGE } from "@/components/RingkasanPelangganKlinik";
 import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 import { bawahModalBelumSah, JualBawahModalField } from "@/components/JualBawahModalField";
@@ -532,7 +533,8 @@ export function KasirClient({
   const maxPoin = cust ? Math.min(cust.points, Math.max(0, Math.floor(totals.total) - sisaLyl)) : 0;
   const poinUsed = Math.min(poin, maxPoin);
   const total = roundPosMoney(computeTotals(cartHitung, diskonVal + diskonKategori, voucherVal, poinUsed).total);
-  const zeroPriceIssue = cashierPriceFloorIssue(cartHitung, total, cartHitung.map(() => 0));
+  const zeroPriceIssue = cashierPriceFloorIssue(cartHitung, total, cartHitung.map(() => 0), [], [],
+    barisLyl === null ? null : { index: cartHitung.length - 1, potongan: voucherVal });   // baris yang ditebus selalu dipasang terakhir di cartHitung
   // Promo di bawah modal (izin Owner) tidak boleh digabung potongan tingkat-struk (voucher/poin/diskon total/golongan): aturan yang sama dengan database.
   const waiverGabung = (guardIni?.waiverPromoIds.length ?? 0) > 0 && total < roundPosMoney(afterItems);
   const kembali = Math.max(0, bayar - total);
@@ -1023,7 +1025,9 @@ export function KasirClient({
               <input className="fi" value={voucher} onChange={(e) => setVoucher(e.target.value)} placeholder="mis. HEMAT10"
                 style={{ width: 110, padding: "3px 7px", fontSize: 11, textTransform: "uppercase", borderColor: voucherInvalid ? "#fca5a5" : undefined }} />
             </div>
-            {voucherVal > 0 && <Row k="" v={`- ${rp(voucherVal)}`} red />}
+            {praLoyalti !== null && !tolakVoucher
+              ? <InfoVoucherLoyalti pra={praLoyalti} potongan={voucherVal} namaLayanan={barisLyl === null ? null : cart[barisLyl].nama} />
+              : voucherVal > 0 && <Row k="" v={`- ${rp(voucherVal)}`} red />}
             {tolakVoucher && <div style={{ fontSize: 9.5, color: "#b91c1c", textAlign: "right", lineHeight: 1.5 }}>{tolakVoucher}</div>}
 
             <Row k="Tagihan barang" v={rp(total)} />
