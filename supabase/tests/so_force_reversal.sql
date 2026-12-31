@@ -295,7 +295,27 @@ select set_config('session_replication_role','origin',true);
 select pg_temp.rcv('c1.n1',5,20);
 select pg_temp.ok((select (x->>'qty_sistem')::numeric=-1 and (x->>'selisih')::numeric=1 from jsonb_array_elements(public.get_stock_document_correction('opname',pg_temp.rid('c1'))->'rows') x where (x->>'item_id')::uuid=pg_temp.id('c1.n1')) and pg_temp.q('c1.n1')=5 and pg_temp.lq('c1.n1')=5,'S6 prasyarat: n1 qty_sistem -1, SO +1 tanpa lapisan (menutup minus), kemudian penerimaan 5@20: stok 5');
 select pg_temp.ok((select m.unit_cost=0 from public.stock_moves m where m.source='opname' and m.source_ref=pg_temp.ref('c1') and m.item_id=pg_temp.id('c1.n1')) and not exists(select 1 from public.stock_layers where source='opname' and source_ref=pg_temp.ref('c1') and item_id=pg_temp.id('c1.n1')),'S6 prasyarat: mutasi SO n1 berbiaya 0 dan tidak membuat lapisan');
-select pg_temp.ok(pg_temp.reject_official('c1','{"t1":2}','Angka sumber tidak konsisten'),'S6 jalur resmi correct_stock_document menolak dokumen utuh karena qty_sistem negatif (alasan OPR.00012 ditolak)');
+-- Sejak 20261231950000 (koreksi_so_sistem_minus) jalur resmi tidak lagi menolak dokumen karena baris LAIN bersistem minus: hanya baris minus yang diubah yang tertahan.
+-- offe: koreksi resmi + akibatnya {r: jawaban | err: galat, q/lq: stok & lapisan ok1, tetap: baris lain (di luar ok1) yang sama persis, inv, unb}; semuanya dibatalkan lagi.
+create function pg_temp.offe(ch jsonb) returns jsonb language plpgsql as $$
+declare d uuid:=pg_temp.rid('c1');rws jsonb;p jsonb;r jsonb;h jsonb;a text[];c text[]:=array['c1.n1','c1.t1','c1.z1'];begin
+ select array_agg(pg_temp.snap(x) order by x) into a from unnest(c) x;
+ begin
+  perform pg_temp.as_(pg_temp.owner());
+  select jsonb_agg(jsonb_build_object('item_id',x->>'item_id','qty',coalesce((ch->>substr(i.code,4))::numeric,(x->>'qty')::numeric)) order by x->>'item_id') into rws
+   from jsonb_array_elements(public.get_stock_document_correction('opname',d)->'rows') x join it i on i.id=(x->>'item_id')::uuid;
+  p:=public.preview_stock_document_correction('opname',d,rws);
+  r:=public.correct_stock_document('opname',d,rws,'Koreksi resmi uji','sf-offe-'||md5(ch::text),p->>'token');
+  h:=jsonb_build_object('r',r,'q',pg_temp.q('c1.ok1'),'lq',pg_temp.lq('c1.ok1'),'inv',pg_temp.inv(),'unb',pg_temp.unbalanced(),'tetap',(select array_agg(pg_temp.snap(x) order by x)=a from unnest(c) x));
+  raise exception 'BATALKAN';
+ exception when others then if sqlerrm<>'BATALKAN' then h:=jsonb_build_object('err',sqlerrm);end if;end;
+ return h;end$$;
+create temp table c1o as select pg_temp.offe('{"ok1":7}') lain,pg_temp.offe('{"n1":1}') minus,pg_temp.offe('{"ok1":7,"n1":1}') campur,pg_temp.offe('{"t1":2}') t1;grant all on c1o to public;
+select pg_temp.ok((select (lain->'r'->>'applied')::int=1 and lain->'r'->'blocked'='[]' and (lain->>'q')::numeric=7 and (lain->>'lq')::numeric=7 and (lain->>'tetap')::boolean and lain->>'inv'='0' and lain->>'unb'='0' from c1o),'S6 jalur resmi: baris n1 bersistem minus yang TIDAK diubah tidak menghalangi koreksi ok1 (8 -> 7, 0 tertahan); n1, t1, z1 sama persis; lapisan = stok; jurnal seimbang');
+select pg_temp.ok((select minus->>'err'='Koreksi tidak bisa disimpan: semua baris yang diubah tertahan. Barang c1.n1: Stok sistem barang ini minus (-1) saat dokumen dibuat, jadi baris ini tidak bisa dibalik dengan aman dan tidak diubah. Betulkan jumlahnya lewat Penyesuaian Persediaan.' from c1o),'S6 jalur resmi: hanya baris minus n1 yang diubah: tertahan dengan alasan stok sistem minus (-1)');
+select pg_temp.ok((select (campur->'r'->>'applied')::int=1 and jsonb_array_length(campur->'r'->'blocked')=1 and (campur->'r'->'blocked'->0->>'item_id')::uuid=pg_temp.id('c1.n1') and campur->'r'->'blocked'->0->>'reason' like 'Stok sistem barang ini minus (-1) %' and (campur->>'q')::numeric=7 and (campur->>'lq')::numeric=7 and (campur->>'tetap')::boolean and campur->>'inv'='0' and campur->>'unb'='0' from c1o),'S6 jalur resmi: n1 dan ok1 diubah bersama: hanya n1 tertahan dan tidak berubah, ok1 tetap diterapkan (8 -> 7)');
+select pg_temp.ok((select t1->>'err'='Koreksi tidak bisa disimpan: semua baris yang diubah tertahan. Barang c1.t1: Lapisan FIFO sumber sudah terpakai atau berubah. Rekonsiliasi diperlukan' from c1o),'S6 jalur resmi: t1 tertahan karena lapisannya sendiri berubah, bukan karena n1 bersistem minus');
+select pg_temp.ok(pg_temp.q('c1.ok1')=8 and pg_temp.q('c1.n1')=5 and not exists(select 1 from public.stock_document_corrections where document_id=pg_temp.rid('c1')),'S6 percobaan jalur resmi dibatalkan seluruhnya: ok1 8, n1 5, belum ada koreksi pada dokumen');
 create temp table c1p as select pg_temp.plan('c1',array['c1.n1','c1.z1','c1.t1']) p;grant all on c1p to public;
 select pg_temp.ok((select p->>'applied'='3' and (pg_temp.ln(p,'c1.n1')->>'cls')='c' and (pg_temp.ln(p,'c1.z1')->>'cls')='c' and (pg_temp.ln(p,'c1.t1')->>'cls')='c' and (pg_temp.ln(p,'c1.n1')->>'value')::numeric=20 and (pg_temp.ln(p,'c1.n1')->>'value_residual')::numeric=-20 and (pg_temp.ln(p,'c1.n1')->>'stock_after')::numeric=4 and (pg_temp.ln(p,'c1.t1')->>'value')::numeric=0 and (pg_temp.ln(p,'c1.t1')->>'value_residual')::numeric=-30 from c1p),'S6 rencana: 3 baris kelas c; n1 mengeluarkan 1 unit dari lapisan 20 (nilai 20) karena SO mencatat 0; stok sesudah 4');
 create temp table c1pre as select pg_temp.orig('c1') o,pg_temp.snap('c1.ok1') ok1;grant all on c1pre to public;
