@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { assertHrisManager, assertPayrollOwner } from "@/lib/master-guard";
 import { postJournal } from "@/lib/posting";
 import { kodeAkunBayar } from "@/lib/kas-akun";
-import { AKUN_PIUTANG_KARYAWAN } from "@/lib/kasbon";
+import { AKUN_KASBON_KARYAWAN } from "@/lib/kasbon";
 import { cekPeriode, jurnalTersimpan } from "@/lib/jurnal-guard";
 import { hariIniWIB } from "@/lib/tanggal";
 import { pesanAbsen } from "@/lib/absensi-mandiri";
@@ -73,7 +73,7 @@ export async function tolakKasbon(formData: FormData) {
   await putuskan("cash_advances", "Ditolak", formData, "kasbon");
 }
 
-// Kasbon disetujui = uangnya cair saat itu juga: Dr Piutang Karyawan / Cr rekening.
+// Kasbon disetujui = uangnya cair saat itu juga: Dr Kasbon Karyawan / Cr rekening.
 // Tenor boleh diubah penyetuju — dia yang tahu kemampuan bayar karyawannya.
 export async function setujuiKasbon(formData: FormData) {
   const supabase = await assertPayrollOwner(BACK);
@@ -106,6 +106,7 @@ export async function setujuiKasbon(formData: FormData) {
       tenor_bulan: tenor,
       disbursed_at: new Date().toISOString(),
       cash_account_id: accountId,
+      akun_piutang: AKUN_KASBON_KARYAWAN,
     })
     .eq("id", id).eq("status", "Menunggu").select("id");
   if (!updated || updated.length === 0) gagal("Kasbon ini sudah diputuskan");
@@ -121,7 +122,7 @@ export async function setujuiKasbon(formData: FormData) {
     sourceRef: ref,
     branchId: emp?.branch_id ?? null,
     lines: [
-      { code: AKUN_PIUTANG_KARYAWAN, debit: jumlah, credit: 0 },
+      { code: AKUN_KASBON_KARYAWAN, debit: jumlah, credit: 0 },
       { code: kasCode, debit: 0, credit: jumlah },
     ],
   });
@@ -129,7 +130,7 @@ export async function setujuiKasbon(formData: FormData) {
   // Uang keluar di layar tapi tidak di pembukuan lebih buruk daripada gagal.
   if (!(await jurnalTersimpan(supabase, "kasbon", ref))) {
     await supabase.from("cash_advances")
-      .update({ status: "Menunggu", disbursed_at: null, approved_at: null, approved_by: null })
+      .update({ status: "Menunggu", disbursed_at: null, approved_at: null, approved_by: null, akun_piutang: null })
       .eq("id", id);
     gagal("Jurnal kasbon gagal tersimpan, pencairan dibatalkan — coba lagi");
   }

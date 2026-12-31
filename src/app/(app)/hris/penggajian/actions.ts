@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import { assertPayrollOwner, assertPembayarGaji } from "@/lib/master-guard";
 import { postJournal } from "@/lib/posting";
 import { kodeAkunBayar } from "@/lib/kas-akun";
-import { AKUN_PIUTANG_KARYAWAN } from "@/lib/kasbon";
 import { jurnalPenggajian, pecahKas } from "@/lib/payroll";
 import { akhirBulan } from "@/lib/payroll-data";
 import { cekPeriode, jurnalTersimpan } from "@/lib/jurnal-guard";
@@ -150,7 +149,7 @@ export async function sahkanPenggajian(formData: FormData) {
   // Pecah slip: bagian tunai keluar dari kas, sisanya dari rekening transfer.
   const totalTunai = slip.reduce((a, s) => a + Math.min(Number(s.dibayar_tunai), Number(s.total)), 0);
   const tunaiCode = totalTunai > 0 ? await kodeAkunBayar(supabase, "Tunai", null, String(formData.get("tunai_account_id") ?? "").trim() || null) : kasCode;
-  const lines = pecahKas(jurnalPenggajian(kasCode, AKUN_PIUTANG_KARYAWAN, totalNetto, totalCicilan, iuran), kasCode, tunaiCode, totalTunai);
+  const lines = pecahKas(jurnalPenggajian(kasCode, totalNetto, sumber.piutang, iuran), kasCode, tunaiCode, totalTunai);
 
   // Cicilan & reimburse yang ditulis harus sama dengan yang tercetak di slip; bila sumbernya berubah, slip dihitung ulang dulu.
   if (sumber.sumberBerubah.length) gagal(`Kasbon atau reimburse ${sebut(sumber.sumberBerubah)} berubah sejak terakhir dihitung. Generate ulang dulu, lalu periksa lagi`);
@@ -204,7 +203,7 @@ export async function sahkanKhusus(formData: FormData) {
   const tunaiCode = tunai > 0 ? await kodeAkunBayar(supabase, "Tunai", null, akun("tunai_account_id")) : kasCode;
   const jurnal = {
     tanggal, deskripsi: `${run.nama} ${run.awal} s/d ${run.akhir}`, source: "payroll", sourceRef: `run:${id}`, branchId: null,
-    lines: pecahKas(jurnalPenggajian(kasCode, AKUN_PIUTANG_KARYAWAN, total, 0, [], beban), kasCode, tunaiCode, tunai),
+    lines: pecahKas(jurnalPenggajian(kasCode, total, [], [], beban), kasCode, tunaiCode, tunai),
   };
   await postJournal(supabase, jurnal);
   if (!(await jurnalTersimpan(supabase, "payroll", jurnal.sourceRef))) gagal("Jurnal gagal tersimpan, slip belum dikunci. Coba lagi");

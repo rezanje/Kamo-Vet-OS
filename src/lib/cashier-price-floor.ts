@@ -86,6 +86,9 @@ export function quoteCashierLineCosts(
   });
 }
 
+/** The line redeemed by a grooming loyalty voucher (index in the priced lines) and the voucher amount on it. */
+export type VoucherBaris = { index: number; potongan: number };
+
 /**
  * `below_waived` is INFORMATION: a reward line of an Owner-approved promo sells below cost (allowed). `waived: true` on a `below` finding =
  * the line is waived but a receipt-level discount (voucher/points/total discount) pushed it under the after-promo price (refused).
@@ -95,9 +98,15 @@ export type PriceFloorFinding = { index: number; nama: string; paket: boolean; k
 /**
  * Every goods line whose net (after item and allocated basket discounts) is zero, of unknown cost, or below HPP.
  * `waived[i]` (promo_floor_waiver of the line): same floor as the DB P05_PROMO_WAIVER = least(hpp, price after the promo); net must stay > 0 and an unknown cost still refuses.
+ * `voucherBaris` (grooming loyalty voucher): charged to the line it redeems, like the DB VOUCHER_GROOMING_BARIS; only the rest of the receipt-level reduction is shared pro rata.
  */
-export function priceFloorFindings(lines: CashierLine[], netTotal: number, lineCosts: (number | null)[], waived: readonly boolean[] = []): PriceFloorFinding[] {
+export function priceFloorFindings(lines: CashierLine[], netTotal: number, lineCosts: (number | null)[], waived: readonly boolean[] = [], voucherBaris: VoucherBaris | null = null): PriceFloorFinding[] {
   const lineNets = lines.map(lineSubtotal);
+  if (voucherBaris && lineNets[voucherBaris.index] !== undefined && Number.isFinite(netTotal)) {
+    const reduction = lineNets.reduce((sum, value) => sum.plus(value), new PosDecimal(0)).minus(netTotal);
+    const amount = PosDecimal.max(0, PosDecimal.min(voucherBaris.potongan || 0, reduction, lineNets[voucherBaris.index]));
+    lineNets[voucherBaris.index] = new PosDecimal(lineNets[voucherBaris.index]).minus(amount).toNumber();
+  }
   const afterItems = lineNets.reduce((sum, value) => sum.plus(value), new PosDecimal(0));
   const findings: PriceFloorFinding[] = [];
   for (let index = 0; index < lines.length; index++) {
@@ -120,13 +129,13 @@ export function priceFloorFindings(lines: CashierLine[], netTotal: number, lineC
   return findings;
 }
 
-/** Total-level discounts, voucher and points are allocated by each line's share after item discounts. */
-export function cashierPriceFloorIssue(lines: CashierLine[], netTotal: number, fifoLineCosts: (number | null)[], waived: readonly boolean[] = [], ownerBelowCost: readonly boolean[] = []): string | null {
+/** Total-level discounts, ordinary vouchers and points are allocated by each line's share after item discounts; a grooming loyalty voucher (`voucherBaris`) only reduces its own line. */
+export function cashierPriceFloorIssue(lines: CashierLine[], netTotal: number, fifoLineCosts: (number | null)[], waived: readonly boolean[] = [], ownerBelowCost: readonly boolean[] = [], voucherBaris: VoucherBaris | null = null): string | null {
   if (!Number.isFinite(netTotal) || netTotal < 0 || fifoLineCosts.length !== lines.length) return "Harga neto atau HPP aktif tidak dapat diverifikasi.";
   // Jual di bawah modal (Owner/berizin, alasan terisi, barang Persediaan; cermin P06_OWNER_BELOW_COST di database): hanya temuan "di bawah HPP" baris itu
   // yang dilewati. Harga neto nol, HPP tak diketahui, paket Grup, dan baris promo-waiver tetap menolak.
   const lolos = (f: PriceFloorFinding) => f.kind === "below" && !f.paket && !f.waived && lines[f.index]?.item_type === "Persediaan" && ownerBelowCost[f.index] === true && waived[f.index] !== true;
-  const finding = priceFloorFindings(lines, netTotal, fifoLineCosts, waived).find((f) => f.kind !== "below_waived" && !lolos(f));
+  const finding = priceFloorFindings(lines, netTotal, fifoLineCosts, waived, voucherBaris).find((f) => f.kind !== "below_waived" && !lolos(f));
   if (!finding) return null;
   const { nama, paket, kind } = finding;
   if (finding.waived) return `Promo di bawah modal pada ${nama} tidak bisa digabung dengan voucher, poin, atau diskon total. Hapus potongan itu atau pilih Tanpa promo.`;

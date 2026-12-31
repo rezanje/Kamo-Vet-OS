@@ -6,6 +6,7 @@ import { ListPagination } from "@/components/ListPagination";
 import { createClient } from "@/lib/supabase/server";
 import { bolehTransaksiKas } from "@/lib/master-guard";
 import { getAccountBalances } from "@/lib/ledger";
+import { bacaSaringanTransfer, CABANG_PUSAT, saringTransfer } from "@/lib/transfer-filter";
 
 type Rel<T> = T | T[] | null;
 function one<T>(r: Rel<T>): T | null {
@@ -31,28 +32,36 @@ const fmtTgl = (d: string) =>
 export default async function TransferPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; success?: string; koreksi?: string; batal?: string; hal?: string }>;
+  searchParams: Promise<{ error?: string; success?: string; koreksi?: string; batal?: string; hal?: string; cari?: string; kas?: string; cabang?: string; dari?: string; sampai?: string }>;
 }) {
-  const { error, success, koreksi, batal, hal } = await searchParams;
+  const sp = await searchParams;
+  const { error, success, koreksi, batal, hal } = sp;
+  const saringan = bacaSaringanTransfer(sp);
+  const adaSaringan = Object.values(saringan).some(Boolean);
   const supabase = await createClient();
   const {data:{user}} = await supabase.auth.getUser();
   const boleh = await bolehTransaksiKas();
   const {data: profile} = await supabase.from("profiles").select("role,is_active").eq("id",user?.id ?? "").maybeSingle();
 
   const columns = "id, no_transfer, tanggal, jumlah, biaya_admin, keterangan, voided_at, void_reason, replacement_of, branch_id, to_branch_id, to_journal_entry_id, revision, from_account_id, to_account_id, from:from_account_id(nama), to:to_account_id(nama), asal:branches!cash_transfers_branch_id_fkey(name), tujuan:branches!cash_transfers_to_branch_id_fkey(name)";
-  const loadTransfers = readListPage<Baris>((from, to) => supabase.from("cash_transfers")
-    .select(columns, {count:"exact"}).order("tanggal", {ascending:false}).order("created_at", {ascending:false}).order("id").range(from,to)
+  const loadTransfers = readListPage<Baris>((from, to) => saringTransfer(supabase.from("cash_transfers")
+    .select(columns, {count:"exact"}), saringan).order("tanggal", {ascending:false}).order("created_at", {ascending:false}).order("id").range(from,to)
     .then(result => ({...result,data:result.data as unknown as Baris[] | null})), "Catatan transfer", hal)
     .then(page => ({page,error:null})).catch((error: unknown) => ({page:null,error}));
-  const [{ data: rekData }, { data: branches }, { page: transferPage, error: transferError }, saldoAkun] = await Promise.all([
-    supabase.from("cash_accounts").select("id, nama, jenis, coa_code, branch_id").eq("is_active", true).order("nama"),
-    supabase.from("branches").select("id, name").eq("is_active", true).order("name"),
+  const [{ data: rekData }, { data: branchData }, { page: transferPage, error: transferError }, saldoAkun] = await Promise.all([
+    supabase.from("cash_accounts").select("id, nama, jenis, coa_code, branch_id, is_active").order("nama"),
+    supabase.from("branches").select("id, name, is_active").order("name"),
     loadTransfers,
     getAccountBalances(supabase),
   ]);
 
   const saldoPerKode = new Map(saldoAkun.map((a) => [a.code, a.saldo]));
-  const rekening = (rekData ?? []) as { id: string; nama: string; jenis: string; coa_code: string; branch_id?: string | null }[];
+  // Saringan memuat rekening/cabang nonaktif juga (transfer lamanya tetap bisa dicari);
+  // form transfer hanya menawarkan yang aktif.
+  const semuaRekening = (rekData ?? []) as { id: string; nama: string; jenis: string; coa_code: string; branch_id?: string | null; is_active?: boolean }[];
+  const semuaCabang = (branchData ?? []) as { id: string; name: string; is_active?: boolean }[];
+  const rekening = semuaRekening.filter((r) => r.is_active !== false);
+  const branches = semuaCabang.filter((b) => b.is_active !== false);
   const daftar = transferPage?.rows ?? [];
   // Koreksi/batal: OWNER/ADMIN/FINANCE aktif (keputusan 12 Nov 2026).
   const mayCorrect = !!profile?.is_active && ["OWNER", "ADMIN", "ADMIN_UMUM", "FINANCE"].includes(profile.role);
@@ -74,6 +83,11 @@ export default async function TransferPage({
     label: `${r.nama} — ${rp(saldoPerKode.get(r.coa_code) ?? 0)}`,
     branch_id: r.branch_id ?? null,
   }));
+
+  // Saringan & halaman ikut terbawa saat membuka/menutup Ubah atau Batalkan.
+  const tautan = (tambahan: Record<string, string>) =>
+    `/kas-bank/transfer?${new URLSearchParams([...Object.entries({ ...saringan, ...tambahan })].filter(([, v]) => v))}`;
+  const halaman = String(transferPage?.pageInfo.page ?? 1);
 
   return (
     <>
@@ -114,8 +128,8 @@ export default async function TransferPage({
       {historyError && <div role="alert" className="p2ban">Riwayat koreksi gagal dimuat. Muat ulang sebelum melanjutkan.</div>}
       {mayCorrect && selected && !selected.voided_at && <section id="koreksi-transfer" className="crm-sec" style={{marginBottom:14}}>
         <h2>{koreksi ? "Ubah" : "Batalkan"} transfer {selected.no_transfer}</h2>
-        <TransferForm userId={user?.id ?? ""} mode={koreksi ? "edit" : "void"} header={{...selected, to_branch_id: selected.to_journal_entry_id ? (selected.to_branch_id ?? null) : selected.branch_id}} rekening={opsi} branches={branches ?? []}/>
-        <Link href="/kas-bank/transfer" className="btn-def">Tutup koreksi</Link>
+        <TransferForm userId={user?.id ?? ""} mode={koreksi ? "edit" : "void"} header={{...selected, to_branch_id: selected.to_journal_entry_id ? (selected.to_branch_id ?? null) : selected.branch_id}} rekening={opsi} branches={branches}/>
+        <Link href={`${tautan({ hal: halaman })}#daftar-transfer`} className="btn-def">Tutup koreksi</Link>
       </section>}
       {mayCorrect && (koreksi || batal) && (!selected || selected.voided_at) && <div role="alert" className="p2ban">Catatan tidak tersedia atau sudah berubah/dibatalkan. Periksa hasil sebelumnya atau pilih catatan aktif.</div>}
       {boleh && rekening.length >= 2 && !koreksi && !batal && (
@@ -124,10 +138,41 @@ export default async function TransferPage({
         </div>
       )}
       {boleh && rekening.length >= 2 && !koreksi && !batal && (
-        <div className="crm-sec" style={{marginBottom:14}}><TransferForm userId={user?.id ?? ""} rekening={opsi} branches={branches ?? []}/></div>
+        <div className="crm-sec" style={{marginBottom:14}}><TransferForm userId={user?.id ?? ""} rekening={opsi} branches={branches}/></div>
       )}
 
-      <div className="crm-sec" style={{ marginBottom: 0 }}>
+      <div id="daftar-transfer" className="crm-sec" style={{ marginBottom: 0, scrollMarginTop: 70 }}>
+        <form method="get" action="/kas-bank/transfer#daftar-transfer" aria-label="Saring daftar transfer" style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <label className="flab" htmlFor="saring-cari">Cari</label>
+            <input className="fi" id="saring-cari" name="cari" defaultValue={saringan.cari} maxLength={100} placeholder="No. transfer atau keterangan" />
+          </div>
+          <div style={{ minWidth: 165 }}>
+            <label className="flab" htmlFor="saring-kas">Sumber kas</label>
+            <select className="fi" id="saring-kas" name="kas" defaultValue={saringan.kas}>
+              <option value="">Semua sumber kas</option>
+              {semuaRekening.map((r) => <option key={r.id} value={r.id}>{r.nama}{r.is_active === false ? " (nonaktif)" : ""}</option>)}
+            </select>
+          </div>
+          <div style={{ minWidth: 165 }}>
+            <label className="flab" htmlFor="saring-cabang">Cabang (asal / tujuan)</label>
+            <select className="fi" id="saring-cabang" name="cabang" defaultValue={saringan.cabang}>
+              <option value="">Semua cabang</option>
+              <option value={CABANG_PUSAT}>Pusat / tanpa cabang</option>
+              {semuaCabang.map((b) => <option key={b.id} value={b.id}>{b.name}{b.is_active === false ? " (nonaktif)" : ""}</option>)}
+            </select>
+          </div>
+          <div style={{ width: 135 }}>
+            <label className="flab" htmlFor="saring-dari">Dari</label>
+            <input className="fi" id="saring-dari" type="date" name="dari" defaultValue={saringan.dari} />
+          </div>
+          <div style={{ width: 135 }}>
+            <label className="flab" htmlFor="saring-sampai">Sampai</label>
+            <input className="fi" id="saring-sampai" type="date" name="sampai" defaultValue={saringan.sampai} />
+          </div>
+          <button type="submit" className="btn-def"><i className="ti ti-filter" /> Tampilkan</button>
+          {adaSaringan && <a href="/kas-bank/transfer#daftar-transfer" className="btn-def">Hapus saringan</a>}
+        </form>
         <div style={{ overflowX: "auto" }}>
           <table className="tbl" style={{ minWidth: 820 }}>
             <thead>
@@ -165,8 +210,8 @@ export default async function TransferPage({
                     <td>
                       {!t.voided_at && (
                         <div>
-                          {mayCorrect && <Link href={`/kas-bank/transfer?koreksi=${t.id}&hal=${transferPage?.pageInfo.page ?? 1}#koreksi-transfer`}>Ubah</Link>}
-                          {mayCorrect && <div><Link href={`/kas-bank/transfer?batal=${t.id}&hal=${transferPage?.pageInfo.page ?? 1}#koreksi-transfer`}>Batalkan catatan</Link></div>}
+                          {mayCorrect && <Link href={`${tautan({ koreksi: t.id, hal: halaman })}#koreksi-transfer`}>Ubah</Link>}
+                          {mayCorrect && <div><Link href={`${tautan({ batal: t.id, hal: halaman })}#koreksi-transfer`}>Batalkan catatan</Link></div>}
                           {mayCorrect && <div><Link href={`/kas-bank/transfer/lampiran/${t.id}`}>Lampiran</Link></div>}
                         </div>
                       )}
@@ -177,7 +222,7 @@ export default async function TransferPage({
               ))}
               {daftar.length === 0 && (
                 <tr><td colSpan={boleh ? 8 : 7} style={{ textAlign: "center", color: "var(--td)", padding: "20px 0", fontSize: 11 }}>
-                  Belum ada transfer.
+                  {transferError ? "Daftar belum dapat dimuat." : adaSaringan ? "Tidak ada transfer yang cocok dengan saringan." : "Belum ada transfer."}
                 </td></tr>
               )}
             </tbody>
@@ -185,7 +230,7 @@ export default async function TransferPage({
         </div>
       </div>
 
-      {transferPage && <ListPagination path="/kas-bank/transfer" query={{}} total={transferPage.count} pageInfo={transferPage.pageInfo}/>}
+      {transferPage && <ListPagination path="/kas-bank/transfer" query={saringan} total={transferPage.count} pageInfo={transferPage.pageInfo}/>}
       <div style={{ fontSize: 10, color: "var(--td)", marginTop: 10 }}>
         Super Admin/OWNER, Admin, dan Finance dapat mengubah atau membatalkan transfer (tanggal, rekening, cabang, nilai). Catatan asli tetap tersimpan sebagai riwayat; saldo rekening dan cabang ikut menyesuaikan. Transfer antar cabang mencatat uang keluar di cabang asal dan uang masuk di cabang tujuan.
       </div>

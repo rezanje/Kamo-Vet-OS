@@ -70,8 +70,9 @@ it('fails closed in the pure calculator for missing configuration and invalid al
  }
  expect(allocateQuantityPool(rule,[])).toEqual({});
 });
-it('accepts only the reviewed v1 20000/6+2 campaign shape, matching the independent database constraint',()=>{
- for(const invalid of [{...rule,normal_price:30000},{...rule,tiers:[{qty:2,total:38000}]},
+it('accepts only the reviewed v1 20000 shapes (6+2, or 2 only), matching the independent database constraint',()=>{
+ expect(parseQuantityPoolRule({...rule,tiers:[{qty:2,total:38000}]})).toEqual({...rule,tiers:[{qty:2,total:38000}]});
+ for(const invalid of [{...rule,normal_price:30000},{...rule,tiers:[{qty:6,total:110000}]},
  {...rule,tiers:[{qty:6,total:100000},{qty:2,total:38000}]},{...rule,tiers:[...rule.tiers].reverse()},
  {...rule,future_mode:true},{...rule,tiers:[{qty:6,total:110000,extra:true},{qty:2,total:38000}]}]) {
   expect(parseQuantityPoolRule(invalid)).toBeNull();

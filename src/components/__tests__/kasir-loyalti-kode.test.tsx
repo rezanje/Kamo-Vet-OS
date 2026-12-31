@@ -78,6 +78,32 @@ describe("kasir petshop: kode loyalti", () => {
     expect(aksi.potongan).not.toHaveBeenCalled();
     expect(total()).toBe(100000);
   });
+  it("kolom pembayaran menyebut grooming yang dipotong dan jumlahnya; tanpa baris dari database: tanpa nama", async () => {
+    aksi.potongan.mockResolvedValue({ potongan: 60000, baris: 0 });
+    await render("LYL-AAAA-AAAA");
+    const info = () => host.querySelector('[data-testid="info-voucher-loyalti"]')?.textContent ?? "";
+    expect(info()).toContain("Voucher grooming gratis \u00b7 Grooming Basic- Rp 60.000");
+    expect(info()).toContain("Hanya memotong 1 grooming; obat dan layanan lain tetap dibayar.");
+    expect(total()).toBe(40000);
+    await act(async () => root.unmount()); root = createRoot(host); aksi.potongan.mockResolvedValue({ potongan: 60000 });
+    await render("LYL-AAAA-AAAA");
+    expect(info()).toContain("Voucher grooming gratis- Rp 60.000");
+    expect(total()).toBe(40000);
+  });
+  it("tidak ada baris layak: alasan disebut, total penuh; gagal membaca: bukan penolakan; kode ditolak: tanpa keterangan loyalti", async () => {
+    const catatan = () => host.querySelector('[data-testid="catatan-kode-loyalti"]')?.textContent ?? null;
+    const ulang = async () => { await act(async () => root.unmount()); root = createRoot(host); await render("LYL-AAAA-AAAA"); };
+    aksi.potongan.mockResolvedValue({ potongan: 0, baris: null });
+    await ulang();
+    expect(catatan()).toContain("tanpa promo atau diskon lain"); expect(total()).toBe(100000);
+    aksi.potongan.mockResolvedValue(null);
+    await ulang();
+    expect(catatan()).toContain("dihitung saat disimpan"); expect(total()).toBe(100000);
+    aksi.potongan.mockResolvedValue({ potongan: 60000, baris: 0 });
+    aksi.kodePemilik.mockResolvedValue({ vouchers: [{ ...VOUCHER_PEMILIK, valid_until: "2026-12-01" }], kodeKampanye: [KODE_PEMILIK] });
+    await ulang();
+    expect(catatan()).toBeNull(); expect(host.querySelector('[data-testid="info-voucher-loyalti"]')).toBeNull(); expect(total()).toBe(100000);
+  });
   it("chip kartu menampilkan kode voucher aktif (kasir dapat mengetiknya)", async () => {
     await render("");
     const chip = host.querySelector('[data-testid="chip-grooming-loyalti"]');

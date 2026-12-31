@@ -632,9 +632,10 @@ begin
 end $x10b$;
 
 -- ───────────────────────────── X11: sifat acak (property test) lewat posting NYATA: terbit == ditebus + tersedia, stempel konsisten, tidak ada tebus ganda ─────────────────────────────
+create temp table prop_tutup(dok uuid, event_id uuid);
 create temp table prop_vc(c int primary key, k int not null default 0, ps int not null default 0);
 create function pg_temp.inv(c int) returns text language plpgsql as $$
-declare n integer; amb integer; v_s integer; v_nb integer; v_red integer; v_av integer; v_pool integer; cid uuid := pg_temp.cid(c);
+declare n integer; amb integer; v_s integer; v_nb integer; v_red integer; v_av integer; v_pool integer; v_exp integer; cid uuid := pg_temp.cid(c);
 begin
   select ambang into amb from public.loyalti_grooming_setting;
   if exists (select 1 from public.loyalti_grooming_voucher lv where lv.customer_id = cid and (select count(*) from public.loyalti_grooming_voucher_stempel s where s.voucher_id = lv.id) <> lv.ambang_stempel - 1) then return 'I1 jumlah ikatan <> ambang-1'; end if;
@@ -648,13 +649,19 @@ begin
   if v_nb * (amb - 1) > v_s then return format('I5 voucher aktif %s x %s > stempel sah %s', v_nb, amb - 1, v_s); end if;
   if v_nb <> v_red + v_av then return format('I6 terbit %s <> ditebus %s + tersedia %s', v_nb, v_red, v_av); end if;
   v_pool := pg_temp.kartu(c);
-  if v_pool <> v_s - v_red * (amb - 1) then return format('I7 kartu %s <> stempel %s - ditebus %s x %s', v_pool, v_s, v_red, amb - 1); end if;
+  -- I7 (reset setelah tebus, Andri 29 Des 2026): kartu = stempel sah, kecuali (a) yang terikat pada voucher yang sudah ditebus, (b) yang DICATAT UJI INI SENDIRI sebagai sisa lama
+  -- tepat sebelum sebuah tebus (prop_tutup) selama nota gratisnya belum di-void. (Catatan uji, bukan membaca tabel penanda atau menyalin simulasi.)
+  select count(*) into v_exp from public.loyalti_grooming_event e
+   where e.customer_id = cid and e.jenis = 'stempel' and clinic_private.lg_sah(e)
+     and not exists (select 1 from public.loyalti_grooming_voucher_stempel s join public.loyalti_grooming_event t on t.voucher_id = s.voucher_id and t.jenis = 'tebus' and clinic_private.lg_sah(t) where s.event_id = e.id and s.aktif)
+     and not exists (select 1 from pg_temp.prop_tutup x join public.invoices i on i.id = x.dok and i.voided_at is null where x.event_id = e.id);
+  if v_pool <> v_exp then return format('I7 kartu %s <> model %s (stempel %s, ditebus %s x %s)', v_pool, v_exp, v_s, v_red, amb - 1); end if;
   if v_s / (amb - 1) < v_nb then return 'I8 voucher > floor(stempel/(ambang-1))'; end if;
   return '';
 end $$;
 do $x11$
 #variable_conflict use_column
-declare cs int[] := array[2101, 2102, 2103]; c int; op int; i integer; r text; k text; msg text; d uuid; n integer; v uuid; nfail integer := 0; nops integer := 0; bad text := ''; nred integer := 0; nbad_exp integer := 0; oc int; kk text;
+declare cs int[] := array[2101, 2102, 2103]; c int; op int; i integer; r text; k text; msg text; d uuid; n integer; v uuid; nfail integer := 0; nops integer := 0; bad text := ''; nred integer := 0; nbad_exp integer := 0; oc int; kk text; sisa uuid[];
 begin
   perform setseed(0.31416);
   foreach c in array cs loop perform pg_temp.cust(c); insert into prop_vc(c) values (c); end loop;
@@ -670,7 +677,10 @@ begin
       c := coalesce((select x from unnest(cs) x where pg_temp.live(x) > 0 order by random() limit 1), c);
       select k into n from prop_vc where prop_vc.c = c;
       k := (select lv.kode from public.loyalti_grooming_voucher lv where lv.customer_id = pg_temp.cid(c) and lv.status = 'aktif' and not exists (select 1 from public.loyalti_grooming_event t where t.voucher_id = lv.id and t.jenis = 'tebus' and clinic_private.lg_sah(t)) order by lv.diterbitkan_at limit 1);
-      if k is not null and n < 25 then update prop_vc set k = k + 1 where prop_vc.c = c; r := pg_temp.tebus(2, c, n + 1, 'propt-' || c || '-' || nops, k); if r <> 'ok' then bad := bad || ' tebus:' || left(r, 90); else nred := nred + 1; end if; end if;
+      if k is not null and n < 25 then update prop_vc set k = k + 1 where prop_vc.c = c;
+        sisa := array(select e.id from public.loyalti_grooming_event e where e.customer_id = pg_temp.cid(c) and e.jenis = 'stempel' and clinic_private.lg_sah(e) and not exists (select 1 from public.loyalti_grooming_voucher_stempel s where s.event_id = e.id and s.aktif));
+        r := pg_temp.tebus(2, c, n + 1, 'propt-' || c || '-' || nops, k); if r <> 'ok' then bad := bad || ' tebus:' || left(r, 90);
+        else nred := nred + 1; insert into prop_tutup select (select i.id from public.invoices i where i.campaign_code = k and i.voided_at is null), x from unnest(sisa) x; end if; end if;
     elsif op < 80 then   -- kode pemilik lain harus ditolak
       oc := cs[1 + floor(random() * 3)::int];
       kk := (select lv.kode from public.loyalti_grooming_voucher lv where lv.customer_id = pg_temp.cid(oc) and lv.status = 'aktif' limit 1);

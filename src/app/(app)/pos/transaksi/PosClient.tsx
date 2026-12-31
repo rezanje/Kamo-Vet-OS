@@ -30,6 +30,7 @@ import { kodeLoyaltiPemilikKasir, potonganKodeLoyaltiCabang, statusLoyaltiKasir 
 import { usePraLoyalti, useKodeLoyaltiPemilik } from "@/lib/use-loyalti-layar";
 import { chipLoyalti } from "@/lib/grooming-loyalti";
 import { ChipGroomingLoyalti } from "@/components/ChipGroomingLoyalti";
+import { InfoVoucherLoyalti } from "@/components/InfoVoucherLoyalti";
 import type { StatusLoyalti } from "@/lib/grooming-loyalti-server";
 
 export type Item = { id: string; code?: string; name: string; item_type?: string; tindakan_kategori?: string | null; sell_price: number; target_species: string; units: ItemUnit[] };
@@ -553,7 +554,9 @@ export function PosClient({ items, customers = TANPA_PELANGGAN, branches, servic
                 style={{ width: 110, textTransform: "uppercase", padding: "3px 6px", borderColor: tolakKode ? "#fca5a5" : undefined }} />
             </div>
             {tolakKode && <div style={{ fontSize: 9.5, color: "#b91c1c", textAlign: "right" }}>{tolakKode}</div>}
-            {voucherVal > 0 && <Row k={`Kode ${kode.kampanye?.code ?? ""}`} v={`-${rp(voucherVal)}`} />}
+            {praLoyalti !== null && !tolakKode
+              ? <InfoVoucherLoyalti pra={praLoyalti} potongan={voucherVal} namaLayanan={barisLyl === null ? null : cart[barisLyl].nama} />
+              : voucherVal > 0 && <Row k={`Kode ${kode.kampanye?.code ?? ""}`} v={`-${rp(voucherVal)}`} />}
             <Row k="Tagihan barang" v={rp(total)} />
             <Row k="Fee merchant" v={rp(feeTotal)} />
             <div style={{ display: "flex", justifyContent: "space-between", margin: "6px 0" }}>

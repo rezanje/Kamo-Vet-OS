@@ -3,10 +3,15 @@
 import { redirect } from "next/navigation";
 import { assertHrisManager } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
-import { bacaPapanJadwal } from "@/lib/jadwal-karyawan";
+import { bacaPapanJadwal, bacaSelJadwal } from "@/lib/jadwal-karyawan";
 import { bulanSebelumnya, rencanaSalinJadwal, rentangSumber, tanggalBulan, type SelJadwal } from "@/lib/jadwal-salin";
 
 const BACK = "/hris/jadwal";
+
+// Penolakan database (akun ADMIN hanya boleh mengatur cabangnya) dijelaskan dengan bahasa biasa.
+const pesanSimpan = (e: { message: string; code?: string }) => e.code === "42501"
+  ? "Tidak tersimpan: ada karyawan atau shift dari cabang yang tidak kamu kelola"
+  : e.message;
 
 type Perubahan = { employee_id: string; tanggal: string; shift_id: string | null };
 
@@ -33,11 +38,13 @@ export async function simpanJadwal(formData: FormData) {
   const diisi = rows.filter((r) => r.shift_id);
 
   // Hapus per karyawan supaya satu perintah menghapus banyak tanggal sekaligus.
-  for (const r of dihapus) {
+  const hapusPer = new Map<string, string[]>();
+  for (const r of dihapus) hapusPer.set(r.employee_id, [...(hapusPer.get(r.employee_id) ?? []), r.tanggal]);
+  for (const [employeeId, tanggal] of hapusPer) {
     const { error } = await supabase
       .from("employee_schedules").delete()
-      .eq("employee_id", r.employee_id).eq("tanggal", r.tanggal);
-    if (error) gagal(error.message);
+      .eq("employee_id", employeeId).in("tanggal", tanggal);
+    if (error) gagal(pesanSimpan(error));
   }
 
   if (diisi.length > 0) {
@@ -48,7 +55,7 @@ export async function simpanJadwal(formData: FormData) {
       })),
       { onConflict: "employee_id,tanggal" },
     );
-    if (error) gagal(error.message);
+    if (error) gagal(pesanSimpan(error));
   }
 
   redirect(`${kembali}&success=${rows.length}`);
@@ -65,23 +72,15 @@ export async function salinJadwalBulanLalu(formData: FormData) {
   if (!cabang || !/^\d{4}-(0[1-9]|1[0-2])$/.test(bulan)) gagal("Cabang dan bulan wajib dipilih");
 
   const supabase = await assertHrisManager(kembali);
-  const { karyawan, shifts } = await bacaPapanJadwal(supabase, cabang, hariIniWIB());
+  const { karyawan, shifts, gagal: papanGagal } = await bacaPapanJadwal(supabase, cabang, hariIniWIB());
+  if (papanGagal) gagal("Jadwal gagal dibaca, coba lagi");
   if (karyawan.length === 0) gagal("Tidak ada karyawan aktif di cabang ini");
   const ids = karyawan.map((k) => k.id);
   const hari = tanggalBulan(bulan);
   const { dari, sampai } = rentangSumber(bulan);
 
-  // Per 20 karyawan (≤ 20 × 37 hari < batas 1.000 baris per permintaan) supaya tidak ada yang terpotong.
-  const baca = async (awal: string, akhir: string): Promise<SelJadwal[]> => {
-    const hasil: SelJadwal[] = [];
-    for (let i = 0; i < ids.length; i += 20) {
-      const { data, error } = await supabase.from("employee_schedules").select("employee_id, tanggal, shift_id")
-        .in("employee_id", ids.slice(i, i + 20)).gte("tanggal", awal).lte("tanggal", akhir);
-      if (error) gagal("Jadwal gagal dibaca, coba lagi");
-      hasil.push(...((data ?? []) as SelJadwal[]));
-    }
-    return hasil;
-  };
+  const baca = async (awal: string, akhir: string): Promise<SelJadwal[]> =>
+    (await bacaSelJadwal(supabase, ids, awal, akhir)) ?? gagal("Jadwal gagal dibaca, coba lagi");
   const [sumber, sekarang] = await Promise.all([baca(dari, sampai), baca(hari[0], hari[hari.length - 1])]);
 
   const rencana = rencanaSalinJadwal({
@@ -100,7 +99,7 @@ export async function salinJadwalBulanLalu(formData: FormData) {
     rencana.isi.map((r) => ({ ...r, created_by: user?.id ?? null })),
     { onConflict: "employee_id,tanggal" },
   );
-  if (error) gagal(error.message);
+  if (error) gagal(pesanSimpan(error));
 
   const catatan = [`${rencana.isi.length} hari tersalin dari ${bulanSebelumnya(bulan)}.`];
   if (rencana.dilewati > 0) catatan.push(`${rencana.dilewati} hari dilewati karena sudah terisi.`);
