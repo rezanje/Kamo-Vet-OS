@@ -10,6 +10,7 @@ import {
   BUCKET_FOTO_ABSEN, MAKS_FOTO_BYTE, pathFotoAbsen, pesanAbsen, pesanSuksesAbsen, pesanUnggahFoto,
   type HasilAbsen, type JenisAbsen,
 } from "@/lib/absensi-mandiri";
+import { pesanSebabLokasi } from "@/lib/baca-lokasi";
 import { pathFotoLembur, pesanSuksesLembur, type HasilLembur } from "@/lib/absen-lembur";
 
 const gagalMe = (pesan: string): never => redirect(`/me?error=${encodeURIComponent(pesan)}`);
@@ -23,6 +24,12 @@ function bacaPosisi(formData: FormData): { lat: number; lng: number } | null {
   const lat = Number(latIsi);
   const lng = Number(lngIsi);
   return Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+}
+
+// Lokasi kosong: tampilkan sebab yang dibaca HP (izin / sinyal / terlalu lama), bukan kalimat umum database.
+function pesanGagalAbsen(error: { message?: string | null; code?: string | null }, formData: FormData): string {
+  const sebab = /\b(?:ABSEN|LEMBUR)_LOKASI_KOSONG:/.test(String(error.message ?? "")) ? pesanSebabLokasi(formData.get("sebab_lokasi")) : null;
+  return sebab ?? pesanAbsen(error);
 }
 
 // Selfie diunggah ke bucket privat (folder milik karyawan sendiri) sebelum fungsi database dipanggil.
@@ -57,7 +64,7 @@ export async function absenMandiri(formData: FormData) {
   const { data, error } = await supabase.rpc("absen_mandiri", {
     p_jenis: jenis, p_lat: posisi?.lat ?? null, p_lng: posisi?.lng ?? null, p_foto: path,
   });
-  if (error) gagalMe(pesanAbsen(error));
+  if (error) gagalMe(pesanGagalAbsen(error, formData));
 
   const pesan = pesanSuksesAbsen(data as HasilAbsen);
   redirect(`/me?success=${jenis === "masuk" ? "in" : "out"}&info=${encodeURIComponent(pesan)}`);
@@ -73,7 +80,7 @@ export async function absenLembur(formData: FormData) {
   const { data, error } = await supabase.rpc("absen_lembur", {
     p_jenis: jenis, p_lat: posisi?.lat ?? null, p_lng: posisi?.lng ?? null, p_foto: path, p_catatan: catatan,
   });
-  if (error) gagalMe(pesanAbsen(error));
+  if (error) gagalMe(pesanGagalAbsen(error, formData));
   redirect(`/me?success=lembur&info=${encodeURIComponent(pesanSuksesLembur(data as HasilLembur))}`);
 }
 

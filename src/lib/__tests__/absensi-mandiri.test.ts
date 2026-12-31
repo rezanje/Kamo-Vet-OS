@@ -62,7 +62,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   rpc: (...a: unknown[]) => st.rpc(...a),
 }) }));
 
-import { absenMandiri, ajukanKoreksiAbsen } from "@/app/me/actions";
+import { absenLembur, absenMandiri, ajukanKoreksiAbsen } from "@/app/me/actions";
 
 const form = (isi: Record<string, string | Blob>) => {
   const f = new FormData();
@@ -101,6 +101,15 @@ describe("absenMandiri (server action)", () => {
     await expect(absenMandiri(form({ jenis: "pulang", foto: jpg() }))).rejects.toThrow(encodeURIComponent("Lokasi HP tidak terbaca"));
     expect(st.rpc.mock.calls[0][1]).toMatchObject({ p_jenis: "pulang", p_lat: null, p_lng: null });
     expect(st.upload.mock.calls[0][1]).toMatch(/\/out-/);
+  });
+  it("lokasi kosong dengan sebab dari HP: pesannya sesuai sebab, penolakan lain tidak tertimpa", async () => {
+    st.rpc.mockResolvedValue({ data: null, error: { message: "ABSEN_LOKASI_KOSONG: lokasi HP tidak terbaca." } });
+    await expect(absenMandiri(form({ jenis: "masuk", foto: jpg(), sebab_lokasi: "izin" }))).rejects.toThrow(encodeURIComponent("Izin lokasi di HP belum nyala"));
+    await expect(absenMandiri(form({ jenis: "masuk", foto: jpg(), sebab_lokasi: "lama" }))).rejects.toThrow(encodeURIComponent("terlalu lama terbaca"));
+    st.rpc.mockResolvedValue({ data: null, error: { message: "LEMBUR_LOKASI_KOSONG: lokasi HP tidak terbaca." } });
+    await expect(absenLembur(form({ jenis: "masuk", foto: jpg(), sebab_lokasi: "sinyal" }))).rejects.toThrow(encodeURIComponent("belum mendapat titik lokasi"));
+    st.rpc.mockResolvedValue({ data: null, error: { message: "ABSEN_SUDAH_MASUK: kamu sudah absen masuk." } });
+    await expect(absenMandiri(form({ jenis: "masuk", foto: jpg(), sebab_lokasi: "izin" }))).rejects.toThrow(encodeURIComponent("Kamu sudah absen masuk"));
   });
   it("bucket/fungsi belum terpasang: pesan 'sedang diperbarui'", async () => {
     st.upload.mockResolvedValue({ error: { message: "Bucket not found" } });
