@@ -6,7 +6,7 @@ import { bacaLokasiHp } from "@/lib/baca-lokasi";
 
 // C1: absen = selfie (kamera depan) + titik lokasi HP → server.
 // Jam tidak dikirim; server yang mencatat jam, mengecek lokasi, dan menolak absen ganda.
-// Lokasi yang gagal dibaca dikirim kosong beserta sebabnya — server yang memutuskan.
+// Lokasi yang gagal dibaca dikirim kosong beserta sebabnya — server yang memutuskan (cabang tanpa titik boleh).
 
 async function kompresFoto(file: File): Promise<Blob> {
   try {

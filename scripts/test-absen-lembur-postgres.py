@@ -16,8 +16,6 @@ from native_postgres import NativePostgres  # noqa: E402
 spec = importlib.util.spec_from_file_location("fixture", ROOT / "scripts/test-accurate-inventory-accounting-postgres.py")
 fixture = importlib.util.module_from_spec(spec); spec.loader.exec_module(fixture)
 CANDIDATE = ROOT / "supabase/migrations/20261231100000_absen_lembur.sql"
-# Mengganti absen_mandiri & lembur_lokasi, jadi dipasang sesudah CANDIDATE: absen hanya dari cabang bertitik.
-WAJIB_TITIK = ROOT / "supabase/migrations/20261231400000_absen_wajib_titik_cabang.sql"
 RESULTS = []
 
 U = lambda n: f"c1000000-0000-4000-8000-{n:012d}"
@@ -53,7 +51,7 @@ class _HoldBack:
     """Shared fixture bootstrap, every migration except the candidate."""
     def __init__(self, db): self.db = db
     def sql(self, source):
-        if source in ["begin;\n" + m.read_text() + "\ncommit;" for m in (CANDIDATE, WAJIB_TITIK)]: return ""
+        if source == "begin;\n" + CANDIDATE.read_text() + "\ncommit;": return ""
         if source.startswith("begin;\n-- Kategori pengeluaran rinci"): source = SEED + source
         if any(t in source for t in DATA_FIX):
             try: return self.db.sql(source)
@@ -248,11 +246,11 @@ def run(h):
         e, r = putuskan(h, ADMIN_A, lid, True, jam="20:30")
         check("HR mengisi jam pulang 20:30: 2,5 jam disetujui", e is None and float(r["jam"]) == 2.5 and baris(h, lid)["waktu_selesai"] is None, e or r)
         set_now(h, f"{D} 18:00:00")
-        h.sql(f"update public.branches set lat={LAT_B},lng={LNG_B} where id={q(CAB_C)};")
-        e, r = lembur(h, S8, "masuk", (LAT_B, LNG_B), f(S8, E8, D, "lin"))
+        e, r = lembur(h, S8, "masuk", None, f(S8, E8, D, "lin"))
+        check("cabang tanpa titik: lokasi tidak dicek (sama dengan absen biasa)", e is None, e)
         lid = r["id"]
         set_now(h, f"{D_BESOK} 10:30:00")
-        e, r = lembur(h, S8, "masuk", (LAT_B, LNG_B), f(S8, E8, D_BESOK, "lin"))
+        e, r = lembur(h, S8, "masuk", None, f(S8, E8, D_BESOK, "lin"))
         check("sesi lupa (>16 jam) tidak menghalangi lembur baru", e is None and n(E8) == 2, e)
         e, r = putuskan(h, OWNER, lid, False, "tidak ada bukti")
         check("sesi lupa ditolak: jam tetap kosong", e is None and baris(h, lid)["status"] == "Ditolak" and baris(h, lid)["jam"] is None, e or r)
@@ -273,34 +271,7 @@ def run(h):
         c = int(h.val("select count(*) from public.activity_log where row_entity='overtime_requests' or entity='overtime_requests'"))
         check("Log Aktifitas mencatat lembur & keputusannya", c >= 6, c)
 
-    def wajib_titik():
-        """Satu cabang tanpa titik tidak boleh membuka absen dari mana saja (laporan 29 Des 2026)."""
-        h.sql(f"update public.branches set lat=null,lng=null where id={q(CAB_C)};"
-              f"insert into public.employee_branch_assignments(employee_id,branch_id,role,effective_date) values({q(E2)},{q(CAB_C)},'SECONDARY','2026-01-01');")
-        set_now(h, f"{D} 07:50:00")
-        for nama, fn, u, emp, a, b in (("absen", absen, S2, E2, "in", "ABSEN"), ("lembur", lembur, S2, E2, "lin", "LEMBUR")):
-            e, _ = fn(h, u, "masuk", FAR_A, f(u, emp, D, a))
-            check(f"{nama}: di luar radius ditolak walau salah satu cabangnya tanpa titik", bool(e) and b + "_DI_LUAR_RADIUS" in e and "Titik lokasi Cabang Uji C belum diisi" in e, e)
-            e, _ = fn(h, u, "masuk", None, f(u, emp, D, a))
-            check(f"{nama}: lokasi HP kosong ditolak walau salah satu cabangnya tanpa titik", bool(e) and b + "_LOKASI_KOSONG" in e, e)
-            e, _ = fn(h, S8, "masuk", FAR_A, f(S8, E8, D, a))
-            check(f"{nama}: semua cabangnya tanpa titik ditolak, pesannya menyebut cabangnya", bool(e) and b + "_TITIK_KOSONG" in e and "Cabang Uji C" in e, e)
-            e, _ = fn(h, S6, "masuk", NEAR_A, f(S6, E6, D, a))
-            check(f"{nama}: karyawan tanpa cabang ditolak", bool(e) and b + "_TANPA_CABANG" in e, e)
-        check("semua yang ditolak tidak meninggalkan baris absen", nrows(h, E2) == 0 and nrows(h, E6) == 0, [nrows(h, E2), nrows(h, E6)])
-        e, r = absen(h, S2, "masuk", (LAT_B, LNG_B), f(S2, E2, D, "in"))
-        check("absen: di dalam radius cabang bertitik diterima", e is None and r["cabang"] == "Cabang Uji B", e or r)
-        set_now(h, f"{D} 17:00:00")
-        e, _ = absen(h, S2, "pulang", FAR_A, f(S2, E2, D, "out"))
-        check("absen pulang di luar radius ditolak", bool(e) and "ABSEN_DI_LUAR_RADIUS" in e and att(h, E2, D)["jam_pulang"] is None, e)
-        e, _ = absen(h, S2, "pulang", (LAT_B, LNG_B), f(S2, E2, D, "out"))
-        check("absen pulang di cabang diterima", e is None, e)
-        h.sql(f"update public.branches set lat={LAT_A},lng={LNG_A} where id={q(CAB_C)};")
-        e, r = absen(h, S8, "masuk", NEAR_A, f(S8, E8, D, "in"))
-        check("begitu titik diisi, staf cabang itu langsung bisa absen", e is None and r["cabang"] == "Cabang Uji C", e or r)
-        h.sql(f"delete from public.attendance where employee_id in ({q(E2)},{q(E8)});")  # bagian berikutnya mulai bersih
-
-    for g in (wajib_titik, alur_utama, shift_malam, lupa_pulang, diri_sendiri):
+    for g in (alur_utama, shift_malam, lupa_pulang, diri_sendiri):
         try: g()
         except Exception as ex: check(f"{g.__name__} berjalan tuntas", False, str(ex)[:400])
 
@@ -311,7 +282,7 @@ def main():
     with NativePostgres(a.pg_bin) as db:
         fixture.DisposablePostgres.bootstrap(_HoldBack(db))
         h = H(db); prep(h)
-        for m in (CANDIDATE, WAJIB_TITIK): h.sql("begin;\n" + m.read_text() + "\ncommit;")
+        h.sql("begin;\n" + CANDIDATE.read_text() + "\ncommit;")
         try: run(h)
         except Exception as e: check("battery", False, str(e)[:300])
     ok = all(r["status"] == "PASS" for r in RESULTS)

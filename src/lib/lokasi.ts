@@ -20,6 +20,32 @@ export function validasiKoordinat(lat: number, lng: number): string | null {
   return null;
 }
 
+export type TitikCabang = { lat: number | null; lng: number | null; radius_m: number };
+
+export type HasilCek =
+  | { boleh: true; alasan: "tanpa-titik" | "di-dalam"; jarak: number | null }
+  | { boleh: false; jarak: number; radius: number };
+
+// Cabang tanpa titik = pengecekan mati. Fitur baru tidak boleh melumpuhkan
+// absensi harian hanya karena koordinatnya belum sempat diisi.
+export function cekLokasiAbsen(
+  cabang: TitikCabang,
+  posisi: { lat: number; lng: number } | null,
+): HasilCek {
+  if (cabang.lat === null || cabang.lng === null) return { boleh: true, alasan: "tanpa-titik", jarak: null };
+  if (!posisi) return { boleh: false, jarak: -1, radius: cabang.radius_m };
+
+  const jarak = jarakMeter(cabang.lat, cabang.lng, posisi.lat, posisi.lng);
+  return jarak <= cabang.radius_m
+    ? { boleh: true, alasan: "di-dalam", jarak }
+    : { boleh: false, jarak, radius: cabang.radius_m };
+}
+
+export function pesanTolakLokasi(h: Extract<HasilCek, { boleh: false }>): string {
+  if (h.jarak < 0) return "Lokasi HP tidak terbaca. Izinkan akses lokasi di browser, lalu coba lagi.";
+  return `Kamu ${h.jarak} m dari cabang, batasnya ${h.radius} m. Absen hanya bisa dari lokasi cabang.`;
+}
+
 // Titik dari peta / GPS dibulatkan 6 desimal (~10 cm): cukup untuk radius absen,
 // dan kolom lintang/bujur tidak terisi angka sepanjang 15 digit.
 export function bulatkanKoordinat(n: number): number {
