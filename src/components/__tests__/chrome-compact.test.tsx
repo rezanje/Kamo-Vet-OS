@@ -122,6 +122,9 @@ describe("Banner cabang aktif: satu garis tipis, Ganti cabang tetap ada", () => 
     expect(html).toContain("Cabang aktif: VET_CIAW");
     expect(html).toContain('href="/mulai/cabang?mode=klinik"');
     expect(html).toContain("Ganti cabang");
+    // Halaman detail yang cabangnya ikut dokumen diberi label jelas, bukan "cabang aktif".
+    s.hdrs = { ...s.hdrs, "x-kamo-operational-record": "1" };
+    expect(renderToStaticMarkup((await ActiveBranch({ catalog: [{ id: BRANCH_ID, code: "VET_CIAW", name: "Kamo Pets Clinic Ciawi", type: "KLINIK" } as never] }))!)).toContain("Cabang data ini: VET_CIAW");
     // padding/margin besar yang dulu ditulis inline sudah pindah ke CSS tipis
     expect(html).not.toContain("padding:8px 16px");
   });

@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getOpenShift } from "@/lib/shift";
 import { requireOperationalBranch } from "@/lib/operational-branch-server";
+import { safeNext } from "@/lib/operational-context";
 import { SubmitButton } from "@/components/SubmitButton";
 import { mulaiShiftKlinik, tutupShiftKlinik } from "./actions";
 
@@ -14,14 +15,15 @@ import { mulaiShiftKlinik, tutupShiftKlinik } from "./actions";
 export default async function KlinikShiftPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
+  const tujuan = safeNext(next, "klinik");
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const activeBranch = await requireOperationalBranch(supabase, user.id, "klinik");
+  const activeBranch = await requireOperationalBranch(supabase, user.id, "klinik", tujuan ? `/klinik/shift?next=${encodeURIComponent(tujuan)}` : "/klinik/shift");
   const shift = await getOpenShift(supabase as never, user.id, "klinik");
   const { data: labelCatalog } = await supabase.from("branches").select("id,code,name,type").eq("is_active", true);
   const shiftBranch = labelCatalog?.find(branch => branch.id === shift?.branch_id);
@@ -100,6 +102,7 @@ export default async function KlinikShiftPage({
       )}
 
       <TransactionForm scope={`clinic-shift-open:${activeBranch.id}`} action={mulaiShiftKlinik} className="card" style={{ position: "relative", zIndex: 1, width: "100%", maxWidth: 440, padding: 22 }}>
+        {tujuan && <input type="hidden" name="next" value={tujuan} />}
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
           <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <i className="ti ti-cash-banknote" style={{ fontSize: 20, color: "var(--posb)" }} />

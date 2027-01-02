@@ -27,7 +27,7 @@ function respond(call: Call) {
     case "role_capabilities": return { data: null };
     case "user_branches": return { data: s.grants.map((branch_id) => ({ branch_id })) };
     case "branches":
-      return filterOf(call, "eq", "id") ? { data: { id: BRANCH, name: "Cabang A", code: "A", type: "KLINIK", is_active: s.branchActive } } : { data: [{ code: "A", name: "Cabang A", type: "KLINIK" }] };
+      return filterOf(call, "eq", "id") ? { data: { id: BRANCH, name: "Cabang A", code: "A", type: "KLINIK", is_active: s.branchActive } } : { data: s.branchActive ? [{ id: BRANCH, code: "A", name: "Cabang A", type: "KLINIK" }] : [] };
     case "cashier_shifts": return { data: s.shiftBranch ? { id: "shift", branch_id: s.shiftBranch, opening_balance: 0, opened_at: "2026-10-30T00:00:00Z", branches: { name: "X", code: "X" } } : null };
     default: return { data: [] };
   }
@@ -57,7 +57,7 @@ it("middleware: the guards still refuse a revoked grant, an inactive branch and 
   s.grants = [BRANCH]; s.branchActive = false;
   expect((await navigate()).response.status).toBe(303);
   s.branchActive = true; s.shiftBranch = "eb200000-0000-4000-8000-000000000002";
-  expect((await navigate()).response.status).toBe(303);
+  expect((await navigate()).response.status).toBe(303); // shift di cabang yang tidak lagi boleh diakses
   s.shiftBranch = BRANCH;
   expect((await navigate()).response.headers.get("x-middleware-next")).toBe("1");
 });

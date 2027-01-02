@@ -189,7 +189,10 @@ describe("operational branch navigation", () => {
     expect((await updateSession(request("/klinik","another-user"))).status).toBe(303);
     state.branch.type="PETSHOP";expect((await updateSession(request())).status).toBe(303);
     state.branch.type="BOTH";state.shift={branch_id:"other",branches:{name:"Other"}};
-    expect((await updateSession(request())).status).toBe(303);
+    // Membuka halaman mengikuti cabang shift berjalan (lihat cabang-otomatis-middleware.test.ts); kiriman form tetap ditolak.
+    const kirim=new NextRequest("https://vetos.test/klinik/registrasi",{method:"POST"});
+    kirim.cookies.set("kamo-branch-klinik",JSON.stringify({userId:"verified-user",branchId:state.branch.id}));
+    expect((await updateSession(kirim)).status).toBe(303);
   });
   it("redirects stale form submissions with 303 and retains refreshed session cookies",async()=>{
     state.refresh=true;

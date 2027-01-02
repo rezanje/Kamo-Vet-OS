@@ -18,7 +18,7 @@ export default async function RegistrasiPage({
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  const activeBranch = await requireOperationalBranch(supabase, user.id, "klinik");
+  const activeBranch = await requireOperationalBranch(supabase, user.id, "klinik", `/klinik/registrasi${booking ? `?booking=${encodeURIComponent(booking)}` : ""}`);
 
   const { data: profile } = await supabase
     .from("profiles").select("role").eq("id", user.id).single();

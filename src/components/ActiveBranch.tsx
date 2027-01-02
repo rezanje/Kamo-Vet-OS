@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { ALL_BRANCHES, BRANCH_HEADER, MODE_HEADER, branchSelectionUrl } from "@/lib/operational-context";
+import { ALL_BRANCHES, BRANCH_HEADER, MODE_HEADER, RECORD_HEADER, branchSelectionUrl } from "@/lib/operational-context";
 import { branchDisplayName, type BranchForDisplay } from "@/lib/branch-display";
 
 export async function ActiveBranch({ catalog = [] }: { catalog?: BranchForDisplay[] } = {}) {
@@ -16,8 +16,10 @@ export async function ActiveBranch({ catalog = [] }: { catalog?: BranchForDispla
     : fromCatalog ? { data: fromCatalog }
     : await (await createClient()).from("branches").select("name, code, type").eq("id", branchId).maybeSingle();
   const name = branch && mode === "klinik" && branchId !== ALL_BRANCHES ? branchDisplayName(branch, catalog) : branch?.name;
+  // Halaman detail yang dibuka tanpa memilih cabang: cabangnya milik data itu, bukan cabang kerja akun.
+  const label = requestHeaders.get(RECORD_HEADER) === "1" ? "Cabang data ini" : "Cabang aktif";
   return <div role="status" className="p2ban p2ban-cabang no-print">
-    <strong title={`Cabang aktif: ${branch?.code ?? ""} · ${name ?? "Gagal dimuat"}`}>Cabang aktif: {branch?.code} · {name ?? "Gagal dimuat"}</strong>
+    <strong title={`${label}: ${branch?.code ?? ""} · ${name ?? "Gagal dimuat"}`}>{label}: {branch?.code} · {name ?? "Gagal dimuat"}</strong>
     <Link href={branchSelectionUrl(mode)} prefetch={false} className="back-btn">Ganti cabang</Link>
   </div>;
 }

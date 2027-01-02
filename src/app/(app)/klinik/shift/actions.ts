@@ -3,6 +3,7 @@ import { transactionDraftAck } from "@/lib/transaction-draft-ack";
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/operational-context";
 import { requireOperationalBranch } from "@/lib/operational-branch-server";
 import { bacaShift, PESAN_LACI_ORANG_LAIN, tutupShift } from "@/lib/tutup-shift";
 import { hariIniWIB } from "@/lib/tanggal";
@@ -12,18 +13,20 @@ import { cekPeriode } from "@/lib/jurnal-guard";
 export async function mulaiShiftKlinik(formData: FormData) {
   const supabase = await createClient();
   const branchId = String(formData.get("branchId") ?? "");
+  const next = safeNext(String(formData.get("next") ?? ""), "klinik");
+  const gagal = (pesan: string): never => redirect(`/klinik/shift?error=${encodeURIComponent(pesan)}${next ? `&next=${encodeURIComponent(next)}` : ""}`);
   const openingInput = String(formData.get("opening_balance") ?? "").trim();
   const opening = Number(openingInput);
-  if (!branchId) redirect(`/klinik/shift?error=${encodeURIComponent("Pilih cabang dulu")}`);
+  if (!branchId) gagal("Pilih cabang dulu");
   if (!openingInput || !Number.isFinite(opening) || opening < 0) {
-    redirect(`/klinik/shift?error=${encodeURIComponent("Isi modal awal kas dengan angka nol atau lebih.")}`);
+    gagal("Isi modal awal kas dengan angka nol atau lebih.");
   }
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/klinik/shift?error=${encodeURIComponent("Sesi kamu habis — masuk ulang.")}`);
+  if (!user) return gagal("Sesi kamu habis — masuk ulang.");
 
   const branch = await requireOperationalBranch(supabase, user.id, "klinik");
-  if (branch.id !== branchId) redirect(`/klinik/shift?error=${encodeURIComponent("Cabang form berubah. Muat ulang sebelum membuka shift.")}`);
+  if (branch.id !== branchId) gagal("Cabang form berubah. Muat ulang sebelum membuka shift.");
 
   const { error } = await supabase
     .from("cashier_shifts")
@@ -32,8 +35,10 @@ export async function mulaiShiftKlinik(formData: FormData) {
     const msg = error.code === "23505"
       ? "Kamu masih punya shift klinik terbuka — tutup dulu sebelum mulai yang baru"
       : "Kamu tidak bertugas di cabang ini — pilih cabang penempatanmu.";
-    redirect(`/klinik/shift?error=${encodeURIComponent(msg)}`);
+    gagal(msg);
   }
+  // Datang dari tagihan yang sedang dibuka: kembali ke tagihan itu, bukan ke menu klinik.
+  if (next) redirect(`${next}${next.includes("?") ? "&" : "?"}shift=mulai${transactionDraftAck(formData)}`);
   redirect(`/klinik?success=shift${transactionDraftAck(formData)}`);
 }
 

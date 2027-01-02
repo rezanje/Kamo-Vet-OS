@@ -52,6 +52,10 @@ describe("selecting operational branches",()=>{
  });
  it("rejects arbitrary mode and destination values",async()=>{await expect(pilihCabang(form("https://evil.test"))).rejects.toThrow("REDIRECT:/mulai");expect(state.set).not.toHaveBeenCalled();});
 });
+it("continues to the page that was being opened, never outside the app",async()=>{
+ const f=form();f.set("next","/klinik/rawat-inap?cabang=x");await expect(pilihCabang(f)).rejects.toThrow("REDIRECT:/klinik/rawat-inap?cabang=x");
+ const luar=form();luar.set("next","//evil.test/klinik");await expect(pilihCabang(luar)).rejects.toThrow(/^REDIRECT:\/klinik$/);
+});
 describe("session context lifecycle",()=>{
  it("clears previous operational branches after login and lands at mode selection",async()=>{
   const f=new FormData();f.set("email","fictional@test.local");f.set("password","fictional-password");
@@ -62,12 +66,16 @@ describe("session context lifecycle",()=>{
 });
 
 describe("all clinic branches", () => {
- it("lets a leader select all branches only with a live role grant", async () => {
+ // "Semua cabang" = semua cabang yang boleh diakses akun (Mas Aldi, 1 Januari 2027); data tetap dibatasi RLS per akun.
+ it("lets an account select all of its own branches, never without any live grant", async () => {
+  state.grants = [];
   await expect(pilihCabang(form("klinik", "all"))).rejects.toThrow("REDIRECT:/mulai/cabang?");
   expect(state.set).not.toHaveBeenCalled();
   state.capabilities.all_branches = true;
   await expect(pilihCabang(form("klinik", "all"))).rejects.toThrow("REDIRECT:/klinik");
-  expect(state.set).toHaveBeenCalledWith("kamo-branch-klinik",JSON.stringify({userId:"user",branchId:"all"}),expect.anything());
+  state.capabilities.all_branches = false; state.grants = [state.branch.id];
+  await expect(pilihCabang(form("klinik", "all"))).rejects.toThrow("REDIRECT:/klinik");
+  expect(state.set).toHaveBeenLastCalledWith("kamo-branch-klinik",JSON.stringify({userId:"user",branchId:"all"}),expect.anything());
  });
  it("requires a concrete branch for petshop and an existing cash shift", async () => {
   state.capabilities.all_branches = true;

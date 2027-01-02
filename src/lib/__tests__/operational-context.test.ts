@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchTypeMatches, operationalMode, parseBranchContext } from "../operational-context";
+import { branchTypeMatches, operationalMode, parseBranchContext, recordBranchId, recordLookup, safeNext } from "../operational-context";
 const branchId = "ab000000-0000-4000-8000-000000000001";
 describe("operational context", () => {
   it("gates both operational worlds and all descendants, preserving backoffice", () => {
@@ -16,5 +16,21 @@ describe("operational context", () => {
     expect(branchTypeMatches("PETSHOP","klinik")).toBe(false);
     expect(branchTypeMatches("KLINIK","petshop")).toBe(false);
     expect(branchTypeMatches("unknown","petshop")).toBe(false);
+  });
+});
+
+describe("tujuan setelah memilih cabang", () => {
+  it("hanya jalur internal di mode yang sama", () => {
+    expect(safeNext("/klinik/pembayaran/x?invoice_id=1", "klinik")).toBe("/klinik/pembayaran/x?invoice_id=1");
+    for (const buruk of ["https://jahat.test/klinik", "//jahat.test/klinik", "/\\jahat.test", "/klinik/../crm", "/kasir", "/klinik x", "javascript:alert(1)", "", null]) {
+      expect(safeNext(buruk, "klinik"), String(buruk)).toBeNull();
+    }
+  });
+  it("detail hanya dikenali dengan id dokumen yang sah", () => {
+    expect(recordLookup("/klinik/rekam-medis/impor")).toBeNull();
+    expect(recordLookup("/klinik/rekam-medis/pasien/eb200000-0000-4000-8000-000000000001")).toBeNull();
+    expect(recordLookup("/klinik/antrian/eb200000-0000-4000-8000-000000000001")?.table).toBe("visits");
+    expect(recordBranchId({ visits: null })).toBeNull();
+    expect(recordBranchId([{ medical_records: { visits: [{ branch_id: "b" }] } }])).toBe("b");
   });
 });

@@ -23,3 +23,12 @@ it("does not save cash against a stale form branch", async () => {
 it("does not start a shift with an expired session", async () => {
   fixture.user = null; await expect(mulaiShiftKlinik(form("150000"))).rejects.toThrow("REDIRECT:/klinik/shift?error="); expect(fixture.inserted).toHaveLength(0);
 });
+it("returns to the bill it was started from, also after a rejected form, and never to another site", async () => {
+  const asal = "/klinik/pembayaran/visit-a?invoice_id=1";
+  const f = form("0"); f.set("next", asal);
+  await expect(mulaiShiftKlinik(f)).rejects.toThrow(`REDIRECT:${asal}&shift=mulai`);
+  const salah = form("-1"); salah.set("next", asal);
+  await expect(mulaiShiftKlinik(salah)).rejects.toThrow(`&next=${encodeURIComponent(asal)}`);
+  const luar = form("0"); luar.set("next", "https://jahat.test/klinik");
+  await expect(mulaiShiftKlinik(luar)).rejects.toThrow("REDIRECT:/klinik?success=shift");
+});
