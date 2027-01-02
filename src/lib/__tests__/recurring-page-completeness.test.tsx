@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/server',()=>({createClient:async()=>({auth:{getUser:asyn
  return Promise.resolve({data:fixture.failed&&table==='journal_entries'?null:bounds?filtered.slice(bounds[0],bounds[1]+1):filtered.slice(0,1000),count:counted?filtered.length:null,error:fixture.failed&&table==='journal_entries'?{message:'private DB detail'}:null}).then(resolve);
  }};return query;
 }})}));
-vi.mock('@/app/(app)/keuangan/jurnal-berulang/actions',()=>({toggleRecurring:async()=>{},createRecurring:async()=>{}}));
+vi.mock('@/app/(app)/keuangan/jurnal-berulang/actions',()=>({jalankanBerulang:async()=>null,toggleRecurring:async()=>{},createRecurring:async()=>{}}));
 vi.mock('@/app/(app)/keuangan/jurnal-berulang/RecurringForm',()=>({RecurringForm:()=>null}));
 import Page from '@/app/(app)/keuangan/jurnal-berulang/page';
 const target='f3000000-0000-4000-8000-000000000001',other='f3000000-0000-4000-8000-000000000002';
