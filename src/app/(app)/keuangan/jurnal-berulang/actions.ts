@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { transactionDraftAck } from "@/lib/transaction-draft-ack";
 import { redirect } from "next/navigation";
 import { parseRecurringOccurrences } from "@/lib/recurring";
+import { jalankanTerpilih, type HasilJalankan } from "@/lib/recurring-jalankan";
 import { recurringSourceBounds, recurringSourcePeriodIndex } from "@/lib/recurring-source";
 import { createClient } from "@/lib/supabase/server";
 
@@ -42,6 +43,21 @@ export async function buatRecurring(formData: FormData) {
   revalidatePath(BACK);
   const pengulangan = max_occurrences === null ? "tanpa batas" : `sebanyak ${max_occurrences} kali`;
   redirect(`${BACK}?success=${encodeURIComponent(`Jurnal berulang "${nama}" tersimpan — diposting tiap bulan ${pengulangan}.`)}${transactionDraftAck(formData)}`);
+}
+
+export type StatusJalankan = { hasil: HasilJalankan[]; error: string | null };
+
+/** Jalankan transaksi berulang yang dicentang. Izin, cabang, kunci periode, dan dobel dijaga RPC. */
+export async function jalankanBerulang(_sebelum: StatusJalankan | null, formData: FormData): Promise<StatusJalankan> {
+  const supabase = await createClient();
+  try {
+    const hasil = await jalankanTerpilih(supabase, formData.getAll("item").map(String));
+    revalidatePath(BACK);
+    revalidatePath("/keuangan/jurnal");
+    return { hasil, error: null };
+  } catch (cause) {
+    return { hasil: [], error: cause instanceof Error ? cause.message : "Belum berhasil dijalankan. Coba lagi." };
+  }
 }
 
 export async function toggleRecurring(formData: FormData) {

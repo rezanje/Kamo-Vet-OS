@@ -121,6 +121,12 @@ export function riwayatJurnalRecurring(
   return { riwayat, bermasalah, perluDitinjau };
 }
 
+export function bulanSetelah(periode: string): string {
+  const y = Number(periode.slice(0, 4));
+  const m = Number(periode.slice(5, 7));
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
 function bulanSebelum(periode: string): string {
   const y = Number(periode.slice(0, 4));
   const m = Number(periode.slice(5, 7));
