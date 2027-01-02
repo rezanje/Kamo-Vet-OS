@@ -24,6 +24,7 @@ import { StokKurangDariPesan } from "@/components/StokKurangPopup";
 import { StokBarisTagihan } from "@/components/StokKlinik";
 import { bayarVisit } from "./actions";
 import { DpAdmissionFields } from "./DpAdmissionFields";
+import type { Kandang } from "@/lib/kandang";
 import { hariIniWIB } from "@/lib/tanggal";
 import { hitungPromoKeranjang } from "@/lib/promo-hitung";
 import { rincianPromoLayar } from "@/lib/rincian-promo-layar";
@@ -426,7 +427,7 @@ const TANPA_IZIN_DISKON = "Diskon manual hanya bisa diberikan Owner/Admin";
 /** Pembayaran campuran dimulai tanpa metode: kasir memilih sendiri tiap bagian. */
 const SPLIT_KOSONG: SplitPaymentDraft[] = [{ method: "", amount: 0 }, { method: "", amount: 0 }];
 
-export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverError = null, patient, initialObat, initialJasa, masterObat = [], masterJasa = [], bekal, catatanResep, ppnRate = 0, initialDiscount = 0, initialDpAmount = 0, initialCreditAmount = 0, initialDpDate = null, initialMetode = "", editMode = false, initialSalespersonId = "", serviceStaff = [], visitDoctorId = null, groomingDoctorRequired = false, groomingApplies = true, cashierName = "Akun kasir", sealedSalespersonName = "Tanpa penjual", manualUnitsEnabled = false, demoPolicy = null, demoStaff = [], draftUserId = "", sourceVersion = "", draftScope = `payment:${visitId}:new`, packages = NO_PACKAGES, racikanPending = false, minDpPercent = 0, bolehTerobosDp = false, allowDpAdmission = false, initialDpAdmission = false, performersInCorrection = false, bolehDiskon = true }: {
+export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverError = null, patient, initialObat, initialJasa, masterObat = [], masterJasa = [], bekal, catatanResep, ppnRate = 0, initialDiscount = 0, initialDpAmount = 0, initialCreditAmount = 0, initialDpDate = null, initialMetode = "", editMode = false, initialSalespersonId = "", serviceStaff = [], visitDoctorId = null, groomingDoctorRequired = false, groomingApplies = true, cashierName = "Akun kasir", sealedSalespersonName = "Tanpa penjual", manualUnitsEnabled = false, demoPolicy = null, demoStaff = [], draftUserId = "", sourceVersion = "", draftScope = `payment:${visitId}:new`, packages = NO_PACKAGES, racikanPending = false, minDpPercent = 0, bolehTerobosDp = false, allowDpAdmission = false, initialDpAdmission = false, kandang = null, kandangBranchId = null, performersInCorrection = false, bolehDiskon = true }: {
   visitId: string; requestKey: string; patient: Patient; initialObat: Line[]; initialJasa: Line[]; catatanResep: string | null;
   targetInvoiceId?: string;
   /** Pesan galat server (?error=) dari penyimpanan sebelumnya; baris yang disebut aturan di bawah HPP diberi tanda. */
@@ -435,6 +436,8 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
   /** Ada racikan kunjungan ini yang masih menunggu diracik. */
   racikanPending?: boolean;
   allowDpAdmission?: boolean; initialDpAdmission?: boolean;
+  /** Kandang cabang ini untuk pilihan saat masuk rawat inap; null = fitur kandang belum terpasang. */
+  kandang?: Kandang[] | null; kandangBranchId?: string | null;
   draftUserId?: string; draftScope?: string; sourceVersion?: string;
   packages?: PackageOption[];
   demoPolicy?: DemoFinancialPolicy | null; demoStaff?: PilihanPenjual[];
@@ -886,7 +889,7 @@ export function PembayaranForm({ visitId, requestKey, targetInvoiceId, serverErr
             </div>
           )}
 
-          {allowDpAdmission && !editMode && <DpAdmissionFields selected={admitAfterDp} onChange={setAdmitAfterDp} />}
+          {allowDpAdmission && !editMode && <DpAdmissionFields selected={admitAfterDp} onChange={setAdmitAfterDp} kandang={kandang} branchId={kandangBranchId} />}
           {allowDpAdmission && <Link href={`/klinik/rekam-medis/${visitId}#persetujuan-rawat-inap`} className="back-btn">Periksa persetujuan / dokter Rawat Inap</Link>}
 
           {/* P03: alasan penolakan muncul setelah simpan; aturannya diberitahukan lebih dulu. */}

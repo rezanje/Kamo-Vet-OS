@@ -27,7 +27,9 @@ import { ConsentSection, type ConsentRow } from "@/app/(app)/klinik/consent/Cons
 import { clinicAdmissionReadiness } from "@/lib/clinic-admission-readiness";
 import { templatesForBranch } from "@/lib/consent";
 import { admitInpatient, continueToInpatient } from "@/app/(app)/klinik/rawat-inap/actions";
-import { readVisitContinuation, STAY_TYPE_LABEL, STAY_TYPES } from "@/lib/inpatient-stay";
+import { readVisitContinuation } from "@/lib/inpatient-stay";
+import { TipeDanKandang } from "@/components/kandang/PilihKandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { SubmitButton } from "@/components/SubmitButton";
 import { bacaSaudaraKunjungan } from "@/lib/rombongan-server";
 import { ReferralPanel } from "./ReferralPanel";
@@ -440,7 +442,8 @@ export default async function RekamMedisPage({
   const groomingDoctorRequired = groomingPolicy?.doctorRequired ?? false;
   // Satu pemilik yang datang membawa beberapa hewan: tiap hewan punya rekam medis
   // dan input obatnya sendiri, dokter tinggal pindah tab tanpa balik ke antrian.
-  const [saudara, bolehManual] = await Promise.all([saudaraP, bolehManualP]);
+  const [saudara, bolehManual, papanKandang] = await Promise.all([saudaraP, bolehManualP,
+    recorded && !inpatient && !admission.continueFromClosed && visit.branch_id ? muatPapanKandang(supabase, visit.branch_id as string) : null]);
   const groomerInfo = groomerP ? await groomerP : null;
   const pemeriksaNama = pemeriksaP ? await pemeriksaP : null;
   const panelUbahDokter = ubahDokterP ? await ubahDokterP : PANEL_UBAH_DOKTER_TERSEMBUNYI;
@@ -792,12 +795,7 @@ export default async function RekamMedisPage({
               <TransactionForm userId={draftUserId} scope={`inpatient-admit:${visitId}`} action={admitInpatient} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
                 <input type="hidden" name="visitId" value={visit.id} />
                 <input type="hidden" name="request_key" defaultValue={randomUUID()} data-draft-state />
-                <div style={{ flex: 1, minWidth: 170 }}>
-                  <label className="flab">Tipe rawat inap *</label>
-                  <select className="fi" name="stay_type" defaultValue="sakit" required>
-                    {STAY_TYPES.map((t) => <option key={t} value={t}>{STAY_TYPE_LABEL[t]}</option>)}
-                  </select>
-                </div>
+                <TipeDanKandang kandang={papanKandang?.kandang ?? null} branchId={visit.branch_id ?? null} />
                 <div style={{ flex: 2, minWidth: 240 }}>
                   <label className="flab">Rencana tindakan dari dokter PIC *</label>
                   <input className="fi" name="treatment_plan" required maxLength={4000} placeholder="mis. Infus, monitoring intensif 3 hari, terapi antibiotik" />

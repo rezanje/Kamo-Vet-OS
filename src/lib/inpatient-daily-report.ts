@@ -90,15 +90,19 @@ export function laporanTertinggal(
 export async function readDailyLogsBatched(db: Db, recordIds: readonly string[]): Promise<Map<string, DailyLogRow[]> | null> {
   const rows: DailyLogRow[] = [];
   const ids = [...new Set(recordIds)];
+  // Catat cepat (tombol sekali ketuk) bukan laporan harian dokter, jadi tidak boleh membuat "Laporan hari ini" jadi ada.
+  let saringCepat = true;
   try {
     for (let chunk = 0; chunk < ids.length; chunk += ID_CHUNK) {
       const scope = ids.slice(chunk, chunk + ID_CHUNK);
       for (let start = 0; ; start += PAGE_SIZE) {
-        const { data, error } = await db.from("inpatient_daily_logs")
-          .select("inpatient_record_id, log_date, created_at")
-          .in("inpatient_record_id", scope)
-          .order("id")
-          .range(start, start + PAGE_SIZE - 1);
+        const baca = () => {
+          const q = db.from("inpatient_daily_logs").select("inpatient_record_id, log_date, created_at").in("inpatient_record_id", scope);
+          return (saringCepat ? q.is("catat_cepat", null) : q).order("id").range(start, start + PAGE_SIZE - 1);
+        };
+        let { data, error } = await baca();
+        // Kolomnya belum ada = migrasi kandang belum terpasang, jadi belum mungkin ada catat cepat.
+        if (error?.code === "42703" && saringCepat) { saringCepat = false; ({ data, error } = await baca()); }
         if (error || !data) return null;
         rows.push(...(data as unknown as DailyLogRow[]));
         if (data.length < PAGE_SIZE) break;

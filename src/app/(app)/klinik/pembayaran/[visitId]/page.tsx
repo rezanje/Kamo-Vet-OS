@@ -1,7 +1,8 @@
 import { admitInpatient } from "../../rawat-inap/actions";
 import { TransactionForm } from "@/components/LocalTransactionDraft";
 import { SubmitButton } from "@/components/SubmitButton";
-import { STAY_TYPES, STAY_TYPE_LABEL } from "@/lib/inpatient-stay";
+import { TipeDanKandang } from "@/components/kandang/PilihKandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { loadBranchGroomingPolicy, loadServiceStaff, loggedInCashier } from "@/lib/service-performers-server";
 import { dokterAwalKasir } from "@/lib/dokter-pemeriksa";
 import { servicePerformerNames } from "@/lib/service-performers";
@@ -217,6 +218,8 @@ export default async function PembayaranPage({
     .eq("invoice_id", invoice.id).order("created_at").order("id").range(from, to), "Rincian tagihan tersimpan", { maxRows: null })
     .catch(() => { throw unverifiedBilling(); })) : null;
   // Koreksi tindakan setelah bayar: dibaca bersamaan dengan pembacaan tagihan lain (tidak menambah putaran berurutan); gagal baca = tidak tampil.
+  // Pilihan kandang hanya dibutuhkan saat formulir masuk rawat inap bisa tampil.
+  const papanKandangP = !inpat && visit.branch_id && (!invoice || invoice.paid_status === "DP") ? mulai(muatPapanKandang(supabase, visit.branch_id)) : null;
   const koreksiBayarP = invoice && !inpat ? mulai(Promise.resolve(supabase.rpc("clinic_invoice_receipt_state", { p_invoice_id: invoice.id })).catch(() => ({ data: null }))) : null;
   const paymentRowsP = invoice ? mulai(supabase.from("invoice_payments").select("id, amount, metode, transferred_from, reversal_of").eq("invoice_id", invoice.id)) : null;
   const refundDataP = invoice && invoice.paid_status === "Lunas" && !invoice.correction_pending ? mulai(loadClinicRefundData(supabase, invoice.id)) : null;
@@ -381,6 +384,7 @@ export default async function PembayaranPage({
   // Pelunasan DP/Belum Lunas rawat jalan oleh kasir klinik: invoice sama, laci shift sendiri.
   const sisaPelunasan = invoice ? sisaTagihan(Number(invoice.total), paidAmount) : 0;
   const pelunasanTerbuka = !inpat && !!invoice && !lunas && !invoice.correction_pending && sisaPelunasan > 0;
+  const papanKandang = papanKandangP ? await papanKandangP : null;
   const refundData = refundDataP ? await refundDataP : null;
 
   // J02: Owner/Finance boleh mengoreksi Tunai <-> Transfer, juga sesudah shift ditutup.
@@ -698,7 +702,7 @@ export default async function PembayaranPage({
         <TransactionForm userId={draftUser?.id ?? ""} scope={`inpatient-admit:${visitId}`} action={admitInpatient}>
           <input type="hidden" name="visitId" value={visitId} />
           <input type="hidden" name="request_key" defaultValue={randomUUID()} data-draft-state />
-          <label>Tipe rawat inap<select name="stay_type" className="fi" required>{STAY_TYPES.map(type => <option key={type} value={type}>{STAY_TYPE_LABEL[type]}</option>)}</select></label>
+          <TipeDanKandang kandang={papanKandang?.kandang ?? null} branchId={visit.branch_id ?? null} />
           <label>Rencana tindakan dari dokter PIC<input name="treatment_plan" className="fi" required maxLength={4000} /></label>
           <Link href={`/klinik/rekam-medis/${visitId}#persetujuan-rawat-inap`}>Periksa dokter / persetujuan</Link>
           <SubmitButton className="btn-acc" pendingText="Memproses…">Masukkan Rawat Inap (tanpa pembayaran ulang)</SubmitButton>
@@ -900,6 +904,8 @@ export default async function PembayaranPage({
           catatanResep={mr?.catatan_resep ?? null}
           allowDpAdmission={!inpat}
           initialDpAdmission={rawatinap === "1"}
+          kandang={papanKandang?.kandang ?? null}
+          kandangBranchId={visit.branch_id ?? null}
           racikanPending={racikanPending}
           minDpPercent={minDpPercent}
           bolehTerobosDp={bolehTerobosDp}
