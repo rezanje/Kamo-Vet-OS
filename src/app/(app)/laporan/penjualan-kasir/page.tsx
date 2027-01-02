@@ -2,6 +2,7 @@ import { completeReportQuery, completeReportQueryParalel } from "@/lib/report-qu
 import { createClient } from "@/lib/supabase/server";
 import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { hariIniWIB } from "@/lib/tanggal";
+import { batasTanggalWIB } from "@/lib/laporan-transaksi";
 import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
 import { laporanDiminta } from "@/lib/report-gate";
 
@@ -41,10 +42,11 @@ export default async function PenjualanKasirPage({
   // A1 (meeting 12 Nov 2026): sebelum Tampilkan ditekan hanya daftar cabang yang dibaca.
   // Setelahnya, cabang terpilih (dicocokkan dengan nama, sama seperti saringan di bawah)
   // ikut disaring di query; saringan di memori tetap jadi pengaman.
+  const { mulai, akhir } = batasTanggalWIB(dari, sampai);
   const tanpaData = Promise.resolve({ data: null, error: null });
   const qSales = () => supabase.from("sales")
     .select(`id, cashier_id, total, discount, payment_plan, payments_finalized_at, voided_at, branches${cabang ? "!inner" : ""}(name)`, { count: "exact" })
-    .gte("created_at", `${dari}T00:00:00`).lte("created_at", `${sampai}T23:59:59`);
+    .gte("created_at", mulai).lte("created_at", akhir);
   const qReturs = () => supabase.from("sales_returns")
     .select(`id, total, sales${cabang ? "!inner" : ""}(cashier_id, branches${cabang ? "!inner" : ""}(name))`, { count: "exact" }).is("voided_at", null)
     .gte("tanggal", dari).lte("tanggal", sampai);
