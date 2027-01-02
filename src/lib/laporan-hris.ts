@@ -4,7 +4,7 @@
 // absen. Sisanya penjumlahan biasa, tapi tetap ditaruh di sini karena laporan
 // gaji & absensi dibaca orang untuk mengambil keputusan soal uang.
 
-import { menitTelatShift, menitPulangCepat, menitLemburShift, shiftSudahSelesai } from "./absensi-shift";
+import { menitTelatShift, menitPulangCepat, shiftSudahSelesai } from "./absensi-shift";
 
 export type JamKerja = {
   jamMasukStandar: string;      // 'HH:MM' atau 'HH:MM:SS'
@@ -106,7 +106,8 @@ export function jamMenit(total: number): string {
 }
 
 // ── C1: rekap berbasis JADWAL SHIFT (sama dengan penggajian) ────────────────────
-// Telat/pulang cepat/lembur dihitung dari shift orang itu pada tanggal itu. Hari terjadwal masuk
+// Telat/pulang cepat dihitung dari shift orang itu pada tanggal itu. Lembur dari absen lembur yang disetujui
+// (sumber yang sama dengan penggajian); pulang telat dari shift BUKAN lembur. Hari terjadwal masuk
 // tanpa absen dan tanpa cuti/izin/sakit yang disetujui = Alpha (dihitung, tidak ditulis ke database).
 
 export type JadwalLaporan = {
@@ -116,7 +117,12 @@ export type AbsenLaporan = BarisAbsensi & { tanggal: string };
 // tanggal_alfa = izin disetujui tanpa jatah cukup: tanggal itu tetap Alpha (potong gaji).
 export type CutiLaporan = { employee_id: string; jenis: string; tanggal_mulai: string; tanggal_selesai: string | null; tanggal_alfa?: string[] | null };
 
+export type LemburLaporan = { employee_id: string; tanggal: string; jam: number | string | null; status: string };
+
 export type RekapAbsensiJadwal = RekapAbsensi & {
+  // menitLembur (dari RekapAbsensi) = hanya yang Disetujui.
+  lemburMenunggu: number;       // berapa absen lembur yang belum diputuskan (termasuk yang belum absen pulang)
+  menitLemburMenunggu: number;  // menitnya; yang belum absen pulang belum punya durasi
   pulangCepat: number;        // berapa HARI pulang sebelum jam shift selesai
   menitPulangCepat: number;
   tanpaJadwal: number;        // hari hadir tanpa jadwal / pada jadwal libur (telat tidak bisa dihitung)
@@ -125,7 +131,7 @@ export type RekapAbsensiJadwal = RekapAbsensi & {
 
 export const rekapKosongJadwal = (employee_id: string): RekapAbsensiJadwal => ({
   employee_id, hadir: 0, izin: 0, sakit: 0, alpha: 0, cuti: 0, telat: 0, menitTelat: 0, menitLembur: 0,
-  pulangCepat: 0, menitPulangCepat: 0, tanpaJadwal: 0, hariTerjadwal: 0,
+  lemburMenunggu: 0, menitLemburMenunggu: 0, pulangCepat: 0, menitPulangCepat: 0, tanpaJadwal: 0, hariTerjadwal: 0,
 });
 
 function tanggalDalam(dari: string, sampai: string): string[] {
@@ -145,6 +151,7 @@ export function rekapAbsensiJadwal(input: {
   jadwal: JadwalLaporan[];
   absen: AbsenLaporan[];
   cuti: CutiLaporan[];            // hanya yang SUDAH disetujui
+  lembur: LemburLaporan[];        // absen lembur semua status
   awal: string; akhir: string;    // periode inklusif (YYYY-MM-DD)
   hariIni: string;                // WIB
   menitSekarang: number;          // menit sejak tengah malam WIB
@@ -189,7 +196,17 @@ export function rekapAbsensiJadwal(input: {
     if (t > Math.max(0, input.toleransiMenit)) { r.telat++; r.menitTelat += t; }
     const pc = menitPulangCepat(j.jam_masuk, j.jam_pulang, a.jam_pulang);
     if (pc > 0) { r.pulangCepat++; r.menitPulangCepat += pc; }
-    r.menitLembur += menitLemburShift(j.jam_masuk, j.jam_pulang, a.jam_pulang);
+  }
+
+  // Tidak bergantung pada jadwal/absen hari itu: lembur di hari libur tetap sah.
+  for (const l of input.lembur) {
+    if (l.tanggal < input.awal || l.tanggal > input.akhir) continue;
+    const menit = Math.round(Number(l.jam ?? 0) * 60);
+    if (l.status === "Disetujui") ambil(l.employee_id).menitLembur += menit;
+    else if (l.status === "Menunggu" || l.status === "Berjalan") {
+      const r = ambil(l.employee_id);
+      r.lemburMenunggu++; r.menitLemburMenunggu += menit;
+    }
   }
 
   for (const j of input.jadwal) {
