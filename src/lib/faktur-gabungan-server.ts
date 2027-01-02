@@ -2,7 +2,8 @@
 //
 // ── Cara halamannya tetap ringan walau struknya ribuan ──────────────────────
 // Rentang tanggal adalah JENDELA-nya (bawaan: bulan berjalan). Untuk jendela
-// itu tiap sumber ditarik sekali dengan kolom kunci saja — nomor, tanggal,
+// itu struk dan tagihan klinik ditarik per hari (lihat baca-per-hari.ts) dan
+// faktur grosir sekali, dengan kolom kunci saja — nomor, tanggal,
 // total, status, cabang, pelanggan — tanpa satu pun relasi. Ketiga hasilnya
 // digabung sekali jalan (sudah urut dari database), lalu:
 //   • jumlah dokumen dan total kaki daftar dihitung dari gabungan itu — persis
@@ -25,6 +26,7 @@ import { allowedBranchIds, type AllowedBranches } from "./branch-access";
 import { branchDisplayName } from "./branch-display";
 import { ListLoadError, readCompleteList, TABLE_PAGE_SIZE } from "./checked-list";
 import { amankanKueri } from "./cari-global";
+import { bacaPerTanggal } from "./baca-per-hari";
 import { batasTanggalWIB } from "./laporan-transaksi";
 import { infoHalaman } from "./pagination";
 import { sisaTagihan } from "./penjualan-dokumen";
@@ -136,7 +138,6 @@ async function idDigantikan(db: AnyClient): Promise<Set<string>> {
 /** Kolom kunci seluruh jendela tanggal, per sumber, sudah urut tanggal terbaru dulu. */
 async function kunciJendela(db: AnyClient, f: FilterFaktur, cabang: string[] | null): Promise<KunciFaktur[][]> {
   if (cabang !== null && cabang.length === 0) return [[], [], []];
-  const { mulai, akhir } = batasTanggalWIB(f.dari, f.sampai);
   // "Belum lunas" adalah daftar tagihan yang masih harus ditagih: piutang lama (mis. saldo
   // awal per faktur dari Accurate) tidak boleh hilang hanya karena tanggalnya di luar
   // rentang bawaan bulan berjalan. Rentang tanggal diabaikan untuk status ini.
@@ -145,8 +146,16 @@ async function kunciJendela(db: AnyClient, f: FilterFaktur, cabang: string[] | n
     // Struk kasir selalu lunas saat itu juga — tidak pernah muncul di "Belum lunas".
     && !(semuaTanggal && s === "petshop");
   const batas = { maxRows: BATAS_JENDELA };
+  const perHari = <T extends { id: string }>(label: string, baca: (mulai: string, akhir: string) => Promise<T[]>) =>
+    bacaPerTanggal(f.dari, f.sampai, (potongan) => {
+      const { mulai, akhir } = batasTanggalWIB(potongan.dari, potongan.sampai);
+      return baca(mulai, akhir);
+    }, { maksBaris: BATAS_JENDELA, lewatBatas: () => {
+      throw new ListLoadError(`${label} melebihi batas ${BATAS_JENDELA.toLocaleString("id-ID")} baris dan belum dapat ditampilkan lengkap.`);
+    } });
 
-  const petshop = !pakai("petshop") ? Promise.resolve([] as KunciStruk[]) : readCompleteList<KunciStruk>((from, to) => {
+  const petshop = !pakai("petshop") ? Promise.resolve([] as KunciStruk[])
+    : perHari("Struk penjualan petshop", (mulai, akhir) => readCompleteList<KunciStruk>((from, to) => {
     let q = db.from("sales")
       .select("id,no_struk,created_at,total,branch_id,customer_id,buyer_name,voided_at", { count: "exact" })
       // Rencana bayar yang belum diselesaikan belum jadi penjualan — aturan sama
@@ -156,9 +165,9 @@ async function kunciJendela(db: AnyClient, f: FilterFaktur, cabang: string[] | n
     if (!f.batal) q = q.is("voided_at", null);
     if (cabang) q = q.in("branch_id", cabang);
     return q.order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-  }, "Struk penjualan petshop", batas);
+  }, "Struk penjualan petshop", batas));
 
-  const klinik = !pakai("klinik") ? Promise.resolve([] as KunciKlinik[]) : readCompleteList<KunciKlinik>((from, to) => {
+  const bacaKlinik = (mulai: string, akhir: string) => readCompleteList<KunciKlinik>((from, to) => {
     let q = db.from("invoices")
       .select("id,invoice_no,created_at,total,paid_status,voided_at,visits!inner(branch_id,customer_id)", { count: "exact" });
     q = semuaTanggal ? q.neq("paid_status", "Lunas") : q.gte("created_at", mulai).lte("created_at", akhir);
@@ -166,6 +175,8 @@ async function kunciJendela(db: AnyClient, f: FilterFaktur, cabang: string[] | n
     if (cabang) q = q.in("visits.branch_id", cabang);
     return q.order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, "Tagihan klinik", batas);
+  const klinik = !pakai("klinik") ? Promise.resolve([] as KunciKlinik[])
+    : semuaTanggal ? bacaKlinik("", "") : perHari("Tagihan klinik", bacaKlinik);
 
   const grosir = !pakai("grosir")
     ? Promise.resolve({ rows: [] as KunciGrosir[], diganti: new Set<string>() })

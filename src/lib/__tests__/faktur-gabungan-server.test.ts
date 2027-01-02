@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  BATAS_EKSPOR, bacaFakturGabungan, bacaFilterFaktur, bacaSemuaFakturGabungan,
+  BATAS_EKSPOR, BATAS_JENDELA, bacaFakturGabungan, bacaFilterFaktur, bacaSemuaFakturGabungan,
   cabangEfektif, paramFilter,
 } from "../faktur-gabungan-server";
+import { potonganTanggal } from "../baca-per-hari";
 
 import { buatDbPalsu, type JejakBaca, type Row } from "./helpers/faktur-db";
 
@@ -334,5 +335,46 @@ describe("status Belum lunas mengabaikan rentang tanggal", () => {
   it("status lain tetap memakai rentang tanggal", async () => {
     await bacaFakturGabungan(db({ ...DASAR, sales: [], invoices: [], sales_invoices: [] }, jejak), "user-1", FILTER, "1");
     expect(opsTabel("sales_invoices")).toContain("gte:tanggal");
+  });
+});
+
+describe("rentang sebulan dibaca per hari", () => {
+  const jam = (tanggal: string, pukul: string) => new Date(`${tanggal}T${pukul}+07:00`).toISOString();
+
+  it("detik pertama dan terakhir tiap hari WIB ikut tepat sekali, urut terbaru dulu, dan tiap query hanya satu hari", async () => {
+    const hari = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
+    const sales = hari.flatMap((h, i) => [
+      struk({ id: `a${String(i).padStart(2, "0")}`, no_struk: `A-${i}`, created_at: jam(h, "00:00:00") }),
+      struk({ id: `z${String(i).padStart(2, "0")}`, no_struk: `Z-${i}`, created_at: jam(h, "23:59:59.999") }),
+    ]);
+    const luar = [struk({ id: "x1", created_at: jam("2026-09-30", "23:59:59.999") }), struk({ id: "x2", created_at: jam("2026-11-01", "00:00:00") })];
+    const invoices = hari.map((h, i) => tagihan({ id: `k${String(i).padStart(2, "0")}`, invoice_no: `INV-${i}`, created_at: jam(h, "06:30:00") }));
+    const hasil = await bacaSemuaFakturGabungan(db({ ...DASAR, sales: [...sales, ...luar], invoices, sales_invoices: [] }, jejak), "user-1", FILTER);
+    expect(hasil.ringkasan).toMatchObject({ jumlah: 93, total: 62 * 100_000 + 31 * 200_000 });
+    expect(new Set(hasil.rows.map((r) => r.id)).size).toBe(93);
+    const tanggal = hasil.rows.map((r) => r.tanggal);
+    expect(tanggal).toEqual([...tanggal].sort().reverse());
+    const kunci = (tabel: string) => jejak.filter((j) => j.tabel === tabel && j.ops.includes("gte:created_at"));
+    expect(kunci("sales")).toHaveLength(31);
+    expect(kunci("invoices")).toHaveLength(31);
+  });
+
+  it("satu hari gagal dibaca = seluruh daftar gagal, bukan angka sebagian", async () => {
+    const sales = Array.from({ length: 600 }, (_, i) => struk({ id: `s${i}`, no_struk: `CM-${i}` }));
+    const rusak = buatDbPalsu({ ...DASAR, sales, invoices: [], sales_invoices: [] }, { gagal: () => "sales:lanjutan" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(bacaFakturGabungan(rusak as any, "user-1", FILTER, "1")).rejects.toThrow(/belum dapat dimuat lengkap/);
+  });
+
+  it("jumlah seluruh rentang tetap dibatasi walau tiap harinya kecil", async () => {
+    const sales = Array.from({ length: BATAS_JENDELA + 31 }, (_, i) => struk({ id: `s${i}`, created_at: `2026-10-${String((i % 31) + 1).padStart(2, "0")}T05:00:00+00:00` }));
+    await expect(bacaFakturGabungan(db({ ...DASAR, sales, invoices: [], sales_invoices: [] }), "user-1", FILTER, "1")).rejects.toThrow(/melebihi batas/);
+  });
+
+  it("rentang bertahun-tahun memakai potongan lebih lebar, tanpa celah", () => {
+    const p = potonganTanggal("2024-01-01", "2026-12-31");
+    expect(p.length).toBeLessThanOrEqual(62);
+    expect([p[0].dari, p.at(-1)!.sampai]).toEqual(["2024-01-01", "2026-12-31"]);
+    for (let i = 1; i < p.length; i++) expect(Date.parse(p[i].dari) - Date.parse(p[i - 1].sampai)).toBe(86_400_000);
   });
 });
