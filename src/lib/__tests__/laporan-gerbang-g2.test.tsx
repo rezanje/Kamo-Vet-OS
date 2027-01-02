@@ -26,7 +26,7 @@ const render = async (Page: unknown, sp: Record<string, string>) =>
 
 describe("tanpa tampil=1: kosong, tanpa query berat", () => {
   it.each([
-    ["absensi", AbsensiPage, ["attendance", "employees", "employee_schedules", "leave_requests"]],
+    ["absensi", AbsensiPage, ["attendance", "employees", "employee_schedules", "leave_requests", "overtime_requests"]],
     ["akuisisi", AkuisisiPage, ["sales", "invoices", "sales_invoices"]],
     ["anamnesa", AnamnesaPage, ["medical_records"]],
     ["gaji", GajiPage, ["payrolls"]],
@@ -113,6 +113,25 @@ describe("dengan tampil=1 + cabang: saringan cabang ikut ke query", () => {
     expect(html).toContain("1x · 30m");
     expect(html).toMatch(/Total bolos \(alpha\)[\s\S]*?1 hari/);
     expect(html).toContain("jadwal shift masing-masing");
+  });
+
+  it("absensi: kolom Lembur dari absen lembur disetujui, yang menunggu dipisah, pulang telat bukan lembur", async () => {
+    const shift = { is_libur: false, jam_masuk: "08:00:00", jam_pulang: "17:00:00" };
+    const { client, records } = clientFixture({ tables: {
+      employees: [{ id: "e1", nama: "Ani", jabatan: null, status: "Aktif", branches: { name: "Satu" } }],
+      attendance: [{ id: "a1", employee_id: "e1", status: "Hadir", tanggal: "2026-10-01", jam_masuk: "08:00:00", jam_pulang: "22:07:00" }],
+      employee_schedules: [{ id: "j1", employee_id: "e1", tanggal: "2026-10-01", work_shifts: shift }],
+      overtime_requests: [
+        { id: "l1", employee_id: "e1", tanggal: "2026-10-01", jam: 1.5, status: "Disetujui" },
+        { id: "l2", employee_id: "e1", tanggal: "2026-10-02", jam: 0.75, status: "Menunggu" },
+      ],
+    } });
+    fixture.client = client;
+    const html = await render(AbsensiPage, { periode: "2026-10", tampil: "1" });
+    expect(html).toMatch(/Total lembur[\s\S]*?1j 30m/);
+    expect(html).toContain("1x menunggu · 45m");
+    expect(html).not.toContain("5j 7m");
+    expect(records.some(r => r.table === "overtime_requests" && r.method === "in" && r.args[0] === "status" && !(r.args[1] as string[]).includes("Ditolak"))).toBe(true);
   });
 
   it("anamnesa", async () => {

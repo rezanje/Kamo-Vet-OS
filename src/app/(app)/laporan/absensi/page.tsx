@@ -4,7 +4,7 @@ import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { geserHari, hariIniWIB } from "@/lib/tanggal";
 import {
   rekapAbsensiJadwal, rekapKosongJadwal, jamMenit, JAM_KERJA_DEFAULT,
-  type AbsenLaporan, type CutiLaporan, type JadwalLaporan,
+  type AbsenLaporan, type CutiLaporan, type JadwalLaporan, type LemburLaporan,
 } from "@/lib/laporan-hris";
 import { laporanDiminta } from "@/lib/report-gate";
 import { menitSekarangWIB } from "@/lib/absensi-shift";
@@ -45,7 +45,7 @@ export default async function LaporanAbsensiPage({
       .select(`id, nama, jabatan, status, branches!employees_branch_id_fkey${cabang ? "!inner" : ""}(name)`, { count: "exact" });
     return completeReportQuery((cabang ? query.eq("branches.name", cabang) : query).order("nama"));
   };
-  // C1: telat/pulang cepat/lembur dihitung dari JADWAL SHIFT masing-masing (sama dengan penggajian),
+  // C1: telat/pulang cepat dihitung dari JADWAL SHIFT masing-masing (sama dengan penggajian),
   // bukan jam kerja standar perusahaan. Hari terjadwal tanpa absen & tanpa cuti disetujui = Alpha.
   const bacaJadwal = () => completeReportQuery(supabase.from("employee_schedules")
     .select("id, employee_id, tanggal, work_shifts(is_libur, jam_masuk, jam_pulang)", { count: "exact" })
@@ -54,11 +54,16 @@ export default async function LaporanAbsensiPage({
     .select("id, employee_id, jenis, tanggal_mulai, tanggal_selesai, tanggal_alfa", { count: "exact" })
     // Cuti yang mulai ≤ 6 bulan sebelum periode; yang sudah selesai sebelum periode diabaikan di rekap.
     .eq("status", "Disetujui").gte("tanggal_mulai", geserHari(awal, -186)).lte("tanggal_mulai", akhirInklusif));
-  const [{ data: absen }, { data: karyawan }, { data: jadwalRaw }, { data: cutiRaw }, { data: setting }, { data: cabangList }] = await Promise.all([
+  // Lembur = absen lembur (sejak 28 Des 2026), sumber yang sama dengan penggajian. Yang ditolak tidak dibaca.
+  const bacaLembur = () => completeReportQuery(supabase.from("overtime_requests")
+    .select("id, employee_id, tanggal, jam, status", { count: "exact" })
+    .in("status", ["Disetujui", "Menunggu", "Berjalan"]).gte("tanggal", awal).lte("tanggal", akhirInklusif));
+  const [{ data: absen }, { data: karyawan }, { data: jadwalRaw }, { data: cutiRaw }, { data: lemburRaw }, { data: setting }, { data: cabangList }] = await Promise.all([
     siap ? bacaAbsen() : kosong,
     siap ? bacaKaryawan() : kosong,
     siap ? bacaJadwal() : kosong,
     siap ? bacaCuti() : kosong,
+    siap ? bacaLembur() : kosong,
     supabase.from("company_settings")
       .select("toleransi_telat_menit").maybeSingle(),
     completeReportQuery(supabase.from("branches").select("id, name", { count: "exact" }).eq("is_active", true).order("name")),
@@ -75,6 +80,7 @@ export default async function LaporanAbsensiPage({
     jadwal,
     absen: (absen ?? []) as unknown as AbsenLaporan[],
     cuti: (cutiRaw ?? []) as unknown as CutiLaporan[],
+    lembur: (lemburRaw ?? []) as unknown as LemburLaporan[],
     awal, akhir: akhirInklusif,
     hariIni: hariIniWIB(),
     menitSekarang: menitSekarangWIB(),
@@ -93,13 +99,14 @@ export default async function LaporanAbsensiPage({
   const totalTelat = rows.reduce((a, r) => a + r.r.telat, 0);
   const totalAlpha = rows.reduce((a, r) => a + r.r.alpha, 0);
   const totalLembur = rows.reduce((a, r) => a + r.r.menitLembur, 0);
+  const totalLemburMenunggu = rows.reduce((a, r) => a + r.r.lemburMenunggu, 0);
   const totalPulangCepat = rows.reduce((a, r) => a + r.r.pulangCepat, 0);
 
   return (
     <LaporanPage
       siap={siap}
       icon="ti-clock-check" title="REKAP ABSENSI"
-      desc={`Telat, pulang cepat, bolos, dan lembur per karyawan — dihitung dari jadwal shift masing-masing (sama dengan penggajian), toleransi telat ${toleransiMenit} menit.`}
+      desc={`Telat, pulang cepat, dan bolos per karyawan dihitung dari jadwal shift masing-masing (toleransi telat ${toleransiMenit} menit). Lembur dihitung dari absen lembur yang sudah disetujui. Keduanya sama dengan penggajian.`}
       filter={
         <>
           <div>
@@ -123,6 +130,7 @@ export default async function LaporanAbsensiPage({
           { label: "Total pulang cepat", nilai: `${totalPulangCepat} hari`, warna: totalPulangCepat ? "#b45309" : undefined },
           { label: "Total bolos (alpha)", nilai: `${totalAlpha} hari`, warna: totalAlpha ? "#b91c1c" : undefined },
           { label: "Total lembur", nilai: jamMenit(totalLembur), warna: "#15803d" },
+          ...(totalLemburMenunggu ? [{ label: "Lembur belum disetujui", nilai: `${totalLemburMenunggu}x`, warna: "#b45309" }] : []),
         ]} />
       }
     >
@@ -140,7 +148,7 @@ export default async function LaporanAbsensiPage({
                 <th style={{ width: 60, textAlign: "center" }}>Sakit</th>
                 <th style={{ width: 60, textAlign: "center" }}>Cuti</th>
                 <th style={{ width: 60, textAlign: "center" }}>Alpha</th>
-                <th style={{ width: 90, textAlign: "right" }}>Lembur</th>
+                <th style={{ width: 110, textAlign: "right" }}>Lembur</th>
                 <th style={{ width: 70, textAlign: "center" }}>Tanpa jadwal</th>
               </tr>
             </thead>
@@ -167,7 +175,14 @@ export default async function LaporanAbsensiPage({
                   <td style={{ textAlign: "center", fontSize: 11, color: e.r.alpha ? "#b91c1c" : "var(--td)", fontWeight: e.r.alpha ? 700 : 400 }}>
                     {e.r.alpha || "—"}
                   </td>
-                  <td style={{ textAlign: "right", fontSize: 11 }}>{jamMenit(e.r.menitLembur)}</td>
+                  <td style={{ textAlign: "right", fontSize: 11 }}>
+                    {jamMenit(e.r.menitLembur)}
+                    {e.r.lemburMenunggu > 0 && (
+                      <div style={{ fontSize: 9.5, color: "#b45309" }}>
+                        {e.r.lemburMenunggu}x menunggu{e.r.menitLemburMenunggu > 0 ? ` · ${jamMenit(e.r.menitLemburMenunggu)}` : ""}
+                      </div>
+                    )}
+                  </td>
                   <td style={{ textAlign: "center", fontSize: 11, color: e.r.tanpaJadwal ? "#92400e" : "var(--td)" }}>{e.r.tanpaJadwal || "—"}</td>
                 </tr>
               ))}
@@ -179,6 +194,9 @@ export default async function LaporanAbsensiPage({
           Jadwal diisi di HRIS → Jadwal Shift. Hari terjadwal tanpa absen dan tanpa cuti/izin/sakit yang disetujui dihitung Alpha
           (hari ini baru dihitung setelah jam shift selesai). &quot;Tanpa jadwal&quot; = hadir di hari yang tidak dijadwalkan masuk — telatnya tidak dihitung.
           Toleransi telat diatur di Pengaturan perusahaan.
+          Lembur hanya dari absen masuk &amp; pulang lembur yang disetujui di HRIS → Pengajuan; pulang lewat jam shift tanpa absen lembur tidak dihitung.
+          &quot;Menunggu&quot; = belum disetujui atau belum absen pulang lembur, jadi belum masuk gaji. Absen lembur baru ada sejak 28 Desember 2026, sebelum itu kolomnya kosong.
+          Batas minimal durasi di pengaturan lembur baru dipotong di slip gaji.
         </div>
       </div>
     </LaporanPage>
