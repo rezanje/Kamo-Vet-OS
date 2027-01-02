@@ -1,4 +1,4 @@
-// C1: telat, pulang cepat, dan lembur dihitung dari SHIFT orang itu (bukan jam kantor global).
+// C1: telat dan pulang cepat dihitung dari SHIFT orang itu (bukan jam kantor global).
 // Murni — dipakai laporan absensi, layar /hris/absensi, dan penggajian (payroll-aturan.menitTelat).
 //
 // Baris absensi bertanggal = tanggal MULAI shift (migrasi 20261119092419). Jam disimpan tanpa
@@ -47,16 +47,6 @@ export function menitPulangCepat(
   const p = menitJam(jamPulang);
   if (sm == null || sp == null || p == null) return 0;
   return Math.max(0, akhirShift(sm, sp) - pulangRelatif(sm, p));
-}
-
-export function menitLemburShift(
-  shiftMasuk: string | null | undefined, shiftPulang: string | null | undefined, jamPulang: string | null | undefined,
-): number {
-  const sm = menitJam(shiftMasuk);
-  const sp = menitJam(shiftPulang);
-  const p = menitJam(jamPulang);
-  if (sm == null || sp == null || p == null) return 0;
-  return Math.max(0, pulangRelatif(sm, p) - akhirShift(sm, sp));
 }
 
 // Jam shift sudah lewat (untuk menentukan Alpha hari ini): akhir shift ≤ sekarang.

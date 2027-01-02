@@ -18,8 +18,8 @@ function pesanLokasiCabang(e: { message?: string | null }): string {
   return m[1].charAt(0).toUpperCase() + m[1].slice(1);
 }
 
-// Titik lokasi cabang untuk absen berlokasi (fase 2). Dikosongkan = pengecekan
-// lokasi mati untuk cabang itu dan absen jalan seperti biasa.
+// Titik lokasi cabang untuk absen berlokasi (fase 2). Dikosongkan = staf
+// tidak bisa absen di cabang itu sampai titiknya diisi (migrasi 20270102110000).
 export async function simpanLokasiCabang(formData: FormData) {
   const supabase = await assertRole(BACK, "lokasi cabang", ["OWNER", "ADMIN", "ADMIN_UMUM"]);
 

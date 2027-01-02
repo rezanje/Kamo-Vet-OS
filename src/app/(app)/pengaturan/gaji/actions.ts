@@ -15,6 +15,10 @@ export async function simpanAturanGaji(formData: FormData) {
   // tarif nol yang "sudah diputuskan" pemilik.
   const kolom = ["telat_mulai_menit", "telat_blok_menit", "telat_nominal_per_blok", "telat_maks", "bolos_per_hari", "lembur_per_jam"] as const;
   const isian = Object.fromEntries(kolom.map((k) => [k, angkaIsian(formData, k)])) as Record<(typeof kolom)[number], number | null>;
+  const cara = String(formData.get("bolos_cara") ?? "");
+  if (cara !== "nominal" && cara !== "prorata") gagal("Pilih dulu cara memotong gaji untuk hari bolos.");
+  // Prorata dihitung dari gaji masing-masing, jadi tidak ada nominal yang perlu diketik.
+  if (cara === "prorata") isian.bolos_per_hari = 0;
   if (kolom.some((k) => isian[k] === null)) gagal("Semua angka wajib diisi. Ketik 0 kalau memang tidak ada potongan/lembur.");
   const angka = (k: (typeof kolom)[number]) => isian[k] as number;
   const row = {
@@ -39,7 +43,7 @@ export async function simpanAturanGaji(formData: FormData) {
   const { data, error } = await supabase
     .from("payroll_settings")
     .upsert(
-      { id: true, ...row, updated_by: user?.id ?? null, updated_at: new Date().toISOString() },
+      { id: true, ...row, bolos_cara: cara, updated_by: user?.id ?? null, updated_at: new Date().toISOString() },
       { onConflict: "id" },
     )
     .select("id");

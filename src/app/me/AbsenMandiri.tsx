@@ -2,10 +2,11 @@
 
 import { useRef, useState, useTransition } from "react";
 import { MAKS_FOTO_BYTE, ukuranKompres, type JenisAbsen } from "@/lib/absensi-mandiri";
+import { bacaLokasiHp } from "@/lib/baca-lokasi";
 
 // C1: absen = selfie (kamera depan) + titik lokasi HP → server.
 // Jam tidak dikirim; server yang mencatat jam, mengecek lokasi, dan menolak absen ganda.
-// Lokasi yang ditolak/gagal tetap dikirim kosong — server yang memutuskan (cabang tanpa titik boleh).
+// Lokasi yang gagal dibaca dikirim kosong beserta sebabnya — server yang memutuskan dan memberi pesannya.
 
 async function kompresFoto(file: File): Promise<Blob> {
   try {
@@ -24,17 +25,6 @@ async function kompresFoto(file: File): Promise<Blob> {
     // HP lama tanpa createImageBitmap/canvas: kirim aslinya bila memang JPEG dan tidak terlalu besar.
   }
   return file;
-}
-
-function ambilLokasi(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((ok) => {
-    if (!navigator.geolocation) return ok(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => ok({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => ok(null),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
-    );
-  });
 }
 
 export function AbsenMandiri({
@@ -68,15 +58,15 @@ export function AbsenMandiri({
       return;
     }
     setTahap("Mengambil lokasi…");
-    const posisi = await ambilLokasi();
+    const posisi = await bacaLokasiHp(navigator.geolocation, () => setTahap("Mencoba lokasi sekali lagi…"));
     const fd = new FormData();
     fd.set("jenis", jenis);
     if (catatan) fd.set("catatan", isiCatatan.trim());
     fd.set("foto", new File([foto], "selfie.jpg", { type: "image/jpeg" }));
-    if (posisi) {
+    if (posisi.ok) {
       fd.set("lat", String(posisi.lat));
       fd.set("lng", String(posisi.lng));
-    }
+    } else fd.set("sebab_lokasi", posisi.sebab);
     setTahap("Mengirim absen…");
     startTransition(async () => {
       await aksi(fd);

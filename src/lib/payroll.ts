@@ -37,6 +37,8 @@ export type InputGaji = {
   tanggalPerShift?: string[];
   /** Tanggal saat dihitung: hari ini dan sesudahnya belum bisa dinilai tidak hadir. Kosong = semua hari dinilai. */
   hariIni?: string;
+  /** Potongan per hari tidak hadir bila prorata (tidak dibulatkan). Kosong = nominal tetap di Aturan gaji. */
+  tarifBolos?: number;
   /** Upah lembur dari tab Lembur (rupiah). Kosong = jam × tarif per jam di Aturan gaji (perilaku lama). */
   upahLembur?: number;
 };
@@ -104,7 +106,10 @@ export function hitungGaji(i: InputGaji): RincianGaji {
   const potonganTetap = i.komponen.filter((k) => k.tipe === "potongan").reduce((a, k) => a + Number(k.nominal), 0);
 
   const upahLembur = i.upahLembur ?? Math.round(Number(i.jamLembur) * i.aturan.lembur_per_jam);
-  const potBolos = Math.round((bolos - bolosPerShift) * i.aturan.bolos_per_hari);
+  // Prorata tidak pernah memotong lebih dari gaji pokok yang dibayar periode ini.
+  const potBolos = i.tarifBolos === undefined
+    ? Math.round((bolos - bolosPerShift) * i.aturan.bolos_per_hari)
+    : Math.min(Math.round((bolos - bolosPerShift) * i.tarifBolos), Math.round(Number(i.gajiPokok)));
   const komisi = Math.round(Number(i.komisi) || 0);
 
   // Gaji sebelum cicilan = batas atas yang bisa dipotong untuk utang.

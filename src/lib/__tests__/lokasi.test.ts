@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulatkanKoordinat, cekLokasiAbsen, jarakMeter, pesanGagalGps, peringatanAkurasi, pesanTolakLokasi, validasiKoordinat } from "../lokasi";
+import { bulatkanKoordinat, jarakMeter, pesanGagalGps, peringatanAkurasi, validasiKoordinat } from "../lokasi";
 
 // Titik acuan: Kebun Raya Bogor.
 const CABANG = { lat: -6.5971, lng: 106.7991 };
@@ -19,35 +19,6 @@ describe("jarakMeter", () => {
     const d = jarakMeter(CABANG.lat, CABANG.lng, -6.2088, 106.8456);
     expect(d).toBeGreaterThan(40_000);
     expect(d).toBeLessThan(60_000);
-  });
-});
-
-describe("cekLokasiAbsen", () => {
-  const cabang = { ...CABANG, radius_m: 500 };
-
-  it("di dalam radius boleh", () => {
-    const h = cekLokasiAbsen(cabang, { lat: CABANG.lat + 0.001, lng: CABANG.lng });
-    expect(h.boleh).toBe(true);
-  });
-
-  it("di luar radius ditolak dengan jarak & batasnya", () => {
-    const h = cekLokasiAbsen(cabang, { lat: -6.2088, lng: 106.8456 });
-    expect(h.boleh).toBe(false);
-    if (!h.boleh) {
-      expect(h.radius).toBe(500);
-      expect(pesanTolakLokasi(h)).toContain("batasnya 500 m");
-    }
-  });
-
-  it("cabang tanpa titik = pengecekan mati, absen tetap jalan", () => {
-    const h = cekLokasiAbsen({ lat: null, lng: null, radius_m: 500 }, null);
-    expect(h.boleh).toBe(true);
-  });
-
-  it("cabang bertitik tapi lokasi HP tidak terbaca = ditolak dengan pesan izin", () => {
-    const h = cekLokasiAbsen(cabang, null);
-    expect(h.boleh).toBe(false);
-    if (!h.boleh) expect(pesanTolakLokasi(h)).toContain("Izinkan akses lokasi");
   });
 });
 

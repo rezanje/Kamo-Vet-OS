@@ -9,10 +9,13 @@ import {
   tanggalPanjangWIB, tanggalPendekWIB, tanggalWIB, JENIS_VISIT, OPSI_KONDISI_PH, OPSI_MAKAN_HABIS, type SesiDetail,
 } from "@/lib/pet-hotel";
 import { PetHotelError, muatDetail, tautanBerkas } from "@/lib/pet-hotel-server";
+import { PanelKandang } from "@/components/kandang/PanelKandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { koreksiVisit, pindahKeSakit } from "../actions";
 import { PetHotelGaya } from "../PetHotelGaya";
 
 const SUKSES: Record<string, string> = {
+  kandang: "Nomor kandang tersimpan.", "kandang-kosong": "Kandang dikosongkan.",
   checkin: "Check-in tersimpan.", visit: "Visit tercatat.", dilewati: "Slot ditandai dilewati.", koreksi: "Koreksi tersimpan (snapshot sebelum diubah tersimpan di riwayat perubahan).",
 };
 
@@ -93,10 +96,11 @@ export default async function PetHotelTamuPage({ params, searchParams }: { param
   const aktifPetHotel = stay.stay_type === "pet_hotel" && !stay.discharged_at;
   const dipindah = !!detail.eskalasi;
   const hariIni = tanggalWIB(new Date());
-  const [para, url, { data: me }] = await Promise.all([
+  const [para, url, { data: me }, papanKandang] = await Promise.all([
     daftarDokter(supabase, { branchId: stay.branch_id, role: "paramedic" }).catch(() => []),
     tautanBerkas(supabase, detail.sesi.flatMap((s) => s.media.filter((m) => !m.hidden).map((m) => m.path))),
     supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    aktifPetHotel ? muatPapanKandang(supabase, stay.branch_id) : Promise.resolve(null),
   ]);
   const bolehPindah = aktifPetHotel && ["DOCTOR", "OWNER", "ADMIN", "ADMIN_UMUM"].includes(String(me?.role ?? ""));
   const slotHariIni = detail.slots.filter((s) => s.tanggal === hariIni);
@@ -126,6 +130,8 @@ export default async function PetHotelTamuPage({ params, searchParams }: { param
         <Link href={`/klinik/pet-hotel/${id}/laporan`} className="btn-def" style={{ textDecoration: "none", padding: "8px 14px", minHeight: 36 }}><i className="ti ti-printer" /> Laporan Menginap</Link>
         <Link href={`/klinik/rawat-inap/${id}`} className="btn-def" style={{ textDecoration: "none", padding: "8px 14px", minHeight: 36 }}><i className="ti ti-bed" /> Rawat inap</Link>
       </div>
+
+      <PanelKandang papan={papanKandang} stayId={id} branchId={stay.branch_id} tipe="pet_hotel" aktif={aktifPetHotel} kembali={`/klinik/pet-hotel/${id}`} />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 12, marginBottom: 14 }}>
         <section className="card" style={{ padding: 14 }} data-testid="kartu-rencana">

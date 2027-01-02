@@ -1,4 +1,5 @@
 "use server";
+import { pasangKandangSaatMasuk } from "@/lib/kandang-server";
 import { parseStayType } from "@/lib/inpatient-stay";
 import { quoteDemoPayments, type DemoFinancialPolicy } from "@/lib/clinic-demo-policy";
 import { transactionDraftAck } from "@/lib/transaction-draft-ack";
@@ -566,7 +567,8 @@ export async function bayarVisit(formData: FormData) {
   waktu.selesai();
   if (posted.inpatientId) {
     for (const path of ["/klinik/rawat-inap", "/klinik/antrian", "/klinik/rekam-medis", `/klinik/rekam-medis/${visitId}`]) revalidatePath(path);
-    return { saved: true, href: `/klinik/rawat-inap/${posted.inpatientId}?success=admit` };
+    const kandang = await pasangKandangSaatMasuk(supabase, posted.inpatientId, formData);
+    return { saved: true, href: `/klinik/rawat-inap/${posted.inpatientId}?success=admit${kandang}` };
   }
   return { saved: true, href: `/klinik/pembayaran/${visitId}?success=bayar` };
 }

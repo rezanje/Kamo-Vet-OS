@@ -6,9 +6,9 @@ import { adalahUuid, tanggalWIB } from "@/lib/pet-hotel";
 import { PetHotelError, muatDetail } from "@/lib/pet-hotel-server";
 import { FormCheckin } from "./FormCheckin";
 
-export default async function CheckinPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function CheckinPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; kandang?: string }> }) {
   const { id } = await params;
-  const { error } = await searchParams;
+  const { error, kandang } = await searchParams;
   if (!adalahUuid(id)) notFound();
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -29,6 +29,7 @@ export default async function CheckinPage({ params, searchParams }: { params: Pr
         </div>
       </div>
       {error && <div role="alert" className="p2ban" style={{ color: "#b91c1c" }}>{error}</div>}
+      {kandang === "gagal" && <div role="alert" className="p2ban" style={{ color: "#92400e" }}>Tamu sudah masuk, tapi kandangnya belum terpasang karena keburu dipakai. Isi check-in dulu, lalu pilih kandang lagi di halaman tamu.</div>}
       {!aktif
         ? <div role="alert" className="p2ban" style={{ color: "#92400e" }}>Check-in hanya bisa diisi atau diubah selama tamu Pet Hotel masih menginap.</div>
         : <FormCheckin stayId={id} requestKey={randomUUID()} rencana={detail.plan} tglMasuk={detail.plan?.tgl_masuk ?? tanggalWIB(detail.stay.admitted_at)} backHref={`/klinik/pet-hotel/${id}`} />}

@@ -98,17 +98,17 @@ export default async function CabangPage({
       <div className="crm-sec">
         <SecHeader
           num="02" title="LOKASI ABSEN CABANG"
-          desc="Absen staf hanya diterima dari dalam radius ini. Titik dikosongkan = pengecekan lokasi mati untuk cabang itu."
+          desc="Absen staf hanya diterima dari dalam radius ini. Titik kosong = staf tidak bisa absen di cabang itu sampai titiknya diisi."
         />
         {/* Satu form utuh per cabang, bukan tabel: input yang ditaruh di luar <form>
             lalu disambung lewat atribut form= tidak ikut terkirim ke server action. */}
         <div>
           {cabang.map((b) => (
-            <LokasiCabangForm key={b.id} cabang={b} bolehKelola={bolehKelola} action={simpanLokasiCabang} />
+            <LokasiCabangForm key={b.id} cabang={{ ...b, alamat: identitasById.get(b.id)?.alamat ?? null }} bolehKelola={bolehKelola} action={simpanLokasiCabang} />
           ))}
         </div>
         <div style={{ fontSize: 10, color: "var(--td)", marginTop: 8 }}>
-          Cara isi titik: tekan <b>Pilih di peta</b> lalu ketuk titik klinik, atau tekan{" "}
+          Cara isi titik: tekan <b>Pilih di peta</b>, cari nama tempat atau alamatnya (bisa juga tempel link Google Maps), geser pin sampai pas, lalu <b>Simpan</b>. Atau tekan{" "}
           <b>Pakai lokasi saya sekarang</b> saat sedang berada di cabang. Bisa juga salin angka dari
           Google Maps (mis. <code>-6.5971, 106.7991</code>) ke kolom lintang &amp; bujur.
         </div>

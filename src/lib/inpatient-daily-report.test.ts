@@ -116,19 +116,22 @@ describe("groupLogsByRecord + laporanTertinggal", () => {
 });
 
 describe("readDailyLogsBatched — satu bacaan bertumpuk, bukan N+1", () => {
-  function fakeDb(rowsByCall: DailyLogRow[][], opts: { error?: boolean } = {}) {
+  function fakeDb(rowsByCall: DailyLogRow[][], opts: { error?: boolean; tanpaKolom?: boolean } = {}) {
+    const saring: string[] = [];
     const calls: { table: string; col: string; ids: string[] }[] = [];
     let n = 0;
     return {
-      calls,
+      calls, saring,
       db: {
         from(table: string) {
+          let cepat = false;
           const q = {
             select: () => q,
+            is: (col: string) => { cepat = true; saring.push(col); return q; },
             in: (col: string, ids: string[]) => { calls.push({ table, col, ids }); return q; },
             order: () => q,
             range: () => q,
-            then: (resolve: (v: unknown) => unknown) => Promise.resolve(opts.error ? { data: null, error: { code: "42501" } } : { data: rowsByCall[n++] ?? [], error: null }).then(resolve),
+            then: (resolve: (v: unknown) => unknown) => Promise.resolve(opts.tanpaKolom && cepat ? { data: null, error: { code: "42703" } } : opts.error ? { data: null, error: { code: "42501" } } : { data: rowsByCall[n++] ?? [], error: null }).then(resolve),
           };
           return q;
         },
@@ -141,6 +144,14 @@ describe("readDailyLogsBatched — satu bacaan bertumpuk, bukan N+1", () => {
     const out = await readDailyLogsBatched(f.db as never, []);
     expect(out?.size).toBe(0);
     expect(f.calls).toHaveLength(0);
+  });
+  it("catat cepat tidak dihitung sebagai laporan harian; kolom belum ada = baca seperti dulu", async () => {
+    const f = fakeDb([[log("r1", "2026-09-01")]]);
+    await readDailyLogsBatched(f.db as never, ["r1"]);
+    expect(f.saring).toEqual(["catat_cepat"]);
+    const lama = fakeDb([[log("r1", "2026-09-01")]], { tanpaKolom: true });
+    expect((await readDailyLogsBatched(lama.db as never, ["r1"]))?.get("r1")).toHaveLength(1);
+    expect(lama.saring).toHaveLength(1);
   });
   it("20 pasien → tepat satu bacaan inpatient_daily_logs memakai in(...)", async () => {
     const ids = Array.from({ length: 20 }, (_, i) => `r${i}`);
