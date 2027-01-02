@@ -8,6 +8,7 @@ const aturan: AturanGaji = {
   telat_blok_menit: 5,
   telat_nominal_per_blok: 10000,
   telat_maks: 2000000,
+  bolos_cara: "prorata",
   bolos_per_hari: 150000,
   lembur_per_jam: 20000,
 };

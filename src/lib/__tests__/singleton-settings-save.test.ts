@@ -35,7 +35,7 @@ import { simpanPajak } from "@/app/(app)/pengaturan/pajak/actions";
 
 const gajiForm = () => {
   const f = new FormData();
-  for (const [k, v] of Object.entries({ telat_mulai_menit: "1", telat_blok_menit: "5", telat_nominal_per_blok: "0", telat_maks: "0", bolos_per_hari: "0", lembur_per_jam: "0" })) f.set(k, v);
+  for (const [k, v] of Object.entries({ telat_mulai_menit: "1", telat_blok_menit: "5", telat_nominal_per_blok: "0", telat_maks: "0", bolos_per_hari: "0", lembur_per_jam: "0", bolos_cara: "nominal" })) f.set(k, v);
   return f;
 };
 const tierForm = () => {
@@ -54,6 +54,14 @@ it("creates the missing payroll settings row with an upsert on the singleton key
   await expect(simpanAturanGaji(gajiForm())).rejects.toThrow("/pengaturan/gaji?success=1");
   expect(db.upserts).toHaveLength(1);
   expect(db.upserts[0]).toMatchObject({ table: "payroll_settings", values: { id: true, telat_blok_menit: 5, lembur_per_jam: 0 }, options: { onConflict: "id" } });
+});
+
+it("saves prorated absence without a typed amount, and refuses when no method was picked", async () => {
+  const f = gajiForm(); f.set("bolos_cara", "prorata"); f.delete("bolos_per_hari");
+  await expect(simpanAturanGaji(f)).rejects.toThrow("/pengaturan/gaji?success=1");
+  expect(db.upserts[0]).toMatchObject({ values: { bolos_cara: "prorata", bolos_per_hari: 0 } });
+  for (const v of ["", "lain"]) { f.set("bolos_cara", v); await expect(simpanAturanGaji(f)).rejects.toThrow("?error=Pilih%20dulu"); }
+  expect(db.upserts).toHaveLength(1);
 });
 
 it("reports an error instead of success when the payroll save wrote 0 rows", async () => {

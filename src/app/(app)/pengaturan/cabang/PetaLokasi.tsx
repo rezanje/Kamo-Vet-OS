@@ -13,6 +13,8 @@ type Props = {
   lng: number | null;
   radius: number;
   bisaUbah: boolean;
+  /** Hasil pencarian terakhir: peta didekatkan ke sini (objek baru = fokus ulang). */
+  fokus?: { lat: number; lng: number } | null;
   onPilih: (lat: number, lng: number) => void;
 };
 
@@ -24,7 +26,7 @@ const ikonPin = L.divIcon({
   iconAnchor: [11, 22],
 });
 
-export default function PetaLokasi({ lat, lng, radius, bisaUbah, onPilih }: Props) {
+export default function PetaLokasi({ lat, lng, radius, bisaUbah, fokus, onPilih }: Props) {
   const wadah = useRef<HTMLDivElement>(null);
   const peta = useRef<L.Map | null>(null);
   const pin = useRef<L.Marker | null>(null);
@@ -87,6 +89,10 @@ export default function PetaLokasi({ lat, lng, radius, bisaUbah, onPilih }: Prop
     }
     if (!m.getBounds().contains(titik)) m.panTo(titik);
   }, [lat, lng, radius, bisaUbah]);
+
+  useEffect(() => {
+    if (fokus) peta.current?.setView([fokus.lat, fokus.lng], 17);
+  }, [fokus]);
 
   // isolation: lapisan Leaflet (z-index s/d 1000) tidak menimpa menu/topbar aplikasi.
   return (

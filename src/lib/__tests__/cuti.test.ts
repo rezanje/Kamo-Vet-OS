@@ -41,7 +41,7 @@ describe("penggajian & laporan membaca Alfa dari izin tanpa jatah", () => {
   it("laporan absensi: 2 hari izin, 1 hari Alpha", () => {
     const rekap = rekapAbsensiJadwal({
       jadwal: jadwal.map((tanggal) => ({ employee_id: EMP, tanggal, is_libur: false, jam_masuk: "08:00", jam_pulang: "17:00" })),
-      absen: [], cuti: [izin], awal: "2026-12-01", akhir: "2026-12-31", hariIni: "2026-12-31", menitSekarang: 23 * 60, toleransiMenit: 0,
+      absen: [], lembur: [], cuti: [izin], awal: "2026-12-01", akhir: "2026-12-31", hariIni: "2026-12-31", menitSekarang: 23 * 60, toleransiMenit: 0,
     }).get(EMP)!;
     expect(rekap.izin).toBe(2);
     expect(rekap.alpha).toBe(1);

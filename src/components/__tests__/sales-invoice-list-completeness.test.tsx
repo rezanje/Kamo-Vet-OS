@@ -25,7 +25,8 @@ const grosir = Array.from({ length: BANYAK }, (_, i) => ({
 }));
 const klinik = Array.from({ length: BANYAK }, (_, i) => ({
   id: `c${i}`, visit_id: `visit${i}`, invoice_no: `INV-C-${String(i).padStart(4, "0")}`,
-  created_at: `${tanggal(i)}T05:00:00+00:00`, total: 2000, voided_at: null,
+  // Tagihan dibaca per hari: satu hari sengaja berisi >500 supaya halaman lanjutannya tetap teruji.
+  created_at: `${i % 28 >= 10 ? "2026-10-15" : tanggal(i)}T05:00:00+00:00`, total: 2000, voided_at: null,
   paid_status: i === 0 ? "Lunas" : i === 1 ? "DP" : "Belum Lunas",
   visits: { branch_id: "branch", customer_id: null, pets: null, customers: { name: "Pelanggan rekaan" }, branches: { name: "Cabang rekaan" } },
 }));

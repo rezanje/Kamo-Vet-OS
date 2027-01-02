@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { CONDITION_LABEL } from "@/lib/inpatient";
 import { readStayTypes, STAY_TYPE_LABEL } from "@/lib/inpatient-stay";
 import { BILLING_UNREAD, readInpatientBillingStatuses } from "@/lib/inpatient-billing-status";
+import { cabangPunyaKandang, kandangPerPasien } from "@/lib/kandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { canSeeLaporanTertinggal, isLunasBelumPulang, laporanHarian, laporanTertinggal, readDailyLogsBatched, wibDate } from "@/lib/inpatient-daily-report";
 
 type Rel<T> = T | T[] | null;
@@ -83,11 +85,14 @@ export default async function RawatInapPage({
   // K14: tipe dibaca terpisah supaya daftar tetap tampil sebelum migrasinya terpasang.
   // Laporan harian: satu bacaan bertumpuk untuk semua pasien aktif di daftar (bukan satu per pasien).
   const aktifIds = (records ?? []).filter((r) => !r.discharged_at).map((r) => r.id as string);
-  const [stayTypes, billingStatuses, dailyLogs] = await Promise.all([
+  const [stayTypes, billingStatuses, dailyLogs, papanKandang] = await Promise.all([
     readStayTypes(supabase, (records ?? []).map((r) => r.id as string)),
     readInpatientBillingStatuses(supabase, records ?? []),
     readDailyLogsBatched(supabase, aktifIds),
+    // null = fitur kandang belum terpasang/terbaca: daftar tampil seperti dulu tanpa nomor kandang.
+    muatPapanKandang(supabase, branch || null),
   ]);
+  const kandangDari = kandangPerPasien(papanKandang);
   const rowsByTab = filter === FILTER_LUNAS_BELUM_PULANG
     ? (records ?? []).filter((r) => isLunasBelumPulang(r, billingStatuses.get(r.visit_id)))
     : (records ?? []);
@@ -99,7 +104,7 @@ export default async function RawatInapPage({
         const visit = one(r.visits as Rel<{ pets: Rel<{ name: string }>; customers: Rel<{ name: string; phone: string }> }>);
         const pet = one(visit?.pets ?? null);
         const cust = one(visit?.customers ?? null);
-        return [pet?.name, cust?.name, cust?.phone, r.doctor_name].some((v) => (v ?? "").toLowerCase().includes(kunci));
+        return [pet?.name, cust?.name, cust?.phone, r.doctor_name, kandangDari.get(r.id as string)?.code].some((v) => (v ?? "").toLowerCase().includes(kunci));
       })
     : rowsByTab;
   const tertinggal = bolehLihatTertinggal && dailyLogs
@@ -143,7 +148,12 @@ export default async function RawatInapPage({
           <div style={{ fontSize: 20, fontWeight: 800, color: "var(--sb)", lineHeight: 1.1 }}>STATUS RAWAT INAP</div>
           <div style={{ fontSize: 11.5, color: "var(--tm)" }}>Pantau daftar pasien yang sedang dirawat inap di setiap cabang</div>
         </div>
-        <form method="GET" style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "flex-end" }}>
+        {papanKandang && (
+          <Link href={`/klinik/rawat-inap/kandang${branch ? `?cabang=${branch}` : ""}`} className="btn-def" style={{ marginLeft: "auto", padding: "7px 14px", fontSize: 11.5, textDecoration: "none", alignSelf: "flex-end" }}>
+            <i className="ti ti-layout-grid" /> Kandang
+          </Link>
+        )}
+        <form method="GET" style={{ marginLeft: papanKandang ? 0 : "auto", display: "flex", gap: 6, alignItems: "flex-end" }}>
           <input type="hidden" name="filter" value={filter} />
           <div>
             <label style={{ fontSize: 10, color: "var(--tm)", display: "block", marginBottom: 3 }}>Pilih Cabang</label>
@@ -217,7 +227,7 @@ export default async function RawatInapPage({
             <input type="hidden" name="filter" value={filter} />
             {branch && <input type="hidden" name="branch" value={branch} />}
             <input className="fi" type="search" name="q" defaultValue={q} aria-label="Cari pasien rawat inap"
-              placeholder="Cari hewan, pemilik, no. HP, dokter…" style={{ width: "min(100%, 260px)", fontSize: 11.5 }} />
+              placeholder={papanKandang ? "Cari hewan, kandang, pemilik, no. HP, dokter…" : "Cari hewan, pemilik, no. HP, dokter…"} style={{ width: "min(100%, 260px)", fontSize: 11.5 }} />
             <button type="submit" className="btn-acc" style={{ padding: "6px 12px", fontSize: 11.5, background: "var(--posb)" }}>
               <i className="ti ti-search" /> Cari
             </button>
@@ -261,7 +271,14 @@ export default async function RawatInapPage({
                         </div>
                       </div>
                     </td>
-                    <td><span className={`bge ${stayTypes.get(r.id) === "pet_hotel" ? "b" : "o"}`}>{STAY_TYPE_LABEL[stayTypes.get(r.id) ?? "sakit"]}</span></td>
+                    <td><span className={`bge ${stayTypes.get(r.id) === "pet_hotel" ? "b" : "o"}`}>{STAY_TYPE_LABEL[stayTypes.get(r.id) ?? "sakit"]}</span>
+                      {!r.discharged_at && kandangDari.has(r.id as string) && (
+                        <div style={{ marginTop: 4 }}><span className="bge b" style={{ fontWeight: 700, whiteSpace: "nowrap" }}>Kandang {kandangDari.get(r.id as string)!.code}</span></div>
+                      )}
+                      {!r.discharged_at && !kandangDari.has(r.id as string) && cabangPunyaKandang(papanKandang, String(r.branch_id)) && (
+                        <div style={{ marginTop: 4 }}><Link href={`/klinik/rawat-inap/${r.id}#kandang`} className="bge o" style={{ textDecoration: "none", whiteSpace: "nowrap" }}>Belum pilih kandang</Link></div>
+                      )}
+                    </td>
                     <td><div style={{ fontSize: 11.5 }}>{cust?.name ?? "—"}</div><div style={{ fontSize: 10, color: "var(--tm)" }}>{cust?.phone}</div></td>
                     <td style={{ fontSize: 11 }}>{br?.name ?? "—"}</td>
                     <td style={{ fontSize: 11 }}>{r.doctor_name ?? "—"}</td>
@@ -296,6 +313,12 @@ export default async function RawatInapPage({
                         </div>
                       )}
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                        {!r.discharged_at && papanKandang && stayTypes.get(r.id) !== "pet_hotel" && (
+                          <Link href={`/klinik/rawat-inap/${r.id}/cepat`} className="btn-acc"
+                            style={{ padding: "4px 10px", fontSize: 10.5, textDecoration: "none", background: "#16a34a" }}>
+                            <i className="ti ti-hand-click" /> Catat cepat
+                          </Link>
+                        )}
                         {!r.discharged_at && (
                           <Link href={`/klinik/rawat-inap/${r.id}/catatan`} className="btn-acc"
                             style={{ padding: "4px 10px", fontSize: 10.5, textDecoration: "none", background: "var(--posb)" }}>

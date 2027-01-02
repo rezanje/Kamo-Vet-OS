@@ -17,6 +17,8 @@ import { changeCondition, sendRipWa } from "../actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { readStayTypes, readVisitContinuation, STAY_TYPE_LABEL } from "@/lib/inpatient-stay";
 import { loadInpatientMedicationHistory } from "@/lib/inpatient-medication-history";
+import { PanelKandang } from "@/components/kandang/PanelKandang";
+import { muatPapanKandang } from "@/lib/kandang-server";
 import { catatWaktu, mulai } from "@/lib/u07-waktu";
 import { ringkasBelumDitagih } from "@/lib/tagihan-berjalan-server";
 import { bacaBolehKoreksiVisit, putuskanBolehKoreksiVisit } from "@/lib/koreksi-visit-akses";
@@ -56,10 +58,10 @@ export default async function RawatInapDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; success?: string; wa?: string; pulang?: string }>;
+  searchParams: Promise<{ error?: string; success?: string; wa?: string; pulang?: string; kandang?: string }>;
 }) {
   const { id } = await params;
-  const { error, success, wa, pulang } = await searchParams;
+  const { error, success, wa, pulang, kandang: kandangMasuk } = await searchParams;
   const supabase = await createClient();
   const waktu = catatWaktu("detailRawatInap", id);
   // U07: data induk dibaca bersamaan dengan pengguna & hak cabangnya. Tidak ada bacaan
@@ -84,7 +86,7 @@ export default async function RawatInapDetailPage({
   // Reads below depend only on the parent that already passed the branch guard, so they run together.
   // U07: tipe inap, asal kunjungan dan riwayat obat khusus ikut gelombang ini (dulu
   // menyusul berurutan, dan Obat Khusus membaca pengguna sekali lagi).
-  const [handoff, { data: consentRows }, { data: paksaTemplates, error: paksaTemplatesError }, { data: logs }, { data: statusLog }, { data: me }, stayTypes, continuation, medicationHistory, belumDitagih, racikanPasien, riwayatObat, koreksiDibaca, panelUbahDokter] = await Promise.all([
+  const [handoff, { data: consentRows }, { data: paksaTemplates, error: paksaTemplatesError }, { data: logs }, { data: statusLog }, { data: me }, stayTypes, continuation, medicationHistory, belumDitagih, racikanPasien, riwayatObat, koreksiDibaca, panelUbahDokter, papanKandang] = await Promise.all([
     loadInpatientHandoff(supabase,String(rec.visit_id),String(rec.branch_id)),
     // Rawat inap = tindakan berisiko. Sistem belum bisa mendeteksi jenis tindakan otomatis
     // (jasa masih teks bebas), jadi ini peringatan — bukan pemblokir (spec 2026-07-20).
@@ -112,6 +114,8 @@ export default async function RawatInapDetailPage({
     rec.discharged_at ? bacaBolehKoreksiVisit(supabase) : Promise.resolve(null),
     // Tombol "Ubah dokter" (koreksi dokter PJ salah input); gagal baca apa pun = tombol tersembunyi.
     muatPanelUbahDokter(supabase, { branchId: String(rec.branch_id), dokterSekarang: (rec as { doctor_id?: string | null }).doctor_id ?? null }),
+    // Nomor kandang & catat cepat; null = belum terpasang, bagian itu tidak tampil.
+    rec.discharged_at ? Promise.resolve(null) : muatPapanKandang(supabase, String(rec.branch_id)),
   ]);
   waktu.tandai("anak");
   const consentBelum = !hasSignedConsent((consentRows ?? []) as { status: string }[]);
@@ -178,6 +182,7 @@ export default async function RawatInapDetailPage({
         </div>
       )}
       {success === "admit" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Pasien masuk rawat inap.</div>}
+      {(success === "kandang" || success === "kandang-kosong") && <div role="status" className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> {success === "kandang" ? "Nomor kandang tersimpan." : "Kandang dikosongkan."}</div>}
       {success === "log" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Laporan harian tercatat (append-only).</div>}
       {success === "logedit" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> Catatan dikoreksi — isi lama tersimpan di riwayat koreksi.</div>}
       {success === "status" && <div className="p2ban" style={{ background: "#e8f5ee", border: ".5px solid #86efac", color: "#15803d" }}><i className="ti ti-circle-check" /> {active ? "Kondisi pasien diperbarui & tercatat di log." : "Pasien sudah dipulangkan & tercatat di log — tidak tampil lagi di daftar Sedang Dirawat."}</div>}
@@ -270,6 +275,8 @@ export default async function RawatInapDetailPage({
           </div>
         </div>
       </div>
+
+      <PanelKandang papan={papanKandang} stayId={String(rec.id)} branchId={String(rec.branch_id)} tipe={stayType} aktif={active} kembali={`/klinik/rawat-inap/${rec.id}`} gagalSaatMasuk={kandangMasuk === "gagal"} />
 
       {/* Ubah kondisi — pengaman form Pulang Paksa tetap ditegakkan atomik di database. */}
       <div id="ubah-kondisi" className="card" style={{ marginBottom: 12 }}>
@@ -370,9 +377,16 @@ export default async function RawatInapDetailPage({
             <div style={{ fontSize: 13, fontWeight: 800, color: "var(--posb)", letterSpacing: ".02em" }}>LAPORAN RAWAT INAP HARIAN</div>
           </div>
           {active && (
-            <Link href={`/klinik/rawat-inap/${rec.id}/catatan`} className="btn-acc" style={{ textDecoration: "none", background: "var(--posb)" }}>
-              <i className="ti ti-plus" /> Tambah
-            </Link>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {papanKandang && stayType === "sakit" && (
+                <Link href={`/klinik/rawat-inap/${rec.id}/cepat`} className="btn-acc" style={{ textDecoration: "none", background: "#16a34a" }}>
+                  <i className="ti ti-hand-click" /> Catat cepat
+                </Link>
+              )}
+              <Link href={`/klinik/rawat-inap/${rec.id}/catatan`} className="btn-acc" style={{ textDecoration: "none", background: "var(--posb)" }}>
+                <i className="ti ti-plus" /> Tambah
+              </Link>
+            </div>
           )}
           {bolehKoreksi && (
             <Link href={`/klinik/rawat-inap/${rec.id}/koreksi`} className="btn-acc" style={{ textDecoration: "none", background: "#d97706" }}>

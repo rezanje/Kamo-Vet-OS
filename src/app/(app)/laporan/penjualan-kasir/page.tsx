@@ -2,6 +2,8 @@ import { completeReportQuery, completeReportQueryParalel } from "@/lib/report-qu
 import { createClient } from "@/lib/supabase/server";
 import { LaporanPage, KartuAngka, TabelKosong } from "@/components/LaporanPage";
 import { hariIniWIB } from "@/lib/tanggal";
+import { bacaPerTanggal } from "@/lib/baca-per-hari";
+import { batasTanggalWIB } from "@/lib/laporan-transaksi";
 import { isCompletedSale, type SaleCompletion } from "@/lib/sale-payment-reporting";
 import { laporanDiminta } from "@/lib/report-gate";
 
@@ -42,14 +44,18 @@ export default async function PenjualanKasirPage({
   // Setelahnya, cabang terpilih (dicocokkan dengan nama, sama seperti saringan di bawah)
   // ikut disaring di query; saringan di memori tetap jadi pengaman.
   const tanpaData = Promise.resolve({ data: null, error: null });
-  const qSales = () => supabase.from("sales")
+  const qSales = (mulai: string, akhir: string) => supabase.from("sales")
     .select(`id, cashier_id, total, discount, payment_plan, payments_finalized_at, voided_at, branches${cabang ? "!inner" : ""}(name)`, { count: "exact" })
-    .gte("created_at", `${dari}T00:00:00`).lte("created_at", `${sampai}T23:59:59`);
+    .gte("created_at", mulai).lte("created_at", akhir);
   const qReturs = () => supabase.from("sales_returns")
     .select(`id, total, sales${cabang ? "!inner" : ""}(cashier_id, branches${cabang ? "!inner" : ""}(name))`, { count: "exact" }).is("voided_at", null)
     .gte("tanggal", dari).lte("tanggal", sampai);
   const [{ data: sales }, { data: returs }, { data: profiles }, { data: cabangList }] = await Promise.all([
-    siap ? completeReportQueryParalel(() => cabang ? qSales().eq("branches.name", cabang) : qSales()) : tanpaData,
+    // Struk dibaca per hari: sebulan penuh dalam satu rentang berhalaman melewati batas 8 detik database.
+    siap ? bacaPerTanggal(dari, sampai, async (potongan) => {
+      const { mulai, akhir } = batasTanggalWIB(potongan.dari, potongan.sampai);
+      return (await completeReportQuery(cabang ? qSales(mulai, akhir).eq("branches.name", cabang) : qSales(mulai, akhir))).data;
+    }).then((data) => ({ data, error: null })) : tanpaData,
     siap ? completeReportQueryParalel(() => cabang ? qReturs().eq("sales.branches.name", cabang) : qReturs()) : tanpaData,
     // Kasir dikenali lewat akun login (sales.cashier_id → profiles), bukan lewat
     // tabel karyawan: tidak semua akun kasir punya kartu karyawan.

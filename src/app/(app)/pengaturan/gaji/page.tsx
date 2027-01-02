@@ -3,7 +3,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { SubmitButton } from "@/components/SubmitButton";
-import { bacaAturanGaji, potonganTelat } from "@/lib/payroll-aturan";
+import { adaAturanGaji, bacaAturanGaji, potonganTelat } from "@/lib/payroll-aturan";
+import { PotonganBolos } from "./PotonganBolos";
 import { simpanAturanGaji } from "./actions";
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
@@ -16,7 +17,7 @@ export default async function AturanGajiPage({
   const { success, error } = await searchParams;
   const supabase = await createClient();
   const { aturan: a, tersimpan } = await bacaAturanGaji(supabase);
-  const aktif = tersimpan && (a.telat_nominal_per_blok > 0 || a.bolos_per_hari > 0 || a.lembur_per_jam > 0);
+  const aktif = tersimpan && adaAturanGaji(a);
 
   // Contoh hidup pakai aturan yang tersimpan — biar kelihatan efeknya sebelum gajian.
   const contoh = [1, 5, 6, 30, 120].map((m) => ({ menit: m, potong: potonganTelat(m, a) }));
@@ -89,11 +90,7 @@ export default async function AturanGajiPage({
         <div className="crm-sec">
           <SecHeader num="02" title="BOLOS & LEMBUR" desc="Bolos = hari kerja terjadwal tanpa absen dan tanpa cuti disetujui." />
           <div className="frow">
-            <div>
-              <label className="flab">Potongan bolos per hari</label>
-              <NumberInput className="fi" name="bolos_per_hari" type="number" min={0} step="any" defaultValue={tersimpan ? a.bolos_per_hari : ""} required />
-              <div style={{ fontSize: 9.5, color: "var(--td)", marginTop: 3 }}>Tidak berlaku untuk shift yang dibayar per kehadiran, misalnya uang duduk dokter.</div>
-            </div>
+            <PotonganBolos cara={tersimpan ? a.bolos_cara ?? "nominal" : ""} nominal={tersimpan ? a.bolos_per_hari : ""} />
             <div>
               <label className="flab">Upah lembur per jam</label>
               <NumberInput className="fi" name="lembur_per_jam" type="number" min={0} step="any" defaultValue={tersimpan ? a.lembur_per_jam : ""} required />
@@ -110,7 +107,7 @@ export default async function AturanGajiPage({
       </form>
 
       <div style={{ fontSize: 10, color: "var(--td)", marginTop: 10, maxWidth: 720 }}>
-        Selama semua nominal masih 0, penggajian tidak memotong dan tidak menambah apa pun —
+        Selama semua nominal masih 0 dan potongan bolos tidak prorata, penggajian tidak memotong dan tidak menambah apa pun —
         hasilnya sama seperti sebelum fitur ini ada. Toleransi telat di pengaturan jam kerja
         hanya dipakai untuk penandaan di laporan absensi, bukan untuk potongan.
       </div>
