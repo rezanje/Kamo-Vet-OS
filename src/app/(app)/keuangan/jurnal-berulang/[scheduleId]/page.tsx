@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/SubmitButton";
 import { recurringSourceDue, recurringSourcePeriodIndex, recurringSourceProgress, recurringSourceWindow } from "@/lib/recurring-source";
 import { postRecurringSourcePeriod } from "../actions";
+import { RincianBiasa } from "./RincianBiasa";
 
 type Config = { name: string; first_period: string; last_period: string; day: number; count: number; mode: "manual" };
 type SnapshotLine = { line_id: string; account_id: string; code: string; debit: number; credit: number };
@@ -29,12 +30,13 @@ export default async function JurnalSumberDetailPage({
   const [{ data: schedule, error: scheduleError }, { data: proof, error: proofError }] = await Promise.all([
     supabase.from("recurring_journals")
       .select("id,nama,day_of_month,branch_id,is_active,max_occurrences,last_posted,is_source_schedule")
-      .eq("id", scheduleId).eq("is_source_schedule", true).maybeSingle(),
+      .eq("id", scheduleId).maybeSingle(),
     supabase.from("recurring_journal_sources")
       .select("schedule_id,source_entry_id,branch_id,source_snapshot,config,created_at")
       .eq("schedule_id", scheduleId).maybeSingle(),
   ]);
-  if (scheduleError || !schedule || !schedule.is_source_schedule) notFound();
+  if (scheduleError || !schedule) notFound();
+  if (!schedule.is_source_schedule) return <RincianBiasa supabase={supabase} scheduleId={scheduleId} />;
   if (proofError || !proof) return <div role="alert" className="p2ban">Rincian jadwal sumber tidak tersedia untuk akun atau cabang ini.</div>;
   const row = schedule as unknown as Schedule;
   const source = proof as unknown as Proof;

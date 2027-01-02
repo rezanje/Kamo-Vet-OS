@@ -1,5 +1,4 @@
-import { ALL_BRANCHES } from "@/lib/operational-context";
-import { allowedBranchIds } from "@/lib/branch-access";
+import { ALL_BRANCHES, safeNext } from "@/lib/operational-context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -11,9 +10,10 @@ import { getOpenShift } from "@/lib/shift";
 import { pilihCabang } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
-export default async function BranchSelectionPage({ searchParams }: { searchParams: Promise<{ mode?: string; error?: string }> }) {
-  const { mode, error } = await searchParams;
+export default async function BranchSelectionPage({ searchParams }: { searchParams: Promise<{ mode?: string; error?: string; next?: string }> }) {
+  const { mode, error, next } = await searchParams;
   if (mode !== "klinik" && mode !== "petshop") redirect("/mulai");
+  const tujuan = safeNext(next, mode);
   const client = await createClient();
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/login");
@@ -31,7 +31,7 @@ export default async function BranchSelectionPage({ searchParams }: { searchPara
   const { data: labelCatalog } = mode === "klinik"
     ? await client.from("branches").select("code,name,type").eq("is_active", true)
     : { data: null };
-  const canViewAll = mode === "klinik" && await allowedBranchIds(client, user.id) === null;
+  const canViewAll = mode === "klinik" && branches.length > 1;
   const shift = await getOpenShift(client, user.id, mode);
   const shiftBranch = branches.find(branch => branch.id === shift?.branch_id);
   const shiftName = shiftBranch && mode === "klinik" ? branchDisplayName(shiftBranch, labelCatalog ?? []) : shift?.branchName;
@@ -43,6 +43,7 @@ export default async function BranchSelectionPage({ searchParams }: { searchPara
       {shift && <p role="status">Shift berjalan di {shiftName}. Tutup shift sebelum pindah cabang.</p>}
       {branches.length ? <form action={pilihCabang}>
         <input type="hidden" name="mode" value={mode} />
+        {tujuan && <input type="hidden" name="next" value={tujuan} />}
         <label htmlFor="branchId" className="flab">Cabang aktif *</label>
         <select id="branchId" className="fi" name="branchId" required defaultValue={shift?.branch_id ?? ""}>
           <option value="" disabled>Pilih cabang tempat bertugas</option>

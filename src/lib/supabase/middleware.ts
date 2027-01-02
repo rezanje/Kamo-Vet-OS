@@ -4,8 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { bolehBukaPath, tujuanSaatDiblokir } from "@/lib/akses";
 import { isAdminOnline } from "@/lib/admin-online";
 import { aturanEfektif, bacaAkses } from "@/lib/akses-akun";
-import { BRANCH_HEADER, MODE_HEADER, branchCookie, operationalMode, parseBranchContext } from "@/lib/operational-context";
-import { resolveOperationalBranch } from "@/lib/operational-branch";
+import { BRANCH_HEADER, MODE_HEADER, RECORD_HEADER, branchCookie, branchSelectionUrl, operationalMode, parseBranchContext, recordBranchId, recordLookup } from "@/lib/operational-context";
+import { defaultOperationalBranch, resolveOperationalBranch } from "@/lib/operational-branch";
 import { getOpenShift } from "@/lib/shift";
 import { mulai } from "@/lib/u07-waktu";
 
@@ -21,6 +21,8 @@ function loginRedirect(request: NextRequest, message?: string) {
 }
 
 export async function updateSession(request: NextRequest) {
+  // Header internal; tidak pernah diterima dari luar.
+  request.headers.delete(RECORD_HEADER);
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -81,7 +83,11 @@ export async function updateSession(request: NextRequest) {
       const branchP = mode && context ? mulai(resolveOperationalBranch(supabase, userId, mode, context.branchId)) : null;
       // Read without operational scope so a stale/tampered cookie cannot hide
       // another open shift and bypass the switching guard.
-      const shiftP = mode && context ? mulai(getOpenShift(supabase, userId, mode)) : null;
+      const shiftP = mode ? mulai(getOpenShift(supabase, userId, mode)) : null;
+      // Halaman detail (tagihan, rekam medis, rawat inap, struk): cabangnya ikut dokumen. Dibaca lewat RLS akun tanpa
+      // header cabang, jadi dokumen di luar hak akun tidak pernah memberi cabang.
+      const lookup = mode ? recordLookup(path, request.nextUrl.searchParams) : null;
+      const recordP = lookup ? mulai<{ data: unknown }>(supabase.from(lookup.table).select(lookup.select).eq("id", lookup.id).maybeSingle()) : null;
       // Kebijakan sub-menu dibaca paralel (satu putaran yang sama). Fungsi belum ada di database = perilaku lama;
       // gagal baca lain = tidak bisa dipastikan, jadi gagal tertutup seperti galat aturan modul — KECUALI untuk OWNER:
       // OWNER tidak pernah dibatasi sub-menu (bolehBukaPath selalu true), jadi galat RPC ini tidak boleh mengunci
@@ -127,17 +133,43 @@ export async function updateSession(request: NextRequest) {
       }
 
       if (mode) {
-        const branch = branchP ? await branchP : null;
-        const shift = branch && shiftP ? await shiftP : null;
-        if (!branch || (shift && shift.branch_id !== branch.id)) {
-          const url = request.nextUrl.clone();
-          url.pathname = "/mulai/cabang";
-          url.search = "";
-          url.searchParams.set("mode", mode);
-          if (request.method !== "GET") url.searchParams.set("error", "Pilih cabang aktif, lalu ulangi tindakan.");
+        const isGet = request.method === "GET" || request.method === "HEAD";
+        const chosen = branchP ? await branchP : null;
+        const recordBranch = recordP ? recordBranchId((await recordP).data) : null;
+        const fromRecord = recordBranch
+          ? recordBranch === chosen?.id ? chosen : await resolveOperationalBranch(supabase, userId, mode, recordBranch) : null;
+        // GET dan simpan di halaman detail memakai cabang dokumen yang sama. Uang tetap aman: aksi pembayaran mencari
+        // shift milik sendiri DI cabang itu, jadi shift cabang lain tidak pernah terpakai.
+        let branch = fromRecord;
+        let pindahKeShift = false;
+        if (!branch) {
+          const shift = shiftP ? await shiftP : null;
+          branch = chosen;
+          if (shift && (!branch || shift.branch_id !== branch.id)) {
+            // Shift berjalan menentukan cabang kerja. Form yang dikirim dari cabang lain tetap ditolak (bukan dipindah diam-diam).
+            pindahKeShift = isGet || !chosen;
+            branch = pindahKeShift ? await resolveOperationalBranch(supabase, userId, mode, shift.branch_id) : null;
+          } else if (!branch) {
+            branch = await defaultOperationalBranch(supabase, userId, mode);
+          }
+        }
+        if (!branch) {
+          const tujuan = new URLSearchParams(request.nextUrl.search);
+          tujuan.delete("_rsc");
+          const url = new URL(branchSelectionUrl(mode, isGet ? `${path}${tujuan.size ? `?${tujuan}` : ""}` : null), request.url);
+          if (!isGet) url.searchParams.set("error", "Pilih cabang aktif, lalu ulangi tindakan.");
           const response = NextResponse.redirect(url, { status: 303 });
           supabaseResponse.cookies.getAll().forEach(cookie => response.cookies.set(cookie));
           return response;
+        }
+        if (fromRecord && fromRecord.id !== chosen?.id) request.headers.set(RECORD_HEADER, "1");
+        if (pindahKeShift) {
+          // Disimpan supaya form di halaman ini terkirim dengan cabang yang sama.
+          const isi = JSON.stringify({ userId, branchId: branch.id });
+          request.cookies.set(branchCookie(mode), isi);
+          supabaseResponse.cookies.set(branchCookie(mode), isi, {
+            httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/",
+          });
         }
         // Replace client-supplied headers. Context is always revalidated against
         // live account grants; cookies are convenience, never authorization.
