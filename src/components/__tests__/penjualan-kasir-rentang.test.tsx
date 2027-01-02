@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Penjualan per Kasir: hari dihitung 00.00–23.59 WIB.
+// Penjualan per Kasir: hari dihitung 00.00–23.59 WIB; sebulan penuh dibaca per hari tanpa celah/dobel.
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -31,4 +31,29 @@ it("struk 00.00 sampai 23.59 WIB masuk tanggalnya sendiri, tetangganya tidak", a
     struk("akhir", wib("2026-12-10", "23:59:59.500")), struk("besok", wib("2026-12-11", "00:00:00")), struk("besokPagi", wib("2026-12-11", "06:30:00")),
   ];
   expect(await teks("2026-12-10", "2026-12-10")).toContain("Total transaksi3x");
+});
+
+it("sebulan penuh: semua struk terhitung sekali per kasir, tiap query hanya satu hari, batal dan di luar rentang tidak ikut", async () => {
+  const hari = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
+  s.sales = hari.flatMap((h, i) => [
+    struk(`a${i}`, wib(h, "00:00:00")), struk(`z${i}`, wib(h, "23:59:59.999")), struk(`s${i}`, wib(h, "12:00:00"), { cashier_id: "k2", total: 500, discount: 0 }),
+  ]);
+  s.sales.push(struk("nov", wib("2026-11-30", "23:59:59")), struk("jan", wib("2027-01-01", "00:00:00")), struk("batal", wib("2026-12-05", "10:00:00"), { voided_at: "2026-12-05T04:00:00Z" }));
+  s.sales.push(...Array.from({ length: 700 }, (_, i) => struk(`ramai${i}`, wib("2026-12-24", "15:00:00"))));
+  s.returs = [{ id: "r1", tanggal: "2026-12-20", voided_at: null, total: 1000, sales: { cashier_id: "k1", branches: { name: "Cabang A" } } }];
+  const t = await teks("2026-12-01", "2026-12-31");
+  expect(t).toContain("Total transaksi793x");
+  expect(t).toContain("Omset kotorRp 777.500");
+  expect(t).toContain("Omset bersihRp 776.500");
+  expect(t).toMatch(/BUDICabang A762xRp 762\.000− Rp 1\.000Rp 761\.000/);
+  expect(t).toContain("Rp 76.200");
+  const sales = (s.jejak as JejakBaca[]).filter((j) => j.tabel === "sales");
+  expect(sales.filter((j) => j.dari === 0)).toHaveLength(31);
+  expect(sales.filter((j) => j.dari > 0)).toHaveLength(1);
+});
+
+it("satu hari gagal dibaca = laporan gagal, bukan angka sebagian", async () => {
+  s.sales = Array.from({ length: 600 }, (_, i) => struk(`r${i}`, wib("2026-12-24", "15:00:00")));
+  s.gagal = "sales:lanjutan";
+  await expect(teks("2026-12-01", "2026-12-31")).rejects.toThrow(/gagal dibaca/);
 });
