@@ -58,7 +58,7 @@ do $$declare inv jsonb;line uuid;pv jsonb;res jsonb;retry jsonb;jcount int;rev i
  inv:=create_direct_purchase_invoice('p02-direct',jsonb_build_object('supplier_id','f2300000-0000-4000-8000-000000000001','warehouse_id','f2200000-0000-4000-8000-000000000001','tanggal',current_date,'jatuh_tempo',current_date+30,'no_faktur_pemasok','SUP-P02','surat_jalan',null,'keterangan','P02','lampiran','[]'::jsonb,
   'items',jsonb_build_array(jsonb_build_object('item_id','f2400000-0000-4000-8000-000000000001','qty',100,'harga',1000,'satuan','pcs','exp_date',null))));
  select id into line from purchase_invoice_items where invoice_id=(inv->>'invoice_id')::uuid;
- perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000001',70,'test-consume','P02.SALE',current_date);
+ perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000001',70,'klinik','P02.SALE',current_date);
  perform pg_temp.ok(pg_temp.stock_value('f2400000-0000-4000-8000-000000000001')=30000,'stock value before');
 
  -- Non-owner ditolak (pratinjau dan simpan).
@@ -130,7 +130,7 @@ do $$declare inv record;line uuid;pv jsonb;res jsonb;begin
   jsonb_build_array(jsonb_build_object('po_item_id','f2600000-0000-4000-8000-000000000001','qty',4,'harga',111)),'[]','[]',44,'p02-po-invoice');
  select id into line from purchase_invoice_items where invoice_id=inv.invoice_id;
  perform pg_temp.ok(pg_temp.stock_value('f2400000-0000-4000-8000-000000000002')=400,'PO stock value 40 x 10');
- perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000002',25,'test-consume','P02.SALE2',current_date);
+ perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000002',25,'klinik','P02.SALE2',current_date);
  perform pg_temp.expect_error(format('select preview_purchase_invoice_line_correction(%L,3,222,current_date)',line),'Retur Pembelian');
  pv:=preview_purchase_invoice_line_correction(line,4,222,current_date);
  perform pg_temp.ok((pv->>'remaining_qty_base')::numeric=15 and (pv->>'sold_qty_base')::numeric=25,'PO split '||pv::text);
@@ -178,7 +178,7 @@ reset role;
 update stock_layers set created_at=created_at-interval '1 day' where item_id='f2400000-0000-4000-8000-000000000004';
 set local role authenticated;
 do $$declare line uuid:=(select id from p02_ids where name='void-line');pv jsonb;begin
- perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000004',6,'test-consume','P02.SALE3',current_date);
+ perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000004',6,'klinik','P02.SALE3',current_date);
  pv:=preview_purchase_invoice_line_correction(line,10,110,current_date);
  perform pg_temp.ok((pv->>'inventory_delta')::numeric=40 and (pv->>'hpp_delta')::numeric=60,'void first '||pv::text);
  perform correct_purchase_invoice_line('p02-void-1',line,0,10,110,current_date,'Harga naik',pg_temp.expected(pv));
@@ -209,7 +209,7 @@ do $$declare inv jsonb;line uuid;pv jsonb;begin
  perform stock_in_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000005',10,50,'purchase','P02.OLD',current_date,current_date+30);
  inv:=pg_temp.direct('p02-zero','f2400000-0000-4000-8000-000000000005',10,100);
  select id into line from purchase_invoice_items where invoice_id=(inv->>'invoice_id')::uuid;
- perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000005',14,'test-consume','P02.SALE4',current_date);
+ perform stock_out_fifo('f2200000-0000-4000-8000-000000000001','f2400000-0000-4000-8000-000000000005',14,'klinik','P02.SALE4',current_date);
  if '__MODE__'='average' then
   perform pg_temp.expect_error(format('select preview_purchase_invoice_line_correction(%L,4,100,current_date)',line),'mengosongkan stok');
   -- Harga saja (stok tetap 6) tetap bisa: sisa 6 dinilai ulang tepat 6 x 20.

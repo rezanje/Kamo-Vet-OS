@@ -90,7 +90,7 @@ do $$declare inv record;pv jsonb;res jsonb;line uuid;jcount int;begin
                     jsonb_build_object('po_item_id','f9600000-0000-4000-8000-000000000002','qty',3,'harga',60)),'[]','[]',0,'pol-invoice-1');
  select id into line from purchase_invoice_items where invoice_id=inv.invoice_id and po_item_id='f9600000-0000-4000-8000-000000000001';
  -- 25 pcs terjual dari 40.
- perform stock_out_fifo('f9200000-0000-4000-8000-000000000001','f9400000-0000-4000-8000-000000000001',25,'test-consume','POL.SALE',current_date);
+ perform stock_out_fifo('f9200000-0000-4000-8000-000000000001','f9400000-0000-4000-8000-000000000001',25,'klinik','POL.SALE',current_date);
  perform pg_temp.ok(pg_temp.stock_value('f9400000-0000-4000-8000-000000000001')=150,'15 pcs @10 left');
 
  -- Guard: qty naik ditolak; qty 0 ditolak; mengurangi lebih dari sisa stok ditolak.
@@ -134,7 +134,7 @@ do $$declare inv record;pv jsonb;res jsonb;begin
   jsonb_build_array(jsonb_build_object('id','f9600000-0000-4000-8000-000000000004','qty_terima',4,'qty_rusak',0)));
  select * into inv from create_purchase_invoice_from_po('f9500000-0000-4000-8000-000000000003','FB.POL.',5,null,current_date,current_date+30,null,
   jsonb_build_array(jsonb_build_object('po_item_id','f9600000-0000-4000-8000-000000000004','qty',4,'harga',132)),'[]','[]',0,'pol-invoice-3');
- perform stock_out_fifo('f9200000-0000-4000-8000-000000000001','f9400000-0000-4000-8000-000000000004',25,'test-consume','POL.SALE3',current_date);
+ perform stock_out_fifo('f9200000-0000-4000-8000-000000000001','f9400000-0000-4000-8000-000000000004',25,'klinik','POL.SALE3',current_date);
  pv:=preview_purchase_order_line_correction('f9600000-0000-4000-8000-000000000004',null,3,132,current_date);
  perform pg_temp.ok((pv->>'old_harga')::numeric=120 and (pv->>'old_harga_faktur')::numeric=132,'invoice price exposed '||pv::text);
  perform pg_temp.ok((pv->>'sold_qty_base')::numeric=25 and (pv->>'removed_qty_base')::numeric=12 and (pv->>'ap_delta')::numeric=-132,'dozen preview '||pv::text);
