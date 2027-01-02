@@ -192,7 +192,8 @@ export default async function JurnalBerulangPage({
                 return (
                   <tr key={r.id}>
                     <td style={{ fontSize: 11.5, fontWeight: 600 }}>
-                      {isSource ? validSource?.config.name ?? "Jadwal sumber (rincian tidak tersedia)" : r.nama}
+                      {isSource ? validSource?.config.name ?? "Jadwal sumber (rincian tidak tersedia)"
+                        : <Link href={`/keuangan/jurnal-berulang/${r.id}`} title="Buka rincian" style={{ color: "#2563eb" }}>{r.nama}</Link>}
                       {!isSource && r.deskripsi && <div style={{ fontSize: 9.5, color: "var(--td)", fontWeight: 400 }}>{r.deskripsi}</div>}
                     </td>
                     <td style={{ fontSize: 11 }}>{r.branches?.name ?? "Pusat"}</td>
