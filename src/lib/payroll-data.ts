@@ -13,7 +13,7 @@ import { readCompleteList } from "./checked-list";
 import { hitungKomponenOmzet, type TurnoverComponent } from "./payroll-turnover";
 import { insentifMinusDinolkan, komisiUntukSlip, komponenInsentifDokter, type InsentifGaji } from "./insentif-dokter-gaji";
 import { bacaPayrollConfig } from "./penggajian/config";
-import { hariBekerja, hitungProrata, profilProrata } from "./penggajian/prorata";
+import { hariBekerja, hitungProrata, profilProrata, tarifBolosProrata } from "./penggajian/prorata";
 import { hitungKomponenSlip, susunSlip, tanggalDibayarPerShift, type BarisManual, type BarisRincian, type Isian, type ProfilGaji, type RincianHitung } from "./penggajian/susun-slip";
 import { rentangSlip } from "./penggajian/tanggal";
 import { hariIniWIB } from "./tanggal";
@@ -312,6 +312,8 @@ export async function kumpulkanDataGaji(
     const insentif = komponenInsentifDokter(insentifDokterPer.get(k.id));
     if (insentif) komponen.push(insentif);
 
+    const bolosProrata = aturan.bolos_cara === "prorata"
+      ? tarifBolosProrata({ gajiPokok, awal: rentang.awal, akhir: rentang.akhir, bekerja: rentang.bekerja, libur, mingguKerja: rentang.aturanProrata?.mingguKerja ?? 6 }) : null;
     const input: Omit<InputGaji, "komponen"> = {
       gajiPokok,
       jadwal,
@@ -325,10 +327,11 @@ export async function kumpulkanDataGaji(
       kasbon,
       penyesuaian: penyesuaianPer.get(k.id) ?? 0,
       aturan,
+      ...(bolosProrata ? { tarifBolos: bolosProrata.tarif } : {}),
     };
     const { rincian, baris, rincianHitung } = susunSlip({
       input, komponen, config, karyawan: { id: k.id, jabatan: k.jabatan, departemen: k.departemen ?? null }, profil, isian,
-      gajiPenuh, prorata, lembur: lemburPer.get(k.id) ?? [], libur, periode, akhir: rentang.akhir, berhenti: rentang.berhenti,
+      gajiPenuh, prorata, hariKerjaBolos: bolosProrata?.hariKerja, lembur: lemburPer.get(k.id) ?? [], libur, periode, akhir: rentang.akhir, berhenti: rentang.berhenti,
       brutoSlipLain: (slipLainPer.get(k.id) ?? []).reduce((a, x) => a + Number(x.bruto_pajak), 0),
     });
     return {

@@ -6,7 +6,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { loadRekeningAktif } from "@/components/PilihRekening";
 import { bolehKelolaPayroll, bolehLihatGaji } from "@/lib/master-guard";
 import { hariIniWIB } from "@/lib/tanggal";
-import { bacaAturanGaji } from "@/lib/payroll-aturan";
+import { adaAturanGaji, bacaAturanGaji } from "@/lib/payroll-aturan";
 import { gajiPokokKosong, type RincianHitung } from "@/lib/penggajian/susun-slip";
 import { muatPeringatanAturanKomisi } from "@/lib/komisi-data";
 import { jumlahInsentifDariRincian } from "@/lib/insentif-dokter-gaji";
@@ -83,7 +83,7 @@ export default async function PenggajianPage({
     riwayat.set(r.periode, cur);
   }
 
-  const aturanKosong = aturan.telat_nominal_per_blok === 0 && aturan.bolos_per_hari === 0 && aturan.lembur_per_jam === 0;
+  const aturanKosong = !adaAturanGaji(aturan);
 
   return (
     <>
