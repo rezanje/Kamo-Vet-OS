@@ -103,8 +103,8 @@ export function LokasiCabangForm({
           disabled={!bolehKelola} style={{ ...kecil, width: 90 }} />
       </div>
       <div style={{ paddingBottom: 4 }}>
-        <span className={`bge ${cabang.lat !== null ? "g" : "x"}`}>
-          {cabang.lat !== null ? "Terkunci lokasi" : "Bebas"}
+        <span className={`bge ${cabang.lat !== null ? "g" : "r"}`}>
+          {cabang.lat !== null ? "Terkunci lokasi" : "Belum bisa absen"}
         </span>
       </div>
       <button type="button" className="btn-def" style={{ padding: "4px 10px", fontSize: 10.5 }}
