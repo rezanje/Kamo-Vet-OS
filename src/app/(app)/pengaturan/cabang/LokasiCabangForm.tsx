@@ -2,12 +2,13 @@
 
 // Satu form lokasi absen per cabang. Titik bisa diisi tiga cara, hasilnya sama-sama
 // mengisi kolom Lintang/Bujur yang dikirim ke simpanLokasiCabang:
-// 1) tap / geser pin di peta, 2) tombol GPS "Pakai lokasi saya sekarang",
+// 1) cari tempat / tap / geser pin di peta, 2) tombol GPS "Pakai lokasi saya sekarang",
 // 3) ketik / tempel angka manual.
 // Penyimpanan tetap lewat server action + RPC atur_lokasi_cabang (kunci Super Admin/Admin).
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { NumberInput } from "@/components/NumberInput";
+import { CariLokasi } from "./CariLokasi";
 import { bulatkanKoordinat, pesanGagalGps, peringatanAkurasi } from "@/lib/lokasi";
 
 const PetaLokasi = dynamic(() => import("./PetaLokasi"), {
@@ -15,7 +16,7 @@ const PetaLokasi = dynamic(() => import("./PetaLokasi"), {
   loading: () => <div style={{ height: 280, display: "grid", placeItems: "center", fontSize: 11, color: "var(--td)" }}>Memuat peta…</div>,
 });
 
-type Cabang = { id: string; code: string; name: string; lat: number | null; lng: number | null; radius_m: number };
+type Cabang = { id: string; code: string; name: string; lat: number | null; lng: number | null; radius_m: number; alamat?: string | null };
 
 const kecil = { fontSize: 10.5, padding: "4px 6px", height: 28 } as const;
 
@@ -36,6 +37,7 @@ export function LokasiCabangForm({
   const [lng, setLng] = useState(cabang.lng === null ? "" : String(cabang.lng));
   const [radius, setRadius] = useState(String(cabang.radius_m));
   const [petaBuka, setPetaBuka] = useState(false);
+  const [fokus, setFokus] = useState<{ lat: number; lng: number } | null>(null);
   const [gps, setGps] = useState<{ status: "idle" | "baca" | "ok" | "gagal"; pesan: string }>({ status: "idle", pesan: "" });
 
   const latN = angka(lat);
@@ -128,10 +130,14 @@ export function LokasiCabangForm({
       )}
       {petaBuka && (
         <div style={{ flexBasis: "100%" }}>
-          <PetaLokasi lat={latN} lng={lngN} radius={radiusN} bisaUbah={bolehKelola} onPilih={pilihTitik} />
+          {bolehKelola && (
+            <CariLokasi idCabang={cabang.id} awal={cabang.alamat?.trim() || cabang.name}
+              onPilih={(la, ln) => { pilihTitik(la, ln); setFokus({ lat: la, lng: ln }); }} />
+          )}
+          <PetaLokasi lat={latN} lng={lngN} radius={radiusN} bisaUbah={bolehKelola} fokus={fokus} onPilih={pilihTitik} />
           <div style={{ fontSize: 10, color: "var(--td)", marginTop: 4 }}>
             {bolehKelola
-              ? "Ketuk titik klinik di peta atau geser pin merah. Lingkaran hijau = area absen. Jangan lupa tekan Simpan."
+              ? "Cari lokasinya, ketuk titik cabang di peta atau geser pin merah. Lingkaran hijau = area absen. Jangan lupa tekan Simpan."
               : "Lingkaran hijau = area absen cabang ini."}
           </div>
         </div>
