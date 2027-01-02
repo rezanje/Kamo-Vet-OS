@@ -2,10 +2,12 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { SecHeader } from "@/components/SecHeader";
 import { RecurringForm } from "./RecurringForm";
+import { JalankanBerulang } from "./JalankanBerulang";
 import { NoDok } from "@/components/NoDok";
 import { toggleRecurring } from "./actions";
 import { riwayatJurnalRecurring, type JurnalRecurringHistory } from "@/lib/recurring";
 import { ListLoadError, readCompleteList } from "@/lib/checked-list";
+import { daftarSiapDijalankan } from "@/lib/recurring-jalankan";
 import { recurringSourcePeriodIndex, recurringSourceProgress } from "@/lib/recurring-source";
 
 type Row = {
@@ -127,12 +129,15 @@ export default async function JurnalBerulangPage({
     legacyJournalRows, legacyRows.map((row) => row.id), legacyRows,
   );
 
+  const siapDijalankan = await daftarSiapDijalankan(supabase).catch(() => null);
+
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 11 }}>
         <Link href="/keuangan" className="back-btn"><i className="ti ti-arrow-left" /> Kembali</Link>
         <span style={{ color: "var(--td)" }}>·</span>
         <span style={{ fontSize: 13, fontWeight: 500 }}>Transaksi Berulang</span>
+        <JalankanBerulang items={siapDijalankan} />
       </div>
 
       {success && (
@@ -155,7 +160,7 @@ export default async function JurnalBerulangPage({
         <SecHeader
           num="01"
           title="DAFTAR TRANSAKSI BERULANG"
-          desc="Template lama tetap catch-up otomatis. Jadwal dari jurnal sumber berjalan manual, satu periode tiap tindakan."
+          desc="Tekan Jalankan untuk memilih transaksi yang sudah jatuh tempo. Yang belum dijalankan tetap dicatat otomatis, kecuali jadwal dari jurnal sumber: satu periode tiap tindakan."
         />
         <div style={{ overflowX: "auto" }}>
           <table className="tbl" style={{ minWidth: 640 }}>
@@ -187,7 +192,8 @@ export default async function JurnalBerulangPage({
                 return (
                   <tr key={r.id}>
                     <td style={{ fontSize: 11.5, fontWeight: 600 }}>
-                      {isSource ? validSource?.config.name ?? "Jadwal sumber (rincian tidak tersedia)" : r.nama}
+                      {isSource ? validSource?.config.name ?? "Jadwal sumber (rincian tidak tersedia)"
+                        : <Link href={`/keuangan/jurnal-berulang/${r.id}`} title="Buka rincian" style={{ color: "#2563eb" }}>{r.nama}</Link>}
                       {!isSource && r.deskripsi && <div style={{ fontSize: 9.5, color: "var(--td)", fontWeight: 400 }}>{r.deskripsi}</div>}
                     </td>
                     <td style={{ fontSize: 11 }}>{r.branches?.name ?? "Pusat"}</td>
