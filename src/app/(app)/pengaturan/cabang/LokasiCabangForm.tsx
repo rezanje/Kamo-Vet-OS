@@ -131,7 +131,7 @@ export function LokasiCabangForm({
       {petaBuka && (
         <div style={{ flexBasis: "100%" }}>
           {bolehKelola && (
-            <CariLokasi idCabang={cabang.id} awal={cabang.alamat?.trim() || cabang.name}
+            <CariLokasi idCabang={cabang.id} nama={cabang.name} awal={cabang.alamat?.trim() || cabang.name}
               onPilih={(la, ln) => { pilihTitik(la, ln); setFokus({ lat: la, lng: ln }); }} />
           )}
           <PetaLokasi lat={latN} lng={lngN} radius={radiusN} bisaUbah={bolehKelola} fokus={fokus} onPilih={pilihTitik} />

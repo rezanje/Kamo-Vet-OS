@@ -10,8 +10,9 @@ import {
 
 const CARA_GOOGLE = "Buka di Google Maps, klik nama tempatnya, salin link di bagian atas browser, lalu tempel di kotak ini.";
 
-export function CariLokasi({ idCabang, awal, onPilih }: {
+export function CariLokasi({ idCabang, nama, awal, onPilih }: {
   idCabang: string;
+  nama: string;
   awal: string;
   onPilih: (lat: number, lng: number) => void;
 }) {
@@ -81,7 +82,7 @@ export function CariLokasi({ idCabang, awal, onPilih }: {
           <i className="ti ti-search" /> {sibuk ? "Mencari…" : "Cari"}
         </button>
         <a className="btn-def" style={{ padding: "4px 10px", fontSize: 11 }} target="_blank" rel="noreferrer"
-          href={linkCariGoogleMaps(linkWeb(teks) || !teks.trim() ? awal : teks)}>
+          href={linkCariGoogleMaps(linkWeb(teks) || !teks.trim() || teks === awal ? (awal === nama ? nama : `${nama}, ${awal}`) : teks)}>
           <i className="ti ti-external-link" /> Buka Google Maps
         </a>
       </div>

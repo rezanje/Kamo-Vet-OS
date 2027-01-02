@@ -29,6 +29,7 @@ it("variasiKueri membuang nomor, RT/RW, singkatan, lalu makin umum", () => {
   expect(variasiKueri("Jl. Pandu Raya No.106, RT.01/RW.15, Tegal Gundil, Kec. Bogor Utara, Kota Bogor, Jawa Barat 16164")).toEqual([
     "Jalan Pandu Raya, Tegal Gundil, Bogor Utara, Bogor", "Jalan Pandu Raya, Bogor", "Tegal Gundil, Bogor",
   ]);
+  expect(variasiKueri("Jalan Kapten Yusuf Muara, ruko komplek Kebun Percobaan, RT.01/RW.13, Pasir Jaya, Kec. Bogor Bar., Kota Bogor").at(-1)).toBe("Pasir Jaya, Bogor");
   expect(variasiKueri("Loji Bogor")).toEqual(["Loji Bogor"]);
 });
 

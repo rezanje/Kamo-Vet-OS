@@ -65,7 +65,8 @@ export function variasiKueri(teks: string): string[] {
   const kota = pakai[pakai.length - 1];
   const daftar = [pakai.join(", ")];
   if (pakai.length > 2) daftar.push(`${pakai[0]}, ${kota}`);
-  if (pakai.length > 2) daftar.push(`${pakai[1]}, ${kota}`);
+  // Kelurahan: bagian sebelum kecamatan dan kota.
+  if (pakai.length > 2) daftar.push(`${pakai[Math.max(1, pakai.length - 3)]}, ${kota}`);
   return [...new Set(daftar)];
 }
 
