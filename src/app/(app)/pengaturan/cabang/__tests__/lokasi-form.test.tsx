@@ -3,7 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type PetaProps = { lat: number | null; lng: number | null; radius: number; bisaUbah: boolean; onPilih: (lat: number, lng: number) => void };
+type PetaProps = { lat: number | null; lng: number | null; radius: number; bisaUbah: boolean; fokus?: { lat: number; lng: number } | null; onPilih: (lat: number, lng: number) => void };
 const peta = vi.hoisted(() => ({ terakhir: null as null | PetaProps }));
 
 // Leaflet tidak jalan di jsdom: peta diganti tiruan yang mencatat props dan bisa "diketuk".
@@ -87,5 +87,48 @@ describe("LokasiCabangForm", () => {
     expect(tombol(/Simpan/)).toBeUndefined();
     await klik(tombol(/Lihat peta/));
     expect(container.querySelector("[data-testid=peta]")?.getAttribute("data-ubah")).toBe("false");
+  });
+
+  const isiCari = async (teks: string, enter = false) => {
+    const el = container.querySelector<HTMLInputElement>('input[id^="cari-"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, teks);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (!enter) return klik(tombol(/^\s*Cari$/));
+    const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => { el.dispatchEvent(ev); });
+    expect(ev.defaultPrevented).toBe(true); // Enter tidak boleh ikut menyimpan form
+  };
+
+  it("cari tempat: pilih hasil memindahkan pin tanpa menyimpan", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => [
+      { place_id: 7, lat: "-6.60123512", lon: "106.77123512", display_name: "Loji, Bogor Barat, Bogor", category: "place" },
+    ] })));
+    const action = vi.fn();
+    await act(async () => root.render(<LokasiCabangForm cabang={CABANG} bolehKelola action={action} />));
+    await klik(tombol(/Pilih di peta/));
+    await isiCari("Loji Bogor", true);
+    expect(nilai("lat")).toBe("");
+    await klik(tombol(/Bogor Barat/));
+    expect(nilai("lat")).toBe("-6.601235");
+    expect(nilai("lng")).toBe("106.771235");
+    expect(peta.terakhir).toMatchObject({ lat: -6.601235, fokus: { lat: -6.601235, lng: 106.771235 } });
+    expect(container.textContent).toContain("titik kira-kira");
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("tempel link Google Maps mengisi titik tanpa mencari ke luar; pencarian gagal memberi jalan lain", async () => {
+    const f = vi.fn(async () => { throw new Error("putus"); });
+    vi.stubGlobal("fetch", f);
+    await render();
+    await klik(tombol(/Pilih di peta/));
+    await isiCari("https://www.google.com/maps/place/X/@-6.5,106.7,17z/data=!3d-6.58!4d106.81");
+    expect(f).not.toHaveBeenCalled();
+    expect(nilai("lat")).toBe("-6.58");
+    await isiCari("tempat lain");
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)); }); // jeda 1 permintaan per detik
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Google Maps");
+    expect(nilai("lat")).toBe("-6.58");
   });
 });
