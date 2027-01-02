@@ -10,7 +10,8 @@
 -- Bagian lain kedua fungsi tidak berubah. Data absen lama tidak disentuh. Jalan keluar: koreksi absen / catat manual HR.
 -- SEBELUM PASANG: isi titik cabang yang masih kosong, kalau tidak staf di sana tidak bisa absen:
 --   select name from public.branches where is_active and lat is null;
--- ROLLBACK: pasang ulang absen_mandiri dari 20261119092419 dan private.lembur_lokasi dari 20261231100000 (create or replace).
+-- Pagar Admin Online di absen_mandiri (ditempel 20261130100100 ke fungsi terpasang) ikut ditulis di sini supaya tidak hilang.
+-- ROLLBACK: pasang ulang absen_mandiri dari 20261119092419 PLUS baris deny_admin_online() setelah begin, dan private.lembur_lokasi dari 20261231100000 (create or replace).
 
 create or replace function public.absen_mandiri(p_jenis text, p_lat double precision default null, p_lng double precision default null, p_foto text default null)
 returns jsonb language plpgsql volatile security definer set search_path='' set lock_timeout='5s' as $$
@@ -27,6 +28,7 @@ declare
  v_foto_emp uuid; v_foto_tgl date; d integer;
  v_shift_mulai timestamp; v_shift_selesai timestamp; v_menit integer;
 begin
+  perform admin_online_private.deny_admin_online();
  if v_uid is null then raise exception using errcode='42501', message='ABSEN_AUTH: sesi login berakhir, silakan masuk lagi.'; end if;
  if p_jenis is null or p_jenis not in ('masuk','pulang') then raise exception using errcode='22023', message='ABSEN_JENIS: jenis absen tidak dikenal.'; end if;
  select e.id, e.branch_id into v_emp_id, v_emp_branch from public.employees e
