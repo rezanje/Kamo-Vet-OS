@@ -479,7 +479,7 @@ export default async function PembayaranPage({
   };
 
   // Addendum §1: pembayaran klinik hanya bisa saat shift klinik terbuka (gate server-side).
-  // Tanpa shift, tagihan tetap boleh DILIHAT semua peran yang memang bisa membuka layar ini (Mas Aldi, 1 Januari 2027):
+  // Tanpa shift, tagihan tetap boleh DILIHAT semua peran yang memang bisa membuka layar ini (1 Januari 2027):
   // layar tampil "lihat saja", semua form penerima uang disembunyikan, dan aksi servernya tetap menolak tanpa shift.
   // Akun yang sama dengan bacaan sesi di atas (dulu dibaca ulang ke server Auth).
   const lihatSaja = !lunas && !(shiftP ? await shiftP : null);

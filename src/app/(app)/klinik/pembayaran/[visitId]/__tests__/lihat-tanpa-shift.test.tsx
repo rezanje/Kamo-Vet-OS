@@ -1,5 +1,5 @@
 // Layar Pembayaran rawat jalan tanpa shift kasir milik sendiri (Reza, 2 November 2026):
-// semua peran yang bisa membuka layar ini boleh MELIHAT tagihan tanpa membuka laci (Mas Aldi, 1 Januari 2027);
+// semua peran yang bisa membuka layar ini boleh MELIHAT tagihan tanpa membuka laci (1 Januari 2027);
 // semua form penerima uang disembunyikan.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";

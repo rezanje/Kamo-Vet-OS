@@ -1,4 +1,4 @@
-// Melihat data tidak boleh mentok di "Pilih cabang" (Mas Aldi, 1 Januari 2027): cabang mengikuti dokumen / shift / akses akun.
+// Melihat data tidak boleh mentok di "Pilih cabang" (1 Januari 2027): cabang mengikuti dokumen / shift / akses akun.
 // Klien tiruan di sini menerapkan saringan kueri dan RLS cabang, supaya akses lintas cabang benar-benar teruji.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";

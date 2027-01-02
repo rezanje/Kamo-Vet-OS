@@ -66,7 +66,7 @@ describe("session context lifecycle",()=>{
 });
 
 describe("all clinic branches", () => {
- // "Semua cabang" = semua cabang yang boleh diakses akun (Mas Aldi, 1 Januari 2027); data tetap dibatasi RLS per akun.
+ // "Semua cabang" = semua cabang yang boleh diakses akun (1 Januari 2027); data tetap dibatasi RLS per akun.
  it("lets an account select all of its own branches, never without any live grant", async () => {
   state.grants = [];
   await expect(pilihCabang(form("klinik", "all"))).rejects.toThrow("REDIRECT:/mulai/cabang?");

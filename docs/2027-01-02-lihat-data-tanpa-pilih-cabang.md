@@ -1,6 +1,6 @@
 # Melihat data tanpa pilih cabang / masuk shift (2 Jan 2027)
 
-Permintaan grup Kamo ERP Dev: dari dashboard, mengecek invoice, rekam medis, dan rawat inap sering mentok di layar
+Permintaan: dari dashboard, mengecek invoice, rekam medis, dan rawat inap sering mentok di layar
 "Pilih cabang" atau "Mulai shift", lalu harus mengulang dari awal.
 
 ## Aturan cabang di `/klinik` dan `/kasir` (middleware)
